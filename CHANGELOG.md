@@ -18,6 +18,10 @@ Voice window focus wrote the spoken window name and the matched window title to 
 
 `outline.json` and `srscap.json` are now created owner-only (`0600`, folder `0700`) on Linux and macOS, like the clipboard history; an existing file is tightened on its next write.
 
+### Fixed — learning corpus: an interrupted first run could leave an unusable key
+
+`corpus.key` is now written to a temporary file and linked into place, so it appears complete or not at all and an existing key is never overwritten. An empty key file, which stopped every later start, is replaced.
+
 ### Fixed — snap on Wayland: dictated text could not reach the clipboard
 
 The snap's private `XDG_RUNTIME_DIR` does not hold the Wayland socket, so `wl-copy` and `wl-paste` failed with "Failed to connect to a Wayland server": when typing failed, the clipboard fallback failed too and the dictation was lost. The clipboard commands are now given the host socket's full path; the daemon's own environment is unchanged. Where the copy works and nothing can press Ctrl+V, the notification now says the words are on the clipboard instead of that they were not typed.
