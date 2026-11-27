@@ -8449,9 +8449,11 @@ class Daemon:
                 from yazses.bidi import quote_user_text
                 from yazses.system.notify import notify
 
+                # The body repeats what was said: on screen, never in the log.
                 notify("No window matched",
                        f"Nothing was focused for {quote_user_text(target)}. Say part of "
-                       "the window title, or check `yazses doctor`.")
+                       "the window title, or check `yazses doctor`.",
+                       log_body=False)
             except Exception:
                 log.debug("focus notification failed", exc_info=True)
             return True

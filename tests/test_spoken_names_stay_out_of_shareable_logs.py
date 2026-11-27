@@ -76,6 +76,11 @@ def test_voice_focus_that_matches_nothing(mocker, caplog):
     assert event["intent_action"] == "focus"
     _assert_only_at_debug(caplog)
 
+    # Without a notifier, `notify` logs the toast at INFO unless told not to.
+    from yazses.system.notify import notify as sent
+
+    assert sent.call_args.kwargs["log_body"] is False
+
 
 def test_voice_focus_that_activates_a_window(mocker, caplog):
     event = _focus(mocker, caplog, [WindowRef(id="1", title=SENTINEL)])
