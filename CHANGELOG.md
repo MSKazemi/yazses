@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — privacy: `corpus forget` and retention could leave recordings on disk
+
+The learning corpus stored each clip's absolute path and deleted by it. Where the data directory had moved since the clip was written (a moved home directory, or the snap, whose data folder changes with every revision), the event row was removed and the audio stayed in `clips/`, or the delete failed. Clips are now found by file name in the corpus's own `clips/`. A clip with no event (a full disk or a crash while saving) is now removed by `forget` and by retention when it falls in the range being deleted, and a save that fails leaves neither a row nor a file. In the snap, folders kept for earlier revisions are not touched by these commands.
+
 ### Fixed — snap on Wayland: dictated text could not reach the clipboard
 
 The snap's private `XDG_RUNTIME_DIR` does not hold the Wayland socket, so `wl-copy` and `wl-paste` failed with "Failed to connect to a Wayland server": when typing failed, the clipboard fallback failed too and the dictation was lost. The clipboard commands are now given the host socket's full path; the daemon's own environment is unchanged. Where the copy works and nothing can press Ctrl+V, the notification now says the words are on the clipboard instead of that they were not typed.

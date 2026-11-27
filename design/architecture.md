@@ -757,7 +757,7 @@ reviewable config diffs.
 | File | Role |
 |---|---|
 | `crypto.py` | Machine-bound AES-256-GCM key (`corpus.key`, `0600`) + `Cipher` |
-| `store.py` | Encrypted SQLite `events` + `clips/<id>.wav.enc`; CRUD, stats, `prune`, `forget`, `destroy` |
+| `store.py` | Encrypted SQLite `events` + `clips/<id>.wav.enc`; CRUD, stats, `prune`, `forget`, `destroy`. A clip is found by file name under the store's own `clips/`, never by the absolute path stored in the row (the data directory moves, e.g. per snap revision); `forget` and retention also remove unreferenced clips in the deleted time range, under the write lock |
 | `capture.py` | `CorpusWriter` background-thread writer (never blocks the pipeline); `build_writer()` returns `None` when disabled |
 | `analysis.py` | `analyze()` → `Proposal`s (vocabulary / VAD / model / disfluency / few-shots); `retranscribe()`; TOML writers |
 | `tuner.py` | `run_tune()` — propose → per-proposal approve → `apply` |

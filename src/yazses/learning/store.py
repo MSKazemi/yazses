@@ -7,12 +7,14 @@ captured, is written as an encrypted 16-bit-PCM WAV at ``clips/<id>.wav.enc``.
 """
 from __future__ import annotations
 
+import contextlib
 import io
 import logging
 import re
 import sqlite3
 import time
 import wave
+from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -269,7 +271,30 @@ class CorpusStore:
         audio: np.ndarray | None = None,
         sample_rate: int = 16000,
     ) -> int:
-        """Insert one event row and (optionally) its encrypted audio clip."""
+        """Insert one event row and (optionally) its encrypted audio clip.
+
+        All or nothing: if the clip cannot be written (a full disk) or the row cannot be
+        committed, the row is rolled back and the clip removed. A clip with no row is
+        audio nothing lists, and a row left in an open transaction would be committed by
+        whatever wrote next.
+        """
+        written: list[Path] = []
+        try:
+            return self._insert_event(event, audio, sample_rate, written)
+        except BaseException:
+            self._conn.rollback()
+            for clip in written:
+                with contextlib.suppress(OSError):
+                    clip.unlink(missing_ok=True)
+            raise
+
+    def _insert_event(
+        self,
+        event: dict,
+        audio: np.ndarray | None,
+        sample_rate: int,
+        written: list[Path],
+    ) -> int:
         cur = self._conn.cursor()
         cur.execute(
             """
@@ -302,7 +327,10 @@ class CorpusStore:
 
         if audio is not None and audio.size:
             clip_path = self._clips / f"{event_id}.wav.enc"
-            write_private_bytes(clip_path, self._cipher.encrypt(_encode_wav(audio, sample_rate)))
+            blob = self._cipher.encrypt(_encode_wav(audio, sample_rate))
+            # Recorded before the write, so a half-written clip is removed too.
+            written.append(clip_path)
+            write_private_bytes(clip_path, blob)
             cur.execute(
                 "UPDATE events SET audio_path = ? WHERE id = ?",
                 (str(clip_path), event_id),
@@ -372,7 +400,7 @@ class CorpusStore:
         ).fetchone()
         if row is None or not row["audio_path"]:
             return None
-        path = Path(row["audio_path"])
+        path = self._clip_path(row["audio_path"])
         if not path.exists():
             return None
         return _decode_wav(self._cipher.decrypt(path.read_bytes()))
@@ -399,9 +427,13 @@ class CorpusStore:
     # ---- maintenance ------------------------------------------------------
 
     def forget(self, minutes: float) -> int:
-        """Delete events captured within the last ``minutes``. Returns count removed."""
+        """Delete events captured within the last ``minutes``. Returns count removed.
+
+        Also deletes audio clips written in that window that no event names.
+        """
         cutoff = time.time() - minutes * 60.0
         removed = self._delete_where("ts >= ?", (cutoff,))
+        self._delete_orphan_clips(lambda mtime: mtime >= cutoff)
         if removed:
             # Also reclaim what earlier deletes left behind: this is the one command
             # whose whole promise is that the thing is gone "now".
@@ -434,6 +466,7 @@ class CorpusStore:
         if retention_days > 0:
             cutoff = time.time() - retention_days * 86400.0
             removed += self._delete_where("ts < ?", (cutoff,))
+            self._delete_orphan_clips(lambda mtime: mtime < cutoff)
         if max_mb <= 0:
             return removed
 
@@ -515,10 +548,53 @@ class CorpusStore:
         ).fetchall()
         for r in rows:
             if r["audio_path"]:
-                Path(r["audio_path"]).unlink(missing_ok=True)
+                self._clip_path(r["audio_path"]).unlink(missing_ok=True)
         self._conn.execute(f"DELETE FROM events WHERE {clause}", params)
         self._conn.commit()
         return len(rows)
+
+    def _clip_path(self, stored: str) -> Path:
+        """Where the clip a row names is now: in this store's ``clips/``, by file name.
+
+        ``audio_path`` holds the absolute path as it was when the row was written, and the
+        data directory does not stay put. A snap keeps it in a per-revision folder, so
+        after a refresh the files are in the new revision and the rows still name the old
+        one; a moved home directory does the same. Deleting by the stored path then left
+        the clip beside the database after `forget` and after retention.
+        """
+        return self._clips / Path(stored).name
+
+    def _delete_orphan_clips(self, doomed: Callable[[float], bool]) -> None:
+        """Remove clips that no row names and whose modification time ``doomed`` accepts.
+
+        Such a clip is left by a process that died between writing it and committing its
+        row, or by earlier versions deleting a row by a stale path. It is limited to the
+        age range being deleted, so a replaced or empty database does not cost every clip.
+
+        The write lock is held throughout: `add_event` writes its clip after the insert
+        and before the commit, so without it a clip another process is saving right now
+        would look like an orphan.
+        """
+        try:
+            self._conn.execute("BEGIN IMMEDIATE")
+        except sqlite3.OperationalError:
+            log.warning("Corpus busy; unreferenced audio clips were not checked.")
+            return
+        try:
+            named = {
+                Path(r["audio_path"]).name
+                for r in self._conn.execute(
+                    "SELECT audio_path FROM events WHERE audio_path IS NOT NULL"
+                )
+            }
+            for clip in self._clips.glob("*.wav.enc"):
+                if clip.name in named:
+                    continue
+                with contextlib.suppress(FileNotFoundError):
+                    if doomed(clip.stat().st_mtime):
+                        clip.unlink()
+        finally:
+            self._conn.commit()
 
     def _disk_size(self) -> int:
         return corpus_disk_bytes(self._db_path.parent)

@@ -93,8 +93,14 @@ a redaction you asked for is never silently dropped.
 then every 200 captures — rather than on every write. So an event older than
 `retention_days` can still be on disk until the next sweep, and `yazses corpus status` can
 report a size above `max_corpus_mb`. Both are limits the corpus is pulled back to, not
-ceilings it is prevented from crossing. If you need something gone *now*, use
+ceilings it is prevented from crossing. The sweeps run only while `[learning]` is enabled:
+turning capture off leaves the existing corpus as it is, however old, until you delete it.
+If you need something gone *now*, use
 `yazses corpus forget -m N` or `yazses corpus destroy --i-mean-it`, which act immediately.
+
+In the snap, each revision has its own data folder (`~/snap/yazses/<revision>/`), and an
+update copies the data into the new one while earlier folders are kept for a rollback.
+`forget`, retention and `destroy` act on the current folder only.
 
 A sweep will not empty the corpus to satisfy the size limit: it trims the oldest events
 as far as reclaiming disk actually helps and then stops, leaving the rest in place.
@@ -104,7 +110,9 @@ bytes rather than only unlinking the row, so the transcript is not left readable
 freed page of `corpus.db`. That matters because the key is deliberately *not* kept
 elsewhere: `corpus.key` is machine-bound and sits beside the database, so anything left
 in the file is readable by anyone who has the machine. `forget` additionally compacts
-the database, which clears residue left by earlier versions.
+the database, which clears residue left by earlier versions. Both `forget` and retention
+also remove an audio clip in the deleted time range that no event refers to, which an
+interrupted save can leave behind.
 
 What that does not cover is the filesystem underneath: the blocks of an unlinked audio
 clip, or of a deleted journal, may survive on the disk until they are overwritten. If
