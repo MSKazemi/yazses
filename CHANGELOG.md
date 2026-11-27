@@ -6,6 +6,26 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
+
+- **Meetings → Save speaker names** now takes the meeting's lock, as `yazses meeting relabel` does, and changes nothing while the meeting is being processed. Such a meeting is listed as **in progress**, not "unfinished".
+- **Meetings → Export…** removed group and other permissions from the folder you exported into (your home folder by default). Only the exported file is owner-only now.
+- On a filesystem without file locks, the window reported that it was already open and could not be opened. It now opens, without the one-window guard.
+- **File transcription** said the first use of speaker labels downloads the models. It does not; `yazses transcribe --download-models` does.
+- The practice boxes count each Chinese or Japanese character as one word, as the rest of YazSes does.
+
+These were found in review before release; the new window pages had not shipped in a release.
+
+### Added — example firmware: a muscle switch on a Seeed XIAO RP2040 + Grove EMG Detector (simulated tests only)
+
+`examples/emg-xiao-rp2040/` holds MicroPython for the existing `[emg] device_port` serial path (`design/emg-protocol.md`, wired to the daemon through `EMGBackend`): `emg_detector.py` is a dependency-free squeeze detector (baseline tracking, hysteresis, debounce, the protocol's 100 ms to 30 s hold limits) and `main.py` reads A0 and writes `HOLD_START`, `HOLD_END` and a one-second `HEARTBEAT`. `docs/how-to/emg-xiao-rp2040.md` covers wiring, tuning, the config (`mode = "full_text"` for hold-to-talk) and a general safety note.
+
+**Not tested on hardware.** `tests/test_emg_xiao_firmware_example.py` drives the detector, imported as the firmware imports it, with simulated ADC signals, and feeds the glue's output to the real `EMGBackend`. The sensor, the board, the wiring and the default thresholds have never been run together. The EMG switch still has no row in `docs/validation-matrix.md`. Not affiliated with or endorsed by Seeed Studio.
+
+### Added — models: `yazses model recommend` suggests a speech profile for this machine ([#930](https://github.com/MSKazemi/yazses/issues/930))
+
+Three profiles name the models that already have published measurements: `fast` (`tiny.en`), `balanced` (`base.en`, the default) and `accurate` (`small.en`), with `tiny`, `base` and `small` for other languages. The command reads the installed RAM, the CPU count, `[stt] engine` and `[stt] language`, then prints a suggestion with its reasons; under 3 GB of RAM it suggests `fast`. It does not edit the config or download anything, and no default changes. The error rates and memory figures it shows are copied from `docs/benchmarks.md`, and a test fails if the two differ. `yazses model use` is not included. [ADR-036](design/adr/adr-036-speech-profiles.md) records the rule.
+
 ### Security — `yazses remote`: the SSH tunnel pointed the wrong way, and its ports had no authentication
 
 The forwarder ran `ssh -R`, which listens on the remote host, so nothing of ours listened on the local port the dictated text was sent to: the session could not deliver text, and any program that took that port on this machine would have received it. It is now a local forward. Each session has a random token that `yazses-agent` requires on every request, so other accounts on either machine cannot type into the remote session; a session is used only after the agent reports it is listening, and nothing is sent once the tunnel is down. The agent started this way stops when the SSH session ends. `yazses remote --stop` now also cancels a connection still being set up, a second `yazses remote` is refused while one is active, and a host beginning with `-` is refused. **Upgrade both machines:** the new client needs the new `yazses-agent`.
@@ -294,6 +314,10 @@ The snap used an X11 key grab whenever an X display existed, which on Wayland se
 ### Changed — release checks: AUR, Flathub and nixpkgs are no longer checked
 
 `scripts/check-release-channels.py`, which the release completeness check and the daily channel drift watch run, no longer asks AUR, Flathub or nixpkgs for the new version. None of the three has accepted a first submission, so no tag could publish to them and the completeness check stayed red whatever shipped. Their recipes (`packaging/arch/`, `packaging/flatpak/`, `flake.nix`) are unchanged, and each check can be restored from git history when its channel accepts a submission. The check still fails while a channel the project does publish to lacks the version.
+
+### Fixed — release page: the Snap and pipx install commands did not work as written
+
+The text published on every GitHub release installed the snap with `--classic`, although it is strictly confined, and named neither `snap connect` command, so the result had no microphone. Its pipx steps enabled a systemd service that a pipx install has not created at that point. Both now match the [Linux install guide](docs/install-linux.md). Earlier release pages are unchanged.
 
 ## [2.52.0] - 2026-11-26
 
