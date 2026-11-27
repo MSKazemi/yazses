@@ -124,13 +124,18 @@ def match_window(query: str, windows: list[WindowRef]) -> WindowRef | None:
     if not ranked:
         return None
     if len(ranked) > 1 and (ranked[0][1] - ranked[1][1]) < AMBIGUITY_MARGIN:
-        log.info("Window query %r is ambiguous between %r and %r; not focusing.",
-                 query, ranked[0][0], ranked[1][0])
+        # The query is speech and a title often names a document or a person, so
+        # both stay at DEBUG: INFO reaches the log file that `yazses report` bundles.
+        log.info("Window query is ambiguous between two titles; not focusing.")
+        log.debug("Window query %r is ambiguous between %r and %r.",
+                  query, ranked[0][0], ranked[1][0])
         return None
     winners = by_title[ranked[0][0]]
     if len(winners) > 1:
-        log.info("Window query %r matches %d windows titled %r; not focusing.",
-                 query, len(winners), ranked[0][0])
+        log.info("Window query matches %d windows with one title; not focusing.",
+                 len(winners))
+        log.debug("Window query %r matches %d windows titled %r.",
+                  query, len(winners), ranked[0][0])
         return None
     return winners[0]
 

@@ -142,7 +142,9 @@ def enroll_participant(
     embedding = embedder.embed(clip, sample_rate)
     path = participant_path(name, config)
     save_voiceprint(embedding, path, cipher)
-    log.info("Enrolled participant %r from %s.", name, meeting_dir.name)
+    # No name: this is another person, and INFO reaches the file `yazses report` bundles.
+    log.info("Enrolled a participant from %s.", meeting_dir.name)
+    log.debug("Enrolled participant %r.", name)
     return path
 
 

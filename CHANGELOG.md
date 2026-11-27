@@ -18,6 +18,22 @@ The pipe was created with the Windows default permissions and accepted remote cl
 
 The Unix IPC server gives a client 10 s in total to send its request, serves at most 64 connections at once, and survives a failed `accept`. `ask_human` refuses a question over 2000 characters, so one slot of the hourly budget cannot keep the machine talking indefinitely. On Linux and macOS, `outline.json`, `srscap.json`, minutes written by `yazses meeting notes`, the tray's error log and the desktop portal's restore token are now created owner-only.
 
+### Fixed — privacy: `corpus forget` and retention could leave recordings on disk
+
+The learning corpus stored each clip's absolute path and deleted by it. Where the data directory had moved since the clip was written (a moved home directory, or the snap, whose data folder changes with every revision), the event row was removed and the audio stayed in `clips/`, or the delete failed. Clips are now found by file name in the corpus's own `clips/`. A clip with no event (a full disk or a crash while saving) is now removed by `forget` and by retention when it falls in the range being deleted, and a save that fails leaves neither a row nor a file. In the snap, folders kept for earlier revisions are not touched by these commands.
+
+### Fixed — privacy: window names and participant names in the default log
+
+Voice window focus wrote the spoken window name and the matched window title to `daemon.log` at the default log level, so `yazses report` included them; meeting enrollment did the same with the participant's name. These are now logged only at `DEBUG`, which the report omits. The spoken window name was also stored unencrypted in the learning corpus (`intent_action`); it now holds the fixed label `focus`. Lines and rows already written are not rewritten.
+
+### Fixed — privacy: outline and flashcard files were readable by other local accounts
+
+`outline.json` and `srscap.json` are now created owner-only (`0600`, folder `0700`) on Linux and macOS, like the clipboard history; an existing file is tightened on its next write.
+
+### Fixed — learning corpus: an interrupted first run could leave an unusable key
+
+`corpus.key` is now written to a temporary file and linked into place, so it appears complete or not at all and an existing key is never overwritten. An empty key file, which stopped every later start, is replaced.
+
 ### Fixed — eye-control analysis: summary numbers now have a table and name their source files ([#426](https://github.com/MSKazemi/yazses/issues/426))
 
 The min / median / max across units and the summary of session spreads appeared only in the report, so a paper table had to be copied by hand and no claim said which result files stood behind them. `scripts/eye_eval_figures.py` now writes `tables/across_units.csv` and `tables/session_retest_summary.csv`, and `claim_manifest` has an entry for each. A session-retest claim no longer lists sessions that had too few trials to be compared, and a number with no source file no longer gets an empty claim. The report is now `analysis_version` 1.1; the figures script still reads 1.0 reports. No statistical test was added (that waits for [#425](https://github.com/MSKazemi/yazses/issues/425)), and only synthetic test records were used.

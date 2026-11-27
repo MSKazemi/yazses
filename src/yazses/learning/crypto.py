@@ -12,8 +12,12 @@ per message and prepended to the ciphertext, so tampering is detected on decrypt
 """
 from __future__ import annotations
 
+import logging
 import os
+import tempfile
 from pathlib import Path
+
+log = logging.getLogger(__name__)
 
 _KEY_FILENAME = "corpus.key"
 _KEY_BYTES = 32  # AES-256
@@ -23,7 +27,11 @@ _NONCE_BYTES = 12  # GCM standard nonce size
 def load_or_create_key(data_dir: Path) -> bytes:
     """Return the corpus key, creating it (and ``data_dir``) on first use.
 
-    The directory is created ``0700`` and the key file ``0600``.
+    The directory is created ``0700`` and the key file ``0600``. The key appears under its
+    name only once it is complete, and an existing key is never overwritten, so a crash or
+    a second process creating it cannot leave a short key or replace one already in use.
+    An empty key file (what an interrupted first run used to leave) is replaced: nothing
+    can have been encrypted with it, and it stopped every later start.
     """
     data_dir.mkdir(parents=True, exist_ok=True)
     # Tighten perms even if the directory already existed with looser bits.
@@ -31,22 +39,32 @@ def load_or_create_key(data_dir: Path) -> bytes:
     key_file = data_dir / _KEY_FILENAME
 
     if key_file.exists():
-        return key_file.read_bytes()
+        existing = key_file.read_bytes()
+        if existing:
+            return existing
+        log.warning("%s is empty; creating a new key.", key_file)
+        key_file.unlink(missing_ok=True)
 
     key = os.urandom(_KEY_BYTES)
-    # Write with restrictive perms from the start, never widening the window.
-    # O_BINARY (Windows only; 0 elsewhere) avoids text-mode CRLF translation that
-    # would expand a 0x0A byte in the random key to 0x0D 0x0A, corrupting it to
-    # 33+ bytes ("key must be 32 bytes, got 33").
-    fd = os.open(
-        key_file,
-        os.O_WRONLY | os.O_CREAT | os.O_TRUNC | getattr(os, "O_BINARY", 0),
-        0o600,
-    )
+    # mkstemp creates the file 0600 and in binary mode (no CRLF translation on Windows,
+    # which would expand a 0x0A byte in the random key and corrupt it to 33+ bytes).
+    fd, tmp = tempfile.mkstemp(dir=data_dir, prefix=f".{_KEY_FILENAME}.", suffix=".tmp")
     try:
-        os.write(fd, key)
+        with os.fdopen(fd, "wb") as fh:
+            fh.write(key)
+            fh.flush()
+            os.fsync(fh.fileno())
+        try:
+            os.link(tmp, key_file)  # atomic, and fails if the key already exists
+        except FileExistsError:
+            return key_file.read_bytes()
+        except OSError:
+            # A filesystem without hard links (FAT, some network mounts).
+            if key_file.exists():
+                return key_file.read_bytes()
+            os.replace(tmp, key_file)
     finally:
-        os.close(fd)
+        Path(tmp).unlink(missing_ok=True)
     os.chmod(key_file, 0o600)
     return key
 

@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from yazses.srscap.cards import Card, Sm2State, sm2_schedule
-from yazses.system.private_files import write_private_text
+from yazses.system.private_files import private_dir, write_private_text
 
 
 def srscap_path(config_dir) -> Path:
@@ -33,8 +33,8 @@ def load_cards(path) -> list[dict]:
 
 def _save(path, cards: list[dict]) -> None:
     p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    # Holds what the user said or captured, in plain text: owner-only.
+    # The user's own words in plain text: owner-only (0700 dir / 0600 file) on POSIX.
+    private_dir(p.parent)
     write_private_text(p, json.dumps(cards, ensure_ascii=False, indent=2) + "\n")
 
 
