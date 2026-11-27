@@ -6,6 +6,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security — `yazses remote`: the SSH tunnel pointed the wrong way, and its ports had no authentication
+
+The forwarder ran `ssh -R`, which listens on the remote host, so nothing of ours listened on the local port the dictated text was sent to: the session could not deliver text, and any program that took that port on this machine would have received it. It is now a local forward. Each session has a random token that `yazses-agent` requires on every request, so other accounts on either machine cannot type into the remote session; a session is used only after the agent reports it is listening, and nothing is sent once the tunnel is down. The agent started this way stops when the SSH session ends. `yazses remote --stop` now also cancels a connection still being set up, a second `yazses remote` is refused while one is active, and a host beginning with `-` is refused. **Upgrade both machines:** the new client needs the new `yazses-agent`.
+
+### Security — Windows: the daemon's named pipe is restricted and bounded
+
+The pipe was created with the Windows default permissions and accepted remote clients. It now admits only the daemon's own owner, SYSTEM and Administrators (no read access for Everyone), refuses clients from other computers, will not join a pipe of the same name that another process created, and drops a client that has not sent its request within 10 s, so silent connections cannot use up its instances. The CLI and tray connect without allowing the other end to impersonate them.
+
+### Security — local limits: IPC connections, spoken questions and plain-text files
+
+The Unix IPC server gives a client 10 s in total to send its request, serves at most 64 connections at once, and survives a failed `accept`. `ask_human` refuses a question over 2000 characters, so one slot of the hourly budget cannot keep the machine talking indefinitely. On Linux and macOS, `outline.json`, `srscap.json`, minutes written by `yazses meeting notes`, the tray's error log and the desktop portal's restore token are now created owner-only.
+
 ### Fixed — eye-control analysis: summary numbers now have a table and name their source files ([#426](https://github.com/MSKazemi/yazses/issues/426))
 
 The min / median / max across units and the summary of session spreads appeared only in the report, so a paper table had to be copied by hand and no claim said which result files stood behind them. `scripts/eye_eval_figures.py` now writes `tables/across_units.csv` and `tables/session_retest_summary.csv`, and `claim_manifest` has an entry for each. A session-retest claim no longer lists sessions that had too few trials to be compared, and a number with no source file no longer gets an empty claim. The report is now `analysis_version` 1.1; the figures script still reads 1.0 reports. No statistical test was added (that waits for [#425](https://github.com/MSKazemi/yazses/issues/425)), and only synthetic test records were used.

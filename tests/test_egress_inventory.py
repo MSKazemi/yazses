@@ -132,7 +132,7 @@ HANDOFF = {
 #: and nowhere else; this is the half that makes loopback reach the host the user named.
 SHELL_OUT = {
     "remote/forwarder.py": (
-        "spawns `ssh` to open the reverse tunnel carrying `remote/local_proxy.py`'s "
+        "spawns `ssh` to open the tunnel carrying `remote/local_proxy.py`'s "
         "loopback traffic to the host named on the command line — the transport half of "
         "that SEND, not a separate one"
     ),
@@ -645,7 +645,7 @@ def test_no_undeclared_module_can_spawn_a_network_tool():
     """The blind spot this closes.
 
     The import scan enumerates modules that `import socket` or `import urllib`. It cannot
-    see `subprocess.Popen(["ssh", ...])`, and that is how the reverse tunnel — the
+    see `subprocess.Popen(["ssh", ...])`, and that is how the SSH tunnel — the
     transport that actually carries dictated text off this machine — sat outside an
     inventory written to enumerate exactly that. The documented limitation was
     "a dependency making its own call"; spawning a program was not mentioned.

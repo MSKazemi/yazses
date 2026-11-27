@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+from collections.abc import Callable
 from typing import Any
 
 log = logging.getLogger(__name__)
@@ -23,10 +24,23 @@ class RemoteInjectorProxy:
     Used by the daemon when in REMOTE_ACTIVE mode instead of the local injector.
     """
 
-    def __init__(self, host: str = "127.0.0.1", port: int = 9875, timeout: float = 5.0) -> None:
+    def __init__(
+        self,
+        host: str = "127.0.0.1",
+        port: int = 9875,
+        timeout: float = 5.0,
+        *,
+        token: str = "",
+        is_alive: Callable[[], bool] | None = None,
+    ) -> None:
         self._host = host
         self._port = port
         self._timeout = timeout
+        #: The session secret the agent requires (``RemoteForwarder.token``).
+        self._token = token
+        #: Whether our tunnel is still up (``RemoteForwarder.is_connected``). Once it is
+        #: gone, any local program can take the port, so nothing may be sent to it.
+        self._is_alive = is_alive
 
     def inject(self, text: str) -> None:
         if not text:
@@ -69,12 +83,21 @@ class RemoteInjectorProxy:
     async def _send_rpc(self, method: str, params: dict[str, Any]) -> Any:
         import asyncio
 
+        if self._is_alive is not None and not self._is_alive():
+            log.warning(
+                "remote tunnel is down; nothing was sent. Run `yazses remote --stop`, "
+                "then connect again."
+            )
+            return None
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self._host, self._port),
                 timeout=self._timeout,
             )
-            request = json.dumps({"jsonrpc": "2.0", "method": method, "params": params, "id": 1})
+            body: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params, "id": 1}
+            if self._token:
+                body["auth"] = self._token
+            request = json.dumps(body)
             writer.write((request + "\n").encode())
             await writer.drain()
             data = await asyncio.wait_for(reader.readline(), timeout=self._timeout)

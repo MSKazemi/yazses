@@ -649,6 +649,9 @@ class Daemon:
         self._padding_buffer: PreSpeechRingBuffer | None = None
         self._remote_forwarder: RemoteForwarder | None = None
         self._remote_injector: RemoteInjectorProxy | None = None
+        # Bumped by every remote_start and remote_stop, so a connect still waiting on SSH
+        # cannot bring a session up after the user has stopped or replaced it.
+        self._remote_generation = 0
         self._stream_engine: StreamingEngine | None = None
         self._stream_injector: StreamingInjector | None = None
         # Glance-Type look-to-pane targeter (None unless [gaze] enabled + routing
@@ -1194,8 +1197,11 @@ class Daemon:
         worse outcome than a tray whose error is unreadable, which is the status quo.
         """
         try:
+            from yazses.system.private_files import ensure_private_file
+
             path = self._tray_stderr_path()
             path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_private_file(path)  # owner-only before anything is written to it
             return path.open("w", encoding="utf-8", errors="replace")
         except Exception:  # noqa: BLE001 - diagnostics must never block the tray
             return subprocess.DEVNULL
@@ -10244,6 +10250,14 @@ class Daemon:
         key_file = str(request.params.get("key_file", self._config.remote.key_file))
 
         with self._lock:
+            existing = self._remote_forwarder
+            if existing is not None and existing.is_connected():
+                return {
+                    "ok": False,
+                    "reason": "a remote session is already active; "
+                    "run `yazses remote --stop` first",
+                }
+            self._remote_generation = generation = getattr(self, "_remote_generation", 0) + 1
             # Not compare-and-set (unlike `_handle_remote_stop` and the failure path
             # below): this still overwrites whatever state the daemon is in.
             self._state.state = TrayState.REMOTE_SETUP
@@ -10257,11 +10271,19 @@ class Daemon:
                 proxy = RemoteInjectorProxy(
                     host="127.0.0.1",
                     port=self._config.remote.agent_port,
+                    token=fwd.token,
+                    is_alive=fwd.is_connected,
                 )
                 with self._lock:
-                    self._remote_forwarder = fwd
-                    self._remote_injector = proxy
-                    self._state.state = TrayState.REMOTE_ACTIVE
+                    wanted = generation == self._remote_generation
+                    if wanted:
+                        self._remote_forwarder = fwd
+                        self._remote_injector = proxy
+                        self._state.state = TrayState.REMOTE_ACTIVE
+                if not wanted:
+                    fwd.disconnect()
+                    log.info("Remote session to %s was cancelled before it came up", host)
+                    return
                 log.info("Remote session active: %s", host)
             except Exception as exc:
                 log.error("Remote connect failed: %s", exc)
@@ -10269,7 +10291,10 @@ class Daemon:
                     # Compare-and-set: this runs on its own thread, long after the
                     # request. If the user has since started dictating or a meeting,
                     # that state is the truth and this failure does not own it.
-                    if self._state.state == TrayState.REMOTE_SETUP:
+                    if (
+                        generation == self._remote_generation
+                        and self._state.state == TrayState.REMOTE_SETUP
+                    ):
                         self._state.state = self._resting_state()
                     self._state.last_error = str(exc)
 
@@ -10289,6 +10314,8 @@ class Daemon:
         leaves ample room for.
         """
         with self._lock:
+            # Cancels a connect that is still in progress (see `_handle_remote_start`).
+            self._remote_generation = getattr(self, "_remote_generation", 0) + 1
             fwd = self._remote_forwarder
             injector = self._remote_injector
             self._remote_forwarder = None

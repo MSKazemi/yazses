@@ -719,9 +719,9 @@ a person signs it. The runtime does not re-check licences.
 
 | File | Role |
 |---|---|
-| `forwarder.py` | `RemoteForwarder` — spawns SSH reverse tunnel, monitors subprocess, reconnects |
-| `local_proxy.py` | `RemoteInjectorProxy` — `InjectorBackend` that sends JSON-RPC `inject(text)` over TCP to localhost:9875 |
-| `agent.py` | `yazses-agent` entry point — asyncio TCP server, handles `inject`/`ping` JSON-RPC |
+| `forwarder.py` | `RemoteForwarder` — spawns `ssh -L` (local forward) and the remote agent, makes the per-session token, returns only once the agent reports it is listening, monitors the subprocess |
+| `local_proxy.py` | `RemoteInjectorProxy` — `InjectorBackend` that sends JSON-RPC `inject`/`keys`/`backspaces` with the session token over TCP to localhost:9875; sends nothing once the tunnel is down |
+| `agent.py` | `yazses-agent` entry point — asyncio TCP server on loopback; with `--token-stdin` it requires the token on every request and exits when stdin (the SSH session) closes |
 | `inject.py` | `get_remote_injector()` — same probe as `inject/auto.py` but zero faster-whisper imports |
 
 ### `src/yazses/sendto/` (Send to, [ADR-031](adr/adr-031-send-to-prefill-handoff.md) — off by default)
@@ -837,6 +837,13 @@ suppressed in command mode so command words are never partially injected.
 | `protocol.py` | Minimal JSON-RPC 2.0 over newline-delimited JSON |
 | `server.py` | `register(method, fn)` + `serve_in_thread()` |
 | `client.py` | `call(method, **params)` + `is_reachable()` |
+
+Trust boundary: only the user who runs the daemon (on Windows also SYSTEM and
+Administrators) may connect. The Unix socket is created `0600`; the Windows named pipe
+(`platform/windows/ipc.py`) has an explicit DACL, refuses remote clients, claims its name
+with `FILE_FLAG_FIRST_PIPE_INSTANCE`, and its client connects at identification level only.
+Both servers bound what a connection can hold: 1 MB per request and 10 s to send it; the
+Unix server also caps simultaneous connections (the pipe has 8 instances).
 
 ### `src/yazses/postprocess/`
 

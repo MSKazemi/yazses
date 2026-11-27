@@ -59,6 +59,13 @@ class AskHumanService:
     #: Two minutes is long enough for someone to walk back to the desk.
     MAX_TIMEOUT_S = 120.0
 
+    #: The budget counts questions, so one question must stay a question: without a
+    #: bound, a single slot could keep the machine talking for hours. About two minutes
+    #: of speech.
+    MAX_QUESTION_CHARS = 2000
+    #: The caller's name is spoken too.
+    MAX_CALLER_CHARS = 64
+
     def __init__(
         self,
         *,
@@ -99,6 +106,12 @@ class AskHumanService:
         text = (question or "").strip()
         if not text:
             raise Refusal("An empty question cannot be asked.")
+        if len(text) > self.MAX_QUESTION_CHARS:
+            raise Refusal(
+                f"The question is too long to ask aloud (at most "
+                f"{self.MAX_QUESTION_CHARS} characters). Shorten it and ask again."
+            )
+        caller = caller[: self.MAX_CALLER_CHARS]
 
         now = self._clock()
         # Check and hold the slot in one step: the IPC server runs a thread per

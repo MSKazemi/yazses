@@ -3,27 +3,71 @@
 Listens on a local TCP port and accepts JSON-RPC inject(text) calls.
 Has zero faster-whisper, sounddevice, or audio dependencies (ADR-001).
 
-Usage:
-    yazses-agent --listen 9875
+``yazses remote`` starts it, over SSH, as:
+
+    yazses-agent --listen 9875 --token-stdin
+
+It then requires the token it read from stdin on every request -- a loopback port is open
+to every account on the host, and what arrives here is typed into the user's session --
+and exits when stdin closes, which is when the SSH session ends.
 """
 from __future__ import annotations
 
 import asyncio
+import hmac
 import json
 import logging
+import os
+import sys
+import threading
+
+from yazses.remote.forwarder import READY_MESSAGE
 
 log = logging.getLogger(__name__)
 
+#: How long a connection may take to send its request line.
+_REQUEST_TIMEOUT_S = 10.0
+_UNAUTHORIZED = -32001
 
-async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWriter, injector) -> None:
+
+def _authorised(request: dict, token: str) -> bool:
+    given = request.get("auth")
+    if not isinstance(given, str):
+        return False
+    return hmac.compare_digest(
+        given.encode("utf-8", "surrogatepass"), token.encode("utf-8", "surrogatepass")
+    )
+
+
+async def _handle_client(
+    reader: asyncio.StreamReader,
+    writer: asyncio.StreamWriter,
+    injector,
+    token: str = "",
+) -> None:
     try:
-        data = await reader.readline()
+        try:
+            data = await asyncio.wait_for(reader.readline(), timeout=_REQUEST_TIMEOUT_S)
+        except asyncio.TimeoutError:
+            return
         if not data:
             return
         try:
             request = json.loads(data.decode())
         except json.JSONDecodeError as e:
             response = {"jsonrpc": "2.0", "error": {"code": -32700, "message": str(e)}, "id": None}
+            writer.write((json.dumps(response) + "\n").encode())
+            await writer.drain()
+            return
+
+        if not isinstance(request, dict) or (token and not _authorised(request, token)):
+            # Nothing from the request is echoed, and nothing is injected.
+            log.warning("rejected a request without this session's token")
+            response = {
+                "jsonrpc": "2.0",
+                "error": {"code": _UNAUTHORIZED, "message": "Unauthorized"},
+                "id": None,
+            }
             writer.write((json.dumps(response) + "\n").encode())
             await writer.drain()
             return
@@ -72,15 +116,41 @@ async def _handle_client(reader: asyncio.StreamReader, writer: asyncio.StreamWri
         writer.close()
 
 
-async def _run_server(port: int, injector) -> None:
+def _watch_session(fd: int, on_end) -> threading.Thread:
+    """Call *on_end* once the descriptor *fd* reaches end of file.
+
+    Reads the descriptor itself, not ``sys.stdin``: a thread blocked inside the buffered
+    stream holds its lock, which can abort the interpreter at shutdown.
+    """
+    def _run() -> None:
+        try:
+            while os.read(fd, 4096):
+                pass
+        except OSError:
+            log.debug("could not read the session input", exc_info=True)
+        on_end()
+
+    thread = threading.Thread(target=_run, name="agent-session", daemon=True)
+    thread.start()
+    return thread
+
+
+async def _run_server(port: int, injector, token: str = "", session_fd: int | None = None) -> None:
     server = await asyncio.start_server(
-        lambda r, w: _handle_client(r, w, injector),
+        lambda r, w: _handle_client(r, w, injector, token),
         host="127.0.0.1",
         port=port,
     )
-    log.info("yazses-agent listening on 127.0.0.1:%d", port)
+    log.info(READY_MESSAGE, port)
     async with server:
-        await server.serve_forever()
+        if session_fd is None:
+            await server.serve_forever()
+            return
+        loop = asyncio.get_running_loop()
+        ended = asyncio.Event()
+        _watch_session(session_fd, lambda: loop.call_soon_threadsafe(ended.set))
+        await ended.wait()
+        log.info("SSH session ended; yazses-agent stopping")
 
 
 def main() -> None:
@@ -94,14 +164,35 @@ def main() -> None:
         metavar="PORT",
         help="Local TCP port to listen on (default: 9875)",
     )
+    parser.add_argument(
+        "--token-stdin",
+        action="store_true",
+        help=(
+            "Read a session token from the first line of stdin, require it on every "
+            "request, and exit when stdin closes (how `yazses remote` starts the agent)"
+        ),
+    )
     args = parser.parse_args()
+
+    token = ""
+    session_fd = None
+    if args.token_stdin:
+        token = sys.stdin.readline().strip()
+        if not token:
+            parser.error("--token-stdin: no token on standard input")
+        session_fd = sys.stdin.fileno()
+    else:
+        log.warning(
+            "started without --token-stdin: any account on this host can send keystrokes "
+            "to this agent. `yazses remote` starts its own agent; none is needed by hand."
+        )
 
     from yazses.remote.inject import get_remote_injector
     injector = get_remote_injector()
     log.info("yazses-agent using injector: %s", type(injector).__name__)
 
     try:
-        asyncio.run(_run_server(args.listen, injector))
+        asyncio.run(_run_server(args.listen, injector, token, session_fd))
     except KeyboardInterrupt:
         log.info("yazses-agent stopped")
 

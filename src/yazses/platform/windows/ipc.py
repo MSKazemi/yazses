@@ -3,7 +3,17 @@
 Reuses the protocol module (:mod:`yazses.ipc.protocol`) for framing; only
 the transport differs from the POSIX Unix-socket implementation.
 
-Pipe name is derived from the user's name to keep multi-user systems isolated.
+Pipe name is derived from the user's name to keep multi-user systems apart, but a name
+is not a permission: any account can open or create any pipe name. So the server
+
+* grants access to itself, SYSTEM and Administrators only (the Windows default also
+  lets Everyone and anonymous logons read);
+* refuses clients from other machines (``PIPE_REJECT_REMOTE_CLIENTS``);
+* refuses to start serving on a name somebody else already holds
+  (``FILE_FLAG_FIRST_PIPE_INSTANCE``), and keeps an instance open so it stays ours;
+
+and the client does not let whatever answers act with its identity.
+
 The :class:`Path` argument exists for API compatibility with the Unix server
 factory; only the path's basename matters for naming.
 """
@@ -13,6 +23,7 @@ from __future__ import annotations
 import getpass
 import logging
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -33,6 +44,54 @@ from yazses.ipc.protocol import (
 from yazses.platform.base import Paths
 
 log = logging.getLogger(__name__)
+
+# Win32 constants, spelled out because not every pywin32 build exports them.
+_PIPE_REJECT_REMOTE_CLIENTS = 0x00000008
+_FILE_FLAG_FIRST_PIPE_INSTANCE = 0x00080000
+#: CreateFile flags: the server may identify this client but not impersonate it.
+_SECURITY_SQOS_PRESENT = 0x00100000
+_SECURITY_IDENTIFICATION = 0x00010000
+_CLIENT_SQOS = _SECURITY_SQOS_PRESENT | _SECURITY_IDENTIFICATION
+#: ConnectNamedPipe: the client got in between CreateNamedPipe and this call.
+_ERROR_PIPE_CONNECTED = 535
+
+
+def _pipe_sddl(owner_sid: str) -> str:
+    """The pipe's DACL: full access for SYSTEM, Administrators and *owner_sid*; no one else.
+
+    *owner_sid* is the SID Windows itself would give "creator owner" in the default
+    descriptor, so who can control the daemon does not change -- only the default's read
+    access for Everyone and anonymous logons is gone.
+    """
+    return f"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{owner_sid})"
+
+
+def _pipe_security_attributes():  # noqa: ANN202 - a pywin32 SECURITY_ATTRIBUTES or None
+    """Security attributes for the server's pipe, or ``None`` (the Windows default)."""
+    try:
+        import win32api  # type: ignore[import-not-found]
+        import win32security  # type: ignore[import-not-found]
+
+        token = win32security.OpenProcessToken(
+            win32api.GetCurrentProcess(), win32security.TOKEN_QUERY
+        )
+        # TokenOwner, not TokenUser: for an elevated process it may be Administrators,
+        # and naming the user instead would let their unelevated programs drive an
+        # elevated daemon.
+        owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
+        descriptor = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+            _pipe_sddl(win32security.ConvertSidToStringSid(owner)),
+            win32security.SDDL_REVISION_1,
+        )
+        attributes = win32security.SECURITY_ATTRIBUTES()
+        attributes.SECURITY_DESCRIPTOR = descriptor
+        return attributes
+    except Exception:  # noqa: BLE001 - a daemon with no IPC is worse than the default ACL
+        log.warning(
+            "Could not restrict the IPC pipe's permissions; using the Windows default",
+            exc_info=True,
+        )
+        return None
 
 
 def _pipe_name_from_path(path: Path) -> str:
@@ -70,17 +129,26 @@ class NamedPipeIpcServer:
     _PIPE_BUFFER = 65536
     _MAX_INSTANCES = 8
     _ACCEPT_TIMEOUT_MS = 500
+    #: How long a connected client may take to send its request line. There are only
+    #: ``_MAX_INSTANCES`` instances, so silent clients must not be able to keep them.
+    _REQUEST_DEADLINE_S = 10.0
+    _POLL_S = 0.005
 
     def __init__(self, socket_path: Path) -> None:
         self._pipe_name = _pipe_name_from_path(socket_path)
         self._handlers: dict[str, Callable[[Request], object]] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._security = None
+        #: Pipe instances of ours currently open: while above zero the name is ours.
+        self._open_instances = 0
+        self._instances_lock = threading.Lock()
 
     def register(self, method: str, handler: Callable[[Request], object]) -> None:
         self._handlers[method] = handler
 
     def serve_in_thread(self) -> None:
+        self._security = _pipe_security_attributes()
         self._thread = threading.Thread(target=self._accept_loop, name="ipc-server", daemon=True)
         self._thread.start()
         log.info("IPC server listening on %s", self._pipe_name)
@@ -102,53 +170,98 @@ class NamedPipeIpcServer:
 
     # ------------------------------------------------------------------
 
+    def _create_instance(self):  # noqa: ANN202 - a pywin32 handle
+        import win32pipe  # type: ignore[import-not-found]
+
+        with self._instances_lock:
+            first = self._open_instances == 0
+        open_mode = win32pipe.PIPE_ACCESS_DUPLEX
+        if first:
+            # Fails if the name already exists, rather than adding an instance to a pipe
+            # that another process created and controls.
+            open_mode |= _FILE_FLAG_FIRST_PIPE_INSTANCE
+        handle = win32pipe.CreateNamedPipe(
+            self._pipe_name,
+            open_mode,
+            win32pipe.PIPE_TYPE_BYTE
+            | win32pipe.PIPE_READMODE_BYTE
+            | win32pipe.PIPE_WAIT
+            | _PIPE_REJECT_REMOTE_CLIENTS,
+            self._MAX_INSTANCES,
+            self._PIPE_BUFFER,
+            self._PIPE_BUFFER,
+            0,
+            self._security,
+        )
+        with self._instances_lock:
+            self._open_instances += 1
+        return handle
+
+    def _close_instance(self, win32file, handle) -> None:  # noqa: ANN001
+        _close_quietly(win32file, handle)
+        with self._instances_lock:
+            self._open_instances -= 1
+
     def _accept_loop(self) -> None:
         import pywintypes  # type: ignore[import-not-found]
         import win32file  # type: ignore[import-not-found]
         import win32pipe  # type: ignore[import-not-found]
 
+        pending = None  # the next instance, created before the last one is handed off
+        failing = False
         while not self._stop.is_set():
-            try:
-                handle = win32pipe.CreateNamedPipe(
-                    self._pipe_name,
-                    win32pipe.PIPE_ACCESS_DUPLEX,
-                    win32pipe.PIPE_TYPE_BYTE
-                    | win32pipe.PIPE_READMODE_BYTE
-                    | win32pipe.PIPE_WAIT,
-                    self._MAX_INSTANCES,
-                    self._PIPE_BUFFER,
-                    self._PIPE_BUFFER,
-                    0,
-                    None,
-                )
-            except pywintypes.error as exc:
-                # Every instance busy, or the name is taken. Backing off beats
-                # spinning the CPU, and returning would kill IPC for good.
-                if self._stop.is_set():
-                    break
-                log.warning("CreateNamedPipe failed: %s; retrying", exc)
-                self._stop.wait(0.5)
-                continue
+            if pending is None:
+                try:
+                    pending = self._create_instance()
+                except pywintypes.error as exc:
+                    # Every instance busy, or the name is taken. Backing off beats
+                    # spinning the CPU, and returning would kill IPC for good.
+                    if self._stop.is_set():
+                        break
+                    log.log(
+                        logging.DEBUG if failing else logging.WARNING,
+                        "CreateNamedPipe failed: %s; retrying",
+                        exc,
+                    )
+                    failing = True
+                    self._stop.wait(0.5)
+                    continue
+                failing = False
+            handle, pending = pending, None
 
             try:
                 win32pipe.ConnectNamedPipe(handle, None)
-            except pywintypes.error:
-                # The handle must be closed on this path. Leaking it consumed
-                # one of _MAX_INSTANCES (8) permanently, so eight failed
-                # accepts — a client that connects and vanishes is enough —
-                # left CreateNamedPipe failing forever and the daemon
-                # unreachable until restarted.
-                _close_quietly(win32file, handle)
-                if self._stop.is_set():
-                    break
-                continue
+            except pywintypes.error as exc:
+                if getattr(exc, "winerror", None) != _ERROR_PIPE_CONNECTED:
+                    # The handle must be closed on this path. Leaking it consumed
+                    # one of _MAX_INSTANCES (8) permanently, so eight failed
+                    # accepts — a client that connects and vanishes is enough —
+                    # left CreateNamedPipe failing forever and the daemon
+                    # unreachable until restarted.
+                    self._close_instance(win32file, handle)
+                    continue
+            if self._stop.is_set():
+                self._close_instance(win32file, handle)
+                break
 
-            threading.Thread(
-                target=self._handle_connection,
-                args=(handle,),
-                name="ipc-conn",
-                daemon=True,
-            ).start()
+            try:
+                pending = self._create_instance()
+            except pywintypes.error:
+                pending = None  # all in use; retried at the top of the loop
+
+            try:
+                threading.Thread(
+                    target=self._handle_connection,
+                    args=(handle,),
+                    name="ipc-conn",
+                    daemon=True,
+                ).start()
+            except RuntimeError as exc:  # "can't start new thread"
+                log.warning("Could not serve an IPC connection: %s", exc)
+                self._close_instance(win32file, handle)
+
+        if pending is not None:
+            self._close_instance(win32file, pending)
 
     def _handle_connection(self, handle) -> None:  # noqa: ANN001
         import pywintypes  # type: ignore[import-not-found]
@@ -157,7 +270,16 @@ class NamedPipeIpcServer:
 
         try:
             buf = bytearray()
+            deadline = time.monotonic() + self._REQUEST_DEADLINE_S
             while b"\n" not in buf:
+                # A blocking ReadFile cannot be timed out, so wait for bytes first.
+                _, available, _ = win32pipe.PeekNamedPipe(handle, 0)
+                if time.monotonic() >= deadline:
+                    log.info("IPC client took too long to send its request")
+                    return
+                if not available:
+                    time.sleep(self._POLL_S)
+                    continue
                 hr, chunk = win32file.ReadFile(handle, 4096)
                 if not chunk:
                     return
@@ -190,9 +312,9 @@ class NamedPipeIpcServer:
         finally:
             try:
                 win32pipe.DisconnectNamedPipe(handle)
-                win32file.CloseHandle(handle)
             except Exception:
                 pass
+            self._close_instance(win32file, handle)
 
     @staticmethod
     def _send(handle, response: Response) -> None:  # noqa: ANN001
@@ -269,7 +391,7 @@ class NamedPipeIpcClient:
             import win32file  # type: ignore[import-not-found]
 
             handle = win32file.CreateFile(
-                self._pipe_name, 0, 0, None, win32file.OPEN_EXISTING, 0, None
+                self._pipe_name, 0, 0, None, win32file.OPEN_EXISTING, _CLIENT_SQOS, None
             )
             win32file.CloseHandle(handle)
             return True
@@ -316,7 +438,7 @@ class NamedPipeIpcClient:
                 0,
                 None,
                 win32file.OPEN_EXISTING,
-                0,
+                _CLIENT_SQOS,
                 None,
             )
         except pywintypes.error as exc:

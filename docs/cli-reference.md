@@ -2145,7 +2145,7 @@ sentence.
 | Command | Description |
 |---|---|
 | `yazses remote <host>` | Forward voice typing to a remote host over SSH. |
-| `yazses-agent --listen <port>` | Run the remote injection agent on the remote host. |
+| `yazses-agent --listen <port> --token-stdin` | The injection agent on the remote host; `yazses remote` starts it for you. |
 
 ### `yazses mcp-server`
 
@@ -2166,7 +2166,7 @@ Point an MCP client at it:
 | Tool | What it does | Offered when |
 |---|---|---|
 | `transcribe(path, diarize)` | Turn an audio or video file into text, entirely on this machine. Nothing is uploaded. Leave `diarize` out to follow your `[recimport] diarize` setting (off by default). | always |
-| `ask_human(question, timeout_s)` | Ask **you** a question out loud and return your spoken answer. | `[mcp] ask_human = true` |
+| `ask_human(question, timeout_s)` | Ask **you** a question out loud (at most 2000 characters) and return your spoken answer. | `[mcp] ask_human = true` |
 
 `ask_human` is the reason this exists. An agent stuck on a decision only a person
 can make otherwise has to put text on a screen and wait to be noticed; speaking is
@@ -2188,7 +2188,7 @@ offered and always refuses teaches a model to stop calling it. When on:
 ### `yazses remote`
 
 Speak on your local machine and have the text typed into the focused app on a
-remote SSH host (via a reverse tunnel).
+remote SSH host (via an SSH tunnel).
 
 **Options:** `--port` / `-p <n>` (SSH port; default 22) · `--key-file` / `-i
 <path>` (SSH private key) · `--stop` (disconnect the active remote session).
@@ -2199,11 +2199,19 @@ yazses remote dev.example.com -p 2222   # non-default SSH port
 yazses remote dev.example.com --stop    # disconnect the session
 ```
 
-On the **remote** host, run the injection agent that receives the keystrokes:
+The **remote** host needs the same version of YazSes installed, with `yazses-agent`
+on the `PATH` of a non-interactive SSH command. Do not start the agent yourself:
+`yazses remote` starts it over SSH, and it stops when the session ends. An agent
+already running on the port makes the connection fail.
 
-```bash
-yazses-agent --listen 9875
-```
+The session uses port `[remote] agent_port` (default 9875) on loopback at both ends.
+`yazses remote` makes a random token for each session, passes it to the agent on its
+standard input, and the agent rejects every request without it, so other accounts on
+either machine cannot type into your session through that port. If the tunnel drops,
+nothing more is sent; run `yazses remote --stop` and connect again.
+
+Run by hand without `--token-stdin`, `yazses-agent --listen <port>` accepts keystrokes
+from any account on that host, and says so when it starts.
 
 ---
 

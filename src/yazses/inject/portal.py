@@ -242,13 +242,16 @@ def write_token(token: str, devices: int = DEVICE_KEYBOARD) -> None:
     if not token:
         return
     try:
+        from yazses.system.private_files import write_private_text
+
         path = token_path()
         path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(token, encoding="utf-8")
-        # The token authorises silent input injection; keep it owner-only.
-        path.chmod(0o600)
-        path.with_name(TOKEN_DEVICES_FILENAME).write_text(
-            f"{int(devices)} {_token_digest(token)}\n", encoding="utf-8"
+        # The token authorises silent input injection: owner-only from the moment the
+        # file exists, not after a later chmod.
+        write_private_text(path, token)
+        write_private_text(
+            path.with_name(TOKEN_DEVICES_FILENAME),
+            f"{int(devices)} {_token_digest(token)}\n",
         )
     except Exception as exc:  # pragma: no cover - disk/permission edge
         logger.debug("could not persist portal restore token: %s", exc)

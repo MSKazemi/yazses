@@ -74,6 +74,8 @@ a = Analysis(
         # pywin32 sub-modules used by the named-pipe IPC.
         "win32pipe",
         "win32file",
+        "win32api",
+        "win32security",
         "pywintypes",
         "winreg",
         # pystray + Pillow loads its assets dynamically.

@@ -686,12 +686,16 @@ SSH (`src/yazses/remote/`, `yazses remote <host>`). The speech is still captured
 and transcribed **locally** — only the final text is sent onward, so your audio
 never leaves your machine.
 
-At a high level: the local daemon opens an SSH reverse tunnel
-(`remote/forwarder.py`), a lightweight injection agent runs on the remote host
+At a high level: the local daemon opens an SSH tunnel with a local port forward
+(`remote/forwarder.py`) and starts a lightweight injection agent on the remote host
 (`yazses-agent`, `remote/agent.py`), and the daemon's normal injector is swapped
 for a proxy (`remote/local_proxy.py`) that forwards typed text over the tunnel to
 that agent. From your point of view it feels identical to local dictation; the
 last mile just happens over the network.
+
+Both ends of the tunnel are ports on loopback, which other accounts on either
+machine can also connect to. Each session therefore has a random token that the
+agent requires on every request, and nothing is sent after the tunnel goes down.
 
 ## What is built, and what is designed
 

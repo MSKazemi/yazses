@@ -79,6 +79,15 @@ Matching any string constant would have declared `windowctl/focus.py` as a spawn
 published table costs more than a narrow rule. Every module the looser rule found is
 still found.
 
+**Amended 2026-11-27: what guards the two loopback ends.** The forwarder had spawned
+`ssh -R`, which listens on the *remote* host: nothing of ours listened where `local_proxy`
+connects, so any program on this machine that took the port would have received the dictated
+text. It is now a local forward (`-L 127.0.0.1:…`). Loopback TCP is open to every account on
+both machines, so three conditions hold: each session has a random token, passed to the agent
+on its stdin and required on every request; the session is not used until the agent reports
+that it is listening; and `local_proxy` sends nothing once the `ssh` process is gone. No new
+destination and no new path: the same route, with its ends closed.
+
 `remote/forwarder.py` is deliberately **not** counted as a third path that can send what
 you said. The remote route is one logical thing — dictation → loopback TCP → this tunnel →
 the agent on the far host — and counting the two files separately would overstate the
