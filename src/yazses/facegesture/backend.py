@@ -35,6 +35,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from yazses.facegesture.calibration import Baseline, Reading
+from yazses.facegesture.camera_lease import CameraLeasePolicy
 from yazses.facegesture.detector import (
     DEFAULT_GESTURE,
     GESTURES,
@@ -115,6 +116,7 @@ class FaceGestureBackend:
         self._on_hold_start = on_hold_start
         self._on_hold_end = on_hold_end
         self._stop_event = threading.Event()
+        self._live_cap = None
         # `.lower()` because `configcheck` validates enum values case-insensitively
         # and then stores what was written: without it `gesture = "Jaw_Open"` passes
         # config validation and is silently replaced by the default here.
@@ -359,18 +361,19 @@ class FaceGestureBackend:
         except ImportError:
             mp = None
 
+        self._live_cap = cap
         try:
-            self._loop(landmarker, cap, cv2, mp)
+            if getattr(self._cfg, "release_when_idle", False) is True:
+                self._loop_leased(landmarker, cap, cv2, mp)
+            else:
+                self._loop(landmarker, cap, cv2, mp)
         finally:
             # A hold open at shutdown would leave the daemon RECORDING with no key
             # to release, so every switch is drained before the camera goes away.
             self._drain()
-            try:
-                cap.release()
-                log.info(camera_held_message(
-                    int(getattr(self._cfg, "camera_index", 0) or 0), released=True))
-            except Exception:
-                log.debug("face-gesture: camera release failed", exc_info=True)
+            if self._live_cap is not None:
+                self._release_cap(self._live_cap)
+                self._live_cap = None
             if hasattr(landmarker, "close"):
                 try:
                     landmarker.close()
@@ -579,8 +582,56 @@ class FaceGestureBackend:
             # rather than after a full interval of an unrelated sleep.
             self._stop_event.wait(max(0.0, self._interval - (time.monotonic() - started)))
 
-    def _step(self, landmarker, cap, cv2, mp) -> None:
-        """One frame through every watched gesture's detector, then out as intents."""
+    def _release_cap(self, cap) -> None:
+        try:
+            cap.release()
+            log.info(camera_held_message(
+                int(getattr(self._cfg, "camera_index", 0) or 0), released=True))
+        except Exception:
+            log.debug("face-gesture: camera release failed", exc_info=True)
+
+    def _loop_leased(self, landmarker, cap, cv2, mp, policy=None) -> None:
+        """:meth:`_loop` that hands the camera back while idle (#922, opt-in).
+
+        The decisions are :class:`CameraLeasePolicy`'s; this only opens and releases.
+        While released no frame is read, so every open hold is closed first, and the
+        loop sleeps in whole frame intervals so stop() is still honoured promptly.
+        """
+        policy = policy or CameraLeasePolicy(getattr(self._cfg, "idle_timeout_s", 60.0))
+        policy.note_open(self._clock())
+        while not self._stop_event.is_set():
+            started = time.monotonic()
+            now = self._clock()
+            if policy.held:
+                face = False
+                try:
+                    face = self._step(landmarker, cap, cv2, mp)
+                except Exception:
+                    log.debug("face-gesture: frame failed", exc_info=True)
+                if face:
+                    policy.note_face(now)
+                elif policy.should_release(now):
+                    self._drain()
+                    self._release_cap(cap)
+                    self._live_cap = cap = None
+                    policy.note_released(now)
+                    log.info("Face-gesture switch idle: camera released; "
+                             "probing again every few seconds.")
+            elif policy.should_probe(now):
+                cap, cv2_now = self._open_camera()
+                if cap is None:
+                    policy.note_open_failed(now)
+                else:
+                    cv2 = cv2_now
+                    self._live_cap = cap
+                    policy.note_open(now, probe=True)
+            self._stop_event.wait(max(0.0, self._interval - (time.monotonic() - started)))
+
+    def _step(self, landmarker, cap, cv2, mp) -> bool:
+        """One frame through every watched gesture's detector, then out as intents.
+
+        Returns whether a face was seen in the frame.
+        """
         shapes = self._blendshapes(landmarker, cap, cv2, mp)
         # Liveness and suppression first: a gate that has closed releases open holds
         # before this frame can start a new one, and a stop or re-arm since the last
@@ -594,6 +645,7 @@ class FaceGestureBackend:
             if event is not None:
                 self._note_end(name, switch, event)
                 self._emit(name, event, reading.confidence)
+        return shapes is not None
 
     def _blendshapes(self, landmarker, cap, cv2, mp) -> dict[str, float] | None:
         """The first face's ``{category: score}`` for this frame, or None if there is none.

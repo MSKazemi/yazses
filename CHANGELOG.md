@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — face switch: opt-in `[facegesture] release_when_idle` hands the webcam back while idle (#922)
+
+With `release_when_idle = true` the face switch releases the camera after `idle_timeout_s` (default 60) seconds with no face seen, so a video-call app can open it. While released it probes: every 10 s it reopens the camera for 3 s and keeps it only if a face appears; a camera another application holds is retried later, not fought over. Off by default, so an existing install keeps holding the camera as before. The idle/probe decisions are a pure module (`facegesture/camera_lease.py`) with unit tests; the backend only opens and releases. Limits: the face switch cannot see a gesture while the camera is released (a probe window is the wake-up), it applies to the own-capture path and not the shared `[perception]` source, and a user who stays in front of the camera keeps it held. Checked with fakes; not checked against a real webcam or a real call app.
+
 ### Fixed — face switch: the log now says when YazSes holds the webcam, and why a call app cannot open it (#922)
 
 With `[facegesture]` on, the camera is held from daemon start, and a video-call app saying "camera not available" gave no hint that YazSes was the cause. The daemon now logs one INFO line when it takes the camera and one when it hands it back ("holding camera N: other applications (video calls) cannot use it ... `systemctl --user stop yazses`"), the busy-camera warning names "another application holds it", and `docs/troubleshooting.md` has a section on the symptom. Observability and documentation only: the camera lifecycle, config keys, CLI and IPC are unchanged. Idle release, a tray toggle and camera sharing remain open as #924 and #925. Checked with fake `cv2` handles; not checked against a real webcam or a real call app.

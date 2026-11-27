@@ -691,6 +691,13 @@ class FacegestureConfig:
     confidence_floor: float = 0.0     # 0..1; frames below it never count toward a hold (0 = off)
     refractory_frames: int = 0        # frames after a release before a new hold may begin
     max_hold_s: float = 0.0           # seconds: release a hold open this long, once (stuck-open guard; 0 = off)
+    # Camera sharing (#922), dormant: by default the own-capture path holds the webcam for the
+    # daemon's whole life, so a video-call app cannot open it. With `release_when_idle` the
+    # camera is released after `idle_timeout_s` seconds with no face seen, and reopened by a
+    # short probe every few seconds (a busy camera is retried, never fought over). Ignored when
+    # the camera is the shared `[perception]` source, which owns the device itself.
+    release_when_idle: bool = False
+    idle_timeout_s: float = 60.0      # seconds without a face before the camera is released (> 0)
     # Active-level calibration (EYE-FACE-004), dormant: `yazses facegesture calibrate --active`
     # (and `--talk`) store your own levels; with `use_active_levels` the hold/release thresholds
     # are derived between them per gesture, or left as written (reason logged) when rest, active
