@@ -10,6 +10,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 The forwarder ran `ssh -R`, which listens on the remote host, so nothing of ours listened on the local port the dictated text was sent to: the session could not deliver text, and any program that took that port on this machine would have received it. It is now a local forward. Each session has a random token that `yazses-agent` requires on every request, so other accounts on either machine cannot type into the remote session; a session is used only after the agent reports it is listening, and nothing is sent once the tunnel is down. The agent started this way stops when the SSH session ends. `yazses remote --stop` now also cancels a connection still being set up, a second `yazses remote` is refused while one is active, and a host beginning with `-` is refused. **Upgrade both machines:** the new client needs the new `yazses-agent`.
 
+### Security — Windows: the daemon's named pipe is restricted and bounded
+
+The pipe was created with the Windows default permissions and accepted remote clients. It now admits only the daemon's own owner, SYSTEM and Administrators (no read access for Everyone), refuses clients from other computers, will not join a pipe of the same name that another process created, and drops a client that has not sent its request within 10 s, so silent connections cannot use up its instances. The CLI and tray connect without allowing the other end to impersonate them.
+
 ### Fixed — snap on Wayland: dictated text could not reach the clipboard
 
 The snap's private `XDG_RUNTIME_DIR` does not hold the Wayland socket, so `wl-copy` and `wl-paste` failed with "Failed to connect to a Wayland server": when typing failed, the clipboard fallback failed too and the dictation was lost. The clipboard commands are now given the host socket's full path; the daemon's own environment is unchanged. Where the copy works and nothing can press Ctrl+V, the notification now says the words are on the clipboard instead of that they were not typed.

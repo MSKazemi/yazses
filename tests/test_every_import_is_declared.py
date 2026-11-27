@@ -55,6 +55,8 @@ PLATFORM_BASE: dict[str, str] = {
     "pywintypes": "pywin32",
     "win32file": "pywin32",
     "win32pipe": "pywin32",
+    "win32security": "pywin32",
+    "win32api": "pywin32",
 }
 
 #: Imported directly, provided by a declared dependency's own requirements. Each names

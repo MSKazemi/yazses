@@ -223,7 +223,9 @@ port, feature toggles, and so on). It is read locally and never transmitted anyw
 
 The daemon communicates with the CLI and tray through a **local, host-only** channel:
 a Unix domain socket on Linux/macOS, a named pipe on Windows. YazSes does not open a
-network port or listen on any external interface for this.
+network port or listen on any external interface for this. The socket is readable only
+by your account; the Windows pipe admits your account and the machine's administrators,
+and refuses connections from other computers.
 
 ## Editor context (optional)
 

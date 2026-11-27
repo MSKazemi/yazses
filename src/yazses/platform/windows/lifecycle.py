@@ -75,9 +75,11 @@ _CREATE_NO_WINDOW = 0x08000000
 # it asks. The RPC acknowledges *receipt*; the real teardown (unload model, close
 # IPC server, release hotkey hook) runs afterwards, and the IPC server's close
 # alone can take ~2 s. Without this wait a `restart` spawns the new daemon while
-# the old one is still mid-teardown, and the named-pipe transport happily hosts
-# both (_MAX_INSTANCES = 8), so `status` answers whichever pipe instance Windows
-# routes to — stale hotkey included. Reported under #330.
+# the old one is still mid-teardown. The pipe server then used to host both
+# (_MAX_INSTANCES = 8), so `status` answered whichever instance Windows routed to
+# — stale hotkey included (#330). The server now refuses to join a pipe it did not
+# create and retries until the old one lets go, but the wait stays: two daemons
+# alive at once is wrong for more than the pipe.
 _SHUTDOWN_GRACE_S = 10.0
 _SHUTDOWN_POLL_S = 0.05
 # And after a force-kill, the same question once more, briefly.
