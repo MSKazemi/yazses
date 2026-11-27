@@ -669,9 +669,9 @@ a person signs it. The runtime does not re-check licences.
 
 | File | Role |
 |---|---|
-| `forwarder.py` | `RemoteForwarder` — spawns SSH reverse tunnel, monitors subprocess, reconnects |
-| `local_proxy.py` | `RemoteInjectorProxy` — `InjectorBackend` that sends JSON-RPC `inject(text)` over TCP to localhost:9875 |
-| `agent.py` | `yazses-agent` entry point — asyncio TCP server, handles `inject`/`ping` JSON-RPC |
+| `forwarder.py` | `RemoteForwarder` — spawns `ssh -L` (local forward) and the remote agent, makes the per-session token, returns only once the agent reports it is listening, monitors the subprocess |
+| `local_proxy.py` | `RemoteInjectorProxy` — `InjectorBackend` that sends JSON-RPC `inject`/`keys`/`backspaces` with the session token over TCP to localhost:9875; sends nothing once the tunnel is down |
+| `agent.py` | `yazses-agent` entry point — asyncio TCP server on loopback; with `--token-stdin` it requires the token on every request and exits when stdin (the SSH session) closes |
 | `inject.py` | `get_remote_injector()` — same probe as `inject/auto.py` but zero faster-whisper imports |
 
 ### `src/yazses/sendto/` (Send to, [ADR-031](adr/adr-031-send-to-prefill-handoff.md) — off by default)
