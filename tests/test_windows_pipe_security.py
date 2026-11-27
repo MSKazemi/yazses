@@ -1,12 +1,14 @@
-"""Who may use the Windows named pipe, and how long a silent client may keep it.
+"""Who may use the Windows named pipe, whom the client will talk to, and for how long.
 
-The first half fakes pywin32 and runs everywhere; the last tests use a real pipe and run
+The first part fakes pywin32 and runs everywhere; the last tests use a real pipe and run
 on Windows only.
 """
 
 from __future__ import annotations
 
+import logging
 import sys
+import threading
 import time
 import types
 import uuid
@@ -14,16 +16,18 @@ from pathlib import Path
 
 import pytest
 
+from yazses.ipc.client import IpcUnreachableError
 from yazses.platform.windows import ipc as win_ipc
 
 _FIRST = 0x00080000
 _REJECT_REMOTE = 0x00000008
+#: SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION
+_IDENTIFY_ONLY = 0x00110000
 
 
-def test_the_dacl_names_no_one_but_system_administrators_and_the_owner():
+def test_the_dacl_has_one_entry_and_it_is_the_owner():
     sddl = win_ipc._pipe_sddl("S-1-5-21-1-2-3-1001")
-    assert sddl == "D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;S-1-5-21-1-2-3-1001)"
-    assert "WD" not in sddl and "AN" not in sddl  # Everyone, anonymous
+    assert sddl == "D:P(A;;GA;;;S-1-5-21-1-2-3-1001)"
 
 
 class _FakeError(Exception):
@@ -65,10 +69,15 @@ def _fake_pywin32(monkeypatch, *, available: int = 0) -> dict[str, list]:
     return record
 
 
-def test_only_the_first_instance_claims_the_name_and_none_serve_remote_clients(monkeypatch):
-    record = _fake_pywin32(monkeypatch)
+def _server_with_descriptor() -> win_ipc.NamedPipeIpcServer:
     server = win_ipc.NamedPipeIpcServer(Path("daemon.sock"))
     server._security = "descriptor"  # type: ignore[assignment]
+    return server
+
+
+def test_only_the_first_instance_claims_the_name_and_none_serve_remote_clients(monkeypatch):
+    record = _fake_pywin32(monkeypatch)
+    server = _server_with_descriptor()
     first = server._create_instance()
     server._create_instance()
     modes = record["created"]
@@ -81,7 +90,7 @@ def test_only_the_first_instance_claims_the_name_and_none_serve_remote_clients(m
 
 def test_the_next_instance_exists_before_a_connection_is_handed_off(monkeypatch):
     record = _fake_pywin32(monkeypatch)
-    server = win_ipc.NamedPipeIpcServer(Path("daemon.sock"))
+    server = _server_with_descriptor()
     connects: list = []
 
     def _connect(handle, overlapped):  # noqa: ANN001, ANN202
@@ -109,7 +118,7 @@ def test_the_next_instance_exists_before_a_connection_is_handed_off(monkeypatch)
 
 def test_a_client_that_sends_nothing_is_dropped(monkeypatch):
     record = _fake_pywin32(monkeypatch, available=0)
-    server = win_ipc.NamedPipeIpcServer(Path("daemon.sock"))
+    server = _server_with_descriptor()
     monkeypatch.setattr(server, "_REQUEST_DEADLINE_S", 0.2)
     handle = server._create_instance()
     started = time.monotonic()
@@ -153,6 +162,165 @@ def test_the_security_descriptor_uses_the_token_owner(monkeypatch):
     assert asked["sddl"] == win_ipc._pipe_sddl("S-1-5-32-544")
 
 
+def test_a_failed_connect_replaces_the_instance_before_closing_it(monkeypatch):
+    record = _fake_pywin32(monkeypatch)
+    server = _server_with_descriptor()
+    created_at_close: list[int] = []
+    close = sys.modules["win32file"].CloseHandle
+
+    def _close(handle):  # noqa: ANN001, ANN202
+        created_at_close.append(len(record["created"]))
+        close(handle)
+
+    sys.modules["win32file"].CloseHandle = _close  # type: ignore[attr-defined]
+    connects: list = []
+
+    def _connect(handle, overlapped):  # noqa: ANN001, ANN202
+        connects.append(handle)
+        if len(connects) == 1:
+            raise _FakeError(232)  # the client left before we asked
+        server._stop.set()
+
+    sys.modules["win32pipe"].ConnectNamedPipe = _connect  # type: ignore[attr-defined]
+    server._accept_loop()
+    assert created_at_close[0] == 2, "the name was free for a moment"
+    assert [bool(m[0] & _FIRST) for m in record["created"]] == [True, False]
+    assert server._open_instances == 0
+
+
+def test_no_pipe_is_opened_when_its_permissions_cannot_be_set(monkeypatch, caplog):
+    record = _fake_pywin32(monkeypatch)
+    server = win_ipc.NamedPipeIpcServer(Path("daemon.sock"))
+
+    def _broken():  # noqa: ANN202
+        raise ImportError("no win32security")
+
+    monkeypatch.setattr(win_ipc, "_pipe_security_attributes", _broken)
+    monkeypatch.setattr(server._stop, "wait", lambda timeout=None: server._stop.set())
+    caplog.set_level(logging.DEBUG, logger="yazses.platform.windows.ipc")
+    server._accept_loop()
+    assert record["created"] == []
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "not being opened" in errors[0]
+
+
+def test_a_name_somebody_else_holds_is_reported_and_never_joined(monkeypatch, caplog):
+    _fake_pywin32(monkeypatch)
+    attempts: list[int] = []
+
+    def _taken(name, open_mode, *rest):  # noqa: ANN001, ANN202
+        attempts.append(open_mode)
+        raise _FakeError(5)  # ERROR_ACCESS_DENIED
+
+    sys.modules["win32pipe"].CreateNamedPipe = _taken  # type: ignore[attr-defined]
+    server = _server_with_descriptor()
+
+    def _wait(timeout=None):  # noqa: ANN001, ANN202
+        if len(attempts) >= 3:
+            server._stop.set()
+
+    monkeypatch.setattr(server._stop, "wait", _wait)
+    caplog.set_level(logging.DEBUG, logger="yazses.platform.windows.ipc")
+    server._accept_loop()
+    assert all(mode & _FIRST for mode in attempts)
+    errors = [r.getMessage() for r in caplog.records if r.levelno == logging.ERROR]
+    assert len(errors) == 1 and "already held" in errors[0]
+    assert server._open_instances == 0
+
+
+# --- the client ----------------------------------------------------------------------
+
+_ME = "S-1-5-21-1-2-3-1001"
+_MY_DEFAULT_OWNER = "S-1-5-21-1-2-3-513"
+
+
+def _fake_client_pywin32(monkeypatch, owner: str | None) -> dict[str, list]:
+    """A pipe owned by *owner*; ``None`` means its owner cannot be read."""
+    record: dict[str, list] = {"flags": [], "written": [], "closed": []}
+    pywintypes = types.ModuleType("pywintypes")
+    pywintypes.error = _FakeError  # type: ignore[attr-defined]
+    win32pipe = types.ModuleType("win32pipe")
+    win32pipe.WaitNamedPipe = lambda name, timeout_ms: None  # type: ignore[attr-defined]
+    win32file = types.ModuleType("win32file")
+    win32file.GENERIC_READ = 0x80000000  # type: ignore[attr-defined]
+    win32file.GENERIC_WRITE = 0x40000000  # type: ignore[attr-defined]
+    win32file.OPEN_EXISTING = 3  # type: ignore[attr-defined]
+
+    def _open_file(name, access, share, security, disposition, flags, template):  # noqa: ANN001, ANN202
+        record["flags"].append(flags)
+        return "handle"
+
+    win32file.CreateFile = _open_file  # type: ignore[attr-defined]
+    win32file.WriteFile = lambda handle, data: record["written"].append(data)  # type: ignore[attr-defined]
+    win32file.ReadFile = lambda handle, size: (  # type: ignore[attr-defined]
+        0,
+        b'{"jsonrpc": "2.0", "id": 1, "result": "pong"}\n',
+    )
+    win32file.CloseHandle = lambda handle: record["closed"].append(handle)  # type: ignore[attr-defined]
+
+    win32api = types.ModuleType("win32api")
+    win32api.GetCurrentProcess = lambda: "process"  # type: ignore[attr-defined]
+    win32security = types.ModuleType("win32security")
+    win32security.TOKEN_QUERY = 8  # type: ignore[attr-defined]
+    win32security.TokenUser = 1  # type: ignore[attr-defined]
+    win32security.TokenOwner = 4  # type: ignore[attr-defined]
+    win32security.OWNER_SECURITY_INFORMATION = 1  # type: ignore[attr-defined]
+    win32security.OpenProcessToken = lambda process, access: "token"  # type: ignore[attr-defined]
+    win32security.GetTokenInformation = lambda token, cls: (  # type: ignore[attr-defined]
+        (_ME, 0) if cls == 1 else _MY_DEFAULT_OWNER
+    )
+    win32security.ConvertSidToStringSid = lambda sid: sid  # type: ignore[attr-defined]
+
+    def _security_of(handle, wanted):  # noqa: ANN001, ANN202
+        if owner is None:
+            raise _FakeError(5)
+        return types.SimpleNamespace(GetSecurityDescriptorOwner=lambda: owner)
+
+    win32security.GetKernelObjectSecurity = _security_of  # type: ignore[attr-defined]
+
+    for module in (pywintypes, win32pipe, win32file, win32api, win32security):
+        monkeypatch.setitem(sys.modules, module.__name__, module)
+    return record
+
+
+@pytest.mark.parametrize(
+    "owner",
+    [_ME, _MY_DEFAULT_OWNER, "S-1-5-32-544"],
+    ids=["this-user", "default-owner", "administrators"],
+)
+def test_the_client_talks_to_a_pipe_of_this_account(monkeypatch, owner):
+    record = _fake_client_pywin32(monkeypatch, owner)
+    client = win_ipc.NamedPipeIpcClient(Path("daemon.sock"), timeout_s=10.0)
+    assert client.is_reachable()
+    assert client.call("ping") == "pong"
+    assert record["written"]
+
+
+@pytest.mark.parametrize(
+    "owner",
+    ["S-1-5-21-1-2-3-1002", "S-1-5-19", None],
+    ids=["another-user", "a-service-account", "unreadable"],
+)
+def test_the_client_sends_nothing_to_anyone_elses_pipe(monkeypatch, owner):
+    record = _fake_client_pywin32(monkeypatch, owner)
+    client = win_ipc.NamedPipeIpcClient(Path("daemon.sock"), timeout_s=10.0)
+    assert not client.is_reachable()
+    with pytest.raises(IpcUnreachableError):
+        client.call("inject", text="synthetic words")
+    assert record["written"] == []
+    assert record["closed"] == ["handle", "handle"]
+
+
+def test_every_client_open_allows_identification_only(monkeypatch):
+    record = _fake_client_pywin32(monkeypatch, _ME)
+    client = win_ipc.NamedPipeIpcClient(Path("daemon.sock"), timeout_s=10.0)
+    client.is_reachable()
+    client.call("ping")
+    server = win_ipc.NamedPipeIpcServer(Path("daemon.sock"))
+    server.shutdown()  # its wake-up connection is a client open too
+    assert record["flags"] == [_IDENTIFY_ONLY] * 3
+
+
 # --- a real pipe ---------------------------------------------------------------------
 
 _windows_only = pytest.mark.skipif(sys.platform != "win32", reason="needs a real named pipe")
@@ -166,9 +334,17 @@ def real_server():
     server.register("ping", lambda req: "pong")
     server.serve_in_thread()
     client = win_ipc.NamedPipeIpcClient(path, timeout_s=10.0)
+    # Retry the call itself until the accept thread has created the pipe.
     deadline = time.monotonic() + 10
-    while not client.is_reachable() and time.monotonic() < deadline:
-        time.sleep(0.05)
+    while True:
+        try:
+            assert client.call("ping") == "pong"
+            break
+        except IpcUnreachableError:
+            if time.monotonic() > deadline:
+                server.shutdown()
+                raise
+            time.sleep(0.02)
     try:
         yield server, client, path
     finally:
@@ -199,26 +375,35 @@ def test_real_pipe_serves_its_owner(real_server):
 
 
 @_windows_only
-def test_real_pipe_grants_nothing_to_everyone_or_anonymous(real_server):
+def test_real_pipe_grants_its_owner_and_nobody_else(real_server):
+    import win32api  # type: ignore[import-not-found]
     import win32file  # type: ignore[import-not-found]
     import win32security  # type: ignore[import-not-found]
 
     server, _, _ = real_server
-    assert server._security is not None, "fell back to the Windows default descriptor"
     handle = _open(server)
     try:
-        descriptor = win32security.GetSecurityInfo(
-            handle, win32security.SE_KERNEL_OBJECT, win32security.DACL_SECURITY_INFORMATION
-        )
-        dacl = descriptor.GetSecurityDescriptorDacl()
-        sids = {
-            win32security.ConvertSidToStringSid(dacl.GetAce(i)[-1])
+        dacl = win32security.GetKernelObjectSecurity(
+            handle, win32security.DACL_SECURITY_INFORMATION
+        ).GetSecurityDescriptorDacl()
+        sids = [
+            win32security.ConvertSidToStringSid(dacl.GetAce(i)[2])
             for i in range(dacl.GetAceCount())
-        }
+        ]
     finally:
         win32file.CloseHandle(handle)
-    assert "S-1-1-0" not in sids and "S-1-5-7" not in sids
-    assert {"S-1-5-18", "S-1-5-32-544"} <= sids
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32security.TOKEN_QUERY
+    )
+    owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
+    assert sids == [win32security.ConvertSidToStringSid(owner)]
+
+
+@_windows_only
+def test_real_client_finds_and_trusts_its_own_daemon(real_server):
+    _, client, _ = real_server
+    assert client.is_reachable()
+    assert client.call("ping") == "pong"
 
 
 @_windows_only
@@ -248,3 +433,70 @@ def test_real_pipe_name_cannot_be_claimed_twice(real_server):
     _, _, path = real_server
     with pytest.raises(pywintypes.error):
         win_ipc.NamedPipeIpcServer(path)._create_instance()
+
+
+@_windows_only
+def test_real_server_does_not_join_a_pipe_already_holding_the_name():
+    import win32file  # type: ignore[import-not-found]
+    import win32pipe  # type: ignore[import-not-found]
+
+    path = Path(f"test-{uuid.uuid4().hex}.sock")
+    other = win32pipe.CreateNamedPipe(
+        win_ipc._pipe_name_from_path(path), win32pipe.PIPE_ACCESS_DUPLEX,
+        win32pipe.PIPE_TYPE_BYTE, 8, 4096, 4096, 0, None,
+    )
+    server = win_ipc.NamedPipeIpcServer(path)
+    server.serve_in_thread()
+    try:
+        time.sleep(0.5)
+        assert server._open_instances == 0, "the server added an instance to another pipe"
+    finally:
+        server._stop.set()
+        win32file.CloseHandle(other)
+        server.shutdown()
+
+
+@_windows_only
+def test_real_client_lets_the_server_identify_it_and_no_more():
+    import pywintypes  # type: ignore[import-not-found]
+    import win32api  # type: ignore[import-not-found]
+    import win32file  # type: ignore[import-not-found]
+    import win32pipe  # type: ignore[import-not-found]
+    import win32security  # type: ignore[import-not-found]
+
+    path = Path(f"test-{uuid.uuid4().hex}.sock")
+    pipe = win32pipe.CreateNamedPipe(
+        win_ipc._pipe_name_from_path(path), win32pipe.PIPE_ACCESS_DUPLEX,
+        win32pipe.PIPE_TYPE_BYTE | win32pipe.PIPE_READMODE_BYTE | win32pipe.PIPE_WAIT,
+        1, 4096, 4096, 0, None,
+    )
+    levels: list[int] = []
+
+    def _serve() -> None:
+        try:
+            win32pipe.ConnectNamedPipe(pipe, None)
+        except pywintypes.error:
+            pass
+        win32file.ReadFile(pipe, 4096)  # impersonation is possible only after a read
+        win32security.ImpersonateNamedPipeClient(pipe)
+        try:
+            token = win32security.OpenThreadToken(
+                win32api.GetCurrentThread(), win32security.TOKEN_QUERY, True
+            )
+            levels.append(
+                win32security.GetTokenInformation(
+                    token, win32security.TokenImpersonationLevel
+                )
+            )
+        finally:
+            win32security.RevertToSelf()
+            win32file.WriteFile(pipe, b'{"jsonrpc": "2.0", "id": 1, "result": "pong"}\n')
+
+    thread = threading.Thread(target=_serve, daemon=True)
+    thread.start()
+    try:
+        assert win_ipc.NamedPipeIpcClient(path, timeout_s=10.0).call("ping") == "pong"
+        thread.join(10)
+    finally:
+        win32file.CloseHandle(pipe)
+    assert levels == [1]  # SecurityIdentification

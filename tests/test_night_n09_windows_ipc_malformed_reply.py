@@ -60,6 +60,8 @@ def _install_fake_pywin32(monkeypatch: pytest.MonkeyPatch, reply: bytes) -> dict
     win32file.ReadFile = _read  # type: ignore[attr-defined]
     win32file.CloseHandle = lambda handle: record["closed"].append(handle)  # type: ignore[attr-defined]
 
+    # Who owns the pipe is tested in test_windows_pipe_security.py.
+    monkeypatch.setattr(win_ipc, "_server_is_trusted", lambda handle: True)
     monkeypatch.setitem(sys.modules, "pywintypes", pywintypes)
     monkeypatch.setitem(sys.modules, "win32pipe", win32pipe)
     monkeypatch.setitem(sys.modules, "win32file", win32file)

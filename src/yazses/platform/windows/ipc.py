@@ -6,13 +6,14 @@ the transport differs from the POSIX Unix-socket implementation.
 Pipe name is derived from the user's name to keep multi-user systems apart, but a name
 is not a permission: any account can open or create any pipe name. So the server
 
-* grants access to itself, SYSTEM and Administrators only (the Windows default also
-  lets Everyone and anonymous logons read);
+* grants access to its own owner and nobody else (the Windows default also lets
+  Everyone and anonymous logons read), and opens no pipe at all if it cannot;
 * refuses clients from other machines (``PIPE_REJECT_REMOTE_CLIENTS``);
 * refuses to start serving on a name somebody else already holds
   (``FILE_FLAG_FIRST_PIPE_INSTANCE``), and keeps an instance open so it stays ours;
 
-and the client does not let whatever answers act with its identity.
+and the client sends nothing to a pipe that this account does not own, and never lets
+the other end act with its identity.
 
 The :class:`Path` argument exists for API compatibility with the Unix server
 factory; only the path's basename matters for naming.
@@ -54,44 +55,79 @@ _SECURITY_IDENTIFICATION = 0x00010000
 _CLIENT_SQOS = _SECURITY_SQOS_PRESENT | _SECURITY_IDENTIFICATION
 #: ConnectNamedPipe: the client got in between CreateNamedPipe and this call.
 _ERROR_PIPE_CONNECTED = 535
+#: CreateNamedPipe with FILE_FLAG_FIRST_PIPE_INSTANCE: the name is already in use.
+_ERROR_ACCESS_DENIED = 5
+#: The group that owns what an elevated process creates.
+_ADMINISTRATORS_SID = "S-1-5-32-544"
+
+#: Pipe names already reported as another account's, so a polling tray says it once.
+_reported_foreign: set[str] = set()
 
 
 def _pipe_sddl(owner_sid: str) -> str:
-    """The pipe's DACL: full access for SYSTEM, Administrators and *owner_sid*; no one else.
+    """The pipe's DACL: full access for *owner_sid* and no entry for anyone else."""
+    return f"D:P(A;;GA;;;{owner_sid})"
 
-    *owner_sid* is the SID Windows itself would give "creator owner" in the default
-    descriptor, so who can control the daemon does not change -- only the default's read
-    access for Everyone and anonymous logons is gone.
+
+def _pipe_security_attributes():  # noqa: ANN202 - a pywin32 SECURITY_ATTRIBUTES
+    """Security attributes for the server's pipe. Raises if they cannot be built."""
+    import win32api  # type: ignore[import-not-found]
+    import win32security  # type: ignore[import-not-found]
+
+    token = win32security.OpenProcessToken(
+        win32api.GetCurrentProcess(), win32security.TOKEN_QUERY
+    )
+    # TokenOwner, not TokenUser: it is the user for an ordinary process, and may be
+    # Administrators for an elevated one. Naming the user there would let their
+    # unelevated programs drive an elevated daemon.
+    owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
+    descriptor = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
+        _pipe_sddl(win32security.ConvertSidToStringSid(owner)),
+        win32security.SDDL_REVISION_1,
+    )
+    attributes = win32security.SECURITY_ATTRIBUTES()
+    attributes.SECURITY_DESCRIPTOR = descriptor
+    return attributes
+
+
+def _server_is_trusted(handle) -> bool:  # noqa: ANN001 - a pywin32 handle
+    """Whether the pipe open as *handle* belongs to this account. Never raises.
+
+    Anyone can create a pipe under our name before the daemon does. Windows makes the
+    creator's account its owner, and naming somebody else as owner needs a privilege
+    ordinary accounts lack, so the owner says whose pipe it is. Accepted: this user,
+    whoever owns what this process creates, and Administrators (an elevated daemon).
+    The handle needs read access. Not knowing counts as no.
     """
-    return f"D:P(A;;GA;;;SY)(A;;GA;;;BA)(A;;GA;;;{owner_sid})"
-
-
-def _pipe_security_attributes():  # noqa: ANN202 - a pywin32 SECURITY_ATTRIBUTES or None
-    """Security attributes for the server's pipe, or ``None`` (the Windows default)."""
     try:
         import win32api  # type: ignore[import-not-found]
         import win32security  # type: ignore[import-not-found]
 
+        as_text = win32security.ConvertSidToStringSid
+        descriptor = win32security.GetKernelObjectSecurity(
+            handle, win32security.OWNER_SECURITY_INFORMATION
+        )
+        owner = as_text(descriptor.GetSecurityDescriptorOwner())
         token = win32security.OpenProcessToken(
             win32api.GetCurrentProcess(), win32security.TOKEN_QUERY
         )
-        # TokenOwner, not TokenUser: for an elevated process it may be Administrators,
-        # and naming the user instead would let their unelevated programs drive an
-        # elevated daemon.
-        owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
-        descriptor = win32security.ConvertStringSecurityDescriptorToSecurityDescriptor(
-            _pipe_sddl(win32security.ConvertSidToStringSid(owner)),
-            win32security.SDDL_REVISION_1,
-        )
-        attributes = win32security.SECURITY_ATTRIBUTES()
-        attributes.SECURITY_DESCRIPTOR = descriptor
-        return attributes
-    except Exception:  # noqa: BLE001 - a daemon with no IPC is worse than the default ACL
-        log.warning(
-            "Could not restrict the IPC pipe's permissions; using the Windows default",
-            exc_info=True,
-        )
-        return None
+        user = win32security.GetTokenInformation(token, win32security.TokenUser)[0]
+        default_owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
+        return owner in {as_text(user), as_text(default_owner), _ADMINISTRATORS_SID}
+    except Exception:  # noqa: BLE001 - an unreadable owner is not a trusted one
+        log.debug("Could not read who owns the IPC pipe", exc_info=True)
+        return False
+
+
+def _report_foreign_pipe(pipe_name: str) -> None:
+    level = logging.DEBUG if pipe_name in _reported_foreign else logging.WARNING
+    _reported_foreign.add(pipe_name)
+    log.log(
+        level,
+        "The pipe %s could not be confirmed as this account's, so nothing was sent to "
+        "it. Another program or account may be holding the name.",
+        pipe_name,
+    )
 
 
 def _pipe_name_from_path(path: Path) -> str:
@@ -139,6 +175,7 @@ class NamedPipeIpcServer:
         self._handlers: dict[str, Callable[[Request], object]] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        #: Built before the first instance; there is never an instance without it.
         self._security = None
         #: Pipe instances of ours currently open: while above zero the name is ours.
         self._open_instances = 0
@@ -148,7 +185,6 @@ class NamedPipeIpcServer:
         self._handlers[method] = handler
 
     def serve_in_thread(self) -> None:
-        self._security = _pipe_security_attributes()
         self._thread = threading.Thread(target=self._accept_loop, name="ipc-server", daemon=True)
         self._thread.start()
         log.info("IPC server listening on %s", self._pipe_name)
@@ -173,6 +209,9 @@ class NamedPipeIpcServer:
     def _create_instance(self):  # noqa: ANN202 - a pywin32 handle
         import win32pipe  # type: ignore[import-not-found]
 
+        if self._security is None:
+            # Raises rather than fall back to the default permissions.
+            self._security = _pipe_security_attributes()
         with self._instances_lock:
             first = self._open_instances == 0
         open_mode = win32pipe.PIPE_ACCESS_DUPLEX
@@ -213,20 +252,18 @@ class NamedPipeIpcServer:
             if pending is None:
                 try:
                     pending = self._create_instance()
-                except pywintypes.error as exc:
-                    # Every instance busy, or the name is taken. Backing off beats
-                    # spinning the CPU, and returning would kill IPC for good.
+                except Exception as exc:  # noqa: BLE001 - returning would kill IPC for good
+                    # Every instance busy, the name is taken, or no security
+                    # descriptor. Backing off beats spinning the CPU.
                     if self._stop.is_set():
                         break
-                    log.log(
-                        logging.DEBUG if failing else logging.WARNING,
-                        "CreateNamedPipe failed: %s; retrying",
-                        exc,
-                    )
+                    self._report_create_failure(exc, repeated=failing)
                     failing = True
                     self._stop.wait(0.5)
                     continue
-                failing = False
+                if failing:
+                    log.info("IPC pipe %s is open", self._pipe_name)
+                    failing = False
             handle, pending = pending, None
 
             try:
@@ -238,6 +275,11 @@ class NamedPipeIpcServer:
                     # accepts — a client that connects and vanishes is enough —
                     # left CreateNamedPipe failing forever and the daemon
                     # unreachable until restarted.
+                    try:
+                        # Before closing, so that the name is never free in between.
+                        pending = self._create_instance()
+                    except pywintypes.error:
+                        pending = None
                     self._close_instance(win32file, handle)
                     continue
             if self._stop.is_set():
@@ -262,6 +304,27 @@ class NamedPipeIpcServer:
 
         if pending is not None:
             self._close_instance(win32file, pending)
+
+    def _report_create_failure(self, exc: Exception, *, repeated: bool) -> None:
+        """Say why there is no pipe: loudly the first time, then only at DEBUG."""
+        if self._security is None:
+            level = logging.ERROR
+            message = (
+                "Cannot restrict the IPC pipe %s to this account (%s), so it is not "
+                "being opened: `yazses` commands and the tray cannot reach this daemon. "
+                "Reinstall YazSes."
+            )
+        elif self._open_instances == 0 and getattr(exc, "winerror", None) == _ERROR_ACCESS_DENIED:
+            level = logging.ERROR
+            message = (
+                "IPC pipe %s is already held by another process (%s): a YazSes daemon "
+                "that is still stopping, or another program using the name. Not sharing "
+                "it; retrying."
+            )
+        else:
+            level = logging.WARNING
+            message = "CreateNamedPipe for %s failed: %s; retrying"
+        log.log(logging.DEBUG if repeated else level, message, self._pipe_name, exc)
 
     def _handle_connection(self, handle) -> None:  # noqa: ANN001
         import pywintypes  # type: ignore[import-not-found]
@@ -387,16 +450,28 @@ class NamedPipeIpcClient:
         self._timeout_s = timeout_s
 
     def is_reachable(self) -> bool:
+        """Whether a pipe of this account's is there. Sends nothing."""
         try:
             import win32file  # type: ignore[import-not-found]
 
             handle = win32file.CreateFile(
-                self._pipe_name, 0, 0, None, win32file.OPEN_EXISTING, _CLIENT_SQOS, None
+                self._pipe_name,
+                win32file.GENERIC_READ,  # enough to read who owns it
+                0,
+                None,
+                win32file.OPEN_EXISTING,
+                _CLIENT_SQOS,
+                None,
             )
-            win32file.CloseHandle(handle)
-            return True
         except Exception:
             return False
+        try:
+            if _server_is_trusted(handle):
+                return True
+            _report_foreign_pipe(self._pipe_name)
+            return False
+        finally:
+            _close_quietly(win32file, handle)
 
     def call(self, method: str, *, wait_s: float | None = None, **params: Any) -> Any:
         """Send one request and read one response, bounded by ``timeout_s``.
@@ -443,6 +518,15 @@ class NamedPipeIpcClient:
             )
         except pywintypes.error as exc:
             raise IpcUnreachableError(self._pipe_name, cause=exc) from exc
+
+        # Before the first byte: what is sent can hold the user's words.
+        if not _server_is_trusted(handle):
+            _close_quietly(win32file, handle)
+            _report_foreign_pipe(self._pipe_name)
+            raise IpcUnreachableError(
+                self._pipe_name,
+                cause=PermissionError("the pipe is not this account's; nothing was sent"),
+            )
 
         outcome: dict[str, Any] = {}
 

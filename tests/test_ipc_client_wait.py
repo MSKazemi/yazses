@@ -154,6 +154,10 @@ class _FakePywin:
         raise self.error(995)
 
     def install(self, monkeypatch):
+        # Who owns the pipe is tested in test_windows_pipe_security.py.
+        monkeypatch.setattr(
+            "yazses.platform.windows.ipc._server_is_trusted", lambda handle: True
+        )
         monkeypatch.setitem(sys.modules, "pywintypes", self.pywintypes)
         monkeypatch.setitem(sys.modules, "win32file", self.win32file)
         monkeypatch.setitem(sys.modules, "win32pipe", self.win32pipe)
