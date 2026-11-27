@@ -21,7 +21,7 @@ from typing import Any
 
 from yazses.settingsui import single_window as sw
 from yazses.system.single_instance import SingleInstanceLock, holder_pid
-from yazses.system.wincon import allow_foreground
+from yazses.system.wincon import allow_foreground, pipe_served_by
 
 log = logging.getLogger(__name__)
 
@@ -117,10 +117,17 @@ class SingleWindow:
             connection.flush()
 
 
-def send_request(endpoint: str, request: sw.ShowRequest, timeout_s: float) -> bool:
+def send_request(
+    endpoint: str,
+    request: sw.ShowRequest,
+    timeout_s: float,
+    *,
+    server_pid: int | None = None,
+) -> bool:
     """Hand *request* to the window listening on *endpoint*. Blocking.
 
-    True only once that window says it acted. Needs no event loop.
+    True only once that window says it acted. Needs no event loop. With *server_pid*,
+    on Windows, nothing is sent unless that process is what answers.
     """
     try:
         from PySide6.QtNetwork import QLocalSocket
@@ -136,6 +143,11 @@ def send_request(endpoint: str, request: sw.ShowRequest, timeout_s: float) -> bo
     try:
         connection.connectToServer(endpoint)
         if not connection.waitForConnected(max(1, min(_left(), _CONNECT_MS))):
+            return False
+        if server_pid is not None and not pipe_served_by(
+            int(connection.socketDescriptor()), server_pid
+        ):
+            log.warning("Something other than the open window answered; nothing was sent.")
             return False
         connection.write(sw.encode_request(request))
         connection.flush()
@@ -194,7 +206,10 @@ def claim_window(
             # Before the request: on Windows the open window may take the foreground only
             # if the process that has that right (this one, just launched) allows it.
             allow_foreground(holder)
-        return send_request(endpoint, request, seconds)
+        # An unreadable holder matches no process: on Windows, send nothing.
+        return send_request(
+            endpoint, request, seconds, server_pid=holder if holder is not None else -1
+        )
 
     try:
         outcome = sw.claim(lock.acquire, _forward, wait_s=wait_s)

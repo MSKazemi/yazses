@@ -444,4 +444,3 @@ def test_a_long_caller_name_is_cut_before_it_is_spoken() -> None:
     speaker = _Speaker()
     _service(speaker=speaker).ask("Ready?", caller="a" * 5000, timeout_s=5)
     assert len(speaker.said[0]) < AskHumanService.MAX_CALLER_CHARS + 40
-

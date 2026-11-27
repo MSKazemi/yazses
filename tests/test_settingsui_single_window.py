@@ -190,6 +190,29 @@ def test_on_windows_the_open_window_is_allowed_the_foreground(monkeypatch):
     assert allowed == [1234]
 
 
+def test_off_windows_the_socket_file_needs_no_check(monkeypatch):
+    monkeypatch.setattr(wincon.sys, "platform", "linux")
+    assert wincon.pipe_served_by(7, -1) is True
+
+
+@pytest.mark.parametrize(
+    ("owner", "succeeds", "expected"),
+    [(1234, 1, True), (999, 1, False), (1234, 0, False)],
+    ids=["the-window", "another-process", "unknown"],
+)
+def test_on_windows_only_the_open_window_is_written_to(monkeypatch, owner, succeeds, expected):
+    import ctypes
+
+    def _server_pid(handle, out):
+        out._obj.value = owner
+        return succeeds
+
+    windll = SimpleNamespace(kernel32=SimpleNamespace(GetNamedPipeServerProcessId=_server_pid))
+    monkeypatch.setattr(wincon.sys, "platform", "win32")
+    monkeypatch.setattr(ctypes, "windll", windll, raising=False)
+    assert wincon.pipe_served_by(7, 1234) is expected
+
+
 # ---- the recalibration wording ----------------------------------------------------------------
 
 

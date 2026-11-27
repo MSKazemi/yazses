@@ -160,7 +160,7 @@ class NamedPipeIpcServer:
             import win32file  # type: ignore[import-not-found]
 
             handle = win32file.CreateFile(
-                self._pipe_name, 0, 0, None, win32file.OPEN_EXISTING, 0, None
+                self._pipe_name, 0, 0, None, win32file.OPEN_EXISTING, _CLIENT_SQOS, None
             )
             win32file.CloseHandle(handle)
         except Exception:

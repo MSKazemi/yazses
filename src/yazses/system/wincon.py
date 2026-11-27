@@ -77,6 +77,29 @@ def alert(message: str, title: str) -> bool:
         return False
 
 
+def pipe_served_by(handle: int, pid: int) -> bool:
+    """Whether the named pipe open as *handle* was created by process *pid*. Never raises.
+
+    Always True off Windows, where the endpoint is a socket file in the user's own
+    directory. A pipe name is machine-wide and another account can create it first.
+    Whoever holds that end can act with the identity of a client that writes to it, and
+    Qt offers no flag to refuse that, so nothing is written until the other end is known
+    to be the process meant.
+    """
+    if sys.platform != "win32":
+        return True
+    try:
+        import ctypes
+
+        server = ctypes.c_ulong(0)
+        ok = ctypes.windll.kernel32.GetNamedPipeServerProcessId(
+            ctypes.c_void_p(handle), ctypes.byref(server)
+        )
+        return bool(ok) and server.value == pid
+    except Exception:  # noqa: BLE001 - not knowing who answers means not writing to it
+        return False
+
+
 def allow_foreground(pid: int) -> bool:
     """Let process *pid* bring its window to the front. False off Windows; never raises.
 

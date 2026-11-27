@@ -12,7 +12,7 @@ The forwarder ran `ssh -R`, which listens on the remote host, so nothing of ours
 
 ### Security — Windows: the daemon's named pipe is restricted and bounded
 
-The pipe was created with the Windows default permissions and accepted remote clients. It now admits only the daemon's own owner, SYSTEM and Administrators (no read access for Everyone), refuses clients from other computers, will not join a pipe of the same name that another process created, and drops a client that has not sent its request within 10 s, so silent connections cannot use up its instances. The CLI and tray connect without allowing the other end to impersonate them.
+The pipe was created with the Windows default permissions and accepted remote clients. It now admits only the daemon's own owner, SYSTEM and Administrators (no read access for Everyone), refuses clients from other computers, will not join a pipe of the same name that another process created, and drops a client that has not sent its request within 10 s, so silent connections cannot use up its instances. The CLI and tray connect without allowing the other end to impersonate them, and a second `yazses settings` launch sends its request only to the process that holds the open window.
 
 ### Security — local limits: IPC connections, spoken questions and plain-text files
 
