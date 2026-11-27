@@ -85,7 +85,7 @@ final text is forwarded over the encrypted SSH tunnel.
 
 ```
 [ your laptop ]                                   [ remote host ]
- mic → STT → text  ──SSH reverse tunnel──▶  yazses-agent → types into the focused app
+ mic → STT → text  ──────SSH tunnel──────▶  yazses-agent → types into the focused app
 ```
 
 ## What runs where
@@ -97,7 +97,15 @@ final text is forwarded over the encrypted SSH tunnel.
 
 `yazses-agent` is deliberately lightweight — it has **no** audio or faster-whisper
 dependencies, just a text injector. Install YazSes on the remote host the same
-way you install it locally.
+way you install it locally, in the same version as on your own machine.
+
+!!! warning "Use 2.53.0 or later on both machines"
+
+    In 2.52.0 and earlier the tunnel was forwarded the wrong way, so a session did
+    not deliver text, and the ports at both ends were not authenticated. After
+    upgrading both machines, stop any `yazses-agent` still running on the remote
+    host (`pkill -f yazses-agent`): an old one accepts keystrokes without a token
+    and holds the port the new one needs.
 
 ## 1. Start the daemon locally
 
@@ -115,12 +123,16 @@ yazses remote dev.example.com -p 2222         # non-default SSH port
 yazses remote dev.example.com -i ~/.ssh/id_ed25519   # explicit private key
 ```
 
-Under the hood this opens an SSH reverse tunnel and launches the agent on the
-remote host, roughly equivalent to:
+Under the hood this opens an SSH tunnel with a local port forward and launches the
+agent on the remote host, roughly:
 
-```bash
-ssh -R 9875:127.0.0.1:9875 dev.example.com yazses-agent --listen 9875
+```text
+ssh -L 127.0.0.1:9875:127.0.0.1:9875 dev.example.com yazses-agent --listen 9875 --token-stdin
 ```
+
+`yazses remote` also makes a random token for each session and passes it to the agent
+on its standard input; the agent rejects every request without it. The line above
+shows what runs. It is not something to type.
 
 Once connected, hold your hotkey and speak as usual — the text lands in whatever
 window is focused **on the remote host**. Make sure the remote application you
@@ -128,13 +140,8 @@ want to type into has keyboard focus. `yazses status` shows
 `remote:   ON — dictation is being sent to the host you connected to` while the
 session is up.
 
-!!! warning "Up to v2.43.2, dictation was typed locally during a session"
-
-    In v2.43.2 and earlier, voice commands reached the remote host but dictated text
-    was typed into the focused window on **your own machine**, because the daemon
-    chose the remote injector only while its state read "remote active", which a
-    hold-to-talk burst always leaves. The fix makes the choice follow the session
-    itself; it is fixed in v2.44.0.
+If the tunnel drops, nothing more is sent, and what you dictate is not typed on
+either machine. Run `yazses remote --stop`, then connect again.
 
 ## 3. Disconnect
 
@@ -144,17 +151,12 @@ yazses remote --stop
 
 `--stop` needs no host: the daemon knows which session it holds.
 
-## Running the agent manually
+## Do not start the agent yourself
 
-If you prefer to start the agent yourself on the remote host (for example under a
-process manager), run:
-
-```bash
-yazses-agent --listen 9875      # default port is 9875
-```
-
-Then point the tunnel at that port. The agent listens on `127.0.0.1` only, so it
-is reachable exclusively through the SSH tunnel — not exposed on the network.
+`yazses remote` starts `yazses-agent` over SSH and the agent stops when that session
+ends. An agent you start by hand has no session token, so every account on that host
+could type into your session through it, and while it holds the port
+`yazses remote` cannot connect.
 
 ## Defaults and config
 
@@ -163,7 +165,7 @@ Only one key in the `[remote]` section of `config.toml` changes what
 
 ```toml
 [remote]
-agent_port = 9875        # the tunnel/agent port; must match `yazses-agent --listen`
+agent_port = 9875        # loopback port used at both ends of the tunnel
 ssh_port = 22            # accepted, but see below
 key_file = ""            # accepted, but see below
 ```
@@ -192,7 +194,8 @@ file is given. Pass the port and key on the command line.
 - `ssh` must be installed and on your `PATH` locally.
 - Key-based SSH auth to the remote host (so the tunnel opens without a password
   prompt).
-- YazSes (for `yazses-agent`) installed on the remote host, with a working text
+- YazSes (for `yazses-agent`) installed on the remote host, in the same version, on
+  the `PATH` of a non-interactive SSH command, with a working text
   injector for its display server (the same injection prerequisites as a normal
   local install).
 

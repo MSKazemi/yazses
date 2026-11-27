@@ -38,7 +38,7 @@ flowchart TB
   DIS -->|command| KEYS["Key sequence<br/>ctrl+z, ctrl+s, arrows, …"]:::out
   INJ --> APP["Focused application (local)"]:::out
   KEYS --> APP
-  INJ -. "SSH reverse tunnel (remote/)" .-> AGENT["yazses-agent<br/>(remote host)"]:::out
+  INJ -. "SSH tunnel (remote/)" .-> AGENT["yazses-agent<br/>(remote host)"]:::out
 
   subgraph PLAT["Platform abstraction — Protocol interfaces (platform/base.py)"]
     direction LR

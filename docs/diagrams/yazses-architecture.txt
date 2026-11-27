@@ -44,8 +44,8 @@ ASCII so it renders in any terminal, code review, or the master reference PDF.
  └───────┬──────────┬───┘   ┌────────────────────────────┐
          │          │       │  Focused application (local)│
          │          └──────►│                            │
-         │  SSH reverse      └────────────────────────────┘
-         │  tunnel (remote/)
+         │  SSH tunnel       └────────────────────────────┘
+         │  (remote/)
          ▼
  ┌────────────────────────┐
  │ yazses-agent           │   text-only injection on a remote host

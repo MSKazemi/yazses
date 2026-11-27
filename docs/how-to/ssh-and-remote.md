@@ -16,8 +16,8 @@ difference, and there is nothing to install on it.
 !!! info "Verified on"
 
     Ubuntu 24.04 · GNOME 46 · X11 · YazSes 2.18.2 (Aug 2026); output may differ in
-    later versions. The agent behaviour below was exercised locally; see *what was
-    not tested* at the end.
+    later versions. The `yazses remote` section describes 2.53.0 and was not run
+    there; see *what was not tested* at the end.
 
 ## What works with no setup
 
@@ -53,27 +53,16 @@ field you are typing into is a local window like any other.
 
 ## The remote agent — for a remote GUI
 
-When the window genuinely belongs to the other machine, run a small agent there and
-let your local daemon deliver into it.
+When the window genuinely belongs to the other machine, a small agent runs there and
+your local daemon delivers into it. You do not start it yourself.
 
-**On the remote host:**
+**On the remote host**, install the same version of YazSes (2.53.0 or later):
 
 ```bash
 pipx install yazses           # or: pip install yazses
-yazses-agent --listen 9875
 ```
 
-Real output:
-
-```
-INFO yazses-agent using injector: XdotoolInjector
-INFO yazses-agent listening on 127.0.0.1:9875
-```
-
-**Note the address.** The agent binds **127.0.0.1**, never `0.0.0.0` — it is not
-reachable from the network, on purpose. Your dictation reaches it through an SSH
-tunnel and nothing else, so an open port on a shared host cannot be used to type
-into your session.
+`yazses-agent` must be on the `PATH` of a non-interactive SSH command.
 
 **On your machine:**
 
@@ -81,17 +70,23 @@ into your session.
 yazses remote user@host
 ```
 
-That opens the reverse tunnel and points injection at the far end. Dictate as
-normal; the text appears in the remote GUI's focused window.
+That opens an SSH tunnel with a local port forward, starts the agent on the far
+host, and points injection at it. Dictate as normal; the text appears in the remote
+GUI's focused window.
 
 ```bash
 yazses status      # remote:   ON — dictation is being sent to the host you connected to
 ```
 
 The `state:` line is not the signal: it reads `remote_active` only until your next
-hold-to-talk burst. Up to v2.43.2, dictated text was also typed on your own machine
-during a session (voice commands were forwarded); see
-[remote dictation](remote-dictation.md) for the fix.
+hold-to-talk burst.
+
+**Who can type through it.** Both ends of the tunnel are ports on `127.0.0.1`, which
+the network cannot reach but other accounts on either machine can. Each session
+therefore has a random token that the agent requires on every request. Do not run
+`yazses-agent` by hand: without `--token-stdin` it accepts keystrokes from any account
+on that host. If one is still running from 2.52.0 or earlier, stop it
+(`pkill -f yazses-agent`).
 
 ## Choosing which side transcribes
 
@@ -103,21 +98,19 @@ also means a small remote box needs no model and no CPU budget.
 ## The one thing to check on a laptop
 
 The tunnel is bound to the SSH session. Suspending the laptop, changing network, or
-letting the connection time out drops it, and dictation silently returns to typing
-into the local window:
+letting the connection time out drops it. Nothing more is sent, and what you dictate
+is not typed on either machine:
 
 ```bash
 yazses status | grep -i remote
 ```
 
-Re-run `yazses remote user@host` to reconnect.
+Run `yazses remote --stop`, then `yazses remote user@host` to reconnect.
 
 ## What was not tested for this page
 
-- **The full `yazses remote` flow against a real second machine.** There is no
-  second host here, and `sshd` is not running on this one. What *was* verified is
-  that `yazses-agent` starts, selects an injector, and binds loopback-only —
-  confirmed both by connecting to it and in `remote/agent.py`.
+- **The full `yazses remote` flow against a real second machine.** The tunnel, the
+  token and the start-up handshake are covered by tests with a stand-in for `ssh`.
 - **VS Code Remote-SSH and JetBrains Gateway** are listed on the architectural
   argument that their windows are local, not from a session in each. That argument
   is solid, but if one of them surprises you,

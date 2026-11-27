@@ -9,7 +9,7 @@ The AR/wearables research (internal) shows the
 near-term wearable-mic reality: smart glasses and phones are better *microphones* than
 laptops (closer to the mouth, always present), but their text has to land on the desktop
 where the work happens. YazSes already has a remote-injection path (`remote/`,
-`yazses-agent`, ADR-009) that forwards typed text over an SSH reverse tunnel — the same
+`yazses-agent`, ADR-009) that forwards typed text over an SSH tunnel — the same
 shape a glasses/phone bridge needs.
 
 ## Decision
