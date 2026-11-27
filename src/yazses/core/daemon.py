@@ -8250,11 +8250,16 @@ class Daemon:
         if backend is None:
             return False
         event["intent_type"] = "window_focus"
-        event["intent_action"] = target
+        # A fixed label: this column is stored unencrypted in the corpus, and the
+        # spoken window name is already in the encrypted transcript columns.
+        event["intent_action"] = "focus"
         window = focus_by_name(target, backend)
         if window is None:
             event["discard_reason"] = "window_focus_no_match"
-            log.info("Voice focus: no unambiguous window matches %r.", target)
+            # INFO: metadata only; DEBUG: the words (`yazses report` drops DEBUG).
+            log.info("Voice focus: no unambiguous window matches the %d-char name.",
+                     len(target))
+            log.debug("Voice focus: unmatched name %r.", target)
             try:
                 from yazses.bidi import quote_user_text
                 from yazses.system.notify import notify
@@ -8265,7 +8270,8 @@ class Daemon:
             except Exception:
                 log.debug("focus notification failed", exc_info=True)
             return True
-        log.info("Voice focus: activated %r (%s).", window.title, window.id)
+        log.info("Voice focus: activated window %s.", window.id)
+        log.debug("Voice focus: activated title %r.", window.title)
         return True
 
     def _try_window_action(self, phrase: str, event: dict) -> bool:
