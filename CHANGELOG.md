@@ -14,6 +14,10 @@ The forwarder ran `ssh -R`, which listens on the remote host, so nothing of ours
 
 The pipe was created with the Windows default permissions and accepted remote clients. It now admits only the daemon's own owner, SYSTEM and Administrators (no read access for Everyone), refuses clients from other computers, will not join a pipe of the same name that another process created, and drops a client that has not sent its request within 10 s, so silent connections cannot use up its instances. The CLI and tray connect without allowing the other end to impersonate them.
 
+### Security — local limits: IPC connections, spoken questions and plain-text files
+
+The Unix IPC server gives a client 10 s in total to send its request, serves at most 64 connections at once, and survives a failed `accept`. `ask_human` refuses a question over 2000 characters, so one slot of the hourly budget cannot keep the machine talking indefinitely. On Linux and macOS, `outline.json`, `srscap.json`, minutes written by `yazses meeting notes`, the tray's error log and the desktop portal's restore token are now created owner-only.
+
 ### Fixed — snap on Wayland: dictated text could not reach the clipboard
 
 The snap's private `XDG_RUNTIME_DIR` does not hold the Wayland socket, so `wl-copy` and `wl-paste` failed with "Failed to connect to a Wayland server": when typing failed, the clipboard fallback failed too and the dictation was lost. The clipboard commands are now given the host socket's full path; the daemon's own environment is unchanged. Where the copy works and nothing can press Ctrl+V, the notification now says the words are on the clipboard instead of that they were not typed.

@@ -14,6 +14,7 @@ import logging
 import os
 import socket
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 
@@ -44,6 +45,13 @@ class JsonRpcServer:
 
     _BACKLOG = 8
     _ACCEPT_TIMEOUT_S = 0.5
+    #: Longest silence tolerated from a client, and longest time for its whole request
+    #: line. Without the second, a client sending a byte at a time held a thread for ever.
+    _RECV_TIMEOUT_S = 2.0
+    _REQUEST_DEADLINE_S = 10.0
+    #: Connections handled at once, one thread each. Far above what the tray, overlay and
+    #: CLI open together; `ask_human` holds one for as long as a spoken answer takes.
+    _MAX_CONNECTIONS = 64
 
     def __init__(self, socket_path: Path) -> None:
         self._socket_path = socket_path
@@ -51,6 +59,7 @@ class JsonRpcServer:
         self._handlers: dict[str, Handler] = {}
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
+        self._slots = threading.BoundedSemaphore(self._MAX_CONNECTIONS)
         # Identity of the socket file this server bound, so `shutdown` unlinks only that
         # file -- never a successor's, bound at the same path after takeover.
         self._bound_id: tuple[int, int] | None = None
@@ -142,21 +151,47 @@ class JsonRpcServer:
                 conn, _ = self._sock.accept()
             except socket.timeout:
                 continue
-            except OSError:
-                break
-            threading.Thread(
-                target=self._handle_connection,
-                args=(conn,),
-                name="ipc-conn",
-                daemon=True,
-            ).start()
+            except OSError as exc:
+                if self._stop.is_set() or self._sock.fileno() < 0:
+                    break
+                # E.g. the process briefly out of file descriptors. Leaving the loop
+                # would take IPC away until the daemon is restarted.
+                log.warning("IPC accept failed: %s; retrying", exc)
+                self._stop.wait(self._ACCEPT_TIMEOUT_S)
+                continue
+            if not self._slots.acquire(blocking=False):
+                log.warning("Too many IPC connections at once; refusing one")
+                conn.close()
+                continue
+            try:
+                threading.Thread(
+                    target=self._serve_connection,
+                    args=(conn,),
+                    name="ipc-conn",
+                    daemon=True,
+                ).start()
+            except RuntimeError as exc:  # "can't start new thread"
+                log.warning("Could not serve an IPC connection: %s", exc)
+                self._slots.release()
+                conn.close()
+
+    def _serve_connection(self, conn: socket.socket) -> None:
+        try:
+            self._handle_connection(conn)
+        finally:
+            self._slots.release()
 
     def _handle_connection(self, conn: socket.socket) -> None:
         try:
-            conn.settimeout(2.0)
+            deadline = time.monotonic() + self._REQUEST_DEADLINE_S
             buf = bytearray()
             while b"\n" not in buf:
+                remaining = deadline - time.monotonic()
+                if remaining <= 0:
+                    log.info("IPC client took too long to send its request")
+                    return
                 try:
+                    conn.settimeout(min(self._RECV_TIMEOUT_S, remaining))
                     chunk = conn.recv(4096)
                 except OSError as exc:
                     # A client that stalls before finishing its line (TimeoutError)
@@ -173,6 +208,8 @@ class JsonRpcServer:
             line, _, _ = bytes(buf).partition(b"\n")
             if not line:
                 return
+            # The reply gets the full timeout, not what was left of the read deadline.
+            conn.settimeout(self._RECV_TIMEOUT_S)
             try:
                 request = Request.from_json(line.decode("utf-8"))
             except (ValueError, UnicodeDecodeError) as exc:

@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from yazses.outline.tree import OutlineItem, new_outline
+from yazses.system.private_files import write_private_text
 
 
 def outline_path(config_dir) -> Path:
@@ -51,4 +52,5 @@ def load_outline(path) -> dict:
 def save_outline(path, state: dict) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_to_json(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # Holds what the user said or captured, in plain text: owner-only.
+    write_private_text(p, json.dumps(_to_json(state), ensure_ascii=False, indent=2) + "\n")

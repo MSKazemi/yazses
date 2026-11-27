@@ -427,3 +427,21 @@ def test_the_daemon_applies_a_changed_limit_and_keeps_what_is_spent(monkeypatch)
     object.__setattr__(d._config.mcp, "ask_human_per_hour", 1)
     assert not d._handle_ask_human(_request(question="four?", caller="a", timeout_s=1))["ok"]
     assert len(speaker.said) == 2
+
+
+def test_a_question_too_long_to_ask_aloud_is_refused_and_costs_nothing() -> None:
+    """One slot of the hourly budget must not buy an unlimited amount of speech."""
+    speaker, listener = _Speaker(), _Listener()
+    svc = _service(speaker=speaker, listener=listener, max_per_hour=1)
+    with pytest.raises(Refusal, match="too long"):
+        svc.ask("x" * (AskHumanService.MAX_QUESTION_CHARS + 1), caller="mcp", timeout_s=5)
+    assert speaker.said == [] and listener.calls == 0
+    longest = "x" * AskHumanService.MAX_QUESTION_CHARS
+    assert svc.ask(longest, caller="mcp", timeout_s=5) == "yes go ahead"
+
+
+def test_a_long_caller_name_is_cut_before_it_is_spoken() -> None:
+    speaker = _Speaker()
+    _service(speaker=speaker).ask("Ready?", caller="a" * 5000, timeout_s=5)
+    assert len(speaker.said[0]) < AskHumanService.MAX_CALLER_CHARS + 40
+

@@ -785,6 +785,13 @@ suppressed in command mode so command words are never partially injected.
 | `server.py` | `register(method, fn)` + `serve_in_thread()` |
 | `client.py` | `call(method, **params)` + `is_reachable()` |
 
+Trust boundary: only the user who runs the daemon (on Windows also SYSTEM and
+Administrators) may connect. The Unix socket is created `0600`; the Windows named pipe
+(`platform/windows/ipc.py`) has an explicit DACL, refuses remote clients, claims its name
+with `FILE_FLAG_FIRST_PIPE_INSTANCE`, and its client connects at identification level only.
+Both servers bound what a connection can hold: 1 MB per request and 10 s to send it; the
+Unix server also caps simultaneous connections (the pipe has 8 instances).
+
 ### `src/yazses/postprocess/`
 
 | File | Role |

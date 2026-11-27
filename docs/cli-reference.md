@@ -2039,7 +2039,7 @@ Point an MCP client at it:
 | Tool | What it does | Offered when |
 |---|---|---|
 | `transcribe(path, diarize)` | Turn an audio or video file into text, entirely on this machine. Nothing is uploaded. Leave `diarize` out to follow your `[recimport] diarize` setting (off by default). | always |
-| `ask_human(question, timeout_s)` | Ask **you** a question out loud and return your spoken answer. | `[mcp] ask_human = true` |
+| `ask_human(question, timeout_s)` | Ask **you** a question out loud (at most 2000 characters) and return your spoken answer. | `[mcp] ask_human = true` |
 
 `ask_human` is the reason this exists. An agent stuck on a decision only a person
 can make otherwise has to put text on a screen and wait to be noticed; speaking is

@@ -210,7 +210,10 @@ def ask_human_tool(config) -> ToolSpec:
         schema={
             "type": "object",
             "properties": {
-                "question": {"type": "string", "description": "Asked aloud, verbatim."},
+                "question": {
+                    "type": "string",
+                    "description": "Asked aloud, verbatim. At most 2000 characters.",
+                },
                 "timeout_s": {
                     "type": "number",
                     "description": (

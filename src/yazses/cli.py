@@ -1086,8 +1086,10 @@ def meeting_notes(
             "`yazses logs` for the per-window failures.", err=True,
         )
         raise typer.Exit(1)
+    from yazses.system.private_files import write_private_text
+
     out = d / "notes.md"
-    out.write_text(render_minutes_md(minutes), encoding="utf-8")
+    write_private_text(out, render_minutes_md(minutes))
     typer.echo(f"Wrote {out}")
 
 

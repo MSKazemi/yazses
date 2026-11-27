@@ -1171,8 +1171,11 @@ class Daemon:
         worse outcome than a tray whose error is unreadable, which is the status quo.
         """
         try:
+            from yazses.system.private_files import ensure_private_file
+
             path = self._tray_stderr_path()
             path.parent.mkdir(parents=True, exist_ok=True)
+            ensure_private_file(path)  # owner-only before anything is written to it
             return path.open("w", encoding="utf-8", errors="replace")
         except Exception:  # noqa: BLE001 - diagnostics must never block the tray
             return subprocess.DEVNULL
