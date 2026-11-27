@@ -1,9 +1,10 @@
 """Plaintext private stores are owner-only on POSIX: dirs 0700, files 0600.
 
-The meeting store (transcripts of a whole meeting), the clipboard history and the scratch
-notes are unencrypted files. Created with ``Path.write_text`` they took the process umask
-and were 0644 inside a 0755 directory, readable by every other local account. The learning
-corpus and voiceprints sit behind a 0600 key; these have only their mode.
+The meeting store (transcripts of a whole meeting), the clipboard history, the outline, the
+flashcards and the scratch notes are unencrypted files. Created with ``Path.write_text``
+they took the process umask and were 0644 inside a 0755 directory, readable by every other
+local account. The learning corpus and voiceprints sit behind a 0600 key; these have only
+their mode.
 """
 from __future__ import annotations
 
@@ -18,7 +19,11 @@ import pytest
 
 from yazses.cliphistory import store as clip
 from yazses.meeting import store as ms
+from yazses.outline import store as outline
+from yazses.outline.tree import apply_outline_op, new_outline
 from yazses.recall.scratch import ScratchPad
+from yazses.srscap import store as srs
+from yazses.srscap.cards import Card
 
 pytestmark = pytest.mark.skipif(
     sys.platform == "win32" or os.name != "posix",
@@ -89,6 +94,17 @@ def test_cliphistory_is_owner_only(tmp_path, umask):
     assert _mode(p.parent) == 0o700
     assert _mode(p) == 0o600
     assert clip.load_items(p) == ["second", "sk-live-SECRET"]
+
+
+@pytest.mark.parametrize("kind", ["outline", "srs"])
+def test_outline_and_flashcards_are_owner_only(tmp_path, umask, kind):
+    p = tmp_path / "config" / f"{kind}.json"
+    if kind == "outline":
+        outline.save_outline(p, apply_outline_op(new_outline(), "add", "private line"))
+    else:
+        srs.add_card(p, Card(front="q", back="private answer", cloze="c"))
+    assert _mode(p.parent) == 0o700
+    assert _mode(p) == 0o600
 
 
 def test_scratch_is_owner_only(tmp_path, umask):

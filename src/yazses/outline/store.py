@@ -12,6 +12,7 @@ import json
 from pathlib import Path
 
 from yazses.outline.tree import OutlineItem, new_outline
+from yazses.system.private_files import private_dir, write_private_text
 
 
 def outline_path(config_dir) -> Path:
@@ -50,5 +51,6 @@ def load_outline(path) -> dict:
 
 def save_outline(path, state: dict) -> None:
     p = Path(path)
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(_to_json(state), ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    # The user's own words in plain text: owner-only (0700 dir / 0600 file) on POSIX.
+    private_dir(p.parent)
+    write_private_text(p, json.dumps(_to_json(state), ensure_ascii=False, indent=2) + "\n")

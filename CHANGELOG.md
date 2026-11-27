@@ -14,6 +14,10 @@ The learning corpus stored each clip's absolute path and deleted by it. Where th
 
 Voice window focus wrote the spoken window name and the matched window title to `daemon.log` at the default log level, so `yazses report` included them; meeting enrollment did the same with the participant's name. These are now logged only at `DEBUG`, which the report omits. The spoken window name was also stored unencrypted in the learning corpus (`intent_action`); it now holds the fixed label `focus`. Lines and rows already written are not rewritten.
 
+### Fixed — privacy: outline and flashcard files were readable by other local accounts
+
+`outline.json` and `srscap.json` are now created owner-only (`0600`, folder `0700`) on Linux and macOS, like the clipboard history; an existing file is tightened on its next write.
+
 ### Fixed — snap on Wayland: dictated text could not reach the clipboard
 
 The snap's private `XDG_RUNTIME_DIR` does not hold the Wayland socket, so `wl-copy` and `wl-paste` failed with "Failed to connect to a Wayland server": when typing failed, the clipboard fallback failed too and the dictation was lost. The clipboard commands are now given the host socket's full path; the daemon's own environment is unchanged. Where the copy works and nothing can press Ctrl+V, the notification now says the words are on the clipboard instead of that they were not typed.

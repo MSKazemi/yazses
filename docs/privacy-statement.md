@@ -196,7 +196,7 @@ that is what full-disk encryption is for.
 
 | What | Linux | macOS | Holds |
 |---|---|---|---|
-| Settings | `~/.config/yazses/` | `~/Library/Application Support/yazses/` | `config.toml`, `vocabulary.txt` |
+| Settings | `~/.config/yazses/` | `~/Library/Application Support/yazses/` | `config.toml`, `vocabulary.txt`; and, if you use those commands, `cliphistory.json`, `outline.json` and `srscap.json` (plain text, owner-only on Linux and macOS) |
 | Model cache | `~/.cache/yazses/` | `~/Library/Caches/yazses/` | downloaded model files — the gaze landmarker, and any GGUF the optional intent router uses (up to 2.2 GB) |
 | Diagnostic log | `~/.local/state/yazses/log/` | `~/Library/Logs/yazses/` | `daemon.log` and its rotations |
 
