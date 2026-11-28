@@ -16,6 +16,9 @@ site](https://mskazemi.com/yazses/) instead. This directory answers the other qu
 | [`specs/`](specs/) | Implementation-ready feature specs in ADR house style. |
 | [`research/`](research/) | The scientific layer: the [105-reference HCI corpus](research/2026-08-11-hci-reference-corpus.md), the [research agenda](research/2026-08-11-hci-research-agenda.md), literature sweeps, and [`hci-corpus.bib`](research/hci-corpus.bib). |
 | [`research/studies/`](research/studies/) | State-of-the-art studies: scope, SoA matrix, gap analysis, capability cards. |
+| [`research/state-of-the-art/`](research/state-of-the-art/) | Market and technology surveys: local STT engines, HCI input modalities, the voice-dictation market, and the SoA sweeps behind the "10x feature" and v2 feature-set decisions. |
+| [`research/waves/`](research/waves/) | The state-of-the-art research sweep that preceded each ADR wave (v2 Waves A–N plus diarized recording import) — the "why" behind the ADRs, not restated inside them. |
+| [`research/concept-notes/`](research/concept-notes/) | Origin notes for shipped features: the original idea as first conceived, and what actually shipped — honest about where scope narrowed. Published only once a feature is real; see the visibility contract below. |
 | [`architecture.md`](architecture.md) | The as-built architecture reference. |
 | [`white-paper-authoring-standard.md`](white-paper-authoring-standard.md) | Evidence, structure, visual, benchmark, citation, release, and QA standard for future YazSes white papers and one-page briefs. |
 | [`threat-model.md`](threat-model.md) | The privacy and threat model behind the offline-by-construction stance. |
