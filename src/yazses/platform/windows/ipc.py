@@ -260,19 +260,24 @@ class NamedPipeIpcServer:
         pending = None  # the next instance, created before the last one is handed off
         failing = False
         busy_since: float | None = None
+        busy_reported = False  # apart from `failing`, so it cannot mute another error
         while not self._stop.is_set():
             if pending is None:
+                # Read before the attempt: connections may close while it runs.
+                held = self._open_instances
                 try:
                     pending = self._create_instance()
                 except Exception as exc:  # noqa: BLE001 - returning would kill IPC for good
                     if self._stop.is_set():
                         break
-                    if getattr(exc, "winerror", None) == _ERROR_PIPE_BUSY:
+                    # Busy is routine only while we hold instances. Holding none, the
+                    # ones in use keep the name from us, perhaps another program's.
+                    if held and getattr(exc, "winerror", None) == _ERROR_PIPE_BUSY:
                         now = time.monotonic()
                         busy_since = now if busy_since is None else busy_since
-                        if now - busy_since >= self._BUSY_REPORT_S and not failing:
+                        if now - busy_since >= self._BUSY_REPORT_S and not busy_reported:
                             self._report_create_failure(exc, repeated=False)
-                            failing = True
+                            busy_reported = True
                         self._stop.wait(self._BUSY_RETRY_S)
                         continue
                     # The name is taken, or there is no security descriptor.
@@ -282,9 +287,9 @@ class NamedPipeIpcServer:
                     self._stop.wait(0.5)
                     continue
                 busy_since = None
-                if failing:
+                if failing or busy_reported:
                     log.info("IPC pipe %s is open", self._pipe_name)
-                    failing = False
+                    failing = busy_reported = False
             handle, pending = pending, None
 
             try:

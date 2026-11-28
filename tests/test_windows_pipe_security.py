@@ -348,7 +348,7 @@ def test_every_client_open_allows_identification_only(monkeypatch):
 
 def _busy_then_open(monkeypatch, busy: int) -> list[int]:
     """The client fakes, with the first *busy* opens refused as "all instances busy"."""
-    record = _fake_client_pywin32(monkeypatch, _ME)
+    _fake_client_pywin32(monkeypatch, _ME)
     win32file = sys.modules["win32file"]
     opens: list[int] = []
     real_open = win32file.CreateFile
@@ -360,7 +360,6 @@ def _busy_then_open(monkeypatch, busy: int) -> list[int]:
         return real_open(*args)
 
     win32file.CreateFile = _open_file  # type: ignore[attr-defined]
-    assert record["written"] == []
     return opens
 
 
@@ -397,6 +396,7 @@ def test_a_full_server_tries_again_at_once_and_stays_quiet(monkeypatch, caplog):
 
     sys.modules["win32pipe"].CreateNamedPipe = _full  # type: ignore[attr-defined]
     server = _server_with_descriptor()
+    server._open_instances = server._MAX_INSTANCES  # every one taken, and all ours
 
     def _wait(timeout=None):  # noqa: ANN001, ANN202
         waits.append(timeout)
@@ -408,6 +408,123 @@ def test_a_full_server_tries_again_at_once_and_stays_quiet(monkeypatch, caplog):
     server._accept_loop()
     assert waits == [server._BUSY_RETRY_S] * 3
     assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
+def test_a_busy_name_while_we_hold_no_instance_is_reported_and_backed_off(monkeypatch, caplog):
+    _fake_pywin32(monkeypatch)
+    attempts: list[int] = []
+    waits: list[float] = []
+
+    def _full(name, open_mode, *rest):  # noqa: ANN001, ANN002, ANN202
+        attempts.append(open_mode)
+        raise _FakeError(231)  # somebody else's pipe, with every instance in use
+
+    sys.modules["win32pipe"].CreateNamedPipe = _full  # type: ignore[attr-defined]
+    server = _server_with_descriptor()
+
+    def _wait(timeout=None):  # noqa: ANN001, ANN202
+        waits.append(timeout)
+        if len(waits) >= 3:
+            server._stop.set()
+
+    monkeypatch.setattr(server._stop, "wait", _wait)
+    caplog.set_level(logging.DEBUG, logger="yazses.platform.windows.ipc")
+    server._accept_loop()
+    assert waits == [0.5] * 3
+    assert all(mode & _FIRST for mode in attempts)
+    levels = [r.levelno for r in caplog.records]
+    assert levels == [logging.WARNING, logging.DEBUG, logging.DEBUG]
+    assert server._open_instances == 0
+
+
+def test_connections_closing_during_a_busy_attempt_do_not_slow_the_retry(monkeypatch):
+    _fake_pywin32(monkeypatch)
+    waits: list[float] = []
+    server = _server_with_descriptor()
+    server._open_instances = server._MAX_INSTANCES
+
+    def _full(*args):  # noqa: ANN002, ANN202
+        server._open_instances = 0  # they all closed while this attempt ran
+        raise _FakeError(231)
+
+    sys.modules["win32pipe"].CreateNamedPipe = _full  # type: ignore[attr-defined]
+
+    def _wait(timeout=None):  # noqa: ANN001, ANN202
+        waits.append(timeout)
+        if len(waits) >= 2:
+            server._stop.set()
+
+    monkeypatch.setattr(server._stop, "wait", _wait)
+    server._accept_loop()
+    # The instances were ours when the first attempt began; by the second, none were.
+    assert waits == [server._BUSY_RETRY_S, 0.5]
+
+
+def _fake_server_clock(monkeypatch) -> list[float]:
+    """Replace the module's clock; a test moves it by changing the one element."""
+    now = [100.0]
+    monkeypatch.setattr(win_ipc, "time", types.SimpleNamespace(monotonic=lambda: now[0]))
+    return now
+
+
+def test_a_server_full_for_too_long_warns_once_and_says_when_it_is_over(monkeypatch, caplog):
+    _fake_pywin32(monkeypatch)
+    now = _fake_server_clock(monkeypatch)
+    win32pipe = sys.modules["win32pipe"]
+    server = _server_with_descriptor()
+    server._open_instances = server._MAX_INSTANCES
+    create = win32pipe.CreateNamedPipe
+
+    def _full_for_a_while(*args):  # noqa: ANN002, ANN202
+        if now[0] - 100.0 < 3 * server._BUSY_REPORT_S:
+            raise _FakeError(231)
+        return create(*args)
+
+    win32pipe.CreateNamedPipe = _full_for_a_while  # type: ignore[attr-defined]
+    win32pipe.ConnectNamedPipe = lambda handle, overlapped: server._stop.set()  # type: ignore[attr-defined]
+    warned_after: list[float] = []
+
+    def _wait(timeout=None):  # noqa: ANN001, ANN202
+        if not warned_after and any(r.levelno == logging.WARNING for r in caplog.records):
+            warned_after.append(now[0] - 100.0)
+        now[0] += timeout
+
+    monkeypatch.setattr(server._stop, "wait", _wait)
+    caplog.set_level(logging.DEBUG, logger="yazses.platform.windows.ipc")
+    server._accept_loop()
+    assert len(warned_after) == 1
+    assert server._BUSY_REPORT_S <= warned_after[0] < server._BUSY_REPORT_S + 0.1
+    warnings = [r.getMessage() for r in caplog.records if r.levelno >= logging.WARNING]
+    assert len(warnings) == 1 and "CreateNamedPipe" in warnings[0]
+    assert "is open" in caplog.records[-1].getMessage()
+
+
+def test_a_busy_warning_does_not_mute_a_later_different_error(monkeypatch, caplog):
+    _fake_pywin32(monkeypatch)
+    now = _fake_server_clock(monkeypatch)
+    server = _server_with_descriptor()
+    server._open_instances = server._MAX_INSTANCES
+    errors = [231, 231, 5, 5]  # full, still full, then another process has the name
+
+    def _fail(*args):  # noqa: ANN002, ANN202
+        code = errors.pop(0)
+        if code == 5:
+            server._open_instances = 0
+        raise _FakeError(code)
+
+    sys.modules["win32pipe"].CreateNamedPipe = _fail  # type: ignore[attr-defined]
+
+    def _wait(timeout=None):  # noqa: ANN001, ANN202
+        now[0] += server._BUSY_REPORT_S
+        if not errors:
+            server._stop.set()
+
+    monkeypatch.setattr(server._stop, "wait", _wait)
+    caplog.set_level(logging.DEBUG, logger="yazses.platform.windows.ipc")
+    server._accept_loop()
+    levels = [r.levelno for r in caplog.records]
+    assert levels == [logging.WARNING, logging.ERROR, logging.DEBUG]
+    assert "already held" in caplog.records[1].getMessage()
 
 
 # --- a real pipe ---------------------------------------------------------------------
@@ -500,12 +617,16 @@ def test_real_pipe_answers_many_clients_at_once(real_server):
             except Exception as exc:  # noqa: BLE001 - counted below
                 failures.append(repr(getattr(exc, "cause", None) or exc))
 
-    threads = [threading.Thread(target=_work) for _ in range(12)]
+    threads = [threading.Thread(target=_work, daemon=True) for _ in range(12)]
     for thread in threads:
         thread.start()
+    # One deadline for all of them, so a slow run has most of the 300 s per-test timeout
+    # and a hung client still fails here by name.
+    deadline = time.monotonic() + 240
     for thread in threads:
-        thread.join(60)
-    assert failures == []
+        thread.join(max(0.0, deadline - time.monotonic()))
+    hung = [thread.name for thread in threads if thread.is_alive()]
+    assert (hung, failures) == ([], [])
 
 
 @_windows_only
