@@ -10,7 +10,7 @@ that you can check a download is genuine before you run it.
 
 !!! info "Current status — releases are not yet code-signed"
 
-    As of **v2.52.0**, the Windows `.exe` and macOS `.dmg` are **unsigned**. Windows
+    As of **v2.53.0**, the Windows `.exe` and macOS `.dmg` are **unsigned**. Windows
     SmartScreen and macOS Gatekeeper will warn you. A free
     code-signing application to the [SignPath Foundation](https://signpath.org) programme
     for open-source projects was declined on 2026-11-17 for lack of independent evidence

@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.53.0] - 2026-11-28
+
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
 
 - **Meetings → Save speaker names** now takes the meeting's lock, as `yazses meeting relabel` does, and changes nothing while the meeting is being processed. Such a meeting is listed as **in progress**, not "unfinished".

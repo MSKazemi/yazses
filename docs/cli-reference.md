@@ -536,7 +536,7 @@ count, so exit `0` does not prove that dictation works: a daemon that is not run
 `--json` prints one object and combines with `--mic` and `--strict`:
 
 ```json
-{"schema_version": 1, "yazses": "2.52.0", "platform": "linux", "result": "fail",
+{"schema_version": 1, "yazses": "2.53.0", "platform": "linux", "result": "fail",
  "counts": {"ok": 1, "warn": 0, "fail": 1, "skip": 0},
  "checks": [{"name": "Platform", "status": "OK"},
             {"name": "Microphone", "status": "FAIL"}]}

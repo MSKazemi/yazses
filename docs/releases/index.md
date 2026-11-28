@@ -23,9 +23,10 @@ software itself runs on.
 
 ## Current stable
 
-**[YazSes 2.52.0](v2.52.0.md)** — toggle dictation (press once to start, press again to stop), a camera switch that
-frees the webcam for video calls, one list of every downloaded model, LLM cleanup through any local
-OpenAI-compatible server, and fixes for Claude Code's MCP connection and Meeting Mode's Silero detector.
+**[YazSes 2.53.0](v2.53.0.md)** — the settings window becomes a desktop app for dictation, meetings and file
+transcription, a dictated new line presses Enter on Windows, `doctor` gains `--strict` and `--json`, security fixes
+for remote mode and the Windows daemon connection, and fixes for ways a dictation, a meeting transcript or a
+recording could be lost.
 
 Install it with:
 
@@ -36,6 +37,7 @@ pipx upgrade yazses          # upgrade an existing install
 
 ### Recent stable releases
 
+- [v2.52.0](v2.52.0.md) — toggle dictation (press once to start, press again to stop), a camera switch that frees the webcam for video calls, one list of every downloaded model, LLM cleanup through any local OpenAI-compatible server, and fixes for Claude Code's MCP connection and Meeting Mode's Silero detector.
 - [v2.51.0](v2.51.0.md) — Glance-Type lists what it can and cannot do on your session, `doctor` says when the click observer failed to start, a feature toggle can no longer half-apply a language profile, Chinese meeting minutes fit the summariser's context, and reopening the macOS app replaces a stale daemon.
 - [v2.50.0](v2.50.0.md) — Settings asks before it drops unapplied changes and gains a Refresh button for microphones, the first run says when the speech model is ready, the meeting recording and the IPC socket are owner-only, and erasing on X11 no longer deletes whole words.
 - [v2.49.0](v2.49.0.md) — owner-only private files that no longer follow symlinks, a Hands-free page and a Persian-normalisation checkbox in Settings, and a long list of silent failures that now say so.
