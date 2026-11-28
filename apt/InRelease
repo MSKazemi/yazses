@@ -4,40 +4,40 @@ Hash: SHA512
 Architectures: amd64 arm64 all
 Codename: stable
 Components: main
-Date: Thu, 26 Nov 2026 12:45:32 +0000
+Date: Sat, 28 Nov 2026 17:16:56 +0000
 Description: YazSes APT Repository
 Label: YazSes
 Origin: YazSes
 Suite: stable
 MD5Sum:
- d454792d9404c1610871b7d58dada3ce              878 Packages
- 0a2fb8af05250383347b5b54f85f30b1              626 Packages.gz
- 447dd3a857fe8f6686ca3dbde99d2c1f              181 Release
+ ff585fd8e04bc1f640030a20a65c9d1f              878 Packages
+ ad9884f740e797fb7ed3c73bd51d213b              625 Packages.gz
+ ce5a6a7fb5a3aa4ed85ce1346cf8e637              181 Release
 SHA1:
- eb3f1436def0810ef6e8c3cf64f0df80841863a6              878 Packages
- dd6bf75a51e553c388d656d1504468615c964c86              626 Packages.gz
- 1e23ce02ac14a20bc27a9f5ace3c002468f147e3              181 Release
+ da8acaa14d7fda3da6b63fc6d57bc6d6b84cc63d              878 Packages
+ 737ec344d8cb2b910d5324474b249448beed239a              625 Packages.gz
+ 13ed07cf1cc5beac81d61764a2f5985427a5bb85              181 Release
 SHA256:
- 11b7f10602d55cd22712f9a9dc140e8e0e5cab83fc3016945b8143827d593d50              878 Packages
- cd1db07e34b52eea7e6087e4a6b9a462c69ede8343854384ee9e042ade6df394              626 Packages.gz
- a0ed06634a4a94bb0ee1611f36fc7e57192cc25b56de1402a294ca5eb8dd6684              181 Release
+ d392792f3b92f42a40074fc1c7c4baa34cbe530faa581d1f0d4c7989d941ac28              878 Packages
+ dfa928125c9e0fa8506af37742d29c1fd3ebe61161653a5d08e40ab0804430c5              625 Packages.gz
+ 947f8069423a04bf8687bd54a65345ddc9d0729a1c22ccfd6a68c3bd14ef49e3              181 Release
 SHA512:
- 7c916682e17eabd2f033d627b2a35ff98422d2cd97bc5f561a2bdc5dc6e838545a3d458689f31ef555ac140b9368a29acc11cfd85b39ff0f9840d7b4be8d9307              878 Packages
- d81d7c23bacd7f4815d5557c176955da61d68f9ff8cd3ccd4dc023040d07d7f7c0338406d78017674fbf991599b5559140b7515642c53dfc3ab46390190de333              626 Packages.gz
- 82ccf101f17b3f1d95d0d948dec48d19df271c412b04d7663ef429689014dc10c20ffb26b5fbead231596b221cdfcda411135cf9663df2a207f1bbbb59e4edaf              181 Release
+ cf3a80b760353f2e383eada15e6fe20f2910dde360d90f1ed8e18181516cccc0aca8f1060c765a09c07d40d1a4307953c26860ad3d8d332696d98f98ef497a51              878 Packages
+ 862f78d8186dd5e7bebe300d0bb81c4df1eb0977f5b6049363bfc736b364781ead96700fd4843a25df810ca1e2acf8f810308aad03ab70cdbd2fc3f13cfa694c              625 Packages.gz
+ 0834c894edffc85c813ad2c614fd9137a0ec3cf299b0946d5940b393af105887377b1d7efe68ccf17e8288f2b8e6c5e552033f44d0f509bf8c3a6f808387b9ee              181 Release
 -----BEGIN PGP SIGNATURE-----
 
-iQIzBAEBCgAdFiEEVGMOx1wtoyXIPL9LOkiOuq4lgKQFAmsIKewACgkQOkiOuq4l
-gKR4gBAAktREnQGtTiBZcufvFXVcqmS4W1fkPZMnGhZYYBl7xLpTCUnCCYdLV5xK
-6dNqmqUfiBnoPdKyTZUeXDnMckbZi+3B7N2GyRjaBQyOTEp8d+ExsuV6XyyHK72a
-+D5SvDpdXq73Lf51jRVP2pFI7GUjJuhal3VnoZcT1PIgEiZrH1uK0R7S1mg++NR1
-C3fUO1Uf7aD7QaBgwh7zQdC45A4w323cX2Xc2IAMGBJBIb+uXXUk42h+ezDPhoeO
-T5VH+SXUIs8AbGMh5ix9CGc8DUxSppz5V9K2+bFFq+dZ9VK/XzYOz5WpDAy7LUqZ
-ZfCDl7lWNbriOPYhrzIST/nKX6OGodwAk+8KvPVehlrKzXgNSyjLtYGzUgs9kvLe
-WPNaDMFYvFbbW85/2huVjeAR3jFi4tMzPqsh7sQtehOMUOxEcdr9GSDDmndU69eU
-mj4ICLtTPRKaAFLCmxRFaDoG5fGwaSPrAt3kqCew4geaOMilWzgLBJDo+ui8xaqB
-QSm+wboQV8SNivjmLbCcZPPXZEe+ud/VkZ/3lcC59fh/UzzwF+DQ+9AXV+d/1Sn5
-r/MZ2sV/ypB/9O+zkBFBTfSKvQuPwdbm/DRKOx36DWBvJibkqSm03NxLeRLObGBK
-ls9zANdOhCDMAKNowiVBwMD9PG3dX+yRe7NPVDhocymqzsfeQzQ=
-=/gTO
+iQIzBAEBCgAdFiEEVGMOx1wtoyXIPL9LOkiOuq4lgKQFAmsLDIgACgkQOkiOuq4l
+gKT8DQ/+LL5DkRlLl0bnnlWZWtwbBy0OGV9WmelcIg2jTnBCoOxRbqSRM2s8rq+c
+gSny1fC6mCyfDmUmYGHuxvOy9chHWj2whQVuYyQBwdulZrROAL6UedPvFC9eO5EC
+7EJD9Q9AE+TKszYVgTilE9L+UPf5JDO1ZxR5u7aeCR7Rb3Asf3VOJ0AZYhjmsybd
+b/8swtqV9osU2f/6YXezJqlzKPONehwZZPtHPAabTlDfwS8YCXNNNnTHmkmnE7cK
+B36PpitSYHydW+/UZqlI8x3ZSwWfwWQit0jdYt3vefsQEsHXIcJ81zbfSt5g+a+G
+7ROYMtXkNIWUojhQsa/PBBO1gU6aRh/G3yZBwlrYnPkF9lB+woMv9zYvr4b9Pbq8
+QK3sW4Yn3A2D3G1qjEkM1UgqcRcEtGoIV2VGbd4H3Oe3ILmf53Wnb7YqHN1Cws4v
+3D6M3nVowtdN6HA8zEytiIAbqvphqCkVrMX5qVuwvZWpZtdtzjzImYy2xpPvXsgX
+eiDI1iXlOqzHXD5/UNDuGdPTLoZP8GjLIwxKm+mUk4FoKTZeSTVNX7CANqlFEqdn
+7vnjlMCkhhLGCP0sYvPKrBb+jIlHORjjrWVeiDEGoJXM/g6rO7HwvMXZPupWCV5Y
+wnhG8O0CZQki09fmBpmZ22FwjrI9B8Mo0VUWrxGhBTOBr1ACBRY=
+=AlbK
 -----END PGP SIGNATURE-----

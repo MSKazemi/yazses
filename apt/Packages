@@ -1,14 +1,14 @@
 Package: yazses
-Version: 2.52.0
+Version: 2.53.0
 Architecture: all
 Maintainer: Mohsen Seyedkazemi Ardebili <mohsen.seyedkazemi@gmail.com>
 Depends: python3 (>= 3.11), python3-pip, python3-dev, build-essential, libportaudio2, pipx, xdotool | ydotool | wtype, xclip | wl-clipboard
 Recommends: xdotool, xclip
-Filename: ./yazses_2.52.0_amd64.deb
+Filename: ./yazses_2.53.0_amd64.deb
 Size: 35882
-MD5sum: 457af9f918f707744248c2a4e6c280b8
-SHA1: 22f3b1d3cd1def7cc7e758a28328804170c619f7
-SHA256: a8bbfb688b2e866b184c21c3404f69dab657d1491364fe011167e151bccfac25
+MD5sum: c6ed75bcc74ab1beffcaf032cc52ce23
+SHA1: db092fd19b29bd6c120ddbbce87780f25d160640
+SHA256: 1b246a146e6e67a11518c0bd80be5761118fb5284756414d5a3c6e6ccb0a89fe
 Homepage: https://github.com/MSKazemi/yazses
 Description: Local, offline-by-default voice dictation daemon for Linux
  Hold Right Alt anywhere on your desktop, speak, then release it.
