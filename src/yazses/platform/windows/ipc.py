@@ -168,6 +168,8 @@ class NamedPipeIpcServer:
     #: How long a connected client may take to send its request line. There are only
     #: ``_MAX_INSTANCES`` instances, so silent clients must not be able to keep them.
     _REQUEST_DEADLINE_S = 10.0
+    #: How long a reply is held for a client that has not hung up yet.
+    _REPLY_DEADLINE_S = 5.0
     _POLL_S = 0.005
 
     def __init__(self, socket_path: Path) -> None:
@@ -401,8 +403,29 @@ class NamedPipeIpcServer:
                     .encode("utf-8")
                 )
             win32file.WriteFile(handle, payload + b"\n")
+            NamedPipeIpcServer._wait_for_the_client_to_leave(handle)
         except Exception:
             log.warning("Failed to write response", exc_info=True)
+
+    @classmethod
+    def _wait_for_the_client_to_leave(cls, handle) -> None:  # noqa: ANN001
+        """Keep the pipe open until the client has read the reply and hung up.
+
+        Disconnecting discards whatever the client has not read yet. ``FlushFileBuffers``
+        would wait for it with no limit, so one client that never reads could keep an
+        instance for good. Peeking fails once the client has closed its end; after
+        ``_REPLY_DEADLINE_S`` the server hangs up regardless.
+        """
+        import pywintypes  # type: ignore[import-not-found]
+        import win32pipe  # type: ignore[import-not-found]
+
+        deadline = time.monotonic() + cls._REPLY_DEADLINE_S
+        while time.monotonic() < deadline:
+            try:
+                win32pipe.PeekNamedPipe(handle, 0)
+            except pywintypes.error:
+                return
+            time.sleep(cls._POLL_S)
 
     def _send_error(self, handle, request_id, code: int, message: str) -> None:  # noqa: ANN001
         self._send(handle, Response(id=request_id, error=RpcError(code=code, message=message)))

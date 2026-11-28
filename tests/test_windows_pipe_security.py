@@ -129,6 +129,31 @@ def test_a_client_that_sends_nothing_is_dropped(monkeypatch):
     assert server._open_instances == 0
 
 
+def test_a_reply_is_held_until_the_client_has_left(monkeypatch):
+    _fake_pywin32(monkeypatch)
+    peeks: list[int] = []
+
+    def _peek(handle, size):  # noqa: ANN001, ANN202
+        peeks.append(1)
+        if len(peeks) > 3:
+            raise _FakeError(109)  # ERROR_BROKEN_PIPE: the client closed its end
+        return b"", 0, 0
+
+    sys.modules["win32pipe"].PeekNamedPipe = _peek  # type: ignore[attr-defined]
+    started = time.monotonic()
+    win_ipc.NamedPipeIpcServer._wait_for_the_client_to_leave("handle")
+    assert len(peeks) == 4
+    assert time.monotonic() - started < win_ipc.NamedPipeIpcServer._REPLY_DEADLINE_S
+
+
+def test_a_client_that_never_reads_cannot_keep_the_instance(monkeypatch):
+    _fake_pywin32(monkeypatch)
+    monkeypatch.setattr(win_ipc.NamedPipeIpcServer, "_REPLY_DEADLINE_S", 0.2)
+    started = time.monotonic()
+    win_ipc.NamedPipeIpcServer._wait_for_the_client_to_leave("handle")
+    assert 0.2 <= time.monotonic() - started < 5
+
+
 def test_the_security_descriptor_uses_the_token_owner(monkeypatch):
     asked: dict[str, object] = {}
     win32api = types.ModuleType("win32api")
@@ -397,6 +422,21 @@ def test_real_pipe_grants_its_owner_and_nobody_else(real_server):
     )
     owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
     assert sids == [win32security.ConvertSidToStringSid(owner)]
+
+
+@_windows_only
+def test_real_pipe_keeps_the_reply_for_a_client_that_reads_late(real_server):
+    import win32file  # type: ignore[import-not-found]
+
+    server, _, _ = real_server
+    handle = _open(server)
+    try:
+        win32file.WriteFile(handle, b'{"jsonrpc": "2.0", "id": 1, "method": "ping"}\n')
+        time.sleep(0.5)  # the server has answered long before this
+        _, data = win32file.ReadFile(handle, 4096)
+    finally:
+        win32file.CloseHandle(handle)
+    assert b"pong" in data
 
 
 @_windows_only

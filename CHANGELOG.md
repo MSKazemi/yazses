@@ -34,6 +34,10 @@ The forwarder ran `ssh -R`, which listens on the remote host, so nothing of ours
 
 The pipe was created with the Windows default permissions and accepted remote clients. It now grants access to the daemon's own owner and nobody else, and is not opened at all if those permissions cannot be set; it refuses clients from other computers, will not join a pipe of the same name that another process created, and drops a client that has not sent its request within 10 s, so silent connections cannot use up its instances. The CLI and tray send nothing to a pipe that their account does not own and connect without allowing the other end to impersonate them, and a second `yazses settings` launch sends its request only to the process that holds the open window.
 
+### Fixed — Windows: a reply from the daemon could be lost
+
+The daemon disconnected its named pipe as soon as it had written a reply, which discards what the client has not read yet, so a `yazses` command or the tray could report the daemon as not reachable although it had answered. The pipe now stays open until the client hangs up, for at most 5 s.
+
 ### Security — local limits: IPC connections, spoken questions and plain-text files
 
 The Unix IPC server gives a client 10 s in total to send its request, serves at most 64 connections at once, and survives a failed `accept`. `ask_human` refuses a question over 2000 characters, so one slot of the hourly budget cannot keep the machine talking indefinitely. On Linux and macOS, `outline.json`, `srscap.json`, minutes written by `yazses meeting notes`, the tray's error log and the desktop portal's restore token are now created owner-only.
