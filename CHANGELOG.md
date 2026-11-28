@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Windows: requests that arrive together could fail with "daemon not reachable"
+
+When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking

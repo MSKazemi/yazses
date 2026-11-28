@@ -346,6 +346,70 @@ def test_every_client_open_allows_identification_only(monkeypatch):
     assert record["flags"] == [_IDENTIFY_ONLY] * 3
 
 
+def _busy_then_open(monkeypatch, busy: int) -> list[int]:
+    """The client fakes, with the first *busy* opens refused as "all instances busy"."""
+    record = _fake_client_pywin32(monkeypatch, _ME)
+    win32file = sys.modules["win32file"]
+    opens: list[int] = []
+    real_open = win32file.CreateFile
+
+    def _open_file(*args):  # noqa: ANN002, ANN202
+        opens.append(1)
+        if len(opens) <= busy:
+            raise _FakeError(231)
+        return real_open(*args)
+
+    win32file.CreateFile = _open_file  # type: ignore[attr-defined]
+    assert record["written"] == []
+    return opens
+
+
+def test_the_client_waits_again_when_another_client_got_the_instance(monkeypatch):
+    opens = _busy_then_open(monkeypatch, busy=3)
+    client = win_ipc.NamedPipeIpcClient(Path("daemon.sock"), timeout_s=10.0)
+    assert client.call("ping") == "pong"
+    assert len(opens) == 4
+
+
+def test_is_reachable_waits_out_a_busy_pipe(monkeypatch):
+    opens = _busy_then_open(monkeypatch, busy=3)
+    assert win_ipc.NamedPipeIpcClient(Path("daemon.sock")).is_reachable()
+    assert len(opens) == 4
+
+
+def test_a_pipe_that_stays_busy_is_a_timeout_not_an_absent_daemon(monkeypatch):
+    _busy_then_open(monkeypatch, busy=10**9)
+    client = win_ipc.NamedPipeIpcClient(Path("daemon.sock"), timeout_s=0.2)
+    started = time.monotonic()
+    with pytest.raises(win_ipc.IpcTimeoutError):
+        client.call("ping")
+    assert 0.2 <= time.monotonic() - started < 5
+    monkeypatch.setattr(win_ipc.NamedPipeIpcClient, "_REACHABLE_BUSY_S", 0.1)
+    assert not client.is_reachable()
+
+
+def test_a_full_server_tries_again_at_once_and_stays_quiet(monkeypatch, caplog):
+    _fake_pywin32(monkeypatch)
+    waits: list[float] = []
+
+    def _full(*args):  # noqa: ANN002, ANN202
+        raise _FakeError(231)
+
+    sys.modules["win32pipe"].CreateNamedPipe = _full  # type: ignore[attr-defined]
+    server = _server_with_descriptor()
+
+    def _wait(timeout=None):  # noqa: ANN001, ANN202
+        waits.append(timeout)
+        if len(waits) >= 3:
+            server._stop.set()
+
+    monkeypatch.setattr(server._stop, "wait", _wait)
+    caplog.set_level(logging.DEBUG, logger="yazses.platform.windows.ipc")
+    server._accept_loop()
+    assert waits == [server._BUSY_RETRY_S] * 3
+    assert not [r for r in caplog.records if r.levelno >= logging.WARNING]
+
+
 # --- a real pipe ---------------------------------------------------------------------
 
 _windows_only = pytest.mark.skipif(sys.platform != "win32", reason="needs a real named pipe")
@@ -395,7 +459,7 @@ def _open(server):
 @_windows_only
 def test_real_pipe_serves_its_owner(real_server):
     _, client, _ = real_server
-    for _ in range(12):  # more than the instance limit: instances are recycled
+    for _ in range(12):  # one after another: each instance is released
         assert client.call("ping") == "pong"
 
 
@@ -422,6 +486,26 @@ def test_real_pipe_grants_its_owner_and_nobody_else(real_server):
     )
     owner = win32security.GetTokenInformation(token, win32security.TokenOwner)
     assert sids == [win32security.ConvertSidToStringSid(owner)]
+
+
+@_windows_only
+def test_real_pipe_answers_many_clients_at_once(real_server):
+    _, client, _ = real_server
+    failures: list[str] = []
+
+    def _work() -> None:
+        for _ in range(50):
+            try:
+                assert client.call("ping") == "pong"
+            except Exception as exc:  # noqa: BLE001 - counted below
+                failures.append(repr(getattr(exc, "cause", None) or exc))
+
+    threads = [threading.Thread(target=_work) for _ in range(12)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join(60)
+    assert failures == []
 
 
 @_windows_only

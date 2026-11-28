@@ -845,8 +845,9 @@ Windows: Administrators). The Unix socket is created `0600`. The Windows named p
 without that descriptor**; it refuses remote clients and claims its name with
 `FILE_FLAG_FIRST_PIPE_INSTANCE`. A pipe name is not a permission, so the client also checks
 the pipe object's owner **before it writes** and connects at identification level only.
-Both servers bound what a connection can hold: 1 MB per request and 10 s to send it; the
-Unix server also caps simultaneous connections (the pipe has 8 instances).
+Both servers bound what a connection can hold: 1 MB per request, 10 s to send it, and 64
+connections at once. On Windows a client that finds every instance taken waits for one
+within its own time limit.
 
 ### `src/yazses/postprocess/`
 
