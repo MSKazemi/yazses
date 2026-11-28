@@ -270,6 +270,45 @@ jobs:
           Write-Host "  ok  shim + PATH entry"
           Write-Host "::endgroup::"
 
+          Write-Host "::group::The daemon answers over its pipe"
+          # The daemon opens its named pipe only after restricting it to this account,
+          # and the CLI sends nothing to a pipe it cannot confirm as its own. Either half
+          # failing in the bundle (a pywin32 module left out) leaves dictation working
+          # and every command and the tray unable to reach it, which `--version` and
+          # `doctor` cannot show. The pipe opens before the speech model loads, so no
+          # microphone and no finished download are needed.
+          #
+          # No -Wait here: it also waits for the detached daemon that `start` leaves.
+          $start = Start-Process -PassThru -NoNewWindow -FilePath "$app\yazses-cli.exe" `
+                   -ArgumentList 'start','--no-autostart' `
+                   -RedirectStandardOutput "$env:RUNNER_TEMP\start.out" `
+                   -RedirectStandardError "$env:RUNNER_TEMP\start.err"
+          try {
+            $deadline = (Get-Date).AddSeconds(120)
+            $answer = $null
+            while (-not $answer -and (Get-Date) -lt $deadline) {
+              Start-Sleep -Seconds 3
+              $s = Invoke-Cli @('status','--json') 'status'
+              if ($s.Code -ne 0 -or [string]::IsNullOrWhiteSpace($s.Out)) { continue }
+              $state = ($s.Out | ConvertFrom-Json).state
+              # "stopped" and "starting" are the CLI's own words for "no reply".
+              if ($state -ne 'stopped' -and $state -ne 'starting') { $answer = $state }
+            }
+            if (-not $answer) {
+              Write-Host (Invoke-Cli @('logs') 'logs').Out
+              throw "the installed daemon did not answer 'status' over its pipe within 120 s"
+            }
+            Write-Host "  ok  daemon answered, state: $answer"
+          }
+          finally {
+            Invoke-Cli @('stop') 'stop' | Out-Null
+            if (-not $start.HasExited) { $start.Kill() }
+            # Nothing may keep the files open when the uninstaller runs.
+            Get-Process -Name 'YazSesApp','yazses-cli' -ErrorAction SilentlyContinue |
+              Stop-Process -Force
+          }
+          Write-Host "::endgroup::"
+
           Write-Host "::group::Uninstall"
           $unins = Get-ChildItem "$app\unins*.exe" | Select-Object -First 1
           if (-not $unins) { throw "no uninstaller was written" }

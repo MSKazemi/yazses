@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — CI: the Windows installer test starts the daemon and asks for its status
+
+The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
