@@ -1,6 +1,7 @@
 """The pure model registry and ``ensure_model`` (#929): fake caches, no network."""
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -46,6 +47,7 @@ def _stt_dir(hf: Path, repo: str) -> Path:
     p = hf / ("models--" + repo.replace("/", "--"))
     (p / "snapshots" / "x").mkdir(parents=True)
     (p / "snapshots" / "x" / "model.bin").write_bytes(b"x" * 2048)
+    (p / "snapshots" / "x" / "vocabulary.txt").write_bytes(b"")
     return p
 
 
@@ -693,6 +695,51 @@ def test_an_interrupted_download_that_config_points_into_is_kept(dirs):
     _assert_kept(_remove("stt:base.en"), [folder / "refs" / "main"], "[stt] model")
 
 
+def _cut_off_dir(hf: Path, *files: str) -> Path:
+    """An interrupted download as huggingface_hub usually leaves it: it creates
+    ``snapshots/<commit>/`` before it fetches a file's bytes."""
+    p = _partial_dir(hf, "Systran/faster-whisper-base.en", size=10)
+    snapshot = p / "snapshots" / "deadbeef"
+    snapshot.mkdir(parents=True)
+    for name in files:
+        (snapshot / name).write_bytes(b"s")
+    return p
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        (),
+        ("config.json", "tokenizer.json", "vocabulary.txt"),  # the weights come last
+        ("config.json", "model.bin"),
+    ],
+)
+def test_a_download_cut_off_inside_a_snapshot_is_incomplete(dirs, files):
+    _cut_off_dir(dirs["hf"], *files)
+    entry = reg.find_entry(reg.build_registry(), "stt:base.en")
+    assert entry is not None and entry.state == "partial" and entry.paths
+    r = runner.invoke(cli.app, ["model", "list"], env={"COLUMNS": "200"})
+    assert "incomplete download" in r.output and "[downloaded" not in r.output, r.output
+
+
+def test_a_weights_link_that_leads_nowhere_is_incomplete(dirs):
+    folder = _cut_off_dir(dirs["hf"], "vocabulary.txt")
+    _link(folder / "snapshots" / "deadbeef" / "model.bin", folder / "blobs" / "not-there")
+    entry = reg.find_entry(reg.build_registry(), "stt:base.en")
+    assert entry is not None and entry.state == "partial"
+
+
+@pytest.mark.parametrize("vocabulary", ["vocabulary.txt", "vocabulary.json"])
+def test_a_complete_model_beside_a_stale_download_stays_downloaded(dirs, vocabulary):
+    folder = _cut_off_dir(dirs["hf"])  # an empty snapshot and a stale *.incomplete
+    complete = folder / "snapshots" / "feedface"
+    complete.mkdir()
+    for name in ("model.bin", vocabulary):
+        (complete / name).write_bytes(b"s")
+    entry = reg.find_entry(reg.build_registry(), "stt:base.en")
+    assert entry is not None and entry.state == "present"
+
+
 # --- sizes -------------------------------------------------------------------------------
 
 
@@ -702,6 +749,7 @@ def test_a_snapshot_link_is_not_counted_twice(dirs):
     (folder / "blobs" / "abc").write_bytes(b"x" * 4096)
     (folder / "snapshots" / "x").mkdir(parents=True)
     _link(folder / "snapshots" / "x" / "model.bin", folder / "blobs" / "abc")
+    (folder / "snapshots" / "x" / "vocabulary.txt").write_bytes(b"")
     entry = reg.find_entry(reg.build_registry(), "stt:base.en")
     assert entry is not None and entry.present and entry.disk_bytes == 4096
 
@@ -714,3 +762,164 @@ def test_cli_list_shows_the_size_of_every_downloaded_model(dirs):
     rows = {line.split()[0]: line for line in r.output.splitlines() if "[downloaded" in line}
     assert "3.0 MB" in rows["base.en"], r.output
     assert "2.0 MB" in rows["face-landmarker"], r.output
+
+
+# --- paths the daemon reads another way than this command does ----------------------------
+
+
+def _home(monkeypatch, path: Path) -> None:
+    for var in ("HOME", "USERPROFILE"):  # what `~` reads on POSIX and on Windows
+        monkeypatch.setenv(var, str(path))
+
+
+@pytest.mark.parametrize(
+    ("section", "key", "value"),
+    [
+        ("commands", "slm_model_path", "router.gguf"),
+        ("commands", "slm_model_path", "links/router.gguf"),
+        ("filters.disfluency", "llm_model", "my-router"),  # not written like a path
+    ],
+)
+def test_remove_keeps_a_model_that_a_relative_link_in_home_leads_to(
+    dirs, tmp_path, monkeypatch, section, key, value
+):
+    f = _slm_file(dirs["slm"])
+    home = tmp_path / "home"
+    (home / value).parent.mkdir(parents=True)
+    _link(home / value, f)
+    _home(monkeypatch, home)
+    (tmp_path / "elsewhere").mkdir()
+    monkeypatch.chdir(tmp_path / "elsewhere")
+    _configure(dirs, section, key, value)
+    _assert_kept(_remove("slm:qwen2.5-0.5b"), [f], f"[{section}] {key}")
+
+
+@pytest.mark.parametrize("target", ["snapshots/x/model.bin", "snapshots/x", ""])
+def test_remove_keeps_a_speech_model_a_configured_folder_links_into(dirs, tmp_path, target):
+    folder = _stt_dir(dirs["hf"], "Systran/faster-whisper-base.en")
+    mine = tmp_path / "mymodel"
+    mine.mkdir()
+    _link(mine / "model.bin", folder / target)
+    _configure(dirs, "stt", "model", mine)
+    _assert_kept(_remove("stt:base.en"), [folder / "snapshots/x/model.bin"], "[stt] model")
+
+
+def test_links_in_a_configured_folder_that_lead_elsewhere_block_nothing(dirs, tmp_path):
+    folder = _stt_dir(dirs["hf"], "Systran/faster-whisper-base.en")
+    mine = tmp_path / "mymodel"
+    mine.mkdir()
+    (tmp_path / "theirs.bin").write_bytes(b"t")
+    _link(mine / "model.bin", tmp_path / "theirs.bin")
+    _link(mine / "loop", mine)
+    _link(mine / "parent", tmp_path)  # leads back to the cache; not followed further
+    _link(mine / "dangling", tmp_path / "gone")
+    (mine / "circle").symlink_to(mine / "circle")
+    _configure(dirs, "stt", "model", mine)
+    r = _remove("stt:base.en")
+    assert r.exit_code == 0 and not folder.exists() and mine.exists(), r.output
+
+
+_needs_permissions = pytest.mark.skipif(
+    sys.platform == "win32" or getattr(os, "geteuid", lambda: 1)() == 0,
+    reason="needs a user that file permissions apply to",
+)
+
+
+@pytest.fixture
+def locked(tmp_path):
+    """A folder nobody may list or search, restored afterwards."""
+    folder = tmp_path / "locked"
+    (folder / "models").mkdir(parents=True)
+    folder.chmod(0)
+    yield folder
+    folder.chmod(0o700)
+
+
+@_needs_permissions
+def test_remove_deletes_nothing_when_a_configured_model_folder_cannot_be_listed(dirs, locked):
+    folder = _stt_dir(dirs["hf"], "Systran/faster-whisper-base.en")
+    _configure(dirs, "stt", "model", locked / "models")
+    _assert_kept(
+        _remove("stt:base.en"), [folder / "snapshots/x/model.bin"], "[stt] model",
+        "could not be read",
+    )
+
+
+@pytest.mark.parametrize("below", ["config.toml", "yazses/config.toml"])
+def test_remove_deletes_nothing_when_the_config_folder_is_a_dangling_link(
+    dirs, tmp_path, monkeypatch, below
+):
+    f = _slm_file(dirs["slm"])
+    link = tmp_path / "dot-config"
+    try:
+        link.symlink_to(tmp_path / "dotfiles-moved", target_is_directory=True)
+    except (OSError, NotImplementedError):
+        pytest.skip("this machine cannot create symbolic links")
+    from yazses.platform import get_platform
+
+    monkeypatch.setattr(get_platform().paths, "config_file", link / below)
+    _assert_kept(_remove("slm:qwen2.5-0.5b"), [f], "could not be read")
+
+
+@_needs_permissions
+def test_a_config_that_cannot_be_looked_at_is_not_a_missing_one(
+    dirs, locked, monkeypatch
+):
+    """Python 3.14's ``Path`` tests answer False, not an error, for a locked folder."""
+    from yazses.platform import get_platform
+
+    f = _slm_file(dirs["slm"])
+    monkeypatch.setattr(get_platform().paths, "config_file", locked / "config.toml")
+    monkeypatch.setattr(Path, "exists", lambda self, **kw: os.path.exists(self))
+    monkeypatch.setattr(Path, "is_symlink", lambda self: os.path.islink(self))
+    _assert_kept(_remove("slm:qwen2.5-0.5b"), [f], "could not be read")
+
+
+def _from_config(monkeypatch) -> None:
+    """As the CLI runs it: the diarization directory comes from the config, not injected."""
+    build = reg.build_registry
+    monkeypatch.setattr(reg, "build_registry", lambda: build(diarization_dir=None))
+
+
+@pytest.mark.parametrize("command", [["list"], ["disk"], ["remove", "diarization:sherpa", "-y"]])
+def test_an_unknown_home_in_model_dir_neither_crashes_nor_deletes(
+    dirs, tmp_path, monkeypatch, command
+):
+    default = tmp_path / "data" / "diarization"
+    default.mkdir(parents=True)
+    files = _diarization_files(default)
+    _configure(dirs, "recimport", "model_dir", "~yz-no-such-user/models")
+    _from_config(monkeypatch)
+    r = runner.invoke(cli.app, ["model", *command])
+    assert r.exit_code == 0, (r.output, r.exception)
+    assert all(f.exists() for f in files)
+
+
+@_needs_permissions
+@pytest.mark.parametrize("command", [["list"], ["disk"], ["remove", "diarization:sherpa", "-y"]])
+def test_an_unreadable_model_dir_neither_crashes_nor_deletes(
+    dirs, locked, monkeypatch, command
+):
+    f = dirs["gaze"] / "face_landmarker.task"
+    f.write_bytes(b"g")
+    _configure(dirs, "recimport", "model_dir", locked / "models")
+    _from_config(monkeypatch)
+    r = runner.invoke(cli.app, ["model", *command])
+    assert r.exit_code == 0, (r.output, r.exception)
+    _assert_kept(_remove("gaze:face-landmarker"), [f], "[recimport] model_dir")
+
+
+@pytest.mark.parametrize(
+    ("section", "key"), [("commands", "slm_model_path"), ("stt", "model")]
+)
+@pytest.mark.parametrize("value", ["$YZ_EMPTY", "${YZ_EMPTY}", " $YZ_EMPTY "])
+def test_an_empty_variable_does_not_name_the_current_folder(
+    dirs, tmp_path, monkeypatch, section, key, value
+):
+    f = _slm_file(dirs["slm"])
+    monkeypatch.setenv("YZ_EMPTY", "")
+    _home(monkeypatch, tmp_path)  # holds every model
+    monkeypatch.chdir(tmp_path)
+    _configure(dirs, section, key, value)
+    r = _remove("slm:qwen2.5-0.5b")
+    assert r.exit_code == 0 and not f.exists(), r.output

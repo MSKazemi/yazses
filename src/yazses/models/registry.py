@@ -26,6 +26,7 @@ Those last two have no row in :func:`build_registry`.
 """
 from __future__ import annotations
 
+import errno
 import os
 import shutil
 import stat
@@ -161,10 +162,39 @@ class ConfiguredPath:
     #: A model setting also protects what lies inside the folder it names, and is matched
     #: by its parts when relative. Any other setting only stops its own deletion.
     is_model: bool
+    #: Links directly inside the folder a model setting names: it is read through them.
+    links: tuple[Path, ...] = ()
+    #: Why that folder could not be looked into; empty when it could, or there is none.
+    unreadable: str = ""
 
 
 #: A bare value with one of these suffixes is a file name, not a model name.
 _MODEL_SUFFIXES = (".bin", ".gguf", ".onnx", ".task")
+
+#: Errors that mean there is no folder to look into: nothing there, a file, or text that
+#: cannot be a file name (a URL, on Windows).
+_NO_FOLDER = (errno.ENOENT, errno.ENOTDIR, errno.EINVAL, errno.ENAMETOOLONG)
+
+
+def _links_in(folder: Path) -> tuple[tuple[Path, ...], str]:
+    """The links directly inside *folder*, and why it could not be looked into ("").
+
+    One level only, and no link is entered, so a loop of links costs nothing.
+    """
+    links: list[Path] = []
+    try:
+        with os.scandir(folder) as found:
+            for item in found:
+                try:
+                    os.lstat(item.path)  # raises in a folder that lists but cannot be searched
+                except FileNotFoundError:  # removed while we looked
+                    continue
+                if _is_link(Path(item.path)):
+                    links.append(Path(item.path))
+    except OSError as exc:
+        if exc.errno not in _NO_FOLDER:
+            return (), str(exc)
+    return tuple(links), ""
 
 
 def configured_paths(config: object) -> tuple[ConfiguredPath, ...]:
@@ -172,9 +202,9 @@ def configured_paths(config: object) -> tuple[ConfiguredPath, ...]:
 
     Walks the whole config, so a setting added later is covered without being listed here.
     An absolute value (after ``~`` and environment variables) always counts, and so does a
-    relative one that exists from the current directory. A relative model setting also
-    counts when it is written like a path, because the daemon may start in another
-    directory. A bare name such as ``base.en`` is not a path.
+    relative one that exists from the current directory or from the home folder. A relative
+    model setting also counts when it is written like a path, because the daemon may start
+    in another directory. A bare name such as ``base.en`` is not a path.
     """
     found: list[ConfiguredPath] = []
 
@@ -191,6 +221,8 @@ def configured_paths(config: object) -> tuple[ConfiguredPath, ...]:
             # Every spelling a reader may use: most take the value as written (a folder name
             # can end in a space), and not every one of them expands variables.
             for spelling in dict.fromkeys((value, text, os.path.expandvars(text))):
+                if not spelling.strip():  # an empty variable; Path("") would mean "here"
+                    continue
                 path_like = is_model and (
                     "/" in spelling
                     or os.sep in spelling
@@ -199,10 +231,23 @@ def configured_paths(config: object) -> tuple[ConfiguredPath, ...]:
                 )
                 try:
                     path = Path(spelling).expanduser()
-                    if path.is_absolute() or path_like or path.exists():
-                        found.append(ConfiguredPath(f"[{section}] {f.name}", path, is_model))
                 except (OSError, RuntimeError, ValueError):  # e.g. an unknown ``~user``
                     continue
+                places = []
+                if path.is_absolute() or path_like or os.path.exists(path):
+                    places.append(path)
+                if not path.is_absolute():  # a service starts in the home folder
+                    try:
+                        at_home = Path.home() / path
+                    except RuntimeError:  # no home folder to be found
+                        at_home = None
+                    if at_home is not None and os.path.exists(at_home):
+                        places.append(at_home)
+                for place in places:
+                    links, unreadable = _links_in(place) if is_model else ((), "")
+                    found.append(ConfiguredPath(
+                        f"[{section}] {f.name}", place, is_model, links, unreadable
+                    ))
 
     walk(config, "")
     return tuple(found)
@@ -248,7 +293,8 @@ def _may_name(relative: Path, ours: Path) -> bool:
 
 def _removal_hits(ours: Path, theirs: ConfiguredPath) -> bool:
     """True when deleting *ours* would touch what the setting *theirs* names."""
-    if _within(theirs.path, ours):  # deleting ours deletes the configured path
+    # Deleting ours deletes the configured path, or what a link in its folder leads to.
+    if any(_within(p, ours) for p in (theirs.path, *theirs.links)):
         return True
     if not theirs.is_model:
         return False
@@ -283,6 +329,12 @@ def _keep_reason(entry: ModelEntry, configured: tuple[ConfiguredPath, ...]) -> s
                     f"{p} is covered by {theirs.key} = {theirs.path} in your config, and "
                     f"`model remove` never deletes a path you set there. {advice}"
                 )
+    for theirs in configured:
+        if theirs.unreadable:
+            return (
+                f"the folder {theirs.key} = {theirs.path} in your config could not be read "
+                f"({theirs.unreadable}), so YazSes cannot tell whether it leads to this model."
+            )
     for p in entry.paths:
         # A speech model is its own folder, and a relocated cache root above it is normal.
         # The other models are loose files, so a linked folder may be shared with anything.
@@ -304,8 +356,16 @@ def _read_user_config() -> tuple[object | None, str]:
         from yazses.platform import get_platform
 
         config_file = get_platform().paths.config_file
-        # The loader reads a dangling link as "no config"; the user's settings are unknown.
-        dangling = config_file.is_symlink() and not config_file.exists()
+        dangling = False
+        try:
+            os.stat(config_file)  # unlike Path.exists, never calls a locked folder empty
+        except FileNotFoundError:
+            # The loader reads a dangling link, to the file or a folder above it, as
+            # "no config"; the user's settings are unknown.
+            dangling = any(
+                _is_link(p) and not os.path.exists(p)
+                for p in (config_file, *config_file.parents)
+            )
         loaded = load_config_checked(config_file)
     except Exception as exc:  # noqa: BLE001 -- a broken config must not break a listing
         return None, f"your config could not be read ({exc}), {unknown}"
@@ -313,6 +373,21 @@ def _read_user_config() -> tuple[object | None, str]:
     if dangling or any(not p.section and not p.key for p in loaded.problems):
         return loaded.config, f"your config could not be read, {unknown}"
     return loaded.config, ""
+
+
+def _holds_a_speech_model(folder: Path) -> bool:
+    """True when a snapshot in *folder* holds what CTranslate2 loads: weights and vocabulary.
+
+    huggingface_hub creates ``snapshots/<commit>/`` before it fetches a file's bytes, so
+    the folder being there says nothing about the download having finished.
+    """
+    try:
+        return any(
+            (s / "model.bin").is_file() and any(v.is_file() for v in s.glob("vocabulary.*"))
+            for s in (folder / "snapshots").iterdir()
+        )
+    except OSError:
+        return False
 
 
 def _stt_entries(hf_cache: Path) -> list[ModelEntry]:
@@ -323,13 +398,13 @@ def _stt_entries(hf_cache: Path) -> list[ModelEntry]:
         repo = whisper_repo_id(name) or name
         folder = hf_cache / ("models--" + repo.replace("/", "--"))
         on_disk = folder.is_dir()
-        # A folder without a snapshot is what an interrupted download leaves behind. Asked
-        # of the folder itself: `stt.download.is_cached` also answers yes for a directory
-        # called *name* in the working directory, which is not what `remove` deletes.
+        # A folder without a loadable snapshot is what an interrupted download leaves
+        # behind. Asked of the folder itself: `stt.download.is_cached` also answers yes for
+        # a directory called *name* in the working directory, which `remove` leaves alone.
         if not on_disk:
             state = "missing"
         else:
-            state = "present" if (folder / "snapshots").is_dir() else "partial"
+            state = "present" if _holds_a_speech_model(folder) else "partial"
         paths = (folder,) if on_disk else ()
         out.append(ModelEntry(
             "stt", name, _OWNERS["stt"], _STT_SIZE_MB.get(name), state, paths, _size_of(paths),
@@ -356,9 +431,16 @@ def _slm_entries(slm_dir: Path) -> list[ModelEntry]:
     return out
 
 
+def _is_file(path: Path) -> bool:
+    try:
+        return path.is_file()
+    except OSError:  # an unreadable folder: we saw no file, so `remove` deletes none
+        return False
+
+
 def _file_entry(kind: str, name: str, files: tuple[Path, ...], size_mb: int, desc: str) -> ModelEntry:
-    ok = all(f.is_file() for f in files)
-    paths = tuple(f for f in files if f.is_file())
+    ok = bool(files) and all(_is_file(f) for f in files)
+    paths = tuple(f for f in files if _is_file(f))
     return ModelEntry(
         kind, name, _OWNERS[kind], size_mb, "present" if ok else "missing", paths,
         _size_of(paths), desc,
@@ -411,10 +493,11 @@ def build_registry(
         (tts_dir / "kokoro-v1.0.onnx", tts_dir / "voices-v1.0.bin"), 340,
         "Kokoro-82M int8 voice for the Read-Back Loop",
     ))
+    sherpa = () if diarization_dir is None else (
+        diarization_dir / _SEG_MODEL, diarization_dir / _EMB_MODEL
+    )
     entries.append(_file_entry(
-        "diarization", "sherpa",
-        (diarization_dir / _SEG_MODEL, diarization_dir / _EMB_MODEL), 45,
-        "sherpa-onnx segmentation + speaker embedding",
+        "diarization", "sherpa", sherpa, 45, "sherpa-onnx segmentation + speaker embedding",
     ))
     entries.append(_file_entry(
         "gaze", "face-landmarker", (gaze_dir / "face_landmarker.task",), 4,
@@ -427,10 +510,14 @@ def build_registry(
     ]
 
 
-def _default_diarization_dir(config: object | None) -> Path:
+def _default_diarization_dir(config: object | None) -> Path | None:
+    """Where the sherpa files are, or None when the configured folder cannot be worked out."""
     from yazses.recimport.diarizer import model_dir
 
-    return model_dir(getattr(config, "recimport", None))
+    try:
+        return model_dir(getattr(config, "recimport", None))
+    except (OSError, RuntimeError, ValueError):  # e.g. an unknown ``~user``
+        return None
 
 
 def find_entry(entries: list[ModelEntry], ident: str) -> ModelEntry | None:
@@ -448,8 +535,9 @@ def remove_entry(entry: ModelEntry) -> list[Path]:
 
     Touches only the paths the registry itself resolved, never following a link out of
     them. Raises :class:`KeptModelError`, deleting nothing, for an entry with a
-    ``keep_reason``: a path set in config, a linked file or folder, or an unreadable
-    config. An entry with no ``paths`` (bundled, or nothing on disk) removes nothing.
+    ``keep_reason``: a path set in config, a linked file or folder, or a config or
+    configured model folder that cannot be read. An entry with no ``paths`` (bundled, or
+    nothing found on disk) removes nothing.
     """
     if entry.keep_reason:
         raise KeptModelError(entry.keep_reason)

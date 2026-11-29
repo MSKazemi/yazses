@@ -8156,10 +8156,12 @@ def model_remove(
     """Delete a downloaded model from disk to free space.
 
     Nothing is deleted when a model setting in your config names the model's files, a
-    folder holding them or something inside them, when removal would delete a path that
-    any other setting names (the message says which setting), when the model's file or
-    folder is a symbolic link (for the voice, router, diarization and gaze files, also
-    when the folder holding them is one), or when config.toml cannot be read.
+    folder holding them or something inside them, or a folder with a link directly in it
+    that leads to them; when a folder a model setting names cannot be read; when removal
+    would delete a path that any other setting names (the message says which setting);
+    when the model's file or folder is a symbolic link (for the voice, router,
+    diarization and gaze files, also when the folder holding them is one); or when
+    config.toml cannot be read.
 
     A speech model lives in the Hugging Face cache, which other applications share.
     Removing one, complete or half-downloaded, deletes that model's whole cache folder,

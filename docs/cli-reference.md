@@ -806,14 +806,18 @@ yazses model recommend           # which speech profile suits this machine
 
 - a model setting in your config (such as `[recimport] model_dir` or
   `[commands] slm_model_path`) names the model's files, a folder holding them or something
-  inside them;
+  inside them, or a folder with a link directly in it that leads to them (links in deeper
+  folders are not looked for);
+- a folder that a model setting names cannot be read;
 - removal would delete a path that any other setting names;
 - the model's file or folder is a symbolic link (for the voice, router, diarization and
   gaze files, also when the folder holding them is one);
 - `config.toml` cannot be read.
 
 Speech models live in the Hugging Face cache, which other applications share: removing one
-deletes that model's whole cache folder, whichever application downloaded it.
+deletes that model's whole cache folder, whichever application downloaded it. A speech
+model counts as downloaded when a snapshot in that folder holds `model.bin` and a
+vocabulary file; anything less is listed as an incomplete download.
 
 `yazses model recommend` reads the installed RAM, the CPU count, `[stt] engine` and
 `[stt] language`. See [which profile suits this machine](models.md#which-profile-suits-this-machine)
