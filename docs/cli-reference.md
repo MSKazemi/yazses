@@ -1235,8 +1235,9 @@ options:
 | `yazses camera use <name-or-path> --save` | The same, and also remember it in the config file (`[camera]`) so it applies after a restart. With no daemon running it only saves. |
 | `yazses camera use --clear` | Forget the saved choice; every feature goes back to its own `camera_index`. |
 
-A runtime state, not a config key: nothing is saved and a restarted daemon starts with the
-camera on. It never turns a feature on that you did not enable.
+The on/off state is a runtime state, not a config key: it is not saved, and a restarted daemon
+starts with the camera on. A camera chosen with `camera use` is kept across a restart only with
+`--save`. It never turns a feature on that you did not enable.
 
 With `[camera] cover_detection = true` (off by default) a covered camera is released by itself;
 see [Covered camera](troubleshooting.md#covered-camera-privacy-shutter).

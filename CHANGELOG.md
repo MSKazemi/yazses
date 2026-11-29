@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — camera switch messages ([#924](https://github.com/MSKazemi/yazses/issues/924))
+
+- `yazses camera use <camera> --save` no longer adds "not saved" to the line it prints after saving, and `yazses camera status` no longer says so for a saved choice. The note now appears only when the active camera differs from the one saved in `[camera]`.
+- The tray's Camera on/off waits 15 s for the switch, as the CLI does. A switch that is still running is reported as "still switching", not as "Could not reach YazSes"; a daemon that is not running is still reported as unreachable.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking

@@ -7019,6 +7019,13 @@ def _camera_call(action: str, **params: object) -> dict:
     return result
 
 
+def _saved_camera_index() -> int:
+    """The ``[camera] index`` in the config file (-1 when no camera is saved)."""
+    from yazses.config import load_config
+
+    return load_config(get_platform().paths.config_file).camera.index
+
+
 def _echo_camera(result: dict) -> None:
     on = result.get("state") == "on"
     holders = [str(h) for h in (result.get("holders") or [])]
@@ -7028,8 +7035,11 @@ def _echo_camera(result: dict) -> None:
     active = result.get("active")
     if isinstance(active, dict):
         label = active.get("name") or "unnamed"
-        typer.echo(f"Using: {label} (index {active.get('index')}), chosen with "
-                   "`yazses camera use`; not saved")
+        line = f"Using: {label} (index {active.get('index')})"
+        # Only a camera that differs from the one saved in [camera] is "not saved" (#924).
+        if active.get("index") != _saved_camera_index():
+            line += ", chosen with `yazses camera use`; not saved"
+        typer.echo(line)
     if not consumers:
         typer.echo("No camera feature is running, so nothing holds the camera.")
     elif holders:

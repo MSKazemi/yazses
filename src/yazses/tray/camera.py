@@ -16,6 +16,8 @@ from __future__ import annotations
 import logging
 from dataclasses import dataclass
 
+from yazses.ipc.client import IpcTimeoutError
+
 log = logging.getLogger(__name__)
 
 CAMERA_LABEL = "Camera"
@@ -23,6 +25,10 @@ CAMERA_LABEL = "Camera"
 METHOD = "camera"
 ON = "on"
 OFF = "off"
+#: Seconds to wait for a switch; the IPC default (2 s) is too short. Same as the CLI's.
+CAMERA_SWITCH_WAIT_S = 15.0
+STILL_SWITCHING = ("The daemon is still switching the camera. It is running; "
+                   "check the result with: yazses camera status")
 
 
 @dataclass(frozen=True)
@@ -96,7 +102,12 @@ def call_camera(action: str, client=None) -> dict:
 
             platform = get_platform()
             client = platform.ipc_client_factory(platform.paths.ipc_socket)
-        result = client.call(METHOD, action=action)
+        result = client.call(METHOD, action=action, wait_s=CAMERA_SWITCH_WAIT_S)
+    except IpcTimeoutError as exc:
+        # The daemon answered the connection but the switch is still running (a slow
+        # pause or resume); it is not unreachable, so do not say so.
+        log.warning("tray camera %s call timed out: %s", action, exc)
+        return {"ok": False, "reason": STILL_SWITCHING}
     except Exception as exc:
         log.warning("tray camera %s call failed: %s", action, exc)
         return {"ok": False, "reason": f"Could not reach YazSes: {exc}"}
