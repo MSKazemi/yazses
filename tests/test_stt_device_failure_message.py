@@ -305,10 +305,11 @@ def test_golden_model_unavailable_message_pins_the_wording():
         "itself has to arrive here once. Any one of these fixes it:\n\n"
         "  1. Download it deliberately:   yazses model download base.en, then: yazses restart\n"
         "  2. Allow YazSes (or huggingface.co) through your firewall, then: yazses restart\n"
-        "  3. Fetch it by hand on any machine with network access and copy it into the "
-        "cache:\n"
+        "  3. Fetch it by hand on any machine with network access and copy its whole folder "
+        "into the cache:\n"
         f"       from: {whisper_model_url('base.en')}\n"
         f"       into: {hub_cache_dir()}\n"
+        "       copy: models--Systran--faster-whisper-base.en/  (keep its snapshots/ subfolder)\n"
         "     then: yazses restart\n\n"
         "Dictation stays unavailable until the model is present and the daemon has been "
         "restarted (a running daemon does not retry on its own). Everything that does not "
@@ -320,3 +321,11 @@ def test_golden_model_unavailable_message_pins_the_wording():
         "The speech model 'base.en' is missing and could not be downloaded. "
         "Run: yazses model download base.en, then: yazses restart",
     )
+
+
+def test_manual_copy_names_the_hub_folder_not_a_plain_repo_folder():
+    """A repo copied in as a plain folder is ignored by the cache (`is_cached` needs
+    `models--org--repo/snapshots`), so the message names that exact folder, org and all."""
+    text = model_unavailable_message("large-v3-turbo", OSError("boom"))
+    assert "copy: models--mobiuslabsgmbh--faster-whisper-large-v3-turbo/" in text
+    assert "keep its snapshots/ subfolder" in text

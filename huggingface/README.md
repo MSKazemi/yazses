@@ -30,7 +30,11 @@ this repository stays where it is, in particular:
   local path or pip option. The manifest cannot switch this off.
 
 `scripts/hf_preflight.py` enforces this offline and read-only. It cannot publish: it
-imports nothing that talks to the Hub, and a test asserts that.
+imports nothing that talks to the Hub, and a test asserts that. The check is a text scan: it
+matches the literal forms it knows (HTML `src`/`href`/`link`, CSS `url()` and `@import`, and
+JavaScript `import`, `import()`, `importScripts`, `Worker` and `.src =` with a literal URL
+string), so it does not see an address built at run time, such as one assembled from pieces or
+passed to `fetch()`.
 
 ## Everyday commands (all offline, nothing is uploaded)
 

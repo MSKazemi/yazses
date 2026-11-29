@@ -308,15 +308,16 @@ personal **vocabulary** of misheard words; see the [CLI reference](docs/cli-refe
 
 ```
 Hold hotkey → record audio → VAD gate → faster-whisper (CPU) → clean + disfluency filter
-            → command grammar (Tier 1 regex; Tier 2 SLM router designed, not wired)
+            → command grammar (Tier 1 regex; Tier 2 SLM router only if [commands] slm_model_path is set)
             → dictate? type the text   ·   command? send the key sequence
 ```
 
 Everything runs on your CPU, with no GPU and no network. **faster-whisper** (int8) transcribes
-the audio, and a regex grammar decides whether each utterance is dictation or a command. A
-~0.5B SLM router was designed to take a second look when confidence is low. Its seam exists
-(`grammar.classify()` accepts one), but nothing constructs it yet, so **the regex grammar
-decides every utterance today**.
+the audio, and a regex grammar decides whether each utterance is dictation or a command. An
+optional ~0.5B SLM router takes a second look at an English utterance that no regex rule
+matches. The daemon builds it (`core/daemon.py`, `_build_slm_router`) only when
+`[commands] slm_model_path` names a GGUF file and the optional `slm` extra (`llama-cpp-python`)
+is installed. Otherwise **the regex grammar decides every utterance**.
 
 **Performance.** Measured on a 13th-gen Core i7 laptop, int8 on CPU: **4.07 % WER** on
 LibriSpeech test-clean with the default `base.en`, a **1.56 s median** decode, and **0.29 ms**
@@ -329,10 +330,10 @@ method behind these numbers is on the [benchmarks page](docs/benchmarks.md).
   (most accurate), int8 on CPU.
 - **Dictation cleanup** (optional, off by default): a small offline LLM can tidy grammar and
   punctuation. Length and token-preservation guards stop it from changing your meaning.
-- **Command routing** (not wired yet): a Qwen2.5-0.5B SLM for Tier 2 intent classification.
-  `yazses model download` can fetch it, but **nothing loads it yet**, so downloading it today
-  gains you nothing. The command is still the right way to pre-fetch a *speech* model behind
-  a firewall.
+- **Command routing** (Tier 2, off by default): a Qwen2.5-0.5B GGUF for intent classification.
+  `yazses model download` fetches it into the cache, and it is loaded only after you set
+  `[commands] slm_model_path` to that file and install the `slm` extra. The command is still
+  the right way to pre-fetch a *speech* model behind a firewall.
 
 ---
 

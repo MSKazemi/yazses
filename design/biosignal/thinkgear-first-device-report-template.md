@@ -186,7 +186,7 @@ uv run python -c "import sys; from yazses.biosignal.fprate import wilson_interva
 
 How to read the interval:
 
-- Read the **lower** end. ADR-v2-152 gate A2 asks for a lower bound of at least 0.80 for the double blink. With no misses, that needs 16 scored cues, and one session scores at most 8.
+- Read the **lower** end. ADR-v2-152 gate A2 asks for a lower bound of at least 0.80 for the double blink. With no misses, that needs 16 scored cues. `--cues` sets the cues per gesture phase (default 8; `--cues 16` schedules 16, and the flag accepts 5 to 100), so a single session can reach 16 if no cue is missed.
 - Meeting that bound with one subject is still **not** A2. A2 is pooled over the participants of gate A0.
 - The tool's own `usable` verdict judges the point estimate. It is not this gate.
 
@@ -209,8 +209,9 @@ How to read the interval:
 uv run python -c "import sys; from yazses.biosignal.evaluate import _poisson_upper as u; print(round(u(int(sys.argv[1]), float(sys.argv[2])), 2))" K HOURS
 ```
 
-`_poisson_upper` is a private helper of `yazses.biosignal.evaluate`, and no CLI exposes it. It is the
-exact limit for counts up to 1000. For zero events it gives 2.9957 events over the exposure, not the
+`_poisson_upper` is an alias of the public `poisson_upper_bound` in `yazses.biosignal.evaluate`. The
+field-test table and the report line already print the exact bound, so this command is only for
+checking one count and exposure by hand. It is the exact limit for counts up to 1000. For zero events it gives 2.9957 events over the exposure, not the
 rule-of-three 3.
 
 ### 5.2 Field-test no-intent phases (protocol "Phantom activations")
@@ -273,10 +274,10 @@ removed each).
 - **Unmeasured health thresholds.** The ADR-v2-155 constants (3.0 s contact freshness, two zero reports plus 1.0 s clean signal to rearm) are engineering choices, checked only on fake serial traces before this test.
 - **Misses after a reconnect.** After a contact fault the detector resets, and a double blink in the first few seconds can be missed (CHANGELOG #829: 3 s after was rejected, 5 s after was accepted in the synthetic trace). Count such misses here rather than hiding them.
 - **One known gate difference.** After a silence longer than the 1.5 s watchdog, the daemon resets its detectors; `monitor` and `field-test` do not.
-- **`calibrate` is not watched by the contact veto** (it does not use `source_gates`). Contact was checked by hand just before each calibration.
+- **`calibrate` applies the contact guard only to a source that judges its own signal** (ThinkGear; `src/yazses/biosignal/cli_impl.py`, `run_calibrate`, the `source_gates` check). Other sources are read unguarded. Still check contact by hand just before each calibration.
 - **The packet and contact counts of section 3** come from the local counter script. On a commit with #831, `check-source` also prints its own protocol-health counts for its own run; it uses fewer contact bins than the script, so keep the two apart.
 - **Lost samples are unknowable:** ThinkGear has no sequence numbers or sensor timestamps.
-- **The µV scale is nominal**, with no per-headset gain calibration, and the spec has no `uv_scale` option.
+- **The µV scale is nominal unless the spec sets it.** The spec accepts `uv_scale=<uV per count>` (`src/yazses/biosignal/thinkgear.py`, the knob for a per-headset calibration). That factor is a value you supply: no per-headset gain is measured by YazSes. State which one was used.
 - **Cue latency includes reaction time.** It is not detector latency.
 - **Detector thresholds were not retuned on scored data.** If any retune happened between rounds, say what changed and why, and which later round evaluated it.
 - **The everyday hour describes one person's one hour**, with the activities as listed above.

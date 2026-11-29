@@ -6,6 +6,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Docs — accuracy audit: air-gapped copy paths, model cache layout, SLM router, macOS report privacy, ThinkGear report template
+
+- The air-gapped how-to now also archives the Read-Back voice, the intent-routing GGUF and the camera face model (`~/.local/share/yazses/tts`, `~/.cache/yazses/models`, Linux paths). The new lines were not run; the page's verification banner does not cover them.
+- The model docs no longer say `yazses model list` prints repository IDs, and a hand-copied model is a whole `models--org--repo` folder with its `snapshots/`, not a plain folder. The unavailable-model message says the same, with a test. `model remove` and `model disk` are described.
+- The README and the design docs no longer say the Tier 2 SLM router or the face switch's camera is unwired: the router loads only with `[commands] slm_model_path` set, and the face switch leases the shared camera when the camera indexes match.
+- The macOS validation report warns that a `log_level = "DEBUG"` daemon log holds dictated text, so it must not be posted publicly.
+- The ThinkGear report template drops three limitations the code has removed (the 8-cue cap, the `uv_scale` absence, the calibrate contact guard) and points at the public Poisson function.
+- `huggingface/README.md` states that the offline page check is a text scan that does not see run-time-built addresses.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
