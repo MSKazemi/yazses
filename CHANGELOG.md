@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — models: `model remove` could delete files you had pointed the config at ([#929](https://github.com/MSKazemi/yazses/issues/929))
+
+- With `[recimport] model_dir` set to your own folder, `yazses model remove diarization:sherpa` deleted the files in it, and a model file or speech-model folder named by a setting such as `[commands] slm_model_path`, `[tts] model_path` or `[stt] model` was deleted too. `model remove` now deletes nothing when a model setting names the model's files, a folder holding them or something inside them, and says which setting. `~`, environment variables and relative paths are taken into account. This includes a GGUF you added to the config as `yazses model download` suggests: change or remove that setting first.
+- It also deletes nothing when removal would delete a path any other setting names, when the model's file or folder is a symbolic link (for the voice, router, diarization and gaze files, also when the folder holding them is one), or when `config.toml` cannot be read.
+- An interrupted speech-model download with no snapshot yet showed as 0 in `yazses model disk` and could not be removed. It is now counted, listed as an incomplete download and removable.
+- `yazses model list` shows the size on disk of each downloaded model. Speech-model sizes no longer count a file twice, once through the Hugging Face cache's link to it.
+- The `model remove` help promised that only files YazSes downloaded are touched. The Hugging Face cache is shared with other applications, and removing a speech model deletes that model's cache folder whichever application downloaded it. The help now says so.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
