@@ -791,7 +791,7 @@ diarization and gaze.
 | `yazses model list` | List every model (speech, VAD, intent router, voice, diarization, gaze) with size and state. |
 | `yazses model download <model_id>` | Download a speech model, or a GGUF model for Tier 2 SLM intent routing. |
 | `yazses model remove <id>` | Delete a downloaded model (`kind:name`, or a bare name) to free disk space. Asks first; `--yes` / `-y` skips the question. |
-| `yazses model disk` | Show the disk space the downloaded models use, per kind. |
+| `yazses model disk` | Show the disk space the models use, per kind, including interrupted speech-model downloads. |
 | `yazses model recommend` | Suggest a speech profile (`fast`, `balanced`, `accurate`) for this machine. Changes and downloads nothing. |
 
 ```bash
@@ -801,6 +801,23 @@ yazses model disk                # disk used per kind of model
 yazses model download qwen2.5-0.5b  # download an SLM for intent routing
 yazses model recommend           # which speech profile suits this machine
 ```
+
+`yazses model remove` deletes nothing, and says why, when:
+
+- a model setting in your config (such as `[recimport] model_dir` or
+  `[commands] slm_model_path`) names the model's files, a folder holding them or something
+  inside them, or a folder with a link directly in it that leads to them (links in deeper
+  folders are not looked for);
+- a folder that a model setting names cannot be read;
+- removal would delete a path that any other setting names;
+- the model's file or folder is a symbolic link (for the voice, router, diarization and
+  gaze files, also when the folder holding them is one);
+- `config.toml` cannot be read.
+
+Speech models live in the Hugging Face cache, which other applications share: removing one
+deletes that model's whole cache folder, whichever application downloaded it. A speech
+model counts as downloaded when a snapshot in that folder holds `model.bin` and a
+vocabulary file; anything less is listed as an incomplete download.
 
 `yazses model recommend` reads the installed RAM, the CPU count, `[stt] engine` and
 `[stt] language`. See [which profile suits this machine](models.md#which-profile-suits-this-machine)

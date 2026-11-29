@@ -8115,7 +8115,9 @@ def model_list() -> None:
             size = f" (~{e.size_mb} MB)" if e.size_mb else ""
             if e.state == "present":
                 where = f": {e.paths[0]}" if kind != "stt" and e.paths else ""
-                state = f"downloaded{where}"
+                state = f"downloaded, {_disk_mb(e.disk_bytes)}{where}"
+            elif e.state == "partial":
+                state = f"incomplete download, {_disk_mb(e.disk_bytes)}"
             elif e.state == "bundled":
                 state = "bundled, no download"
             else:
@@ -8126,6 +8128,10 @@ def model_list() -> None:
         if kind == "stt":
             typer.echo(f"\n  Cache: {hub_cache_dir()}")
         typer.echo("")
+
+
+def _disk_mb(size_bytes: int) -> str:
+    return f"{size_bytes / (1024 * 1024):.1f} MB"
 
 
 def _remove_target_hint(ident: str, entries) -> str:
@@ -8149,8 +8155,18 @@ def model_remove(
 ) -> None:
     """Delete a downloaded model from disk to free space.
 
-    Only files YazSes itself downloaded are touched, never a path you set in config. A speech
-    model that has a second name (`large`/`large-v3`, `turbo`/`large-v3-turbo`) shares one
+    Nothing is deleted when a model setting in your config names the model's files, a
+    folder holding them or something inside them, or a folder with a link directly in it
+    that leads to them; when a folder a model setting names cannot be read; when removal
+    would delete a path that any other setting names (the message says which setting);
+    when the model's file or folder is a symbolic link (for the voice, router,
+    diarization and gaze files, also when the folder holding them is one); or when
+    config.toml cannot be read.
+
+    A speech model lives in the Hugging Face cache, which other applications share.
+    Removing one, complete or half-downloaded, deletes that model's whole cache folder,
+    whichever application downloaded it, and nothing outside that folder. A speech model
+    that has a second name (`large`/`large-v3`, `turbo`/`large-v3-turbo`) shares one
     cache folder, so removing either removes both.
     """
     from yazses.models.registry import build_registry, find_entry, remove_entry
@@ -8166,8 +8182,14 @@ def model_remove(
     if not entry.paths:
         typer.echo(f"{entry.id} is not downloaded — nothing to remove.")
         return
+    if entry.keep_reason:
+        typer.echo(
+            f"Left {entry.id} in place. Nothing was deleted: {entry.keep_reason}", err=True
+        )
+        raise typer.Exit(1)
     mb = entry.disk_bytes / (1024 * 1024)
-    if not yes and not typer.confirm(f"Delete {entry.id} ({mb:.0f} MB) from disk?"):
+    partial = ", an incomplete download" if entry.state == "partial" else ""
+    if not yes and not typer.confirm(f"Delete {entry.id} ({mb:.0f} MB{partial}) from disk?"):
         typer.echo("Left it in place.")
         return
     try:
@@ -8186,14 +8208,20 @@ def model_remove(
     epilog=_examples("yazses model disk    how much disk each kind of model uses"),
 )
 def model_disk() -> None:
-    """Show the disk space the downloaded models use, per kind and in total."""
+    """Show the disk space the downloaded models use, per kind and in total.
+
+    An interrupted speech-model download is counted too, and reported as incomplete.
+    """
     from yazses.models.registry import KINDS, build_registry, disk_usage
 
     entries = build_registry()
     usage = disk_usage(entries)
     for kind in KINDS:
-        have = [e for e in entries if e.kind == kind and e.state == "present"]
-        typer.echo(f"  {kind:<12}  {usage[kind] / (1024 * 1024):>9.1f} MB   {len(have)} downloaded")
+        states = [e.state for e in entries if e.kind == kind]
+        count = f"{states.count('present')} downloaded"
+        if "partial" in states:
+            count += f", {states.count('partial')} incomplete"
+        typer.echo(f"  {kind:<12}  {usage[kind] / (1024 * 1024):>9.1f} MB   {count}")
     typer.echo(f"  {'total':<12}  {sum(usage.values()) / (1024 * 1024):>9.1f} MB")
 
 
