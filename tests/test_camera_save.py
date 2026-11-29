@@ -114,6 +114,44 @@ def test_clear_forgets_the_saved_choice(env):
     assert (cfg.gaze.camera_index, cfg.facegesture.camera_index, cfg.perception.camera_index) == (0, 0, 0)
 
 
+def _daemon_on_camera(monkeypatch, index, name="Logitech Brio"):
+    """Stand in for the daemon: every camera call reports *index* as the active camera."""
+    def fake(action, **params):
+        return {"ok": True, "state": "on", "holders": [], "consumers": [],
+                "active": {"index": index, "name": name}}
+    monkeypatch.setattr(cli, "_camera_call", fake)
+
+
+def test_save_then_status_does_not_call_the_saved_choice_unsaved(env, monkeypatch):
+    env.devices([BRIO])
+    _daemon_on_camera(monkeypatch, 2)
+    result = _use("Brio", "--save")
+    assert result.exit_code == 0, result.output
+    assert "Saved camera" in result.output
+    assert "not saved" not in result.output
+    status = CliRunner().invoke(cli.app, ["camera", "status"])
+    assert status.exit_code == 0, status.output
+    assert "not saved" not in status.output
+    assert "Using: Logitech Brio (index 2)" in status.output
+
+
+def test_use_without_save_still_says_not_saved(env, monkeypatch):
+    env.devices([BRIO])
+    _daemon_on_camera(monkeypatch, 2)
+    result = _use("Brio")
+    assert result.exit_code == 0, result.output
+    assert "not saved" in result.output
+
+
+def test_status_says_not_saved_when_the_active_camera_differs_from_the_saved_one(env, monkeypatch):
+    env.devices([BRIO])
+    assert _use("Brio", "--save").exit_code == 0  # saved index 2
+    _daemon_on_camera(monkeypatch, 0, name="USB Webcam")  # the live choice moved on
+    status = CliRunner().invoke(cli.app, ["camera", "status"])
+    assert status.exit_code == 0, status.output
+    assert "not saved" in status.output
+
+
 def test_no_target_and_no_clear_is_a_usage_error(env):
     result = _use()
     assert result.exit_code == 2

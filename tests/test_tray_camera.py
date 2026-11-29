@@ -87,15 +87,39 @@ class _Client:
         return self._reply if self._reply is not None else {"ok": True}
 
 
-def test_call_camera_sends_the_camera_method():
+def test_call_camera_sends_the_camera_method_with_the_switch_wait():
     client = _Client()
     assert cam.call_camera("off", client=client) == {"ok": True}
-    assert client.calls == [("camera", {"action": "off"})]
+    # the same 15 s the CLI and the controller wait for a switch (the IPC default is 2 s)
+    assert client.calls == [("camera", {"action": "off", "wait_s": 15.0})]
 
 
 def test_unreachable_daemon_is_a_refusal_shaped_reply_not_an_exception():
     reply = cam.call_camera("on", client=_Client(boom=OSError("gone")))
     assert reply["ok"] is False and "gone" in reply["reason"]
+    assert reply["reason"].startswith("Could not reach YazSes")
+
+
+def test_a_slow_switch_is_still_switching_not_unreachable():
+    from yazses.ipc.client import IpcTimeoutError
+
+    boom = IpcTimeoutError("/run/yazses.sock", cause=TimeoutError("slow"))
+    reply = cam.call_camera("on", client=_Client(boom=boom))
+    assert reply["ok"] is False
+    assert "still switching" in reply["reason"].lower()
+    assert "could not reach" not in reply["reason"].lower()
+    title, body = cam.describe("on", reply)
+    assert "still switching" in body.lower()
+
+
+def test_a_daemon_that_is_not_running_is_still_reported_unreachable():
+    from yazses.ipc.client import IpcUnreachableError
+
+    boom = IpcUnreachableError("/run/yazses.sock", cause=OSError("refused"))
+    reply = cam.call_camera("off", client=_Client(boom=boom))
+    assert reply["ok"] is False
+    assert reply["reason"].startswith("Could not reach YazSes")
+    assert "still switching" not in reply["reason"].lower()
 
 
 def test_describe_passes_the_daemon_words_through():

@@ -30,6 +30,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `yazses biosignal field-test --minutes` refused a length that fits once the muscle squeeze is left out, when the saved calibration already ruled the squeeze out (none usable, no maximum contraction, another board, or too old). A length that is too short is still refused before the source is opened.
 
 Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
+### Fixed — camera switch messages ([#924](https://github.com/MSKazemi/yazses/issues/924))
+
+- `yazses camera use <camera> --save` no longer adds "not saved" to the line it prints after saving, and `yazses camera status` no longer says so for a saved choice. The note now appears only when the active camera differs from the one saved in `[camera]`.
+- The tray's Camera on/off waits 15 s for the switch, as the CLI does. A switch that is still running is reported as "still switching", not as "Could not reach YazSes"; a daemon that is not running is still reported as unreachable.
 
 ## [2.53.0] - 2026-11-28
 

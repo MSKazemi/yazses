@@ -331,8 +331,10 @@ class _Daemon:
 @pytest.fixture
 def daemon(monkeypatch, tmp_path):
     stub = _Daemon()
+    cfg = tmp_path / "config.toml"
+    cfg.write_text("", encoding="utf-8")  # nothing saved: `camera use` reports "not saved"
     platform = types.SimpleNamespace(
-        paths=types.SimpleNamespace(ipc_socket=tmp_path / "sock"),
+        paths=types.SimpleNamespace(ipc_socket=tmp_path / "sock", config_file=cfg),
         ipc_client_factory=lambda _sock: stub,
     )
     monkeypatch.setattr(cli, "get_platform", lambda: platform)
