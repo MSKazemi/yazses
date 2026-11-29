@@ -129,8 +129,11 @@ yazses model download base.en      # fetch one deliberately, with progress
 come here first.
 
 If the machine cannot reach `huggingface.co` at all, copy the model in by hand.
-`yazses model list` prints the cache directory; download the repo on any machine
-that does have access and place it there:
+`yazses model list` prints the cache directory. On a machine that does have access,
+run `yazses model download <name>`, then copy the whole `models--<org>--<repo>` folder
+from that cache into the same directory here. Keep its `snapshots/` subfolder: YazSes
+recognises a model only in the Hub's own cache layout, so a repository unpacked into a
+plain folder is ignored.
 
 | Model | Repository |
 |---|---|
@@ -139,8 +142,10 @@ that does have access and place it there:
 | `small.en` | <https://huggingface.co/Systran/faster-whisper-small.en> |
 
 The names are not a pattern you can extrapolate — `large` resolves to
-`large-v3`, and `turbo` comes from a different organisation entirely — so take
-the repository from `yazses model list` rather than guessing.
+`large-v3`, and `turbo` comes from a different organisation entirely. `yazses model list`
+shows names and download state, not repository IDs. For any other name, `yazses model download <name>`
+prints the repository it fetches from, and `WHISPER_MODELS` in `src/yazses/stt/download.py`
+lists them all.
 
 You can also point `[stt] model` straight at a directory, which skips the cache
 and the hub completely:
@@ -153,6 +158,19 @@ model = "/opt/models/faster-whisper-base.en"
 `yazses doctor` reports whether the configured model is present either way, and
 if the daemon ever starts without one it says which of these routes to take
 instead of failing silently.
+
+## Listing, measuring and removing models
+
+- `yazses model list` shows each model YazSes knows about, grouped by kind (speech,
+  voice activity, intent routing, Read-Back voice, diarization, gaze), with whether it is
+  downloaded and where. It covers the faster-whisper speech models only: Parakeet and
+  Moonshine (`[stt] engine`) are not in the list. It prints names, not repository IDs.
+- `yazses model disk` prints the disk space the downloaded models use, per kind, and in total.
+- `yazses model remove <kind:name>` deletes one downloaded model to free disk space. It asks
+  for confirmation first unless you pass `--yes`. A speech model lives in the Hugging Face
+  cache, which other applications share, so removing it deletes that model's cache folder
+  whichever application downloaded it. The two speech-model names that share a cache folder
+  (`large` / `large-v3`, `turbo` / `large-v3-turbo`) are removed together.
 
 ## Non-English
 

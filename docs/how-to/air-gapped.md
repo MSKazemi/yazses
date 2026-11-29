@@ -58,14 +58,31 @@ du -sh ~/.cache/huggingface/hub/models--Systran--faster-whisper-base.en
 141M	/home/mohsen/.cache/huggingface/hub/models--Systran--faster-whisper-base.en
 ```
 
-## Step 2 — carry two directories across
+## Step 2 — carry the model folders across
 
 ```bash
-# on the connected machine
+# on the connected machine (Linux paths)
 tar czf yazses-models.tar.gz \
     -C ~ .cache/huggingface/hub \
-    .local/share/yazses/diarization      # omit if you do not use --diarize
+    .local/share/yazses/diarization \
+    .local/share/yazses/tts \
+    .cache/yazses/models
 ```
+
+Drop a line for any feature you never enable, because tar reports an error for a path that
+does not exist (it still writes the archive). The lines are: the speech cache
+(`.cache/huggingface/hub`); the diarization models, only for `--diarize`
+(`.local/share/yazses/diarization`); the Read-Back voice, Kokoro
+(`.local/share/yazses/tts`, from `src/yazses/tts/download.py`); and the intent-routing GGUF
+and camera face model (`.cache/yazses/models`, from `src/yazses/commands/model_manager.py`
+and `src/yazses/gaze/download.py`). On macOS and Windows these folders are elsewhere:
+`yazses model list` prints where each non-speech model is.
+
+!!! note "Not covered by the verification above"
+
+    The `tts` and `.cache/yazses/models` lines, and the instruction to drop unused lines, were
+    taken from the source and were not run on the page's machine. Only the speech and
+    diarization lines were.
 
 ```bash
 # on the air-gapped machine

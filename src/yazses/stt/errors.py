@@ -14,7 +14,7 @@ from __future__ import annotations
 import os
 import re
 
-from yazses.stt.download import hub_cache_dir, whisper_model_url
+from yazses.stt.download import hub_cache_dir, whisper_model_url, whisper_repo_id
 
 # Markers that identify "the network refused us" rather than "the download was
 # corrupt". Matched case-insensitively against the cause, which may be an httpx
@@ -261,11 +261,16 @@ def model_unavailable_message(model: str, cause: BaseException | str) -> str:
         "yazses restart",
     ]
     if url:
+        # The cache only recognises a model in the Hub's own layout: a plain folder
+        # named after the repo is ignored, so say which folder to copy and keep whole.
+        repo = whisper_repo_id(model) or ""
+        cache_folder = "models--" + repo.replace("/", "--")
         lines += [
             "  3. Fetch it by hand on any machine with network access and copy "
-            "it into the cache:",
+            "its whole folder into the cache:",
             f"       from: {url}",
             f"       into: {hub_cache_dir()}",
+            f"       copy: {cache_folder}/  (keep its snapshots/ subfolder)",
             "     then: yazses restart",
         ]
     lines += [

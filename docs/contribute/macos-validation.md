@@ -126,7 +126,9 @@ You do not need to test more than one.
 
 This script only reads. It changes no setting and sends nothing anywhere. It writes a file to your
 Desktop with your user name, computer name and home folder masked. **Open the file and read it
-before you attach it.** It contains no audio and no dictated text, but the log is yours to check.
+before you attach it.** It contains no audio. At the default `log_level = "INFO"` the daemon log
+holds message lengths and word counts, not the words; at `log_level = "DEBUG"` it holds what you
+dictated, and the script copies the last 60 lines of that log.
 
 Paste it into Terminal as one block. For tasks that use pipx or Homebrew, change `APP` and `yz`
 to match what you installed.
@@ -163,6 +165,15 @@ Then do these by hand, in this order, and write the answers in your report:
 ```sh
 { echo; echo "## After Quit"; ps aux | grep -i '[y]azses'; launchctl list | grep -i yazses; } 2>&1 | redact >> "$OUT"
 ```
+
+### Privacy check before you post
+
+**Do not post a report made with `log_level = "DEBUG"` publicly.** At DEBUG the daemon writes the
+text it dictates into its log (for example `src/yazses/core/daemon.py` around line 5292,
+"Injecting text", and the hallucination-guard and streaming lines), and the `## Daemon log`
+section copies those lines. Set `log_level` back to `"INFO"` (the default) before the run, or open
+the `## Daemon log` section and delete every line that carries speech. Also check the
+`## After Quit` section and everything else in the file before you attach it.
 
 ### What to post
 
