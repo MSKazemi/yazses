@@ -187,6 +187,7 @@ An event is accepted only when every gate allows it. `monitor` says which one do
 | `... (transport_stalled: ...)` or `(clock_invalid: ...)` `[stream integrity failure]` | Bytes stopped arriving during recovery, or the computer's monotonic clock is unusable. | Check the link. |
 | `... (rearming: ...) [rearm in progress]` | Healthy again, but the required clean stretch is not complete. | Wait. |
 | `Events HELD: the stream-integrity gate is closed. Reason: ...` | **Stream integrity failure** on any source: gaps, overlaps, rate drift, stalls, layout changes or non-finite samples. | Run `check-source`. |
+| `Events HELD: waveform warm-up ...` | The signal-quality gate is still collecting and checking its first stretch of signal, as at every start. No fault has been found so far. | Wait a few seconds. |
 | `Events HELD: waveform quality failure ...` | **Waveform quality failure**: the signal itself is judged bad. The channel table and the lines under it say why. | Fix contact, wiring or `mains_hz`. |
 
 The `Source health:` lines appear only for a `thinkgear:` source, the one source that reports its own

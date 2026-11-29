@@ -10,12 +10,14 @@ accepted length is the filtered protocol scaled.
 from __future__ import annotations
 
 import dataclasses
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 import pytest
 
 from yazses.biosignal import cli_impl, fieldtest
+from yazses.biosignal.calibration import CalibrationProfile, default_profile_path, save_profile
 from yazses.biosignal.cli_impl import ProtocolTooShort, Switches, run_field_test
 from yazses.biosignal.sources import SyntheticSource
 from yazses.config import BiosignalConfig, Config
@@ -90,6 +92,94 @@ def test_run_field_test_refuses_a_too_short_run_before_opening_the_source(
     assert opened == []
     err = capsys.readouterr().err
     assert "--minutes 1.5 is too short" in err and "--minutes 5.50" in err
+
+
+def _squeeze_and_blink() -> Config:
+    cfg = _cfg()
+    cfg.biosignal = dataclasses.replace(cfg.biosignal, source="synthetic:emg", emg=True)
+    return cfg
+
+
+def _save_profile(data_dir: Path, **over: Any) -> None:
+    src = SyntheticSource("emg", seed=3, duration=4.0, mains_uv=0.0)
+    fields: dict[str, Any] = dict(
+        created_at=datetime.now(UTC).isoformat(), board_id="synthetic",
+        channels=tuple(c.name for c in src.channels),
+        channel_kinds=tuple(c.kind.value for c in src.channels), fs=float(src.fs),
+        baseline_rms=10.0, noise_floor=5.0, mvc_rms=400.0, light_rms=80.0,
+        phases=("relax", "squeeze_hard"))
+    fields.update(over)
+    save_profile(CalibrationProfile(**fields), default_profile_path(data_dir))
+
+
+def _run_squeeze_and_blink(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path, minutes: float,
+) -> tuple[int, list[str], list[Any]]:
+    """``(exit code, sources opened, protocols handed to a session)``."""
+    opened: list[str] = []
+    seen: list[Any] = []
+
+    class Session:
+        def __init__(self, source: Any, factory: Any, **kw: Any) -> None:
+            seen.append(kw.get("protocol"))
+            raise ValueError("stop here")
+
+    def _open(spec: str, realtime: bool = False) -> Any:
+        opened.append(spec)
+        return SyntheticSource("emg", seed=3, duration=4.0, mains_uv=0.0)
+
+    monkeypatch.setattr(cli_impl, "_open", _open)
+    monkeypatch.setattr(fieldtest, "FieldTestSession", Session)
+    code = run_field_test(_squeeze_and_blink(), tmp_path, minutes=minutes, as_json=True)
+    return code, opened, seen
+
+
+@pytest.mark.parametrize("profile", [
+    None,                                                       # never calibrated
+    {"mvc_rms": None},                                          # no maximum contraction
+    {"board_id": "bitalino"},                                   # made for another board
+    {"created_at": "2001-01-01T00:00:00+00:00"},                # too old
+])
+@pytest.mark.parametrize("minutes", [5.5, 5.6])
+def test_a_squeeze_the_calibration_rules_out_does_not_lengthen_the_minimum(
+        profile: dict[str, Any] | None, minutes: float, monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    if profile is not None:
+        _save_profile(tmp_path, **profile)
+    _code, opened, seen = _run_squeeze_and_blink(monkeypatch, tmp_path, minutes)
+    err = capsys.readouterr().err
+    assert "too short" not in err
+    assert "Muscle squeeze: not cued, off without a usable calibration" in err
+    assert opened == ["synthetic:emg"] and len(seen) == 1
+    assert _gestures(seen[0]) == ["gesture_double_blink"]
+    assert sum(p.duration_s for p in seen[0]) == pytest.approx(minutes * 60.0)
+
+
+@pytest.mark.parametrize(("calibrated", "minutes", "minimum"), [
+    (False, 1.5, "5.50"),      # too short even without the squeeze: that minimum is named
+    (False, 5.49, "5.50"),
+    (True, 5.6, "6.00"),       # the squeeze will be cued, so its minimum still applies
+    (True, 1.5, "6.00"),
+])
+def test_a_too_short_squeeze_run_is_still_refused_before_the_source_is_opened(
+        calibrated: bool, minutes: float, minimum: str, monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    if calibrated:
+        _save_profile(tmp_path)
+    code, opened, seen = _run_squeeze_and_blink(monkeypatch, tmp_path, minutes)
+    assert code == cli_impl.UNUSABLE
+    assert opened == [] and seen == []
+    assert f"--minutes {minimum}" in capsys.readouterr().err
+
+
+def test_a_squeeze_only_run_that_is_too_short_is_refused_before_the_source_is_opened(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> None:
+    cfg = _squeeze_and_blink()
+    cfg.biosignal = dataclasses.replace(cfg.biosignal, double_blink=False)
+    opened: list[str] = []
+    monkeypatch.setattr(cli_impl, "_open", _open_spy(opened))
+    code = run_field_test(cfg, tmp_path, minutes=1.0, as_json=True)
+    assert code == cli_impl.UNUSABLE and opened == []
 
 
 def test_run_field_test_hands_the_session_the_filtered_scaled_protocol(

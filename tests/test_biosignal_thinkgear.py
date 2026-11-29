@@ -271,6 +271,73 @@ def test_source_counts_lost_packets_and_does_not_fabricate(caplog: pytest.LogCap
     assert "rejected" in caplog.text
 
 
+def _rejecting_source(reads: int) -> tuple[ThinkGearSource, FakeSerial, list[float]]:
+    """A source whose every read holds one frame with a bad checksum, on a hand-set clock."""
+    bad = bytearray(raw_packet(500))
+    bad[-1] ^= 0xFF
+    fake = FakeSerial([bytes(bad)] * reads)
+    now = [1000.0]
+    src = ThinkGearSource("x", serial_factory=lambda: fake, clock=lambda: now[0])
+    src.start()
+    return src, fake, now
+
+
+def _rejected_warnings(caplog: pytest.LogCaptureFixture) -> list[str]:
+    return [r.getMessage() for r in caplog.records
+            if r.levelno >= logging.WARNING and "rejected" in r.getMessage()]
+
+
+def test_a_stream_of_rejected_packets_does_not_flood_the_log(
+        caplog: pytest.LogCaptureFixture) -> None:
+    src, _fake, now = _rejecting_source(500)
+    caplog.set_level(logging.WARNING, logger="yazses.biosignal.thinkgear")
+    src.read()
+    assert len(_rejected_warnings(caplog)) == 1            # the first one, at once
+    for _ in range(498):                                   # 8 s of reads
+        now[0] += 0.016
+        src.read()
+    assert len(_rejected_warnings(caplog)) == 1
+    assert src.lost_packets == 499                         # every one is still counted
+    now[0] += 60.0
+    src.read()
+    messages = _rejected_warnings(caplog)
+    assert len(messages) == 2
+    assert "499 packet(s) rejected" in messages[1] and "(total 500)" in messages[1]
+
+
+@pytest.mark.parametrize("end", ["stop", "unplug"])
+def test_unreported_rejections_are_logged_when_the_session_ends(
+        end: str, caplog: pytest.LogCaptureFixture) -> None:
+    src, fake, _now = _rejecting_source(3)
+    caplog.set_level(logging.WARNING, logger="yazses.biosignal.thinkgear")
+    for _ in range(3):
+        src.read()
+    if end == "stop":
+        src.stop()
+    else:
+        fake.fail_read = True
+        src.read()
+    messages = _rejected_warnings(caplog)
+    assert len(messages) == 2
+    assert "2 packet(s) rejected" in messages[1] and "(total 3)" in messages[1]
+    src.stop()
+    assert len(_rejected_warnings(caplog)) == 2            # nothing left to report twice
+
+
+def test_a_new_session_logs_its_first_rejection_at_once(
+        caplog: pytest.LogCaptureFixture) -> None:
+    src, fake, _now = _rejecting_source(1)
+    caplog.set_level(logging.WARNING, logger="yazses.biosignal.thinkgear")
+    src.read()
+    src.stop()
+    bad = bytearray(raw_packet(500))
+    bad[-1] ^= 0xFF
+    fake.chunks.append(bytes(bad))
+    src.start()
+    src.read()
+    assert len(_rejected_warnings(caplog)) == 2
+
+
 def test_custom_uv_scale_and_channel_name() -> None:
     fake = FakeSerial([stream([4])])
     src = ThinkGearSource("x", serial_factory=lambda: fake, uv_scale=0.25, channel_name="FP1x")

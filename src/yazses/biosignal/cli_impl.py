@@ -359,8 +359,9 @@ def integrity_lines(status: dict[str, Any] | None, *, recover_s: float | None = 
     to_go = max(recover_s - clean, 0.0)
     lines = [f"  Events HELD: the stream-integrity gate is closed. Reason: {reason}."]
     if status.get("stalled"):
-        lines.append("    The stream has stalled: no data is arriving, so nothing clears "
-                     "until it resumes.")
+        # "Usable": bytes may be arriving and all be rejected (a wrong baud rate).
+        lines.append("    The stream has stalled: no usable samples are arriving, so nothing "
+                     "clears until they do.")
     lines.append(f"    Cleared? not yet: {clean:.1f} of {recover_s:.1f} s of clean signal, "
                  f"{to_go:.1f} s to go.")
     return lines
@@ -784,6 +785,36 @@ def describe_recent(entry: Any, now: float | None = None) -> str:
     return text + (f" ({reason})" if reason and not accepted else "")
 
 
+#: What ``monitor`` says when the waveform gate's state changes.
+_WAVEFORM_LINES = {
+    "warm-up": "  Events HELD: waveform warm-up (the signal-quality gate is still checking "
+               "the signal; no fault found so far).",
+    "failure": "  Events HELD: waveform quality failure (the signal-quality gate judged the "
+               "waveform bad).",
+    "": "  Waveform quality: no longer holding events.",
+}
+
+
+def _only_settling(report: Any) -> bool:
+    """True when a quality report holds events only because it has not finished checking:
+    it is collecting its first window, or counting the clean checks that follow. Any fault
+    code, on the latest judgement or on a bad one earlier in the same block, makes it
+    False."""
+    from yazses.biosignal.quality import QualityStatus, Reason
+
+    found: set[str] = set()
+    if report.overall is QualityStatus.BAD:
+        for channel in report.channels:
+            found.update(channel.reasons)
+    worst = report.worst_since_last_update
+    if worst is not None and worst.status is QualityStatus.BAD:
+        found.update(worst.reasons)
+    waiting = {Reason.WARMING_UP, Reason.RECOVERING}
+    # Neither of the other two is a fault by itself.
+    return bool(found & waiting) and found <= waiting | {
+        Reason.TOO_FEW_CHANNELS, Reason.ABSOLUTE_SKIPPED}
+
+
 def run_monitor(
     cfg: Any, data_dir: Path, *, source: str = "", seconds: float = 0.0,
     interval: float = DEFAULT_MONITOR_INTERVAL_S, emg: bool | None = None,
@@ -791,7 +822,7 @@ def run_monitor(
 ) -> int:
     """Live signal quality and detections until Ctrl-C (or ``seconds``)."""
     from yazses.biosignal.fprate import summary
-    from yazses.biosignal.quality import explain
+    from yazses.biosignal.quality import Reason, explain
 
     bio = cfg.biosignal
     spec = source_spec(bio, source)
@@ -840,7 +871,7 @@ def run_monitor(
     started = time.monotonic()
     state: dict[str, Any] = {"next": started + max(interval, 0.1), "overall": "", "blocks": 0,
                              "dropped": 0, "shown": "", "integrity": (False, 0),
-                             "health": None, "waveform": False}
+                             "health": None, "waveform": "", "usable": False}
     # What the pipeline did with each event, newest last. Used unless the pipeline can list
     # its own recent events itself.
     local_recent: list[tuple[float, str, bool, str]] = []
@@ -862,12 +893,9 @@ def run_monitor(
             for line in integrity_lines(integ):
                 _say(line)
 
-    def check_source_health(block: Any) -> None:
+    def say_source_health(health: Any) -> None:
         # Print the source's own verdict when it changes: a reason code and its plain
         # meaning, never a value from the signal, a port or an address.
-        if not shows_health:
-            return
-        health = guard.health_for(block)
         key = None if health is None else (bool(health.trusted), health.reason.value)
         if key == state["health"]:
             return
@@ -882,10 +910,19 @@ def run_monitor(
             _say(f"  Source health: events HELD ({health.reason.value}: "
                  f"{health.reason.describe()}){kind}")
 
+    def on_idle() -> None:
+        check_integrity()
+        # A read can carry bytes and no sample (every packet rejected, as at a wrong baud
+        # rate), so no block carries its verdict. ``None``: nothing has been judged yet.
+        health = getattr(guard, "last_health", None) if shows_health else None
+        if health is not None:
+            say_source_health(health)
+
     def on_result(block: Any, result: Any) -> None:
         state["blocks"] += 1
         check_integrity()
-        check_source_health(block)
+        if shows_health:
+            say_source_health(guard.health_for(block))
         for event in result.events:
             counts[event.kind] = counts.get(event.kind, 0) + 1
             _say("  " + format_event(event))
@@ -911,11 +948,20 @@ def run_monitor(
         # The third gate, said apart from the other two: the waveform itself.
         held = (getattr(report, "suppress_events", False) is True
                 or getattr(report, "bad_during_update", False) is True)
-        if held != state["waveform"]:
-            state["waveform"] = held
-            _say("  Events HELD: waveform quality failure (the signal-quality gate judged "
-                 "the waveform bad)." if held
-                 else "  Waveform quality: no longer holding events.")
+        # Display only: the pipeline holds events the same way during the warm-up.
+        said = state["waveform"]
+        if not held:
+            state["usable"] = True
+            saying = ""
+        elif (said != "failure" and _only_settling(report)
+              and (said == "warm-up" or not state["usable"]
+                   or Reason.WARMING_UP in getattr(report, "reasons", ()))):
+            saying = "warm-up"
+        else:
+            saying = "failure"
+        if saying != said:
+            state["waveform"] = saying
+            _say(_WAVEFORM_LINES[saying])
         if now >= state["next"]:
             state["next"] = now + max(interval, 0.1)
             st = result.status
@@ -929,7 +975,7 @@ def run_monitor(
                 _say("  recent: " + "; ".join(lines[:_RECENT_N]))
 
     try:
-        why = _pump(guard, pipeline, on_result, max_seconds=seconds, on_idle=check_integrity)
+        why = _pump(guard, pipeline, on_result, max_seconds=seconds, on_idle=on_idle)
     except KeyboardInterrupt:
         why = "stopped"
     _say(f"\nStopped ({why}) after {time.monotonic() - started:.1f} s, {state['blocks']} blocks.")
@@ -1847,6 +1893,26 @@ def _nothing_to_test(switches: Any) -> bool:
     return not (switches.emg or switches.double_blink or switches.jaw_clench)
 
 
+def _profile_rules_out_squeeze(bio: Any, spec: str, data_dir: Path) -> bool:
+    """True when the saved calibration alone means the pipeline will build no squeeze
+    detector: none usable, no maximum contraction, another board, or too old. Reads only
+    the profile file, so it can be asked before the source is opened. False says nothing:
+    the source's channels and rate can still rule the squeeze out."""
+    from yazses.biosignal.calibration import load_profile, profile_is_stale
+    from yazses.biosignal.pipeline import DEFAULT_CALIBRATION_MAX_AGE_DAYS, board_id_from_spec
+
+    profile = load_profile(profile_path(bio, data_dir))
+    if profile is None or profile.mvc_rms is None:
+        return True
+    board = board_id_from_spec(calibration_spec(bio, spec))
+    if board and profile.board_id != board:
+        return True
+    age = float(getattr(bio, "calibration_max_age_days", DEFAULT_CALIBRATION_MAX_AGE_DAYS))
+    if not age > 0:
+        age = DEFAULT_CALIBRATION_MAX_AGE_DAYS
+    return profile_is_stale(profile, datetime.now(UTC), age)
+
+
 _NOTHING_TO_TEST = ("No enabled switch can fire on this source, so there is nothing to test. "
                     "Calibrate, or turn on [biosignal] double_blink or jaw_clench.")
 
@@ -1892,11 +1958,23 @@ def run_field_test(
             return UNUSABLE
     # Judged before the source is opened: a length the cues cannot fit is refused with the
     # minimum, never replaced by the standard protocol (#888).
+    too_short: ProtocolTooShort | None = None    # accepted only if the squeeze is left out
     try:
         protocol, total, note = _scaled_protocol(fieldtest, minutes, sw, cues)
     except ProtocolTooShort as exc:
-        _warn(str(exc))
-        return UNUSABLE
+        # A squeeze the saved calibration already rules out will not be cued, so it does
+        # not set the minimum: judge the length without it, still before the source.
+        rest = dataclasses.replace(sw, emg=False)
+        if not (sw.emg and not _nothing_to_test(rest)
+                and _profile_rules_out_squeeze(bio, spec, data_dir)):
+            _warn(str(exc))
+            return UNUSABLE
+        try:
+            protocol, total, note = _scaled_protocol(fieldtest, minutes, rest, cues)
+        except ProtocolTooShort as shorter:
+            _warn(str(shorter))
+            return UNUSABLE
+        too_short = exc
     try:
         src = _open(spec, realtime=True)
     except (ValueError, FileNotFoundError, ImportError) as exc:
@@ -1927,6 +2005,11 @@ def run_field_test(
                 return UNUSABLE
             # Fewer phases need less time, so a length accepted above is still accepted.
             protocol, total, note = _scaled_protocol(fieldtest, minutes, sw, cues)
+        elif too_short is not None:
+            # The profile changed while the source was opening: the squeeze can fire after
+            # all, so the first refusal stands.
+            _warn(str(too_short))
+            return UNUSABLE
 
         def make_pipeline(_source: Any = None) -> Any:
             return pipeline
