@@ -14,14 +14,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An interrupted speech-model download showed as downloaded, or, when it had stopped before its first snapshot folder, as 0 in `yazses model disk` and could not be removed. A speech model now counts as downloaded only when a snapshot holds `model.bin` and a vocabulary file; anything less is counted, listed as an incomplete download and removable.
 - `yazses model list` shows the size on disk of each downloaded model. Speech-model sizes no longer count a file twice, once through the Hugging Face cache's link to it.
 - The `model remove` help promised that only files YazSes downloaded are touched. The Hugging Face cache is shared with other applications, and removing a speech model deletes that model's cache folder whichever application downloaded it. The help now says so.
+
 ### Fixed — a feature that opens its own camera now releases a covered or dead one
 
 - With the L2CS gaze backend on its own camera, covered-camera detection could never release the camera. It now can, under the same limits as the other gaze backend: `[camera] cover_detection = true` is needed (off by default), and gaze's own frames are never judged, so it is released only when a hardware privacy signal reports closed (Linux only; most machines have none) or when another feature on the same camera index sees blank frames.
 - Gaze and the face-gesture switch, on their own capture rather than the shared camera source, kept holding an unplugged or dead camera and reported no problem. They now release it and `yazses camera status` says why. The face switch does so after 5 seconds of nothing but failed reads, and `yazses camera on` opens it again; one pause between two reads, such as a suspend, counts for at most a second, so a camera that answers each read slowly takes longer. Gaze reads one frame per hold, so it does so after five failed reads in a row spanning at least 5 seconds, tries again on a later hold or on `yazses camera on`, and keeps showing the reason until a picture arrives. Either releases at once a capture that reports itself closed. Tested with simulated cameras only.
 - A `yazses camera off` and `on`, or a `yazses camera use`, given while a read by the face-gesture switch was blocked for more than 2 seconds now takes effect when that read returns; before, the switch could go on using the old camera.
+
 ### Fixed — the Hugging Face preflight let some remote requests through (#723)
 
 `scripts/hf_preflight.py` passed a page that called `fetch`, `navigator.sendBeacon`, `new WebSocket`, `new EventSource` or `XMLHttpRequest.open` with a remote address, set `src` or another loading attribute to one with `setAttribute`, or used `@import"https://…"` without a space, a quoted `url()` containing parentheses, or `image-set("https://…")`. These now fail the preflight, including `//host`, `ws://` and upper-case scheme forms. A quoted `data:` URL that contains another `url()` is no longer reported as a missing file. The check is still a text scan: it recognises these forms when the address is written out, and does not see one that a script builds at run time or keeps in a variable.
+
 ### Fixed — biosignal: misleading `monitor` messages, a flooded log and a `field-test` minimum ([#831](https://github.com/MSKazemi/yazses/issues/831), [#889](https://github.com/MSKazemi/yazses/issues/889))
 
 - Every `yazses biosignal monitor` start printed `Events HELD: waveform quality failure` while the quality gate was still collecting and checking its first signal. It now prints `Events HELD: waveform warm-up`, and keeps `waveform quality failure` for a signal judged bad.
@@ -30,10 +33,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `yazses biosignal field-test --minutes` refused a length that fits once the muscle squeeze is left out, when the saved calibration already ruled the squeeze out (none usable, no maximum contraction, another board, or too old). A length that is too short is still refused before the source is opened.
 
 Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
+
 ### Fixed — camera switch messages ([#924](https://github.com/MSKazemi/yazses/issues/924))
 
 - `yazses camera use <camera> --save` no longer adds "not saved" to the line it prints after saving, and `yazses camera status` no longer says so for a saved choice. The note now appears only when the active camera differs from the one saved in `[camera]`.
 - The tray's Camera on/off waits 15 s for the switch, as the CLI does. A switch that is still running is reported as "still switching", not as "Could not reach YazSes"; a daemon that is not running is still reported as unreachable.
+
 ### Docs — accuracy audit: air-gapped copy paths, model cache layout, SLM router, macOS report privacy, ThinkGear report template
 
 - The air-gapped how-to now also archives the Read-Back voice, the intent-routing GGUF and the camera face model (`~/.local/share/yazses/tts`, `~/.cache/yazses/models`, Linux paths). The new lines were not run; the page's verification banner does not cover them.
