@@ -30,10 +30,15 @@ exit status is 1 if there is any):
 * every local reference in ``index.html``/CSS/Markdown resolves to a file that is in the
   upload set (not merely on disk), no root-absolute, ``file:``, ``http:`` or
   localhost links, and in-page ``#anchors`` exist;
-* no HTML, CSS, SVG or JavaScript file loads anything from another server (script,
-  stylesheet, image, font, frame, form target, module import): a link a visitor clicks is
-  fine, a request the page makes by itself is not. A Space's ``requirements.txt`` may name
-  packages and versions only, never a URL, a repository, a local path or a pip option;
+* no HTML, CSS, SVG or JavaScript file contains a recognised way of loading from, or
+  sending to, another server: a loading attribute (script, stylesheet, image, font, frame,
+  form target), CSS ``url()``, ``@import`` or ``image-set()``, or a script import, worker,
+  ``.src =``, ``setAttribute`` of a loading attribute, ``fetch``, ``sendBeacon``,
+  ``WebSocket``, ``EventSource`` or ``XMLHttpRequest.open`` with the URL written out as a
+  literal. A link a visitor clicks is fine. This is a text scan, so it is NOT complete: a
+  URL built at run time or held in a variable is not seen, and a pass does not replace
+  reading the code. A Space's ``requirements.txt`` may name packages and versions only,
+  never a URL, a repository, a local path or a pip option;
 * the benchmark exporter's ``--check`` is current (a read-only subprocess);
 * with ``--require-approved``: every selected destination is ``owner_approved`` and
   ``status == "live"``.
@@ -897,8 +902,12 @@ def check_card(root: Path, name: str, dest: dict, files: list[str], report: Repo
 # --- references ------------------------------------------------------------------
 
 _SCHEME = re.compile(r"^([A-Za-z][A-Za-z0-9+.-]*):")
-_CSS_URL = re.compile(r"""url\(\s*(['"]?)(?P<ref>[^)'"]+?)\1\s*\)""", re.IGNORECASE)
-_CSS_IMPORT = re.compile(r"""@import\s+(['"])(?P<ref>[^'"]+)\1""", re.IGNORECASE)
+# A quoted url() may hold parentheses and the other quote; an unquoted one may not.
+_CSS_URL = re.compile(
+    r"""url\(\s*(?P<q>['"])?(?P<ref>(?(q)(?:(?!(?P=q))[^\\\n]|\\.)+|[^)'"]+?))(?(q)(?P=q))\s*\)""",
+    re.IGNORECASE,
+)
+_CSS_IMPORT = re.compile(r"""@import\s*(['"])(?P<ref>[^'"]+)\1""", re.IGNORECASE)
 _LOCAL_HOSTS = {"localhost", "127.0.0.1", "0.0.0.0", "::1"}
 _URL_ATTRS = {"href", "src", "poster", "data", "xlink:href", "data-src"}
 
@@ -1083,9 +1092,14 @@ def _check_markdown(
 
 
 # --- external code ---------------------------------------------------------------
-# Default-deny, with no manifest switch: a published page is self-contained, and a Space
-# installs only named packages. This reads the source text, so a URL that a script builds
-# at run time is not seen.
+# No manifest switch: a published page is self-contained, and a Space installs only named
+# packages. For pages this is a text scan for the forms listed below, not a browser and not
+# a JavaScript or CSS parser, so a clean result does not prove that a page makes no request.
+# Not seen, among others: a URL a script builds at run time or keeps in a variable; a call
+# reached through an alias, brackets or `?.`; a comment between the parts of a form; escaped
+# characters; `.href =`, `.srcset =` or `setAttribute("href", ...)` (an element's type is
+# unknown there); setAttributeNS; markup or CSS held in a script string; `new Request(...)`.
+# A listed form inside a script or stylesheet comment or string is still reported.
 
 #: ``<link rel=...>`` values that describe the page and make the browser fetch nothing.
 _METADATA_RELS = frozenset({"alternate", "author", "canonical", "help", "license", "me", "next", "prev"})
@@ -1097,9 +1111,10 @@ _LOAD_ATTRS = frozenset(
 _NAVIGATION_TAGS = frozenset({"a", "area"})
 _REMOTE_PREFIXES = ("http:", "https:", "ws:", "wss:", "ftp:", "//")
 _REFRESH_URL = re.compile(r"""url\s*=\s*['"]?(?P<ref>[^'"]+)""", re.IGNORECASE)
-_REMOTE_LITERAL = r"""\s*['"`](?P<ref>(?:https?:)?//[^'"`\s]+)"""
-#: Specific forms that pull code or a resource into the page. A URL that is merely a string
-#: (a link target, a citation, JSON-LD) matches none of them.
+_REMOTE_LITERAL = r"""\s*['"`]\s*(?P<ref>(?i:(?:https?|wss?):)?//[^'"`\s]+)"""
+#: Specific forms that pull code or a resource into the page, or send a request from it, with
+#: the URL written as a literal. A URL that is merely a string (a link target, a citation,
+#: JSON-LD) matches none of them.
 _JS_REMOTE_LOADS = tuple(
     re.compile(prefix + _REMOTE_LITERAL)
     for prefix in (
@@ -1109,9 +1124,21 @@ _JS_REMOTE_LOADS = tuple(
         r"\bimportScripts\s*\(",
         r"\bnew\s+(?:Shared)?Worker\s*\(",
         r"\.src\s*=",
+        r"\bfetch\s*\(",
+        r"\bsendBeacon\s*\(",
+        r"\b(?:WebSocket|EventSource)\s*\(",
+        # XMLHttpRequest.open(method, url). window.open(url, target) has the URL first.
+        r"""\.open\s*\(\s*(?:['"`][A-Za-z]*['"`]|[A-Za-z_$][\w$.]*)\s*,""",
+        # Only the attributes that load by themselves; "href" may be an ordinary link.
+        rf"""\.setAttribute\s*\(\s*['"`](?i:{"|".join(sorted(_LOAD_ATTRS))})['"`]\s*,""",
     )
 )
-_IMPORT_MAP_URL = re.compile(r':\s*"(?P<ref>(?:https?:)?//[^"\s]+)"')
+_IMPORT_MAP_URL = re.compile(r':\s*"(?P<ref>(?i:https?:)?//[^"\s]+)"')
+_CSS_IMAGE_SET = re.compile(r"image-set\(", re.IGNORECASE)
+#: Inside image-set(): a quoted string, a parenthesis, or a character that ends a declaration.
+_CSS_TOKEN = re.compile(
+    r""""(?P<dq>(?:[^"\\\n]|\\.)*)"|'(?P<sq>(?:[^'\\\n]|\\.)*)'|(?P<punct>[(){};])"""
+)
 #: A package name, optional extras, optional version specifiers, optional environment marker.
 _VERSION = r"(?:===|==|~=|!=|<=|>=|<|>)\s*[A-Za-z0-9.*+!_-]+"
 _PLAIN_REQUIREMENT = re.compile(
@@ -1130,13 +1157,34 @@ def _is_remote(ref: str) -> bool:
     return cleaned.lower().startswith(_REMOTE_PREFIXES)
 
 
+def _image_set_strings(text: str) -> list[tuple[str, int]]:
+    """``(string, offset)`` for each string given to image-set() directly. A nested url() is
+    left to `_CSS_URL`, and a nested type() names a format, not a file."""
+    found = []
+    for start in _CSS_IMAGE_SET.finditer(text):
+        depth = 1
+        for token in _CSS_TOKEN.finditer(text, start.end()):
+            punct = token.group("punct")
+            if punct is None:
+                if depth == 1:
+                    found.append((token.group("dq") or token.group("sq") or "", token.start()))
+                continue
+            if punct in "{};":
+                break
+            depth += 1 if punct == "(" else -1
+            if depth == 0:
+                break
+    return found
+
+
 def _css_loads(text: str) -> list[tuple[str, int]]:
-    return [
-        (m.group("ref"), text.count("\n", 0, m.start()) + 1)
+    refs = [
+        (m.group("ref"), m.start())
         for regex in (_CSS_URL, _CSS_IMPORT)
         for m in regex.finditer(text)
-        if _is_remote(m.group("ref"))
     ]
+    refs.extend(_image_set_strings(text))
+    return [(ref, text.count("\n", 0, at) + 1) for ref, at in refs if _is_remote(ref)]
 
 
 def _js_loads(text: str, *, import_map: bool = False) -> list[tuple[str, int]]:
@@ -1207,7 +1255,8 @@ class _RemoteLoads(html.parser.HTMLParser):
 
 
 def remote_loads(rel: str, text: str) -> list[tuple[str, int]]:
-    """``(url, line)`` for everything `rel` makes a visitor's browser fetch from elsewhere."""
+    """``(url, line)`` for each recognised form in `rel` that makes a visitor's browser load
+    from, or send to, another server. A text scan: see the section comment for what it misses."""
     suffix = posixpath.splitext(rel)[1].lower()
     if suffix in (".html", ".htm", ".svg"):
         parser = _RemoteLoads()
@@ -1258,7 +1307,8 @@ def check_external_code(root: Path, name: str, dest: dict, files: list[str], rep
                 shown = "(URL not shown)"
             report.error(
                 where,
-                f"{full}:{line}: loads {shown} from another server; ship the file in the upload set",
+                f"{full}:{line}: loads {shown} from another server, or sends to it; "
+                "ship the file in the upload set or remove the request",
             )
 
 

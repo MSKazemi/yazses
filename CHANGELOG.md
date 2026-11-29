@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the Hugging Face preflight let some remote requests through (#723)
+
+`scripts/hf_preflight.py` passed a page that called `fetch`, `navigator.sendBeacon`, `new WebSocket`, `new EventSource` or `XMLHttpRequest.open` with a remote address, set `src` or another loading attribute to one with `setAttribute`, or used `@import"https://…"` without a space, a quoted `url()` containing parentheses, or `image-set("https://…")`. These now fail the preflight, including `//host`, `ws://` and upper-case scheme forms. A quoted `data:` URL that contains another `url()` is no longer reported as a missing file. The check is still a text scan: it recognises these forms when the address is written out, and does not see one that a script builds at run time or keeps in a variable.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking

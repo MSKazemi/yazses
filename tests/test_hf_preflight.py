@@ -746,6 +746,91 @@ def test_stylesheets_vector_images_and_scripts_are_held_to_the_same_rule(path, c
     assert f"huggingface/showcase/{path}:" in text and "from another server" in text, err
 
 
+@pytest.mark.parametrize(
+    ("path", "content"),
+    [
+        ("assets/app.js", 'fetch("https://api.example/collect");'),
+        ("assets/app.js", "window.fetch( '//api.example/collect' );"),
+        ("assets/app.js", 'fetch("HTTPS://api.example/collect");'),
+        ("assets/app.js", 'fetch(" https://api.example/collect");'),
+        ("assets/app.js", "fetch(`https://api.example/item/${id}`);"),
+        ("assets/app.js", 'navigator.sendBeacon("https://api.example/b", data);'),
+        ("assets/app.js", 'new WebSocket("wss://api.example/s");'),
+        ("assets/app.js", "new window.WebSocket('ws://api.example/s');"),
+        ("assets/app.js", 'new WebSocket("//api.example/s");'),
+        ("assets/app.js", 'new EventSource("https://api.example/events");'),
+        ("assets/app.js", 'const x = new XMLHttpRequest(); x.open("GET", "https://api.example/d");'),
+        ("assets/app.js", "xhr.open(method, '//api.example/d', true);"),
+        ("assets/app.js", 'img.setAttribute("src", "https://cdn.example/p.png");'),
+        ("assets/app.js", "el.setAttribute('SRCSET', '//cdn.example/p.png 2x');"),
+        ("assets/app.js", 'form.setAttribute("action", "https://api.example/collect");'),
+        ("assets/app.js", 'import("//cdn.example/x.js");'),
+        ("assets/app.js", 'import("HTTPS://cdn.example/x.js");'),
+        ("index.html", '<script>fetch("https://api.example/collect")</script>'),
+        ("index.html", "<body onload=\"navigator.sendBeacon('https://api.example/b')\">"),
+        ("index.html", '<script type="importmap">{"imports": {"x": "HTTPS://cdn.example/x.js"}}</script>'),
+        ("assets/a.svg", '<svg><script>fetch("https://api.example/collect")</script></svg>'),
+        ("styles.css", '@import"https://cdn.example/a.css";'),
+        ("styles.css", '@IMPORT\'//cdn.example/a.css\';'),
+        ("styles.css", '.a { background: url("https://cdn.example/a(1).png"); }'),
+        ("styles.css", ".a { background: url( '//cdn.example/a).png' ); }"),
+        ("styles.css", '.a { background: url("https://cdn.example/it\'s.png"); }'),
+        ("styles.css", '.a { background-image: image-set("https://cdn.example/p.png" 1x); }'),
+        ("styles.css", '.a { background: -webkit-image-set("assets/a.svg" 1x, "//cdn.example/p.png" 2x); }'),
+        ("styles.css", '.a { background: image-set(url("assets/a.svg") 1x,\n  "https://cdn.example/p.png" 2x); }'),
+        ("styles.css", '.a { background: image-set("assets/a.svg" type("image/svg+xml"), "https://cdn.example/p" 2x); }'),
+        ("index.html", "<div style='background:image-set(\"https://cdn.example/p.png\" 1x)'></div>"),
+        ("index.html", '<style>@import"https://cdn.example/a.css";</style>'),
+    ],
+)
+def test_a_literal_remote_request_is_rejected(path, content, tmp_path, capsys) -> None:
+    files = {**_good_files(), path: content}
+    code, err = _run(tmp_path, _manifest(), files, capsys=capsys)
+    assert code == 1, err
+    text = _failures(err)
+    assert f"huggingface/showcase/{path}:" in text and "from another server" in text, err
+    assert text.count("from another server") == 1, err
+
+
+@pytest.mark.parametrize(
+    ("path", "content"),
+    [
+        ("assets/app.js", 'fetch("data/rows.json"); fetch("./rows.json"); fetch(url);'),
+        ("assets/app.js", 'prefetch("https://example.org/"); const fetcher = "https://example.org/";'),
+        ("assets/app.js", 'window.open("https://example.org/docs", "_blank"); window.open(url, "_blank");'),
+        ("assets/app.js", 'xhr.open("GET", "data/rows.json"); caches.open("v1"); db.open(name, 2);'),
+        ("assets/app.js", 'a.setAttribute("href", "https://example.org/docs");'),
+        ("assets/app.js", 'img.setAttribute("src", "assets/a.svg"); el.setAttribute("data-docs", "https://example.org/");'),
+        ("assets/app.js", 'const note = "A WebSocket or EventSource would use wss://example.org"; // fetch https://example.org'),
+        ("index.html", '<p>fetch("https://example.org/") and new WebSocket("wss://example.org/") are text.</p>'),
+        ("index.html", '<pre>@import"https://example.org/a.css"; image-set("https://example.org/p.png")</pre>'),
+        ("styles.css", 'a::after { content: "https://example.org/"; }'),
+        ("styles.css", '.a { background: image-set("assets/a.svg" 1x, "assets/a.svg" 2x); }'),
+        ("styles.css", '.a { background: image-set("assets/a.svg" type("image/svg+xml")); }'),
+        ("styles.css", '/* image-set( */ a::after { content: "//example" }'),
+        ("styles.css", '.a { background: url("data:image/svg+xml;utf8,<svg><rect fill=\'url(%23g)\'/></svg>"); }'),
+    ],
+)
+def test_local_requests_links_and_text_stay_clean(path, content, tmp_path, capsys) -> None:
+    files = {**_good_files(), path: content}
+    code, err = _run(tmp_path, _manifest(), files, capsys=capsys)
+    assert code == 0, err
+
+
+@pytest.mark.parametrize(
+    "css",
+    [
+        '@import"gone.css";',
+        '.a { background: url("gone(1).png"); }',
+    ],
+)
+def test_the_stricter_css_forms_are_also_resolved_against_the_upload_set(css, tmp_path, capsys) -> None:
+    files = {**_good_files(), "styles.css": css}
+    code, err = _run(tmp_path, _manifest(), files, capsys=capsys)
+    assert code == 1, err
+    assert "is not in the upload set" in _failures(err), err
+
+
 def test_a_remote_load_names_the_line_and_drops_the_query_string(tmp_path, capsys) -> None:
     files = _page('\n\n<script src="https://cdn.example/x.js?key=abc123"></script>')
     code, err = _run(tmp_path, _manifest(), files, capsys=capsys)
