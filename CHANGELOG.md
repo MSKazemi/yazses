@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a feature that opens its own camera now releases a covered or dead one
+
+- With the L2CS gaze backend, a covered camera (including a hardware privacy shutter) was never released.
+- Gaze and the face-gesture switch, on their own capture rather than the shared camera source, kept holding an unplugged or dead camera and reported no problem. They now release it and `yazses camera status` says why. The face switch does so after 5 seconds of nothing but failed reads, and `yazses camera on` opens it again; one pause between two reads, such as a suspend, counts for at most a second, so a camera that answers each read slowly takes longer. Gaze reads one frame per hold, so it does so after five failed reads in a row spanning at least 5 seconds, and tries again on a later hold or on `yazses camera on`. Either releases at once a capture that reports itself closed. Tested with simulated cameras only.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking

@@ -62,7 +62,7 @@ from yazses.facegesture.switches import (
     parse_bindings,
     stuck_consequence,
 )
-from yazses.perception.camera import camera_held_message
+from yazses.perception.camera import ReadStall, camera_held_message, lost_camera_reason
 from yazses.perception.mediapipe_backend import DEFAULT_PRESENCE_CONFIDENCE
 from yazses.perception.signals import FacePerceptionSource
 
@@ -72,6 +72,10 @@ log = logging.getLogger(__name__)
 _PAUSE_WAIT_S = 2.0
 #: Longest ``camera on`` waits for the loop's open attempt; well inside the CLI's 15 s.
 _RESUME_WAIT_S = 5.0
+#: Most that one pause between two failed reads counts towards the camera being lost. The
+#: loop reads at least once a second (``fps`` >= 1), so a longer pause is a suspend or a
+#: slow driver, and is not that much more evidence.
+_STALL_STEP_S = 1.0
 
 
 class FaceGestureBackend:
@@ -134,6 +138,7 @@ class FaceGestureBackend:
         self._watching = False  # the own-capture loop is running and will answer a resume
         self._attempted = threading.Event()  # set after each open attempt (or on exit)
         self._camera_failure = ""
+        self._delivered = False  # whether the current own-capture step got a frame
         self._index_override: int | None = None  # `yazses camera use`, runtime only
         # The covered-camera check (#923): measures own-capture frames, keeps none.
         self._frame_observer: Callable[[int, object], None] | None = None
@@ -391,10 +396,20 @@ class FaceGestureBackend:
         try:
             while not self._stop_event.is_set():
                 if cap is not None and not self._paused.is_set():
-                    self._loop(landmarker, cap, cv2, mp)
+                    lost = self._loop(landmarker, cap, cv2, mp)
+                    if lost:
+                        # Only a `camera on` from now on retries: drop a wake-up left
+                        # over from an earlier one. A stop() whose wake-up is dropped
+                        # here is still seen by the loop condition.
+                        self._wake.clear()
+                        cap = self._release_camera(cap)
+                        # After the release, so a status never shows a held, failed camera.
+                        self._camera_failure = lost
+                        log.warning("Face-gesture switch released the camera: %s. "
+                                    "`yazses camera on` retries.", lost)
                     continue
-                # Paused (camera switched off) or the last reopen failed: hold nothing,
-                # then wait for resume_camera() or stop().
+                # Paused (camera switched off), lost, or the last reopen failed: hold
+                # nothing, then wait for resume_camera() or stop().
                 self._drain()
                 cap = self._release_camera(cap)
                 self._wake.wait()
@@ -694,21 +709,31 @@ class FaceGestureBackend:
         log.info(camera_held_message(index))
         return cap, cv2
 
-    def _loop(self, landmarker, cap, cv2, mp) -> None:
+    def _loop(self, landmarker, cap, cv2, mp) -> str:
+        """Step until stopped or paused (``""``), or until the camera is lost (why)."""
         # Every heavy handle is injected rather than imported here: it keeps the
         # frame plumbing testable with fakes, which is the only way a mistake in
         # the three-deep MediaPipe result shape gets caught before a user's face.
+        stall = ReadStall(max_step_s=_STALL_STEP_S)
         while not self._stop_event.is_set() and not self._paused.is_set():
             started = time.monotonic()
+            self._delivered = False
             try:
                 self._step(landmarker, cap, cv2, mp)
             except Exception:
                 # One bad frame must not end the user's only input method. The
                 # switch state is untouched, so a held gesture stays held.
                 log.debug("face-gesture: frame failed", exc_info=True)
+            if self._delivered:
+                stall.good()
+            else:
+                lost = lost_camera_reason(cap, self._open_index, stall, self._clock())
+                if lost:
+                    return lost
             # Sleep on the stop event, so stop() is honoured within one frame
             # rather than after a full interval of an unrelated sleep.
             self._stop_event.wait(max(0.0, self._interval - (time.monotonic() - started)))
+        return ""
 
     def _step(self, landmarker, cap, cv2, mp) -> None:
         """One frame through every watched gesture's detector, then out as intents."""
@@ -735,6 +760,7 @@ class FaceGestureBackend:
         ok, frame = cap.read()
         if not ok or frame is None:
             return None
+        self._delivered = True
         if self._frame_observer is not None:
             self._frame_observer(self._open_index, frame)
         rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)

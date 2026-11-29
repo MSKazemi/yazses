@@ -14,7 +14,7 @@ import logging
 import threading
 import time
 
-from yazses.perception.camera import camera_held_message
+from yazses.perception.camera import ReadStall, camera_held_message, lost_camera_reason
 
 # The iris-offset arithmetic (landmark indices, eye-width normalisation, left/right
 # agreement) lives in ``yazses.perception.derive`` -- the shared camera source derives
@@ -25,6 +25,11 @@ from yazses.perception.camera import camera_held_message
 
 #: Seconds to leave a camera that would not open alone before trying it again.
 _OPEN_BACKOFF_S = 5.0
+
+#: Failed reads in a row before the camera is given up. A hold reads one frame, so this
+#: is five holds without a picture; the failures must also span ``STALL_TIMEOUT_S``, so
+#: back-to-back reads during warm-up (calibration) do not count as a loss. Not measured.
+_STALL_READS = 5
 
 log = logging.getLogger(__name__)
 
@@ -63,6 +68,10 @@ class MediapipeGazeBackend:
     _open_retry_at = 0.0
     #: The index the held device was opened with, for the release log line.
     _open_index = 0
+    #: The current run of failed reads on the held device, or None before the first read.
+    _stall: ReadStall | None = None
+    #: Times that run; replaced in tests.
+    _clock = staticmethod(time.monotonic)
 
     def _ensure_camera(self):
         with self._camera_lock:
@@ -82,6 +91,7 @@ class MediapipeGazeBackend:
                     return None
                 self._camera_failure = ""
                 self._open_index = self._camera_index
+                self._stall = None  # a new device starts with a clean count
                 log.info(camera_held_message(self._open_index))
             return self._cap
 
@@ -91,8 +101,31 @@ class MediapipeGazeBackend:
             cap = self._ensure_camera()
             if cap is None:
                 return None
-            ok, frame = cap.read()
+            ok, frame = False, None
+            try:
+                ok, frame = cap.read()
+            finally:  # a read that raises counts too, and still reaches the caller
+                self._note_read(cap, ok and frame is not None)
         return frame if ok and frame is not None else None
+
+    def _note_read(self, cap, delivered: bool) -> None:
+        """Give up a camera that stopped delivering; the caller holds the camera lock.
+
+        An unplugged or taken camera answers every read with a failure, forever. The
+        device is released and the reason kept for ``camera status``; ``camera on``, or
+        the next hold after the backoff, opens it again.
+        """
+        if self._stall is None:
+            self._stall = ReadStall(min_reads=_STALL_READS)
+        if delivered:
+            self._stall.good()
+            return
+        reason = lost_camera_reason(cap, self._open_index, self._stall, self._clock())
+        if reason:
+            log.warning("Gaze released the camera: %s.", reason)
+            self.close()
+            self._camera_failure = reason
+            self._open_retry_at = time.monotonic() + _OPEN_BACKOFF_S
 
     # -- camera on/off switch (perception/switch.py) ---------------------------
 
@@ -168,7 +201,12 @@ class MediapipeGazeBackend:
         return GazeSample(signal.raw_x, signal.raw_y, signal.confidence)
 
     def close(self) -> None:
-        if self._cap is not None:
-            self._cap.release()
-            self._cap = None
+        with self._camera_lock:  # never release under a read, and never twice
+            cap, self._cap = self._cap, None
+            if cap is None:
+                return
+            try:
+                cap.release()
+            except Exception:  # a dead device may refuse; it is dropped either way
+                log.debug("gaze: camera release failed", exc_info=True)
             log.info(camera_held_message(self._open_index, released=True))

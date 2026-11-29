@@ -265,9 +265,15 @@ yazses camera on       # take it back after the call
 
 The switch takes effect at once, needs no restart, and is not saved: a restarted daemon starts
 with the camera on. If `camera on` cannot reopen the device (another app still has it), it prints
-the reason, `yazses camera status` keeps showing it, and the feature stays off. YazSes does not
-retry by itself: close the other app and run `yazses camera on` again. The same applies when a
-call already had the camera as the daemon started.
+the reason, `yazses camera status` keeps showing it, and the feature stays off: close the other
+app and run `yazses camera on` again. The same applies when a call already had the camera as the
+daemon started.
+
+A camera that stops delivering pictures (unplugged, or taken by another program) is released too,
+and `yazses camera status` says why. The face switch notices after about five seconds and then
+waits for `yazses camera on`. Glance-Type gaze on its own camera reads only at a key hold, so it
+needs at least five holds in a row without a picture, and it also tries the camera again by itself
+at a later hold.
 
 To confirm who holds the device:
 
