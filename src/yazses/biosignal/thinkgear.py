@@ -145,6 +145,9 @@ _MAX_BUFFER = 1 << 16
 _MAX_READ = 1 << 16
 # How many emitted blocks health_for() can still name (as integrity._PROVENANCE_DEPTH).
 _PROVENANCE_DEPTH = 8
+# At most one rejected-packet warning per this many seconds: a wrong baud rate or a bad
+# link rejects packets on nearly every read.
+_LOST_WARN_INTERVAL_S = 30.0
 
 
 def thinkgear_checksum(payload: bytes | bytearray) -> int:
@@ -435,6 +438,7 @@ class ThinkGearSource:
         self.available = False
         self.last_error = ""
         self._reported_lost = 0
+        self._lost_warned_at: float | None = None
         self._clock = clock
         self.health = ThinkGearHealth(THINKGEAR_FS)
         self.last_health: BatchHealth | None = None
@@ -469,6 +473,7 @@ class ThinkGearSource:
         self.parser = ThinkGearParser()
         self._emitted = 0
         self._reported_lost = 0
+        self._lost_warned_at = None
         self.poor_signal = None
         self.health.reset()                 # a fresh session: no trust carried over
         self.last_health = None
@@ -500,15 +505,12 @@ class ThinkGearSource:
             reports.append(PacketReport(len(packet.raw), packet.poor_signal))
             if packet.poor_signal is not None:
                 self.poor_signal = packet.poor_signal
+        now = self._now()
         health = self.health.observe_batch(
-            self._now(), reports, stats.rejected_packets - rejected0,
+            now, reports, stats.rejected_packets - rejected0,
             stats.skipped_bytes - skipped0)
         self.last_health = health
-        lost = self.lost_packets
-        if lost > self._reported_lost:
-            log.warning("ThinkGear %s: %d packet(s) rejected (checksum/length); no samples "
-                        "were substituted (total %d).", self.port, lost - self._reported_lost, lost)
-            self._reported_lost = lost
+        self._warn_lost(now)
         if not raw:
             return None
         data_uv = np.asarray(raw, dtype=np.float64)[None, :] * self._uv_scale
@@ -519,6 +521,7 @@ class ThinkGearSource:
         return block
 
     def stop(self) -> None:
+        self._warn_lost()
         ser, self._ser = self._ser, None
         self.available = False
         self._invalidate_health()
@@ -562,7 +565,23 @@ class ThinkGearSource:
 
     # ---- internals -------------------------------------------------------
 
+    def _warn_lost(self, now: float | None = None) -> None:
+        """Warn about rejected packets not yet reported: the session's first at once, then
+        at most one summary per :data:`_LOST_WARN_INTERVAL_S`. ``now=None`` (the session
+        is ending) reports whatever is left. The parser's counters are not touched."""
+        lost = self.lost_packets
+        if lost <= self._reported_lost:
+            return
+        last = self._lost_warned_at
+        if now is not None and last is not None and 0 <= now - last < _LOST_WARN_INTERVAL_S:
+            return
+        log.warning("ThinkGear %s: %d packet(s) rejected (checksum/length); no samples "
+                    "were substituted (total %d).", self.port, lost - self._reported_lost, lost)
+        self._reported_lost = lost
+        self._lost_warned_at = now
+
     def _fail(self, message: str) -> None:
+        self._warn_lost()
         self.last_error = message
         self.available = False
         self._invalidate_health()

@@ -21,13 +21,14 @@ import pytest
 
 from tests.thinkgear_gate_trace import (
     FakeClock,
+    Trace,
     TraceSerial,
     bad_checksum_raw,
     blink_counts,
     build_trace,
     quality,
 )
-from yazses.biosignal import cli_impl, fieldtest
+from yazses.biosignal import cli_impl, fieldtest, source_gates
 from yazses.biosignal.calibration import CalibrationProfile, default_profile_path, save_profile
 from yazses.biosignal.cli_impl import (
     OK,
@@ -37,6 +38,7 @@ from yazses.biosignal.cli_impl import (
     run_field_test,
     run_monitor,
 )
+from yazses.biosignal.integrity import IntegrityGuard
 from yazses.biosignal.sources import SyntheticSource
 from yazses.biosignal.thinkgear import ThinkGearSource
 from yazses.biosignal.thinkgear_health import (
@@ -288,6 +290,146 @@ def test_monitor_says_when_the_waveform_itself_holds_events(
     out = capsys.readouterr().out
     assert "Events HELD: waveform quality failure" in out
     assert "stream-integrity gate is closed" not in out
+    # The warm-up comes first and is not itself called a failure.
+    assert out.index("Events HELD: waveform warm-up") < out.index("waveform quality failure")
+    assert "no longer holding events" not in out
+
+
+class _Replay:
+    """One EEG channel handed out as the given consecutive pieces, with a correct clock."""
+
+    fs = 250.0
+    channels = (ChannelInfo("Fp1", SignalKind.EEG),)
+    available = True
+    last_error = ""
+
+    def __init__(self, pieces: list[np.ndarray]) -> None:
+        self.pieces = list(pieces)
+        self.n = 0
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def read(self) -> SampleBlock:
+        if not self.pieces:
+            raise EOFError
+        data = self.pieces.pop(0)
+        t0 = self.n / self.fs
+        self.n += len(data)
+        return SampleBlock(data[None, :], self.fs, self.channels, t0)
+
+
+def _clean_eeg(seconds: float) -> np.ndarray:
+    src = SyntheticSource("eeg", fs=_Replay.fs, seed=2, duration=seconds, mains_uv=0.0)
+    src.start()
+    rows: list[np.ndarray] = []
+    while True:
+        try:
+            block = src.read()
+        except EOFError:
+            return np.concatenate(rows)
+        if block is not None:
+            rows.append(block.data[0])
+
+
+def _pieces(data: np.ndarray, size: int = 25) -> list[np.ndarray]:
+    return [data[i:i + size] for i in range(0, len(data), size)]
+
+
+def _monitor(monkeypatch: pytest.MonkeyPatch, tmp_path: Path, source: Any,
+             capsys: pytest.CaptureFixture[str], spec: str = "synthetic:eeg") -> str:
+    monkeypatch.setattr(cli_impl, "_open", lambda _spec, realtime=False: source)
+    run_monitor(_cfg(spec), tmp_path, seconds=0.0, interval=60.0)
+    return capsys.readouterr().out
+
+
+@pytest.mark.parametrize("first", [
+    25,       # live-sized reads: the warm-up and the settling checks each show
+    1000,     # one backlog read that spans the whole warm-up and ends good
+])
+def test_monitor_does_not_call_a_clean_warm_up_a_failure(
+        first: int, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    data = _clean_eeg(8.0)
+    source = _Replay([data[:first], *_pieces(data[first:])])
+    out = _monitor(monkeypatch, tmp_path, source, capsys)
+    assert "quality failure" not in out
+    assert out.count("Events HELD: waveform warm-up") == 1
+    assert out.count("Waveform quality: no longer holding events.") == 1
+
+
+@pytest.mark.parametrize("kind", ["eeg", "eog", "emg"])
+def test_monitor_demo_signals_never_report_a_waveform_failure(
+        kind: str, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    out = _monitor(monkeypatch, tmp_path, SyntheticSource(kind, duration=12.0), capsys,
+                   spec=f"synthetic:{kind}")
+    assert "Events HELD: waveform warm-up" in out
+    assert "quality failure" not in out
+
+
+def test_monitor_does_not_call_a_clean_thinkgear_start_a_waveform_failure(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    source = _port_source(build_trace(blink_counts((), 8.0)))
+    out = _monitor(monkeypatch, tmp_path, source, capsys, spec=SPEC)
+    assert "Events HELD: waveform warm-up" in out
+    assert "quality failure" not in out
+    assert "Waveform quality: no longer holding events." in out
+
+
+def test_monitor_calls_a_signal_that_goes_flat_after_warm_up_a_failure(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    data = np.concatenate([_clean_eeg(6.0), np.zeros(int(8 * _Replay.fs))])
+    out = _monitor(monkeypatch, tmp_path, _Replay(_pieces(data)), capsys)
+    assert out.count("Events HELD: waveform warm-up") == 1
+    cleared = out.index("Waveform quality: no longer holding events.")
+    assert out.index("Events HELD: waveform quality failure") > cleared
+
+
+# ---------------------------------------------------------------- reads with no samples
+
+
+def _monitor_on_one_clock(monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+                          reads: list[bytes],
+                          capsys: pytest.CaptureFixture[str]) -> str:
+    """Monitor a fake port whose clock also times the stream guard, so a stall is flagged."""
+    clock = FakeClock()
+    trace = Trace(reads=reads, dt=[0.1] * len(reads), duration=0.1 * len(reads))
+    source = ThinkGearSource(PORT, serial_factory=lambda: TraceSerial(trace, clock),
+                             clock=clock)
+    monkeypatch.setattr(source_gates, "guard_source",
+                        lambda src, _spec: IntegrityGuard(src, clock=clock))
+    return _monitor(monkeypatch, tmp_path, source, capsys, spec=SPEC)
+
+
+@pytest.mark.parametrize("junk", [
+    bad_checksum_raw() * 40,          # frames that fail their checksum
+    bytes(range(1, 120)) * 2,         # no sync pair at all, as at a wrong baud rate
+])
+def test_monitor_reports_corrupt_framing_when_no_packet_makes_a_block(
+        junk: bytes, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    out = _monitor_on_one_clock(monkeypatch, tmp_path, [junk] * 80, capsys)
+    assert "0 blocks" in out
+    health = [line for line in out.splitlines() if "Source health:" in line]
+    assert len(health) == 1                       # on change only, not once per read
+    assert "[corrupt framing]" in health[0]
+    assert "private7" not in health[0]
+    assert "stream has stalled: no usable samples are arriving" in out
+    assert "no data is arriving" not in out
+
+
+def test_monitor_says_nothing_about_source_health_before_any_byte(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    out = _monitor_on_one_clock(monkeypatch, tmp_path, [b""] * 80, capsys)
+    assert "Source health:" not in out
+    assert "stream has stalled" in out
 
 
 def test_doctor_says_it_does_not_open_the_source_and_does_not(

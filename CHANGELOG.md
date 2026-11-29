@@ -6,6 +6,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — biosignal: misleading `monitor` messages, a flooded log and a `field-test` minimum ([#831](https://github.com/MSKazemi/yazses/issues/831), [#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- Every `yazses biosignal monitor` start printed `Events HELD: waveform quality failure` while the quality gate was still collecting and checking its first signal. It now prints `Events HELD: waveform warm-up`, and keeps `waveform quality failure` for a signal judged bad.
+- When no packet from a ThinkGear headset could be used (for example at a wrong baud rate), `monitor` never printed a `Source health:` line. It now does (`corrupt framing`), and the stall message says that no usable samples are arriving, not that no data is.
+- A ThinkGear source that kept rejecting packets logged a warning on almost every read. It now logs the first at once, then at most one summary every 30 seconds, and what is left when the session ends. The counters are unchanged.
+- `yazses biosignal field-test --minutes` refused a length that fits once the muscle squeeze is left out, when the saved calibration already ruled the squeeze out (none usable, no maximum contraction, another board, or too old). A length that is too short is still refused before the source is opened.
+
+Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
