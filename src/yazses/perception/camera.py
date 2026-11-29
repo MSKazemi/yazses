@@ -14,7 +14,9 @@ is tuning, and tuning belongs with the measurement the ADR asks for). Everything
 this module could usefully grow is something another file already owns.
 
 :func:`probe_camera_cover` is the one other way in: the brief look the covered-camera
-check takes at a camera it released (#923).
+check takes at a camera it released (#923). :class:`ReadStall` and
+:func:`lost_camera_reason` are the "this camera is gone" rule for the features that hold
+a device of their own (gaze, the face switch), kept beside the one the source uses.
 
 ``cv2`` is the ``gaze`` extra and is imported inside :meth:`OpenCVFrameCapture.open`
 and :func:`probe_camera_cover` (AGENTS.md rule 3): a base install imports this module
@@ -24,6 +26,7 @@ a missing extra is a thing the user can be told about.
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -33,8 +36,12 @@ from yazses.perception.cover import PROBE_WINDOW_S, ProbeJudge, frame_stats
 __all__ = [
     "STALL_TIMEOUT_S",
     "OpenCVFrameCapture",
+    "ReadStall",
+    "lost_camera_reason",
     "opencv_capture_factory",
     "probe_camera_cover",
+    "reopen_failure",
+    "reopened_status",
 ]
 
 log = logging.getLogger(__name__)
@@ -65,6 +72,9 @@ def camera_held_message(index: int, *, released: bool = False) -> str:
 #: that sleeps and wakes is not misread as a stall.
 STALL_TIMEOUT_S = 5.0
 
+#: Why a camera that stopped answering is usually gone, when nothing better is known.
+_GONE = "it was unplugged or taken by another application"
+
 #: Seconds between two reads of a probe.
 _PROBE_PAUSE_S = 0.1
 
@@ -73,6 +83,90 @@ _GENERIC_OPEN_FAILURE = (
     "it may be in use by another application, or the OS may not have granted "
     "camera permission"
 )
+
+
+def _disconnected_message(index: int, why: str = _GONE) -> str:
+    return f"camera {int(index)} disconnected — {why}"
+
+
+def _stalled_message(index: int, seconds: float, why: str = _GONE) -> str:
+    return f"camera {int(index)} delivered no frame for {seconds:g}s — {why}"
+
+
+class ReadStall:
+    """An unbroken run of failed reads from a feature's *own* capture, and when it is too long.
+
+    Pure: the caller passes the time. The run is too long once it holds at least
+    ``min_reads`` failures **and** has lasted ``timeout_s`` from the first of them; one
+    good frame ends it. Timing from the first failure, not from the last good frame, is
+    what suits a feature that does not read continuously: after an idle hour one dropped
+    frame is still one dropped frame.
+
+    ``max_step_s`` is the most that one pause between two failures adds to that time. A
+    feature that reads continuously sets it, so that a suspend (which some platforms'
+    monotonic clock counts) cannot use up the timeout between two reads. Slow reads
+    still add up, so a camera that never answers again is given up in the end.
+    """
+
+    def __init__(
+        self,
+        *,
+        min_reads: int = 1,
+        timeout_s: float = STALL_TIMEOUT_S,
+        max_step_s: float = math.inf,
+    ) -> None:
+        self.timeout_s = float(timeout_s)
+        self._min_reads = int(min_reads)
+        self._max_step_s = float(max_step_s)
+        self._last = 0.0
+        self._lasted = 0.0
+        self._reads = 0
+
+    def good(self) -> None:
+        """A frame arrived."""
+        self._reads = 0
+
+    def failed(self, now: float) -> bool:
+        """Count one failed read at *now*; True when the camera should be given up."""
+        if self._reads == 0:
+            self._lasted = 0.0
+        else:
+            self._lasted += min(now - self._last, self._max_step_s)
+        self._last = now
+        self._reads += 1
+        return self._reads >= self._min_reads and self._lasted >= self.timeout_s
+
+
+def lost_camera_reason(capture: object, index: int, stall: ReadStall, now: float) -> str:
+    """After a failed read of *capture*: why to release camera *index*, or ``""`` to keep it.
+
+    The own-capture form of the two checks :meth:`OpenCVFrameCapture.read` makes: a
+    capture that reports itself closed is gone at once, otherwise *stall* decides.
+    """
+    try:
+        is_open = getattr(capture, "isOpened", None)
+        closed = is_open is not None and not is_open()
+    except Exception:  # noqa: BLE001 - a broken driver answer leaves the timed rule
+        closed = False
+    if closed:
+        return _disconnected_message(index)
+    if stall.failed(now):
+        return _stalled_message(index, stall.timeout_s)
+    return ""
+
+
+def reopen_failure(lost: str, why: str) -> str:
+    """The status after a failed open: *why*, unless a camera was given up before it.
+
+    Then *lost*, the reason it was given up, stays: "in use or permission was denied"
+    would be a guess about a camera that was, say, unplugged.
+    """
+    return f"{lost}; it could not be reopened" if lost else why
+
+
+def reopened_status(lost: str) -> str:
+    """The status after a successful open: ``""``, unless *lost* still awaits a picture."""
+    return f"{lost}; opened again, no picture yet" if lost else ""
 
 
 def _default_explain() -> str:
@@ -179,15 +273,9 @@ class OpenCVFrameCapture:
         # RUNNING and silent. Two checks turn that into the one thing the contract allows
         # a capture to raise for: "the device itself has gone".
         if not capture.isOpened():  # type: ignore[attr-defined]
-            raise OSError(
-                f"camera {self._index} disconnected — "
-                f"{self._why('it was unplugged or taken by another application')}"
-            )
+            raise OSError(_disconnected_message(self._index, self._why(_GONE)))
         if now - self._last_good > self._stall_s:
-            raise OSError(
-                f"camera {self._index} delivered no frame for {self._stall_s:g}s — "
-                f"{self._why('it was unplugged or taken by another application')}"
-            )
+            raise OSError(_stalled_message(self._index, self._stall_s, self._why(_GONE)))
         return None
 
     def close(self) -> None:
