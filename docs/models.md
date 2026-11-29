@@ -167,9 +167,10 @@ instead of failing silently.
   Moonshine (`[stt] engine`) are not in the list. It prints names, not repository IDs.
 - `yazses model disk` prints the disk space the downloaded models use, per kind, and in total.
 - `yazses model remove <kind:name>` deletes one downloaded model to free disk space. It asks
-  for confirmation first unless you pass `--yes`. It removes only what YazSes downloaded
-  itself, never a path you set under `[stt] model`. The two speech-model names that share a
-  cache folder (`large` / `large-v3`, `turbo` / `large-v3-turbo`) are removed together.
+  for confirmation first unless you pass `--yes`. A speech model lives in the Hugging Face
+  cache, which other applications share, so removing it deletes that model's cache folder
+  whichever application downloaded it. The two speech-model names that share a cache folder
+  (`large` / `large-v3`, `turbo` / `large-v3-turbo`) are removed together.
 
 ## Non-English
 
