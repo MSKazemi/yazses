@@ -12,7 +12,13 @@ import logging
 import threading
 import time
 
-from yazses.perception.camera import ReadStall, camera_held_message, lost_camera_reason
+from yazses.perception.camera import (
+    ReadStall,
+    camera_held_message,
+    lost_camera_reason,
+    reopen_failure,
+    reopened_status,
+)
 
 #: Seconds to leave a camera that would not open alone before trying it again.
 _OPEN_BACKOFF_S = 5.0
@@ -21,6 +27,9 @@ _OPEN_BACKOFF_S = 5.0
 #: is five holds without a picture; the failures must also span ``STALL_TIMEOUT_S``, so
 #: back-to-back reads during warm-up (calibration) do not count as a loss. Not measured.
 _STALL_READS = 5
+
+#: Longest :meth:`close` waits for a read in progress before leaving the device held.
+_CLOSE_WAIT_S = 2.0
 
 log = logging.getLogger(__name__)
 
@@ -58,6 +67,8 @@ class L2csGazeBackend:
     _stall: ReadStall | None = None
     #: Times that run; replaced in tests.
     _clock = staticmethod(time.monotonic)
+    #: Why the camera was given up, kept until a picture arrives or another is chosen.
+    _lost = ""
 
     def _ensure_camera(self):
         with self._camera_lock:
@@ -68,14 +79,15 @@ class L2csGazeBackend:
                     return None  # it failed a moment ago: do not retry on every frame
                 self._cap = self._cv2.VideoCapture(self._camera_index)
                 if not self._cap.isOpened():
-                    self._camera_failure = (
-                        f"camera {self._camera_index} is in use or permission was denied"
+                    self._camera_failure = reopen_failure(
+                        self._lost,
+                        f"camera {self._camera_index} is in use or permission was denied",
                     )
                     self._cap.release()
                     self._cap = None
                     self._open_retry_at = time.monotonic() + _OPEN_BACKOFF_S
                     return None
-                self._camera_failure = ""
+                self._camera_failure = reopened_status(self._lost)
                 self._open_index = self._camera_index
                 self._stall = None  # a new device starts with a clean count
                 log.info(camera_held_message(self._open_index))
@@ -98,19 +110,20 @@ class L2csGazeBackend:
         """Give up a camera that stopped delivering; the caller holds the camera lock.
 
         An unplugged or taken camera answers every read with a failure, forever. The
-        device is released and the reason kept for ``camera status``; ``camera on``, or
-        the next hold after the backoff, opens it again.
+        device is released and ``camera on``, or the next hold after the backoff, opens it
+        again. The reason stays in ``camera status`` until a picture arrives.
         """
         if self._stall is None:
             self._stall = ReadStall(min_reads=_STALL_READS)
         if delivered:
             self._stall.good()
+            self._lost = self._camera_failure = ""
             return
         reason = lost_camera_reason(cap, self._open_index, self._stall, self._clock())
         if reason:
             log.warning("Gaze released the camera: %s.", reason)
             self.close()
-            self._camera_failure = reason
+            self._lost = self._camera_failure = reason
             self._open_retry_at = time.monotonic() + _OPEN_BACKOFF_S
 
     # -- camera on/off switch (perception/switch.py) ---------------------------
@@ -124,6 +137,8 @@ class L2csGazeBackend:
     def set_camera_index(self, index: int) -> None:
         """Open camera *index* at the next (re)open."""
         with self._camera_lock:
+            if int(index) != self._camera_index:
+                self._lost = self._camera_failure = ""  # they were about the other camera
             self._camera_index = int(index)
             self._open_retry_at = 0.0
 
@@ -138,7 +153,9 @@ class L2csGazeBackend:
             try:
                 self._ensure_camera()
             except Exception as exc:  # a driver error must not reach the switch
-                self._camera_failure = f"could not open camera {self._camera_index}: {exc}"[:200]
+                self._camera_failure = reopen_failure(
+                    self._lost, f"could not open camera {self._camera_index}: {exc}"[:200]
+                )
                 self._cap = None
                 self._open_retry_at = time.monotonic() + _OPEN_BACKOFF_S
 
@@ -170,7 +187,17 @@ class L2csGazeBackend:
         return (yaw, pitch)
 
     def close(self) -> None:
-        with self._camera_lock:  # never release under a read, and never twice
+        """Release the device, unless a read of it does not return in time.
+
+        Daemon shutdown calls this, and a hung driver must not hold up the steps after
+        it. The device is then left to process exit.
+        """
+        # The lock: never release under a read, and never twice.
+        if not self._camera_lock.acquire(timeout=_CLOSE_WAIT_S):
+            log.warning("Gaze left camera %d open: a read from it has not returned.",
+                        self._open_index)
+            return
+        try:
             cap, self._cap = self._cap, None
             if cap is None:
                 return
@@ -179,3 +206,5 @@ class L2csGazeBackend:
             except Exception:  # a dead device may refuse; it is dropped either way
                 log.debug("gaze: camera release failed", exc_info=True)
             log.info(camera_held_message(self._open_index, released=True))
+        finally:
+            self._camera_lock.release()

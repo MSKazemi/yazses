@@ -270,10 +270,18 @@ app and run `yazses camera on` again. The same applies when a call already had t
 daemon started.
 
 A camera that stops delivering pictures (unplugged, or taken by another program) is released too,
-and `yazses camera status` says why. The face switch notices after about five seconds and then
-waits for `yazses camera on`. Glance-Type gaze on its own camera reads only at a key hold, so it
-needs at least five holds in a row without a picture, and it also tries the camera again by itself
-at a later hold.
+and `yazses camera status` says why. A camera that reports itself closed is released at once, at
+the first failed read. Otherwise the face switch waits until nothing but failed reads have lasted
+at least 5 seconds, then releases it and waits for `yazses camera on`. Glance-Type gaze on its own
+camera reads only at a key hold, so it needs at least five holds in a row without a picture,
+spanning at least 5 seconds from the first of them; it tries the camera again by itself at a later
+hold, or at `yazses camera on`.
+
+Gaze keeps showing the reason until a picture arrives. After it has opened the camera again the
+reason ends with "opened again, no picture yet": hold the key once and check the status again. If
+the camera would not open, it ends with "it could not be reopened". `camera status` prints each of
+these after the words "could not reopen the camera", also when the device did open. Choosing a
+different camera with `yazses camera use` drops the old reason.
 
 To confirm who holds the device:
 
@@ -328,7 +336,9 @@ Limits:
   when there is light.
 - The black-picture check needs a feature that reads the camera continuously (the face switch,
   the Head-Pointer, gestures, or the shared camera of `[perception]`). Glance-Type gaze on its
-  own camera reads one frame per key hold, so only the hardware signal covers it.
+  own camera reads one frame per key hold, and those frames are not judged: it is released only
+  on the hardware signal, or when another feature on the same camera index sees the blank
+  picture.
 
 ## It works, but not after I reboot
 

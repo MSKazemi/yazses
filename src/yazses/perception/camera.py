@@ -40,6 +40,8 @@ __all__ = [
     "lost_camera_reason",
     "opencv_capture_factory",
     "probe_camera_cover",
+    "reopen_failure",
+    "reopened_status",
 ]
 
 log = logging.getLogger(__name__)
@@ -151,6 +153,20 @@ def lost_camera_reason(capture: object, index: int, stall: ReadStall, now: float
     if stall.failed(now):
         return _stalled_message(index, stall.timeout_s)
     return ""
+
+
+def reopen_failure(lost: str, why: str) -> str:
+    """The status after a failed open: *why*, unless a camera was given up before it.
+
+    Then *lost*, the reason it was given up, stays: "in use or permission was denied"
+    would be a guess about a camera that was, say, unplugged.
+    """
+    return f"{lost}; it could not be reopened" if lost else why
+
+
+def reopened_status(lost: str) -> str:
+    """The status after a successful open: ``""``, unless *lost* still awaits a picture."""
+    return f"{lost}; opened again, no picture yet" if lost else ""
 
 
 def _default_explain() -> str:

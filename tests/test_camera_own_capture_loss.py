@@ -15,6 +15,7 @@ from __future__ import annotations
 import sys
 import threading
 import types
+from dataclasses import replace
 from types import SimpleNamespace
 
 import pytest
@@ -251,7 +252,11 @@ def test_gaze_reopens_a_lost_camera_on_a_later_retry(monkeypatch, which, retry):
     else:
         backend._open_retry_at = 0.0  # the backoff has passed
         backend.estimate()
-    assert len(caps) == 2 and backend.camera_held and backend.camera_failure == ""
+    assert len(caps) == 2 and backend.camera_held
+    if retry == "camera on":  # opened, but no picture seen yet
+        assert "delivered no frame" in backend.camera_failure
+        backend.estimate()
+    assert backend.camera_failure == ""
     # The new device starts with a clean count.
     caps[1].result = DROPPED
     _holds(backend, clock, 4)
@@ -333,6 +338,7 @@ class _FaceRig:
             detect=lambda image: SimpleNamespace(face_blendshapes=[]), close=lambda: None
         )
         rig = self
+        self.indexes: list[int] = []  # the camera index each capture was opened with
 
         class _Scripted(_Cap):
             def read(self):
@@ -347,7 +353,10 @@ class _FaceRig:
                 return result
 
         def open_camera():
+            index = self.backend._index_override or 0
+            self.indexes.append(index)
             self.caps.append(_Scripted())
+            self.backend._open_index = index
             self.backend._camera_failure = ""
             self.backend._camera_open = True
             self.backend._idle.clear()
@@ -505,3 +514,278 @@ def test_face_switch_loss_racing_stop_or_camera_off_releases_once(monkeypatch, h
             assert rig.wait(lambda: rig.backend.camera_held)
             assert len(rig.caps) == 2
     assert [cap.releases for cap in rig.caps] == [1] * len(rig.caps)
+
+
+# ------------------------------------------------------- face switch: a read that blocks
+
+
+def _blocked_third_read(outcome):
+    """A script whose third read on the first device blocks, then returns *outcome*."""
+    entered, gate = threading.Event(), threading.Event()
+
+    def script(n, cap):
+        if n == 2 and not cap:
+            entered.set()
+            gate.wait(5.0)
+            return outcome
+        return OK
+
+    return script, entered, gate
+
+
+def _face_switch_over(backend):
+    daemon = Daemon(config=Config(), platform=get_platform())
+    daemon._extra_activations = [backend]
+    daemon._register_camera_consumers()
+    return daemon._camera_switch
+
+
+@pytest.mark.parametrize("outcome", ["closed", OK], ids=["then-dead", "then-a-frame"])
+@pytest.mark.parametrize("how, index", [("off-on", 0), ("use", 1), ("uncover", 0)])
+def test_a_resume_during_a_blocked_read_is_not_lost(monkeypatch, outcome, how, index):
+    monkeypatch.setattr("yazses.facegesture.backend._PAUSE_WAIT_S", 0.05)
+    script, entered, gate = _blocked_third_read(outcome)
+    with _FaceRig(monkeypatch, script) as rig:
+        switch = _face_switch_over(rig.backend)
+        assert entered.wait(3.0)
+        if how == "off-on":
+            switch.set(False)
+            switch.set(True)
+        elif how == "use":
+            switch.use_camera(1, "other")
+        else:
+            assert switch.cover(0) and switch.uncover(0)
+        assert rig.caps[0].releases == 0, "released under a read in progress"
+        gate.set()
+        assert rig.wait(lambda: len(rig.caps) == 2 and rig.backend.camera_held)
+        threading.Event().wait(0.05)
+        assert rig.indexes == [0, index]
+        assert rig.caps[0].releases == 1 and rig.caps[1].releases == 0
+        assert rig.backend.camera_failure == ""
+
+
+@pytest.mark.parametrize("outcome", ["closed", OK], ids=["then-dead", "then-a-frame"])
+@pytest.mark.parametrize("how", ["off", "off-on-off", "cover", "use-while-off"])
+def test_a_camera_off_or_covered_during_a_blocked_read_stays_released(
+    monkeypatch, outcome, how
+):
+    monkeypatch.setattr("yazses.facegesture.backend._PAUSE_WAIT_S", 0.05)
+    script, entered, gate = _blocked_third_read(outcome)
+    with _FaceRig(monkeypatch, script) as rig:
+        switch = _face_switch_over(rig.backend)
+        assert entered.wait(3.0)
+        if how == "cover":
+            assert switch.cover(0)
+        else:
+            switch.set(False)
+        if how == "off-on-off":
+            switch.set(True)
+            switch.set(False)
+        elif how == "use-while-off":
+            switch.use_camera(1, "other")
+        gate.set()
+        assert rig.wait(lambda: rig.caps[0].releases == 1)
+        threading.Event().wait(0.1)
+        assert len(rig.caps) == 1 and not rig.backend.camera_held
+        switch.set(False)
+        switch.set(True)  # and it is still there to be taken back
+        assert rig.wait(lambda: len(rig.caps) == 2 and rig.backend.camera_held)
+
+
+def test_a_redundant_camera_on_during_a_blocked_read_does_not_undo_the_release(monkeypatch):
+    script, entered, gate = _blocked_third_read("closed")
+    with _FaceRig(monkeypatch, script) as rig:
+        assert entered.wait(3.0)
+        rig.backend.resume_camera()  # no pause before it: nothing was asked to change
+        gate.set()
+        assert rig.wait(lambda: rig.caps[0].releases == 1)
+        threading.Event().wait(0.1)
+        assert len(rig.caps) == 1 and not rig.backend.camera_held
+        assert "disconnected" in rig.backend.camera_failure
+
+
+# ------------------------------------------------------------------ gaze: the reason lasts
+
+
+def _lose(monkeypatch, which, how="no frame"):
+    """A gaze backend that has just given up its camera, with the switch over it."""
+    backend, caps, clock = _gaze(monkeypatch, which)
+    switch = _switch_over(backend)
+    backend.estimate()
+    caps[0].result = DROPPED
+    if how == "closed":
+        caps[0].opened = False
+        backend.estimate()
+    else:
+        _holds(backend, clock, 5)
+    assert not backend.camera_held
+    return backend, caps, clock, switch
+
+
+def _next_captures(backend, caps, *, opened, result=DROPPED):
+    """Every capture opened from now on is *opened* (or not) and reads *result*."""
+
+    def build(_index):
+        cap = _Cap(result)
+        cap.opened = opened
+        caps.append(cap)
+        return cap
+
+    backend._cv2.VideoCapture = build
+
+
+def _retry(backend, switch, how):
+    if how == "camera on":
+        switch.set(True)
+    else:
+        backend._open_retry_at = 0.0  # the backoff has passed
+        backend.estimate()
+
+
+RETRIES = ["camera on", "next hold after the backoff"]
+LOSSES = [("no frame", "delivered no frame"), ("closed", "disconnected")]
+
+
+@pytest.mark.parametrize("which", GAZE)
+@pytest.mark.parametrize("retry", RETRIES)
+@pytest.mark.parametrize("how, words", LOSSES)
+def test_gaze_keeps_the_reason_until_a_reopened_camera_delivers(
+    monkeypatch, which, retry, how, words
+):
+    backend, caps, _clock, switch = _lose(monkeypatch, which, how)
+    _next_captures(backend, caps, opened=True)
+    _retry(backend, switch, retry)
+    assert backend.camera_held and len(caps) == 2
+    status = switch.status()
+    assert status.holders == ("gaze",)
+    assert words in status.failures["gaze"] and "no picture yet" in status.failures["gaze"]
+    assert len(status.failures["gaze"]) < 200  # the switch cuts a longer reason
+    caps[1].result = OK
+    backend.estimate()
+    assert backend.camera_failure == "" and switch.status().failures == {}
+
+
+@pytest.mark.parametrize("which", GAZE)
+@pytest.mark.parametrize(
+    "retry, refusal",
+    [("camera on", "refused"), ("camera on", "driver error"),
+     ("next hold after the backoff", "refused")],
+)
+@pytest.mark.parametrize("how, words", LOSSES)
+def test_gaze_keeps_the_reason_when_a_lost_camera_will_not_reopen(
+    monkeypatch, which, retry, refusal, how, words
+):
+    backend, caps, _clock, switch = _lose(monkeypatch, which, how)
+    if refusal == "driver error":
+        def build(_index):
+            raise OSError("no such device")
+
+        backend._cv2.VideoCapture = build
+    else:
+        _next_captures(backend, caps, opened=False)
+    for _ in range(2):  # a second attempt does not stack the wording
+        _retry(backend, switch, retry)
+    reason = switch.status().failures["gaze"]
+    assert not backend.camera_held
+    assert words in reason and reason.count("could not be reopened") == 1
+    assert "in use or permission" not in reason and len(reason) < 200
+
+
+@pytest.mark.parametrize("which", GAZE)
+def test_gaze_forgets_a_lost_cameras_reason_when_another_camera_is_chosen(monkeypatch, which):
+    backend, caps, _clock, switch = _lose(monkeypatch, which)
+    switch.use_camera(0, "same")
+    assert "camera 0" in backend.camera_failure
+    switch.use_camera(2, "other")
+    assert backend.camera_held and backend.camera_failure == ""
+    switch.set(False)
+    _next_captures(backend, caps, opened=False)
+    switch.set(True)
+    assert backend.camera_failure == "camera 2 is in use or permission was denied"
+
+
+@pytest.mark.parametrize("which", GAZE)
+def test_gaze_clears_a_plain_open_failure_as_soon_as_the_camera_opens(monkeypatch, which):
+    backend, caps, _clock = _gaze(monkeypatch, which)
+    switch = _switch_over(backend)
+    build = backend._cv2.VideoCapture
+    _next_captures(backend, caps, opened=False)
+    backend.estimate()
+    assert "in use or permission" in backend.camera_failure
+    backend._cv2.VideoCapture = build
+    switch.set(True)
+    assert backend.camera_held and backend.camera_failure == ""
+
+
+# ------------------------------------------------------------------ gaze: a hung read
+
+
+@pytest.mark.parametrize("which", GAZE)
+def test_gaze_close_gives_up_on_a_hung_read_without_releasing_under_it(monkeypatch, which):
+    backend, caps, _clock = _gaze(monkeypatch, which)
+    monkeypatch.setattr(
+        sys.modules[type(backend).__module__], "_CLOSE_WAIT_S", 0.05, raising=False
+    )
+    targeter = GazeTargeter(backend, calibration=None, desktop=None)
+    backend.estimate()
+    entered, gate = threading.Event(), threading.Event()
+
+    def hung_read():
+        entered.set()
+        gate.wait(10.0)
+        return OK
+
+    caps[0].read = hung_read
+    reader = threading.Thread(target=backend.estimate, daemon=True)
+    reader.start()
+    assert entered.wait(2.0)
+    closer = threading.Thread(target=targeter.close, daemon=True)  # what shutdown calls
+    closer.start()
+    closer.join(1.0)
+    returned, releases = not closer.is_alive(), caps[0].releases
+    gate.set()
+    reader.join(3.0)
+    closer.join(3.0)
+    assert returned, "shutdown waited on a read that never came back"
+    assert releases == 0 and caps[0].releases == 0
+
+
+# ------------------------------------------------------------------ gaze: what covers it
+
+
+@pytest.mark.parametrize("which", GAZE)
+@pytest.mark.parametrize("source", ["own reads", "hardware signal", "another feature"])
+def test_what_releases_a_covered_gaze_camera(monkeypatch, which, source):
+    """Gaze's own reads are never judged: only the hardware or another reader covers it."""
+    np = pytest.importorskip("numpy")
+    backend, caps, clock = _gaze(monkeypatch, which)
+    black = np.zeros((16, 16, 3), dtype=np.uint8)
+    config = Config()
+    config.camera.cover_detection = True
+    closed = {"value": None}
+    platform = replace(
+        get_platform(),
+        camera_cover_factory=lambda: SimpleNamespace(covered=lambda i: closed["value"]),
+    )
+    daemon = Daemon(config=config, platform=platform)
+    daemon._gaze_targeter = GazeTargeter(backend, calibration=None, desktop=None)
+    daemon._extra_activations = []
+    monkeypatch.setattr("yazses.perception.coverwatch.CoverWatch.start", lambda self: None)
+    daemon._register_camera_consumers()
+    watch = daemon._cover_watch
+    watch._clock = clock
+    backend.estimate()
+    caps[0].result = (True, black)
+    for _ in range(30):
+        clock.now += 1.0
+        if backend.camera_held:
+            backend.estimate()
+        if source == "another feature":
+            watch.observe(0, black)
+        watch.tick()
+    if source == "hardware signal":
+        closed["value"] = True
+        watch.tick()
+    released = source != "own reads"
+    assert backend.camera_held is not released
+    assert daemon._camera_switch.covered == ((0,) if released else ())
