@@ -102,7 +102,9 @@ def mode_of(path: Path) -> int:
 def make_profile(created_at: str | None = None) -> CalibrationProfile:
     """A profile with recognisable amplitudes, to prove they are never printed."""
     return CalibrationProfile(
-        created_at=created_at or datetime.now(UTC).isoformat(),
+        # Whole seconds: the microseconds are random digits, and a run of them can spell one
+        # of the amplitude strings the tests forbid in the output (seen as "2468").
+        created_at=created_at or datetime.now(UTC).replace(microsecond=0).isoformat(),
         board_id="synthetic",
         channels=("Fp1", "EMG1"),
         channel_kinds=("eeg", "emg"),
