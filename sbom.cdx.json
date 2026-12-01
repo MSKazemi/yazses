@@ -3515,14 +3515,14 @@
     {
       "type": "library",
       "name": "whisper-normalizer",
-      "version": "0.1.15",
-      "purl": "pkg:pypi/whisper-normalizer@0.1.15",
-      "bom-ref": "pkg:pypi/whisper-normalizer@0.1.15",
+      "version": "1.0.1",
+      "purl": "pkg:pypi/whisper-normalizer@1.0.1",
+      "bom-ref": "pkg:pypi/whisper-normalizer@1.0.1",
       "scope": "excluded",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "6afec010671cc00cb4948957b4455f5e1bd1aacc76d3edbda980a27b2415f523"
+          "content": "244fa67b6b8c89e55cc8daa9e4565e3c435628b3233eb74f4c10fa92b83588c6"
         }
       ]
     },
