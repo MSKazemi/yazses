@@ -88,8 +88,9 @@ def _make_snapshot(cache: Path, repo: str, files=("model.bin", "vocabulary.json"
     rev.mkdir(parents=True)
     (folder / "blobs").mkdir()
     for name in files:
-        blob = folder / "blobs" / f"hash-{name}"
+        blob = folder / "blobs" / f"hash-{name.replace('/', '_')}"
         blob.write_bytes(b"x")
+        (rev / name).parent.mkdir(parents=True, exist_ok=True)
         _link_or_copy(blob, rev / name)
     return folder
 
@@ -201,22 +202,48 @@ def test_holds_a_speech_model_is_the_one_definition(tmp_path):
     assert not download.holds_a_speech_model(tmp_path / "models--nothing--here")
 
 
-def test_a_hub_id_that_is_not_whisper_needs_only_a_real_file(tmp_path):
-    """Another engine's checkpoint (Moonshine, Parakeet) has no model.bin, so a healthy
-    one must not read as missing; an empty or unfinished one still does."""
-    _make_snapshot(tmp_path, "moonshine/tiny", ("onnx.json",))
-    assert download.is_cached("moonshine/tiny", tmp_path)
+def test_a_custom_hub_id_needs_a_real_file_and_no_unfinished_download(tmp_path):
+    """A repo outside WHISPER_MODELS has no file list we know, so any real file will do
+    unless the download was cut short; an empty snapshot never does."""
+    _make_snapshot(tmp_path, "someorg/custom-repo", ("config.json",))
+    assert download.is_cached("someorg/custom-repo", tmp_path)
 
     (tmp_path / "models--other--empty" / "snapshots" / "rev").mkdir(parents=True)
     assert not download.is_cached("other/empty", tmp_path)
 
-    folder = _make_snapshot(tmp_path, "other/cut-short", ("onnx.json",))
+    folder = _make_snapshot(tmp_path, "other/cut-short", ("config.json",))
     (folder / "blobs" / "abc.incomplete").write_bytes(b"")
     assert not download.is_cached("other/cut-short", tmp_path)
 
 
+def test_a_custom_hub_id_with_only_an_unfinished_weights_blob_is_not_cached(tmp_path):
+    """The tokenizer has arrived, the weights are still <hash>.incomplete."""
+    folder = _make_snapshot(tmp_path, "deepdml/custom-ct2", ("config.json", "vocabulary.json"))
+    (folder / "blobs" / "9f8e.incomplete").write_bytes(b"half")
+    assert not download.is_cached("deepdml/custom-ct2", tmp_path)
+
+
+def test_a_stale_incomplete_blob_beside_a_custom_hub_id_with_weights_stays_cached(tmp_path):
+    """A revision that moved after an abandoned download leaves an old .incomplete; the
+    model loads, so the guard must not fire (the language change would be refused)."""
+    folder = _make_snapshot(
+        tmp_path, "deepdml/custom-ct2", ("config.json", "model.bin", "vocabulary.json")
+    )
+    (folder / "blobs" / "9f8e.incomplete").write_bytes(b"old")
+    assert download.is_cached("deepdml/custom-ct2", tmp_path)
+
+
+def test_a_custom_hub_id_with_its_files_in_a_subfolder_is_cached(tmp_path):
+    _make_snapshot(tmp_path, "someorg/custom-onnx", ("config.json", "onnx/model.onnx"))
+    assert download.is_cached("someorg/custom-onnx", tmp_path)
+    folder = _make_snapshot(tmp_path, "someorg/only-subfolder", ("sub/readme.txt",))
+    assert download.is_cached("someorg/only-subfolder", tmp_path)
+    (folder / "blobs" / "x.incomplete").write_bytes(b"")
+    assert not download.is_cached("someorg/only-subfolder", tmp_path)
+
+
 def test_a_bare_name_with_no_repo_keeps_the_trailing_segment_match(tmp_path):
-    _make_snapshot(tmp_path, "someorg/custom-ct2", ("onnx.json",))
+    _make_snapshot(tmp_path, "someorg/custom-ct2", ("config.json",))
     assert download.is_cached("custom-ct2", tmp_path)
     (tmp_path / "models--someorg--other").mkdir()
     assert not download.is_cached("other", tmp_path)

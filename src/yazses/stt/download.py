@@ -169,11 +169,12 @@ def hub_cache_dir() -> Path:
         return Path(base) / "hub"
 
 
-def _snapshot_files(folder: Path) -> list[list[Path]]:
+def _snapshot_files(folder: Path, *, recursive: bool = False) -> list[list[Path]]:
     """The files that really exist in each ``snapshots/<revision>/`` of a hub-cache *folder*.
 
     ``Path.is_file`` follows the link the hub cache makes from a snapshot into
     ``blobs/``, so a link whose blob is gone is left out rather than counted.
+    *recursive* also looks in subfolders, for a repo that keeps its files in one.
     """
     try:
         revisions = [r for r in (folder / "snapshots").iterdir() if r.is_dir()]
@@ -182,7 +183,8 @@ def _snapshot_files(folder: Path) -> list[list[Path]]:
     out: list[list[Path]] = []
     for revision in revisions:
         try:
-            out.append([f for f in revision.iterdir() if f.is_file()])
+            found = revision.rglob("*") if recursive else revision.iterdir()
+            out.append([f for f in found if f.is_file()])
         except OSError:
             continue
     return out
@@ -218,19 +220,26 @@ def holds_a_speech_model(folder: Path) -> bool:
     return False
 
 
+#: What a weights file is called, for a repo whose layout we do not know.
+_WEIGHT_SUFFIXES = (".bin", ".onnx", ".safetensors", ".gguf", ".pt", ".pth", ".ckpt")
+
+
 def _holds_a_usable_snapshot(folder: Path, *, whisper: bool) -> bool:
     """Whether the hub-cache *folder* holds a finished download.
 
     A Whisper repo must hold :func:`holds_a_speech_model`. Any other repo (a custom
-    hub id, or another engine's ONNX checkpoint, which has no ``model.bin``) has no
-    file list we know, so it needs at least one real file in a snapshot and no
-    ``blobs/*.incomplete`` file, the only sign left that a download was cut short.
+    hub id) has no file list we know, so a snapshot holding a weights file counts,
+    like the Whisper rule, whatever stale ``blobs/*.incomplete`` file sits beside it
+    (an abandoned download of an earlier revision). Without one, the snapshot needs
+    at least one real file and no ``*.incomplete`` file, the only sign left that the
+    download was cut short.
     """
     if whisper:
         return holds_a_speech_model(folder)
-    if _has_unfinished_blob(folder):
-        return False
-    return any(files for files in _snapshot_files(folder))
+    snapshots = _snapshot_files(folder, recursive=True)
+    if any(f.name.endswith(_WEIGHT_SUFFIXES) for files in snapshots for f in files):
+        return True
+    return any(snapshots) and not _has_unfinished_blob(folder)
 
 
 def is_cached(name: str, cache_dir: Path | None = None) -> bool:
@@ -243,7 +252,8 @@ def is_cached(name: str, cache_dir: Path | None = None) -> bool:
     A matching directory is not enough: an interrupted download leaves the directory,
     an empty ``snapshots/<revision>/`` and ``blobs/*.incomplete`` behind. For a
     Whisper repo the snapshot must hold the weights and vocabulary (see
-    :func:`holds_a_speech_model`); any other repo, a file and no unfinished blob.
+    :func:`holds_a_speech_model`); any other repo, a weights file, or else a file and
+    no unfinished blob.
     """
     name = (name or "").strip()
     if not name:
