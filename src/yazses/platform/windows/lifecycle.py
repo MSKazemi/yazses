@@ -89,7 +89,7 @@ _CREATE_NO_WINDOW = 0x08000000
 # IPC server, release hotkey hook) runs afterwards, and the IPC server's close
 # alone can take ~2 s. Without this wait a `restart` spawns the new daemon while
 # the old one is still mid-teardown. The pipe server then used to host both
-# (_MAX_INSTANCES = 8), so `status` answered whichever instance Windows routed to
+# (it allowed several instances), so `status` answered whichever instance Windows routed to
 # — stale hotkey included (#330). The server now refuses to join a pipe it did not
 # create and retries until the old one lets go, but the wait stays: two daemons
 # alive at once is wrong for more than the pipe.

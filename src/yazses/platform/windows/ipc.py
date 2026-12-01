@@ -57,6 +57,9 @@ _CLIENT_SQOS = _SECURITY_SQOS_PRESENT | _SECURITY_IDENTIFICATION
 _ERROR_PIPE_CONNECTED = 535
 #: CreateNamedPipe with FILE_FLAG_FIRST_PIPE_INSTANCE: the name is already in use.
 _ERROR_ACCESS_DENIED = 5
+#: Every instance is taken: CreateNamedPipe at the limit, or CreateFile after another
+#: client got the listening instance first.
+_ERROR_PIPE_BUSY = 231
 #: The group that owns what an elevated process creates.
 _ADMINISTRATORS_SID = "S-1-5-32-544"
 
@@ -163,8 +166,14 @@ class NamedPipeIpcServer:
     """JSON-RPC server bound to a Windows named pipe."""
 
     _PIPE_BUFFER = 65536
-    _MAX_INSTANCES = 8
+    #: As many connections at once as the Unix server allows.
+    _MAX_INSTANCES = 64
     _ACCEPT_TIMEOUT_MS = 500
+    #: How soon to try again when every instance is taken: one frees in milliseconds,
+    #: and until a new one is listening no client can connect.
+    _BUSY_RETRY_S = 0.005
+    #: How long every instance may stay taken before that is worth a warning.
+    _BUSY_REPORT_S = 2.0
     #: How long a connected client may take to send its request line. There are only
     #: ``_MAX_INSTANCES`` instances, so silent clients must not be able to keep them.
     _REQUEST_DEADLINE_S = 10.0
@@ -250,22 +259,37 @@ class NamedPipeIpcServer:
 
         pending = None  # the next instance, created before the last one is handed off
         failing = False
+        busy_since: float | None = None
+        busy_reported = False  # apart from `failing`, so it cannot mute another error
         while not self._stop.is_set():
             if pending is None:
+                # Read before the attempt: connections may close while it runs.
+                held = self._open_instances
                 try:
                     pending = self._create_instance()
                 except Exception as exc:  # noqa: BLE001 - returning would kill IPC for good
-                    # Every instance busy, the name is taken, or no security
-                    # descriptor. Backing off beats spinning the CPU.
                     if self._stop.is_set():
                         break
+                    # Busy is routine only while we hold instances. Holding none, the
+                    # ones in use keep the name from us, perhaps another program's.
+                    if held and getattr(exc, "winerror", None) == _ERROR_PIPE_BUSY:
+                        now = time.monotonic()
+                        busy_since = now if busy_since is None else busy_since
+                        if now - busy_since >= self._BUSY_REPORT_S and not busy_reported:
+                            self._report_create_failure(exc, repeated=False)
+                            busy_reported = True
+                        self._stop.wait(self._BUSY_RETRY_S)
+                        continue
+                    # The name is taken, or there is no security descriptor.
+                    # Backing off beats spinning the CPU.
                     self._report_create_failure(exc, repeated=failing)
                     failing = True
                     self._stop.wait(0.5)
                     continue
-                if failing:
+                busy_since = None
+                if failing or busy_reported:
                     log.info("IPC pipe %s is open", self._pipe_name)
-                    failing = False
+                    failing = busy_reported = False
             handle, pending = pending, None
 
             try:
@@ -273,7 +297,7 @@ class NamedPipeIpcServer:
             except pywintypes.error as exc:
                 if getattr(exc, "winerror", None) != _ERROR_PIPE_CONNECTED:
                     # The handle must be closed on this path. Leaking it consumed
-                    # one of _MAX_INSTANCES (8) permanently, so eight failed
+                    # one of _MAX_INSTANCES permanently, so that many failed
                     # accepts — a client that connects and vanishes is enough —
                     # left CreateNamedPipe failing forever and the daemon
                     # unreachable until restarted.
@@ -468,6 +492,10 @@ class IpcTimeoutError(IpcUnreachableError, _SharedIpcTimeoutError):
 class NamedPipeIpcClient:
     """JSON-RPC client over a Windows named pipe."""
 
+    #: How long ``is_reachable`` waits for a busy pipe, and the pause between tries.
+    _REACHABLE_BUSY_S = 0.5
+    _BUSY_RETRY_S = 0.005
+
     def __init__(self, socket_path: Path, timeout_s: float = 2.0) -> None:
         self._pipe_name = _pipe_name_from_path(socket_path)
         self._timeout_s = timeout_s
@@ -476,18 +504,27 @@ class NamedPipeIpcClient:
         """Whether a pipe of this account's is there. Sends nothing."""
         try:
             import win32file  # type: ignore[import-not-found]
-
-            handle = win32file.CreateFile(
-                self._pipe_name,
-                win32file.GENERIC_READ,  # enough to read who owns it
-                0,
-                None,
-                win32file.OPEN_EXISTING,
-                _CLIENT_SQOS,
-                None,
-            )
         except Exception:
             return False
+        deadline = time.monotonic() + self._REACHABLE_BUSY_S
+        while True:
+            try:
+                handle = win32file.CreateFile(
+                    self._pipe_name,
+                    win32file.GENERIC_READ,  # enough to read who owns it
+                    0,
+                    None,
+                    win32file.OPEN_EXISTING,
+                    _CLIENT_SQOS,
+                    None,
+                )
+                break
+            except Exception as exc:  # noqa: BLE001 - any failure but "busy" is "not there"
+                if getattr(exc, "winerror", None) != _ERROR_PIPE_BUSY:
+                    return False
+                if time.monotonic() >= deadline:
+                    return False
+                time.sleep(self._BUSY_RETRY_S)
         try:
             if _server_is_trusted(handle):
                 return True
@@ -518,29 +555,40 @@ class NamedPipeIpcClient:
 
         request = Request(method=method, params=params, id=1)
         timeout_s = self._timeout_s if wait_s is None else wait_s
-        # Bound the connect, too — CreateFile on a pipe whose instances are all
-        # busy blocks until one frees up.
-        try:
-            win32pipe.WaitNamedPipe(self._pipe_name, max(1, int(timeout_s * 1000)))
-        except pywintypes.error as exc:
-            if getattr(exc, "winerror", None) == _ERROR_SEM_TIMEOUT:
-                # Every instance busy for the whole wait: the daemon is there.
-                timeout_err = IpcTimeoutError(self._pipe_name, cause=exc)
-                timeout_err.timeout_s = timeout_s
-                raise timeout_err from exc
-            raise IpcUnreachableError(self._pipe_name, cause=exc) from exc
-        try:
-            handle = win32file.CreateFile(
-                self._pipe_name,
-                win32file.GENERIC_READ | win32file.GENERIC_WRITE,
-                0,
-                None,
-                win32file.OPEN_EXISTING,
-                _CLIENT_SQOS,
-                None,
-            )
-        except pywintypes.error as exc:
-            raise IpcUnreachableError(self._pipe_name, cause=exc) from exc
+        # Bound the connect, too. WaitNamedPipe only says an instance was free: another
+        # client can take it before CreateFile does, so "busy" there means wait again.
+        deadline = time.monotonic() + timeout_s
+        left_s = timeout_s
+        while True:
+            try:
+                win32pipe.WaitNamedPipe(self._pipe_name, max(1, int(left_s * 1000)))
+            except pywintypes.error as exc:
+                if getattr(exc, "winerror", None) == _ERROR_SEM_TIMEOUT:
+                    # Every instance busy for the whole wait: the daemon is there.
+                    timeout_err = IpcTimeoutError(self._pipe_name, cause=exc)
+                    timeout_err.timeout_s = timeout_s
+                    raise timeout_err from exc
+                raise IpcUnreachableError(self._pipe_name, cause=exc) from exc
+            try:
+                handle = win32file.CreateFile(
+                    self._pipe_name,
+                    win32file.GENERIC_READ | win32file.GENERIC_WRITE,
+                    0,
+                    None,
+                    win32file.OPEN_EXISTING,
+                    _CLIENT_SQOS,
+                    None,
+                )
+                break
+            except pywintypes.error as exc:
+                if getattr(exc, "winerror", None) != _ERROR_PIPE_BUSY:
+                    raise IpcUnreachableError(self._pipe_name, cause=exc) from exc
+                if time.monotonic() >= deadline:
+                    timeout_err = IpcTimeoutError(self._pipe_name, cause=exc)
+                    timeout_err.timeout_s = timeout_s
+                    raise timeout_err from exc
+                time.sleep(self._BUSY_RETRY_S)
+                left_s = deadline - time.monotonic()
 
         # Before the first byte: what is sent can hold the user's words.
         if not _server_is_trusted(handle):

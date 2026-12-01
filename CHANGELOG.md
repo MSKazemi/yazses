@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Windows: requests that arrive together could fail with "daemon not reachable"
+
+When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
+
 ### Fixed — models: `model remove` could delete files you had pointed the config at ([#929](https://github.com/MSKazemi/yazses/issues/929))
 
 - With `[recimport] model_dir` set to your own folder, `yazses model remove diarization:sherpa` deleted the files in it, and a model file or speech-model folder named by a setting such as `[commands] slm_model_path`, `[tts] model_path` or `[stt] model` was deleted too. `model remove` now deletes nothing when a model setting names the model's files, a folder holding them or something inside them, or a folder with a link directly in it that leads to them, and says which setting. `~`, environment variables and relative paths (read from the current folder and from your home folder) are taken into account. This includes a GGUF you added to the config as `yazses model download` suggests: change or remove that setting first.
