@@ -35,6 +35,7 @@ import time
 from collections.abc import Callable, Mapping
 
 from yazses.facegesture.calibration import Baseline, Reading
+from yazses.facegesture.camera_lease import CameraLeasePolicy
 from yazses.facegesture.detector import (
     DEFAULT_GESTURE,
     GESTURES,
@@ -144,6 +145,9 @@ class FaceGestureBackend:
         self._camera_failure = ""
         self._delivered = False  # whether the current own-capture step got a frame
         self._index_override: int | None = None  # `yazses camera use`, runtime only
+        # Idle release (#922, opt-in): True while a probe's short window is open and no face
+        # has been seen, so its open and release are not worth an INFO line each.
+        self._probing = False
         # The covered-camera check (#923): measures own-capture frames, keeps none.
         self._frame_observer: Callable[[int, object], None] | None = None
         # `.lower()` because `configcheck` validates enum values case-insensitively
@@ -373,7 +377,10 @@ class FaceGestureBackend:
             return
         self._attempted.clear()
         self._watching = True
+        policy = self._new_lease_policy()
         cap, cv2 = self._open_unless_paused()
+        if cap is not None and policy is not None:
+            policy.note_open(self._clock())
         if cap is None and self._paused.is_set():
             log.info("Face-gesture switch started with the camera switched off.")
         elif cap is None:
@@ -400,7 +407,7 @@ class FaceGestureBackend:
         try:
             while not self._stop_event.is_set():
                 if cap is not None and not self._asked_to_let_go():
-                    lost = self._loop(landmarker, cap, cv2, mp)
+                    lost = self._loop(landmarker, cap, cv2, mp, policy)
                     if lost:
                         # Only a `camera on` from now on retries: drop a wake-up left
                         # over from an earlier one. A stop() whose wake-up is dropped
@@ -410,14 +417,43 @@ class FaceGestureBackend:
                         # loss, and so is an on after it: handled below, not as a loss.
                         if self._asked_to_let_go():
                             continue
+                        probe_failed = policy is not None and policy.probing
                         cap = self._release_camera(cap)
+                        if probe_failed and policy is not None:
+                            # A probe that opened a device it cannot read (another
+                            # application streams from it) is a busy camera, not a lost
+                            # one: try again later instead of waiting for `camera on`.
+                            policy.note_open_failed(self._clock())
+                            continue
+                        if policy is not None:
+                            policy.note_suspended()  # only `camera on` retries a lost camera
                         # After the release, so a status never shows a held, failed camera.
                         self._camera_failure = lost
                         log.warning("Face-gesture switch released the camera: %s. "
                                     "`yazses camera on` retries.", lost)
+                    elif (policy is not None and not self._stop_event.is_set()
+                          and not self._asked_to_let_go()
+                          and policy.should_release(self._clock())):
+                        # No face for `idle_timeout_s` (or a probe found none): hand the
+                        # device back. Nothing off or covered is involved, so the camera
+                        # is not "paused": the loop probes it again by itself.
+                        self._drain()
+                        cap = self._release_camera(cap)
+                        policy.note_released(self._clock())
+                        # A wake-up left from while the camera was held (a `camera on`
+                        # that found nothing to do) must not read as a new one.
+                        self._wake.clear()
+                        log.info("Face-gesture switch idle: camera released for other "
+                                 "applications; it looks again every few seconds.")
+                    continue
+                if (cap is None and policy is not None and policy.idle_released
+                        and not self._stop_event.is_set() and not self._paused.is_set()):
+                    cap, cv2 = self._idle_wait(policy)
                     continue
                 # Switched off, lost, or the last reopen failed: hold nothing, then wait
                 # for resume_camera() or stop().
+                if policy is not None:
+                    policy.note_suspended()
                 self._drain()
                 superseded = cap is not None
                 cap = self._release_camera(cap)
@@ -434,6 +470,8 @@ class FaceGestureBackend:
                         break
                 if not self._paused.is_set():
                     cap, cv2 = self._open_unless_paused()
+                    if cap is not None and policy is not None:
+                        policy.note_open(self._clock())
         finally:
             self._watching = False
             self._attempted.set()  # nobody is left to answer a waiting resume
@@ -456,10 +494,60 @@ class FaceGestureBackend:
             except Exception:
                 log.debug("face-gesture: camera release failed", exc_info=True)
             if self._camera_open:
-                log.info(camera_held_message(self._open_index, released=True))
+                # A probe that found nobody comes and goes every few seconds: debug.
+                level = logging.DEBUG if self._probing else logging.INFO
+                log.log(level, camera_held_message(self._open_index, released=True))
         self._camera_open = False
+        self._probing = False
         self._idle.set()
         return None
+
+    def _new_lease_policy(self) -> CameraLeasePolicy | None:
+        """The idle-release policy, or None (the shipped state: hold the camera as before)."""
+        if getattr(self._cfg, "release_when_idle", False) is not True:
+            return None
+        return CameraLeasePolicy(getattr(self._cfg, "idle_timeout_s", 60.0))
+
+    def _idle_wait(self, policy: CameraLeasePolicy):
+        """Wait out the idle interval, then probe the camera. Returns ``(cap, cv2)``.
+
+        Called only while the camera is released for idleness and not switched off. It
+        sleeps on ``_wake``, so stop() and the user's ``camera on`` end the wait at once:
+        a wake-up is a plain reopen, the way a resume always is, and a failure then is the
+        ordinary "waiting for `camera on`" state. Reaching the probe time with the camera
+        switched off or covered hands the decision back to the loop's off branch. The
+        probe opens through :meth:`_open_unless_paused`, so a ``camera off`` landing at
+        that moment wins the race and nothing is opened.
+        """
+        if self._wake.wait(policy.seconds_until_probe(self._clock())):
+            self._wake.clear()
+            policy.note_suspended()
+            if self._stop_event.is_set() or self._paused.is_set():
+                return None, None
+            cap, cv2 = self._open_unless_paused()
+            if cap is not None:
+                policy.note_open(self._clock())
+            return cap, cv2
+        if self._stop_event.is_set():
+            return None, None
+        if self._paused.is_set():
+            policy.note_suspended()  # off or covered while idle: that owner decides now
+            return None, None
+        self._wake.clear()  # a stale wake-up must not make the next wait a "user" one
+        self._probing = True
+        cap, cv2 = self._open_unless_paused()
+        if cap is None:
+            self._probing = False
+            if self._paused.is_set():
+                policy.note_suspended()
+            else:
+                # Busy (another application holds it) or denied: expected while a call
+                # runs, so it is not a failure to report. Try again after the interval.
+                self._camera_failure = ""
+                policy.note_open_failed(self._clock())
+            return None, None
+        policy.note_open(self._clock(), probe=True)
+        return cap, cv2
 
     # -- camera on/off switch (perception/switch.py) ---------------------------
 
@@ -562,6 +650,9 @@ class FaceGestureBackend:
             "Face-gesture switch watching %r on the shared camera (hold %.2f / release %.2f).",
             self._gesture, *self._switch.thresholds,
         )
+        if getattr(self._cfg, "release_when_idle", False) is True:
+            log.info("[facegesture] release_when_idle applies to the face switch's own "
+                     "camera; the shared camera is not released while idle.")
         try:
             # Poll at twice the sampling rate and count each observation once (by its
             # timestamp), the Head-Pointer's pattern: polling at the camera's own rate would
@@ -710,31 +801,41 @@ class FaceGestureBackend:
         index = int(getattr(self._cfg, "camera_index", 0) or 0)
         if self._index_override is not None:
             index = self._index_override
+        # An idle probe against a camera a call app holds fails every few seconds by design.
+        failure_level = logging.DEBUG if self._probing else logging.WARNING
         try:
             cap = cv2.VideoCapture(index)
         except Exception:
-            log.warning("Face-gesture switch could not open camera %d.", index, exc_info=True)
+            log.log(failure_level, "Face-gesture switch could not open camera %d.", index,
+                    exc_info=True)
             self._camera_failure = f"could not open camera {index}"
             return None, None
         if not cap.isOpened():
-            log.warning("Face-gesture switch could not open camera %d "
-                        "(busy because another application holds it, or no permission).",
-                        index)
+            log.log(failure_level,
+                    "Face-gesture switch could not open camera %d "
+                    "(busy because another application holds it, or no permission).",
+                    index)
             self._camera_failure = f"camera {index} is in use or permission was denied"
             cap.release()
             return None, None
         self._camera_open = True
         self._open_index = index
         self._idle.clear()
-        log.info(camera_held_message(index))
+        if not self._probing:  # a probe is announced only if it finds a face
+            log.info(camera_held_message(index))
         return cap, cv2
 
     def _asked_to_let_go(self) -> bool:
         """Whether the held capture must go: switched off now, or since it was opened."""
         return self._paused.is_set() or self._pauses != self._cap_pauses
 
-    def _loop(self, landmarker, cap, cv2, mp) -> str:
-        """Step until stopped or switched off (``""``), or until the camera is lost (why)."""
+    def _loop(self, landmarker, cap, cv2, mp, policy: CameraLeasePolicy | None = None) -> str:
+        """Step until stopped or switched off (``""``), or until the camera is lost (why).
+
+        With a *policy* (idle release, opt-in) it also returns ``""`` once
+        ``policy.should_release`` says the camera has had no face for long enough; the
+        caller tells that apart from a stop or a switch-off by asking the policy.
+        """
         # Every heavy handle is injected rather than imported here: it keeps the
         # frame plumbing testable with fakes, which is the only way a mistake in
         # the three-deep MediaPipe result shape gets caught before a user's face.
@@ -742,8 +843,9 @@ class FaceGestureBackend:
         while not self._stop_event.is_set() and not self._asked_to_let_go():
             started = time.monotonic()
             self._delivered = False
+            face = False
             try:
-                self._step(landmarker, cap, cv2, mp)
+                face = self._step(landmarker, cap, cv2, mp)
             except Exception:
                 # One bad frame must not end the user's only input method. The
                 # switch state is untouched, so a held gesture stays held.
@@ -754,13 +856,24 @@ class FaceGestureBackend:
                 lost = lost_camera_reason(cap, self._open_index, stall, self._clock())
                 if lost:
                     return lost
+            if policy is not None:
+                if face:
+                    policy.note_face(self._clock())
+                    if self._probing:  # the probe found someone: it is now a normal hold
+                        self._probing = False
+                        log.info(camera_held_message(self._open_index))
+                elif policy.should_release(self._clock()):
+                    return ""
             # Sleep on the stop event, so stop() is honoured within one frame
             # rather than after a full interval of an unrelated sleep.
             self._stop_event.wait(max(0.0, self._interval - (time.monotonic() - started)))
         return ""
 
-    def _step(self, landmarker, cap, cv2, mp) -> None:
-        """One frame through every watched gesture's detector, then out as intents."""
+    def _step(self, landmarker, cap, cv2, mp) -> bool:
+        """One frame through every watched gesture's detector, then out as intents.
+
+        Returns whether a face was seen in the frame (what idle release is decided on).
+        """
         shapes = self._blendshapes(landmarker, cap, cv2, mp)
         # Liveness and suppression first: a gate that has closed releases open holds
         # before this frame can start a new one, and a stop or re-arm since the last
@@ -774,6 +887,7 @@ class FaceGestureBackend:
             if event is not None:
                 self._note_end(name, switch, event)
                 self._emit(name, event, reading.confidence)
+        return shapes is not None
 
     def _blendshapes(self, landmarker, cap, cv2, mp) -> dict[str, float] | None:
         """The first face's ``{category: score}`` for this frame, or None if there is none.
