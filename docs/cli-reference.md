@@ -814,6 +814,9 @@ yazses model recommend           # which speech profile suits this machine
   gaze files, also when the folder holding them is one);
 - `config.toml` cannot be read.
 
+When it keeps a model it exits with status 1; a model that is not downloaded is reported
+and exits 0.
+
 Speech models live in the Hugging Face cache, which other applications share: removing one
 deletes that model's whole cache folder, whichever application downloaded it. A speech
 model counts as downloaded when a snapshot in that folder holds `model.bin` and a
