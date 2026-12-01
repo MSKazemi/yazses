@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — CI: the Windows installer test starts the daemon and asks for its status
+
+The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
+
 ### Fixed — Windows: requests that arrive together could fail with "daemon not reachable"
 
 When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.

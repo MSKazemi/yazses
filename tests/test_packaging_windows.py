@@ -181,6 +181,20 @@ def test_uninstall_stops_the_daemon_through_the_console_binary():
     assert "yazses-cli.exe" in iss
 
 
+def test_the_installer_smoke_test_asks_a_running_daemon_for_its_status():
+    """`--version` cannot show that the installed CLI reaches the daemon over its pipe."""
+    workflow = (_PKG.parents[1] / ".github" / "workflows" / "build-windows.yml").read_text(
+        encoding="utf-8"
+    )
+    smoke = workflow.split("name: Smoke-test the installer", 1)[1]
+    smoke = smoke.split("name: Show build artefacts", 1)[0]
+    assert "'start','--no-autostart'" in smoke
+    assert "@('status','--json')" in smoke
+    assert "did not answer" in smoke
+    # The daemon must be gone before the uninstaller runs.
+    assert smoke.index("Stop-Process") < smoke.index('"::group::Uninstall"')
+
+
 # ---- Version metadata --------------------------------------------------
 
 
