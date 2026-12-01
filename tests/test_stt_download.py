@@ -9,6 +9,7 @@ ways to get it instead of being shown a stack trace.
 
 from __future__ import annotations
 
+import os
 from pathlib import Path
 
 import pytest
@@ -79,9 +80,25 @@ def test_is_whisper_model_only_accepts_short_names():
 # ---- the cache ---------------------------------------------------------
 
 
-def _make_snapshot(cache: Path, repo: str) -> None:
-    d = cache / ("models--" + repo.replace("/", "--")) / "snapshots"
-    d.mkdir(parents=True)
+def _make_snapshot(cache: Path, repo: str, files=("model.bin", "vocabulary.json")) -> Path:
+    """A finished download, laid out as huggingface_hub does it: the bytes in ``blobs/``
+    and each file in ``snapshots/<revision>/`` a symbolic link to its blob."""
+    folder = cache / ("models--" + repo.replace("/", "--"))
+    rev = folder / "snapshots" / "0123abcd"
+    rev.mkdir(parents=True)
+    (folder / "blobs").mkdir()
+    for name in files:
+        blob = folder / "blobs" / f"hash-{name}"
+        blob.write_bytes(b"x")
+        _link_or_copy(blob, rev / name)
+    return folder
+
+
+def _link_or_copy(blob: Path, link: Path) -> None:
+    try:
+        link.symlink_to(os.path.relpath(blob, link.parent))
+    except (OSError, NotImplementedError):  # Windows without the privilege: the hub copies
+        link.write_bytes(blob.read_bytes())
 
 
 def test_is_cached_finds_a_downloaded_model(tmp_path):
@@ -114,6 +131,95 @@ def test_a_bare_directory_without_snapshots_is_not_cached(tmp_path):
     that as present would send the daemon back into the failure it just had."""
     (tmp_path / "models--Systran--faster-whisper-base.en").mkdir(parents=True)
     assert not download.is_cached("base.en", tmp_path)
+
+
+def test_an_empty_snapshot_folder_is_not_cached(tmp_path):
+    """huggingface_hub makes snapshots/<revision>/ before it fetches a byte."""
+    (tmp_path / "models--Systran--faster-whisper-base.en" / "snapshots" / "0123abcd").mkdir(
+        parents=True
+    )
+    assert not download.is_cached("base.en", tmp_path)
+
+
+def test_a_snapshots_folder_with_no_revision_is_not_cached(tmp_path):
+    (tmp_path / "models--Systran--faster-whisper-base.en" / "snapshots").mkdir(parents=True)
+    assert not download.is_cached("base.en", tmp_path)
+
+
+@pytest.mark.parametrize(
+    "files",
+    [
+        ("config.json",),
+        ("config.json", "tokenizer.json", "vocabulary.json"),  # everything but the weights
+        ("model.bin",),  # no vocabulary
+    ],
+)
+def test_a_partial_snapshot_is_not_cached(tmp_path, files):
+    _make_snapshot(tmp_path, "Systran/faster-whisper-base.en", files)
+    assert not download.is_cached("base.en", tmp_path)
+
+
+def test_a_complete_snapshot_is_cached(tmp_path):
+    _make_snapshot(
+        tmp_path,
+        "Systran/faster-whisper-base.en",
+        ("config.json", "model.bin", "tokenizer.json", "vocabulary.txt"),
+    )
+    assert download.is_cached("base.en", tmp_path)
+    assert download.is_cached("Systran/faster-whisper-base.en", tmp_path)
+
+
+def test_a_snapshot_link_whose_blob_is_gone_does_not_count(tmp_path):
+    folder = _make_snapshot(tmp_path, "Systran/faster-whisper-base.en")
+    (folder / "blobs" / "hash-model.bin").unlink()
+    if (folder / "snapshots" / "0123abcd" / "model.bin").is_symlink():
+        assert not download.is_cached("base.en", tmp_path)
+
+
+def test_a_weights_file_still_downloading_is_not_cached(tmp_path):
+    """The hub writes <hash>.incomplete and links it into the snapshot only once whole,
+    so the weights are absent from the snapshot while the vocabulary is already there."""
+    folder = _make_snapshot(tmp_path, "Systran/faster-whisper-base.en", ("vocabulary.json",))
+    (folder / "blobs" / "9f8e.incomplete").write_bytes(b"half")
+    assert not download.is_cached("base.en", tmp_path)
+
+
+def test_a_stale_incomplete_blob_beside_a_finished_model_stays_cached(tmp_path):
+    """Same answer as `model list` (test_model_registry): the model loads, so the guard
+    must not fire on it."""
+    folder = _make_snapshot(tmp_path, "Systran/faster-whisper-base.en")
+    (folder / "blobs" / "9f8e.incomplete").write_bytes(b"old")
+    assert download.is_cached("base.en", tmp_path)
+
+
+def test_holds_a_speech_model_is_the_one_definition(tmp_path):
+    """`model list` and `is_cached` ask the same question, so they cannot disagree."""
+    complete = _make_snapshot(tmp_path, "Systran/faster-whisper-base.en")
+    partial = _make_snapshot(tmp_path, "Systran/faster-whisper-tiny.en", ("config.json",))
+    assert download.holds_a_speech_model(complete)
+    assert not download.holds_a_speech_model(partial)
+    assert not download.holds_a_speech_model(tmp_path / "models--nothing--here")
+
+
+def test_a_hub_id_that_is_not_whisper_needs_only_a_real_file(tmp_path):
+    """Another engine's checkpoint (Moonshine, Parakeet) has no model.bin, so a healthy
+    one must not read as missing; an empty or unfinished one still does."""
+    _make_snapshot(tmp_path, "moonshine/tiny", ("onnx.json",))
+    assert download.is_cached("moonshine/tiny", tmp_path)
+
+    (tmp_path / "models--other--empty" / "snapshots" / "rev").mkdir(parents=True)
+    assert not download.is_cached("other/empty", tmp_path)
+
+    folder = _make_snapshot(tmp_path, "other/cut-short", ("onnx.json",))
+    (folder / "blobs" / "abc.incomplete").write_bytes(b"")
+    assert not download.is_cached("other/cut-short", tmp_path)
+
+
+def test_a_bare_name_with_no_repo_keeps_the_trailing_segment_match(tmp_path):
+    _make_snapshot(tmp_path, "someorg/custom-ct2", ("onnx.json",))
+    assert download.is_cached("custom-ct2", tmp_path)
+    (tmp_path / "models--someorg--other").mkdir()
+    assert not download.is_cached("other", tmp_path)
 
 
 def test_a_local_model_directory_counts_as_cached(tmp_path):

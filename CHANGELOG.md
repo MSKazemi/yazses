@@ -14,6 +14,10 @@ The installer test ran `--version` and `doctor`, which never reach the daemon. I
 
 When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
 
+### Fixed — models: `doctor` and the first-run check called an interrupted speech-model download cached
+
+`yazses doctor`, `yazses model download`, `yazses model recommend`, the daemon's "downloading the speech model" notice and the language-pack check treated a Hugging Face cache folder as a downloaded model as soon as it held a `snapshots` folder, which a download creates before it fetches the first byte. They now use the rule `yazses model list` already used: a Whisper model counts as downloaded only when a snapshot holds `model.bin` and a vocabulary file. A model of another engine, or a custom hub id, counts when a snapshot holds a file and the cache has no unfinished `*.incomplete` download. A path to a local folder still counts, and a name still matches only its own repo.
+
 ### Fixed — models: `model remove` could delete files you had pointed the config at ([#929](https://github.com/MSKazemi/yazses/issues/929))
 
 - With `[recimport] model_dir` set to your own folder, `yazses model remove diarization:sherpa` deleted the files in it, and a model file or speech-model folder named by a setting such as `[commands] slm_model_path`, `[tts] model_path` or `[stt] model` was deleted too. `model remove` now deletes nothing when a model setting names the model's files, a folder holding them or something inside them, or a folder with a link directly in it that leads to them, and says which setting. `~`, environment variables and relative paths (read from the current folder and from your home folder) are taken into account. This includes a GGUF you added to the config as `yazses model download` suggests: change or remove that setting first.

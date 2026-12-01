@@ -32,6 +32,8 @@ __all__ = [
     "is_english_only",
     "language_model_problem",
     "hub_cache_dir",
+    "holds_a_speech_model",
+    "is_cached",
     "download_stt_model",
 ]
 
@@ -167,12 +169,81 @@ def hub_cache_dir() -> Path:
         return Path(base) / "hub"
 
 
+def _snapshot_files(folder: Path) -> list[list[Path]]:
+    """The files that really exist in each ``snapshots/<revision>/`` of a hub-cache *folder*.
+
+    ``Path.is_file`` follows the link the hub cache makes from a snapshot into
+    ``blobs/``, so a link whose blob is gone is left out rather than counted.
+    """
+    try:
+        revisions = [r for r in (folder / "snapshots").iterdir() if r.is_dir()]
+    except OSError:
+        return []
+    out: list[list[Path]] = []
+    for revision in revisions:
+        try:
+            out.append([f for f in revision.iterdir() if f.is_file()])
+        except OSError:
+            continue
+    return out
+
+
+def _has_unfinished_blob(folder: Path) -> bool:
+    """True when huggingface_hub left a ``blobs/*.incomplete`` file in *folder*.
+
+    The hub writes a file's bytes to ``<hash>.incomplete`` and renames it into place
+    only once it is whole, so one still there is a download that stopped part-way.
+    """
+    try:
+        return any(b.name.endswith(".incomplete") for b in (folder / "blobs").iterdir())
+    except OSError:  # no blobs/ at all: nothing is in flight (Windows copies, no blobs)
+        return False
+
+
+def holds_a_speech_model(folder: Path) -> bool:
+    """True when a snapshot in the hub-cache *folder* holds what CTranslate2 loads.
+
+    That is the weights and the vocabulary. ``huggingface_hub`` creates
+    ``snapshots/<commit>/`` before it fetches a file's bytes, so the folder being there
+    says nothing about the download having finished. This is the one definition of
+    "a complete Whisper download": ``is_cached``, `doctor` and `model list` all use it.
+    A half-fetched file is still ``blobs/<hash>.incomplete`` and has no link in the
+    snapshot, so it never counts as the weights; a stale one beside a finished model
+    (left by an earlier, abandoned revision) does not unmake it.
+    """
+    for files in _snapshot_files(folder):
+        names = {f.name for f in files}
+        if "model.bin" in names and any(n.startswith("vocabulary.") for n in names):
+            return True
+    return False
+
+
+def _holds_a_usable_snapshot(folder: Path, *, whisper: bool) -> bool:
+    """Whether the hub-cache *folder* holds a finished download.
+
+    A Whisper repo must hold :func:`holds_a_speech_model`. Any other repo (a custom
+    hub id, or another engine's ONNX checkpoint, which has no ``model.bin``) has no
+    file list we know, so it needs at least one real file in a snapshot and no
+    ``blobs/*.incomplete`` file, the only sign left that a download was cut short.
+    """
+    if whisper:
+        return holds_a_speech_model(folder)
+    if _has_unfinished_blob(folder):
+        return False
+    return any(files for files in _snapshot_files(folder))
+
+
 def is_cached(name: str, cache_dir: Path | None = None) -> bool:
     """True when *name* is already on disk and needs no network.
 
     Matches on the hub cache's ``models--org--repo`` directory name rather than
     importing faster_whisper, so `doctor` and `model list` stay fast and work
     even when the heavy runtime is unavailable. A local path is checked directly.
+
+    A matching directory is not enough: an interrupted download leaves the directory,
+    an empty ``snapshots/<revision>/`` and ``blobs/*.incomplete`` behind. For a
+    Whisper repo the snapshot must hold the weights and vocabulary (see
+    :func:`holds_a_speech_model`); any other repo, a file and no unfinished blob.
     """
     name = (name or "").strip()
     if not name:
@@ -189,14 +260,14 @@ def is_cached(name: str, cache_dir: Path | None = None) -> bool:
     # kept for a name that resolves to no repo at all.
     repo = whisper_repo_id(name)
     exact = "models--" + repo.replace("/", "--") if repo else None
+    whisper = repo in WHISPER_MODELS.values()
     token = name.split("/")[-1]
     for entry in cache.iterdir():
-        if not (entry / "snapshots").exists():
-            continue
         if exact is not None:
-            if entry.name == exact:
-                return True
-        elif entry.name.startswith("models--") and entry.name.endswith(token):
+            matches = entry.name == exact
+        else:
+            matches = entry.name.startswith("models--") and entry.name.endswith(token)
+        if matches and _holds_a_usable_snapshot(entry, whisper=whisper):
             return True
     return False
 
