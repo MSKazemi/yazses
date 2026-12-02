@@ -130,7 +130,7 @@
       "version": "0.7.0",
       "purl": "pkg:pypi/annotated-types@0.7.0",
       "bom-ref": "pkg:pypi/annotated-types@0.7.0",
-      "scope": "required",
+      "scope": "optional",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -2176,7 +2176,7 @@
       "version": "2.13.4",
       "purl": "pkg:pypi/pydantic@2.13.4",
       "bom-ref": "pkg:pypi/pydantic@2.13.4",
-      "scope": "required",
+      "scope": "optional",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -2190,7 +2190,7 @@
       "version": "2.46.4",
       "purl": "pkg:pypi/pydantic-core@2.46.4",
       "bom-ref": "pkg:pypi/pydantic-core@2.46.4",
-      "scope": "required",
+      "scope": "optional",
       "hashes": [
         {
           "alg": "SHA-256",
@@ -3361,14 +3361,14 @@
     {
       "type": "library",
       "name": "typer",
-      "version": "0.29.3",
-      "purl": "pkg:pypi/typer@0.29.3",
-      "bom-ref": "pkg:pypi/typer@0.29.3",
+      "version": "0.28.0",
+      "purl": "pkg:pypi/typer@0.28.0",
+      "bom-ref": "pkg:pypi/typer@0.28.0",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "8189a53bb9684dc551e0b61e71904b323214884f2eb14bfe71aa859ae980d10a"
+          "content": "69ab84ef79fd601cff071bbd2566d855ecadfd93adbc4b3360b9924359bdd857"
         }
       ]
     },
@@ -3406,7 +3406,7 @@
       "version": "0.4.2",
       "purl": "pkg:pypi/typing-inspection@0.4.2",
       "bom-ref": "pkg:pypi/typing-inspection@0.4.2",
-      "scope": "required",
+      "scope": "optional",
       "hashes": [
         {
           "alg": "SHA-256",

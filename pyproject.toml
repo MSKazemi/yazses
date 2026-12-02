@@ -84,7 +84,10 @@ dependencies = [
     "av>=18.1.1,<19",
     "sounddevice>=0.5.5",
     "numpy>=2.4.6",
-    "typer>=0.26.8",
+    # <0.29 on purpose: 0.29 makes pydantic (and the Rust-built pydantic-core) a
+    # hard dependency of every install, and FreeBSD has to compile it. Keep the
+    # FreeBSD `pip install` line in test.yml on the same cap.
+    "typer>=0.26.8,<0.29",
     "platformdirs>=4.10.0",
     # Linux
     # evdev stays Linux-only on purpose: it is a C extension compiled against
