@@ -111,7 +111,8 @@ Run `yazses biosignal --help` for exact options. The ones you will use first, in
    whether a calibration profile exists and what is wrong with it for this source, whether BrainFlow is
    installed, the serial ports it can list, and a self-check of the pipeline on a **generated** signal.
    **It never opens your device or recording**, so it cannot tell you that samples arrive, at what rate,
-   or whether the signal is flat, clipped or full of mains hum: `check-source` and `monitor` do that. For
+   or whether the signal is flat, clipped or full of mains hum. `check-source` tests whether samples
+   arrive and at what rate; `monitor` also judges the signal quality. For
    an `lsl:`, `thinkgear:`, `bitalino:` or `myo:` source it describes the device and sends you to
    `check-source` (see [Other devices](biosignal-hardware.md#other-devices-and-recordings)); the
    system-wide `yazses doctor` row has their advice too. Each problem comes with the reason and the fix,

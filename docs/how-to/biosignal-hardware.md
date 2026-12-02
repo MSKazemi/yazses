@@ -96,9 +96,10 @@ keeps its library optional.
 
 `yazses biosignal record --out session.edf` (or `.bdf`) writes a file that EDFbrowser, MNE and most
 vendor tools open. Before you rely on a new device, run `yazses biosignal check-source <source>`: it
-opens the device for a few seconds and checks that the stream is well-formed (blocks keep arriving,
+opens the device for a few seconds and checks that the stream is well-formed (no long gap between blocks,
 contiguous timestamps, a sample rate that matches the declared one, consistent channels). A pass does not
-prove that nothing was lost: ThinkGear packets, for one, carry no sequence number. While the switch runs,
+prove that nothing was lost (ThinkGear packets, for one, carry no sequence number), or that the stream
+lasted to the end: silence after the last block is not judged. While the switch runs,
 a stream that breaks those rules closes the switch the same way a bad electrode does.
 
 `yazses biosignal doctor` describes these four device specs without opening them. Use `check-source` to test
