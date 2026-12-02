@@ -9,6 +9,7 @@ Fake captures, fake models, a fake clock and generated frames: no camera is open
 """
 from __future__ import annotations
 
+import sys
 import threading
 from dataclasses import replace
 from types import SimpleNamespace
@@ -16,9 +17,11 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from tests.test_camera_binding_reestablished import cam_a, cam_b
 from tests.test_camera_own_capture_loss import GAZE, _gaze
 from yazses.config import Config
 from yazses.core.daemon import Daemon
+from yazses.gaze.camera_binding import CameraBinding, camera_ref
 from yazses.gaze.targeter import GazeTargeter
 from yazses.ipc.protocol import Request
 from yazses.perception.cover import (
@@ -58,13 +61,25 @@ class _Desktop:
 class _Gaze:
     """The daemon's own registration around a real gaze backend over fake modules."""
 
-    def __init__(self, monkeypatch, which="mediapipe", *, detection=True, verdicts=()):
+    def __init__(
+        self, monkeypatch, which="mediapipe", *, detection=True, verdicts=(), cameras=None
+    ):
         self.backend, self.caps, self.clock = _gaze(monkeypatch, which)
         config = Config()
         config.camera.cover_detection = detection
         platform = replace(get_platform(), camera_cover_factory=None)
         self.daemon = Daemon(config=config, platform=platform)
-        self.targeter = GazeTargeter(self.backend, calibration=None, desktop=_Desktop())
+        binding = None
+        if cameras is not None:  # a calibration bound to the camera listed now (#924)
+            def listing():
+                return list(cameras)  # read on every call: tests swap the cameras
+
+            binding = CameraBinding(camera_ref(0, cameras), listing=listing)
+            self.daemon._camera_listing_fn = listing
+            self.daemon._gaze_camera = binding
+        self.targeter = GazeTargeter(
+            self.backend, calibration=None, desktop=_Desktop(), camera=binding
+        )
         self.daemon._gaze_targeter = self.targeter
         self.daemon._extra_activations = []
         monkeypatch.setattr(CoverWatch, "start", lambda self: None)  # ticked by hand
@@ -72,10 +87,19 @@ class _Gaze:
         self.watch = self.daemon._cover_watch
         self.probes: list[tuple[int, bool, list]] = []
         self.verdicts = list(verdicts)
+        self.frame = WALL
+        cv2 = sys.modules["cv2"]
+        make = cv2.VideoCapture
+
+        def open_on_the_scene(index):  # a capture opened by a hold reads the same scene
+            cap = make(index)
+            cap.result = (True, self.frame)
+            return cap
+
+        monkeypatch.setattr(cv2, "VideoCapture", open_on_the_scene)
         if self.watch is not None:
             self.watch._clock = self.clock
             self.watch._probe = self._probe
-        self.frame = WALL
         self.hold()  # opens the camera
 
     def _probe(self, index, cancelled):
@@ -89,10 +113,7 @@ class _Gaze:
         for cap in self.caps:
             cap.result = (True, self.frame)
         self.clock.now += apart
-        opened = len(self.caps)
         decision = self.targeter.retarget(activate=False)
-        if len(self.caps) > opened:  # a new capture reads the same scene
-            self.caps[-1].result = (True, self.frame)
         if self.watch is not None:
             self.watch.tick()
         return decision
@@ -233,6 +254,143 @@ def test_camera_off_during_the_confirming_probe_wins(monkeypatch):
     status = gaze.status()
     assert status["state"] == "off" and status["covered"] == []
     assert not gaze.backend.camera_held and len(gaze.caps) == 1
+
+
+# ---------------------------------------------------------- checks that confirm nothing
+
+
+def _checks_at(gaze, holds, *, frame=BLACK, apart=2.0):
+    """The numbers (from 1) of those of the next *holds* holds that ran a check."""
+    at = []
+    for number in range(1, holds + 1):
+        before = len(gaze.probes)
+        gaze.hold(frame, apart=apart)
+        if len(gaze.probes) > before:
+            at.append(number)
+    return at
+
+
+@pytest.mark.parametrize("apart", [2.0, 3600.0], ids=["seconds", "hours"])
+@pytest.mark.parametrize("verdict", [PROBE_UNCLEAR, PROBE_UNKNOWN, PROBE_CLEAR])
+def test_each_check_that_confirms_nothing_needs_a_longer_run_up_to_a_cap(
+    monkeypatch, verdict, apart
+):
+    gaze = _Gaze(monkeypatch, verdicts=[verdict] * 10)
+    assert _checks_at(gaze, 95, apart=apart) == [5, 15, 35, 65, 95]
+    assert gaze.backend.camera_held and gaze.status()["covered"] == []
+
+
+def test_the_longer_run_has_to_last_longer_too(monkeypatch):
+    gaze = _Gaze(monkeypatch, verdicts=[PROBE_UNCLEAR] * 10)
+    assert _checks_at(gaze, 5) == [5]
+    # Ten holds are enough by count after 4.5 s; the run also has to span 10 s.
+    assert _checks_at(gaze, 30, apart=0.5) == [21]
+
+
+@pytest.mark.parametrize("reset", ["gaze picture", "another reader's picture", "camera on"])
+def test_a_picture_or_camera_on_ends_the_longer_runs(monkeypatch, reset):
+    gaze = _Gaze(monkeypatch, verdicts=[PROBE_UNCLEAR] * 10)
+    assert _checks_at(gaze, 15) == [5, 15]
+    if reset == "gaze picture":
+        gaze.hold(WALL)
+    elif reset == "another reader's picture":
+        gaze.watch.observe(0, WALL)
+    else:
+        gaze.daemon._camera_switch.set(True)
+    assert _checks_at(gaze, 5) == [5]
+
+
+def test_a_confirmed_cover_ends_the_longer_runs(monkeypatch):
+    gaze = _Gaze(monkeypatch, verdicts=[PROBE_UNCLEAR, PROBE_BLANK, PROBE_CLEAR])
+    assert _checks_at(gaze, 15) == [5, 15]
+    assert gaze.status()["covered"] == [0]
+    gaze.clock.now += PROBE_DELAY_S
+    gaze.watch.tick()
+    assert gaze.status()["covered"] == []
+    assert _checks_at(gaze, 5) == [5]
+
+
+def test_letting_go_of_another_camera_keeps_the_longer_run(monkeypatch):
+    cameras = [cam_a(0)]
+    gaze = _Gaze(monkeypatch, cameras=cameras, verdicts=[PROBE_UNCLEAR] * 10)
+    assert _checks_at(gaze, 5) == [5]
+    cameras[:] = [cam_b(0)]
+    gaze.hold()
+    cameras[:] = [cam_a(0)]
+    assert _checks_at(gaze, 10) == [10]
+
+
+# ------------------------------------------------- blank holds and the calibrated camera
+
+
+def _released_once(gaze):
+    """No capture is ever released twice."""
+    return all(cap.releases <= 1 for cap in gaze.caps)
+
+
+@pytest.mark.parametrize("which", GAZE)
+def test_a_blank_run_does_not_outlive_a_camera_gaze_let_go_as_not_calibrated(monkeypatch, which):
+    cameras = [cam_a(0)]
+    gaze = _Gaze(monkeypatch, which, cameras=cameras)
+    for _ in range(4):
+        gaze.hold(BLACK)
+    cameras[:] = [cam_b(0)]  # another camera took the index
+    gaze.hold()
+    assert not gaze.backend.camera_held and gaze.caps[0].releases == 1
+    assert gaze.probes == []
+    cameras[:] = [cam_a(0)]
+    gaze.hold(BLACK)  # one frame from the camera that came back is not a fifth
+    assert gaze.probes == [] and gaze.backend.camera_held
+    for _ in range(4):
+        gaze.hold(BLACK)
+    assert len(gaze.probes) == 1 and _released_once(gaze)
+
+
+def test_a_camera_swapped_during_the_fifth_blank_read_is_not_probed(monkeypatch):
+    cameras = [cam_a(0)]
+    gaze = _Gaze(monkeypatch, cameras=cameras)
+    for _ in range(4):
+        gaze.hold(BLACK)
+    read = gaze.caps[0].read
+
+    def swapping_read():
+        cameras[:] = [cam_b(0)]
+        return read()
+
+    gaze.caps[0].read = swapping_read
+    gaze.hold(BLACK)
+    assert gaze.probes == []  # the camera there now is one gaze must not open
+    assert not gaze.backend.camera_held and len(gaze.caps) == 1
+    assert gaze.caps[0].releases == 1 and gaze.status()["covered"] == []
+
+
+@pytest.mark.parametrize("verdict", [PROBE_UNCLEAR, PROBE_CLEAR, PROBE_BLANK])
+def test_a_camera_swapped_during_a_check_is_released_once_and_not_reopened(monkeypatch, verdict):
+    cameras = [cam_a(0)]
+    gaze = _Gaze(monkeypatch, cameras=cameras)
+
+    def probe(index, cancelled):
+        gaze.probes.append((index, gaze.backend.camera_held, []))
+        cameras[:] = [cam_b(0)]
+        return PROBE_CLEAR if len(gaze.probes) > 1 else verdict
+
+    gaze.watch._probe = probe
+    for _ in range(5):
+        gaze.hold(BLACK)
+    if verdict == PROBE_BLANK:  # confirmed: a later look at it finds a picture
+        assert gaze.status()["covered"] == [0]
+        gaze.clock.now += PROBE_DELAY_S
+        gaze.watch.tick()
+    assert gaze.status()["covered"] == []
+    probes = len(gaze.probes)
+    gaze.hold(BLACK)  # the uncover reopened the index; this hold lets it go
+    assert not gaze.backend.camera_held
+    opened = len(gaze.caps)
+    for _ in range(40):
+        gaze.hold(BLACK)
+    assert len(gaze.caps) == opened and len(gaze.probes) == probes
+    assert not gaze.backend.camera_held and _released_once(gaze)
+    assert "released" in gaze.status()["failures"]["gaze"]
 
 
 # ---------------------------------------------------------------- the switch and the judge
@@ -401,6 +559,19 @@ def test_doctor_says_it_cannot_check():
     assert row is not None and row[1] == "WARN"
     assert "cannot be checked" in row[2] and "not readable" in row[2]
     assert "uncover it and it comes back" not in row[2]
+
+
+def test_doctor_names_a_covered_camera_beside_the_unreadable_one():
+    cfg = Config()
+    cfg.facegesture.enabled = True
+    cfg.camera.cover_detection = True
+    row = _camera_cover_check(
+        cfg, None, ("Camera", "OK", ""), daemon_covered=[0, 1], daemon_unreadable=[1]
+    )
+    assert row is not None and row[1] == "WARN"
+    assert "camera 1 looked covered and now cannot be checked" in row[2]
+    assert "camera 0 looks covered" in row[2]
+    assert "camera 0, 1" not in row[2] and "yazses camera on" in row[2]
 
 
 def test_status_health_says_it_cannot_check():

@@ -3504,7 +3504,7 @@ class Daemon:
                 getattr(self, "_gaze_targeter", None), "set_frame_observer", None
             )
             if observe_with is not None:
-                observe_with(watch.observe_sparse)
+                observe_with(watch.observe_sparse, watch.discard_sparse)
             watch.start()
             self._cover_watch = watch
             log.info("Covered-camera detection is on.")

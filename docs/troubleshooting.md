@@ -350,7 +350,9 @@ YazSes then treats a camera as covered when:
   even frame at least five holds in a row, spanning at least 5 seconds, and a short look right
   afterwards still sees it. For that look YazSes releases the camera; if the picture is not
   black, or the camera cannot be opened, the camera goes straight back and nothing is called
-  covered.
+  covered. The next look then needs more such holds: 10 in a row spanning at least 10 seconds,
+  after that 20 and 20 seconds, and from then on 30 and 30 seconds. A hold with a picture in
+  it, `yazses camera on`, `off` or `use`, or a confirmed cover brings it back to five.
 
 It releases the camera, and `yazses camera status`, the tray's camera line, `yazses status` and
 `yazses doctor` say it looks covered. Once the hardware signal says open, the camera comes back
@@ -361,11 +363,12 @@ immediately. With `[handsfree_safety]` on, a pointer stopped this way still need
 dictation goes to the focused window.
 
 If a covered camera is then unplugged, or another application takes it, there is nothing left to
-look at. After three looks in a row that get no frame (about half a minute), the same places say
-it looked covered and **cannot be checked: it is not readable**. YazSes keeps it released and
-keeps looking at the same camera index, and resumes by itself once it sees a picture there. It
-does not go looking for another camera. If the camera came back under another index, run
-`yazses camera on`.
+look at. After three looks in a row that get no frame, the same places say it looked covered and
+**cannot be checked: it is not readable**. That takes about half a minute if it happens just after
+covering, and up to about a minute and a half once the looks are 30 seconds apart. YazSes keeps
+it released and keeps looking at the same camera index, and resumes by itself once it sees a
+picture there. It does not go looking for another camera. If the camera came back under another
+index, run `yazses camera on`.
 
 Limits:
 
@@ -375,8 +378,9 @@ Limits:
 - A completely unlit room with a dark screen looks the same as a cover. The camera comes back
   when there is light.
 - With only Glance-Type gaze on its own camera, and no hardware signal, a cover is noticed
-  only after those key holds; until then gaze finds no face and dictation stays on the focused
-  window. In a completely unlit room the same holds release it too.
+  only after those key holds (up to 30 after looks that confirmed nothing); until then gaze
+  finds no face and dictation stays on the focused window. In a completely unlit room the same
+  holds release it too.
 
 ## It works, but not after I reboot
 

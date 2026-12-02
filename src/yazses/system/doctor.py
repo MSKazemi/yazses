@@ -1948,18 +1948,24 @@ def _camera_cover_check(
         if daemon_covered is None
         else (list(daemon_covered), list(daemon_unreadable))
     )
+    found: list[str] = []
     if unreadable:
         which = ", ".join(str(i) for i in unreadable)
-        return (label, "WARN",
-                f"camera {which} looked covered and now cannot be checked: it is not "
-                "readable; YazSes keeps it released\n"
-                "check that it is plugged in and no other application has it, then run "
-                "`yazses camera on`")
-    if covered:
-        which = ", ".join(str(i) for i in covered)
-        return (label, "WARN",
-                f"camera {which} looks covered; YazSes released it\n"
-                "uncover it and it comes back by itself, or run `yazses camera on` to check now")
+        found.append(
+            f"camera {which} looked covered and now cannot be checked: it is not "
+            "readable; YazSes keeps it released\n"
+            "check that it is plugged in and no other application has it, then run "
+            "`yazses camera on`"
+        )
+    readable = [i for i in covered if i not in unreadable]
+    if readable:
+        which = ", ".join(str(i) for i in readable)
+        found.append(
+            f"camera {which} looks covered; YazSes released it\n"
+            "uncover it and it comes back by itself, or run `yazses camera on` to check now"
+        )
+    if found:
+        return (label, "WARN", "\n".join(found))
     if signal is None:
         factory = getattr(platform, "camera_cover_factory", None)
         signal = factory().covered if factory is not None else None
