@@ -602,7 +602,7 @@ jobs:
             # pytest-timeout is named by `required_plugins` in pyproject.toml, so
             # pytest refuses to start without it; tests/test_pytest_config.py
             # keeps this line and that list in step.
-            python -m pip install platformdirs typer click pytest pytest-mock pytest-xdist pytest-timeout hypothesis pyyaml
+            python -m pip install platformdirs "typer<0.29" click pytest pytest-mock pytest-xdist pytest-timeout hypothesis pyyaml
             # `cryptography` is the learning corpus's AES-256-GCM cipher, and 151
             # tests reach it. There is no FreeBSD wheel, so it builds through
             # maturin — which is what the `rust` package above is for — in about
