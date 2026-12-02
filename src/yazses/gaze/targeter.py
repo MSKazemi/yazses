@@ -103,15 +103,17 @@ class GazeTargeter:
         """:meth:`_sample`, but only from the camera the calibration was made on.
 
         No sample is taken while another camera is live, and one that a switch happened
-        during is discarded: it may be either camera's.
+        during is discarded: it may be either camera's. Both reads re-check the camera's
+        identity where the system lists cameras without opening them, so a replug or the
+        backend's own reopen onto another camera is caught here too (#924).
         """
         if self._camera is None:
             return self._sample()
-        token = self._camera.token()
+        token = self._camera.token(verify=True)
         if token is None:
             return None, 0.0
         sample = self._sample()
-        return sample if self._camera.token() == token else (None, 0.0)
+        return sample if self._camera.token(verify=True) == token else (None, 0.0)
 
     def retarget(self, activate: bool = True) -> RouteDecision:
         """Sample gaze, remember the decision, and (optionally) focus the target.

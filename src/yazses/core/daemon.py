@@ -639,6 +639,11 @@ class Daemon:
         # and why look-to-pane never started when a saved camera was the reason.
         self._gaze_camera: CameraBinding | None = None
         self._gaze_camera_start_note = ""
+        # The camera the user wants, as (hashed identity, is the saved one): the last
+        # `camera use`, or ("", True) for `[camera] device`, looked up again each time.
+        # Followed to its new index on every reopen (#924); None = the index decides.
+        self._wanted_camera: tuple[str, bool] | None = None
+        self._camera_missing_note = ""
         # Verbatim/autoformat mode (ADR-v2-078): a persistent gate toggled by the
         # spoken commands "dictate verbatim" / "resume formatting". Lazily created on
         # first use when [verbatim] enabled; holds mode across bursts. None = feature off.
@@ -3292,7 +3297,9 @@ class Daemon:
                 perception is None and getattr(self, "_gaze_targeter", None) is None
                 and not any(hasattr(src, "pause_camera") for src in self._extra_activations)
             )
-            if not owned and saved is None:
+            if not owned and saved is None and not getattr(
+                self, "_gaze_camera_start_note", ""
+            ):
                 return  # no camera owner: nothing to switch, nothing to import
             from yazses.perception.devices import default_enumerator  # noqa: F401
             from yazses.perception.source import SourceState
@@ -3367,17 +3374,94 @@ class Daemon:
                  "saved" if saved.found else "fallback": True},
                 saved.note(),
             )
+        if saved is not None and saved.problem != "unchecked":
+            self._wanted_camera = ("", True)
+        switch.add_note(lambda: getattr(self, "_camera_missing_note", ""))
         binding = getattr(self, "_gaze_camera", None)
         if binding is not None:
             switch.add_note(binding.note)
         start_note = getattr(self, "_gaze_camera_start_note", "")
         if start_note:
             switch.add_note(lambda: start_note)
+        switch.set_before_open(self._camera_before_open)
+
+    def _camera_before_open(
+        self, current: int | None, may_move: bool
+    ) -> tuple[int, dict[str, object] | None] | None:
+        """Re-establish which camera is which before any owner (re)opens one (#924).
+
+        The switch calls this inside its transition on ``on``, the tray's Retry, the reopen
+        after ``use`` and an uncover. It reads the listing that opens nothing; follows the
+        wanted camera (saved, or chosen with ``use``) to its index now; and re-selects the
+        gaze camera, so the calibration is judged against the camera about to be opened,
+        not the one that was there when the daemon started. Without a listing (macOS,
+        Windows, the BSDs) nothing moves and the index decides, as before.
+        """
+        binding = getattr(self, "_gaze_camera", None)
+        wanted = getattr(self, "_wanted_camera", None)
+        if binding is None and wanted is None:
+            return None  # nothing tied to a camera: read nothing
+        from yazses.gaze.camera_binding import camera_ref
+        from yazses.perception.saved import camera_key
+
+        try:
+            devices = self._camera_listing()
+        except Exception:
+            log.debug("camera listing failed before a reopen", exc_info=True)
+            devices = None
+        index = binding.index if binding is not None else current
+        if index is None:
+            return None
+        moved: tuple[int, dict[str, object] | None] | None = None
+        if may_move and wanted is not None and devices is not None:
+            listed = list(devices)
+            key, is_saved = wanted
+            if key:
+                found = next((d for d in listed if camera_key(d, listed) == key), None)
+            else:
+                found = self._find_saved_camera(listed)
+            if found is not None:
+                self._camera_missing_note = ""
+                if found.index != index:
+                    log.info("Camera %r is now camera index %d (was %d); following it.",
+                             found.name, found.index, index)
+                    index = found.index
+                active: dict[str, object] = {"index": index, "name": found.name}
+                if is_saved:
+                    active["saved"] = True
+                moved = (index, active)
+            else:
+                here = next((d for d in listed if d.index == index), None)
+                which = "saved" if is_saved else "chosen"
+                using = f"camera index {index}" + (f" ({here.name})" if here else "")
+                self._camera_missing_note = (
+                    f"The {which} camera is not connected; {using} is set instead. "
+                    "See: yazses camera list"
+                )
+                log.warning("%s", self._camera_missing_note)
+                active = {"index": index, "name": "" if here is None else here.name}
+                if is_saved:
+                    active["fallback"] = True
+                moved = (index, active)
+        if binding is not None:
+            self._select_gaze_camera(binding, camera_ref(index, devices))
+        return moved
+
+    def _find_saved_camera(self, listed: list[Any]) -> Any:
+        """`[camera] device` in *listed*, or None when it is missing or ambiguous."""
+        from yazses.perception.saved import resolve_saved_camera
+
+        saved = resolve_saved_camera(self._config, lambda: listed)
+        if saved is None or not saved.found:
+            return None
+        return saved.device_at(saved.index)
 
     @staticmethod
     def _select_gaze_camera(binding: CameraBinding, live: CameraRef) -> None:
         was = binding.matches()
         if not binding.select(live):
+            if not was:
+                return  # already paused and said so
             log.warning(
                 "Look-to-pane paused: the live camera is another camera than the one gaze "
                 "was calibrated on. Dictation stays on the focused window until you "
@@ -3447,14 +3531,23 @@ class Daemon:
                 if found.device is None:
                     return {"ok": False, "reason": found.message(), "problem": found.problem,
                             "devices": [dev.as_payload() for dev in found.candidates]}
-                on_swap = None
+                from yazses.gaze.camera_binding import camera_ref
+
                 binding = getattr(self, "_gaze_camera", None)
-                if binding is not None:
-                    from yazses.gaze.camera_binding import camera_ref
+                live = camera_ref(found.device.index, devices)
+                saved = getattr(self, "_saved_camera", None)
+                saved_key = None
+                if saved is not None and saved.found:
+                    saved_key = camera_ref(saved.index, saved.devices).key
 
-                    live = camera_ref(found.device.index, devices)
-
-                    def on_swap() -> None:
+                def on_swap() -> None:
+                    # The chosen camera is the one followed from now on (#924).
+                    if live.key is not None and live.key == saved_key:
+                        self._wanted_camera = ("", True)
+                    else:
+                        self._wanted_camera = None if live.key is None else (live.key, False)
+                    self._camera_missing_note = ""
+                    if binding is not None:
                         self._select_gaze_camera(binding, live)
 
                 switch.use_camera(found.device.index, found.device.name, on_swap)
@@ -3676,8 +3769,8 @@ class Daemon:
         try:
             from yazses.gaze.camera_binding import (
                 CameraBinding,
-                calibration_camera_id,
                 camera_ref,
+                judge_calibration_camera,
             )
             from yazses.gaze.desktop import build_desktop, unavailable_reason
             from yazses.gaze.display import build_topology_provider, current_context
@@ -3702,24 +3795,22 @@ class Daemon:
             bound = None if record is None else record.context
             stored_camera = "" if bound is None else bound.camera_id
             saved = getattr(self, "_saved_camera", None)
-            camera_id = calibration_camera_id(
+            judged = judge_calibration_camera(
                 cfg.gaze.camera_index, saved=saved, stored=stored_camera,
-                listing=self._camera_listing,
+                data_dir=self._platform.paths.data_dir, listing=self._camera_listing,
             )
+            camera_id = judged.camera_id
             context = current_context(camera_id=camera_id, provider=provider)
             calibration, check = calibration_state(self._platform.paths.data_dir, context)
-            # A saved camera also refuses another camera's map when the screen layout
-            # cannot be read, which the context check reports as merely unverified.
-            if (saved is not None and saved.problem != "unchecked"
-                    and stored_camera and stored_camera != camera_id):
-                self._gaze_camera_start_note = (
-                    "Look-to-pane is off: the gaze calibration was made on another camera "
-                    "(`yazses gaze calibrate`)."
-                )
+            # Another camera's map is refused even when the screen layout cannot be read,
+            # which the context check reports as merely unverified (#924).
+            if judged.refusal:
+                self._gaze_camera_start_note = judged.refusal
                 log.warning(
-                    "Gaze calibration belongs to another camera than the one in use. "
-                    "Look-to-pane dormant until `yazses gaze calibrate` runs on this "
-                    "camera or the calibrated one is back; the calibration is kept."
+                    "Gaze calibration belongs to another camera than the one in use, or "
+                    "its camera cannot be known. Look-to-pane dormant until `yazses gaze "
+                    "calibrate` runs on this camera or the calibrated one is back; the "
+                    "calibration is kept."
                 )
                 return None
             if calibration is None:
@@ -3760,7 +3851,12 @@ class Daemon:
             except Exception:
                 log.debug("camera listing failed; gaze camera known by index", exc_info=True)
                 listed = None
-            self._gaze_camera = CameraBinding(camera_ref(cfg.gaze.camera_index, listed))
+            self._gaze_camera = CameraBinding(
+                camera_ref(cfg.gaze.camera_index, listed), listing=self._camera_listing
+            )
+            if judged.note:  # trusted by index only: say so for as long as it is
+                self._gaze_camera_start_note = judged.note
+                log.warning("%s", judged.note)
             log.info("Glance-Type look-to-pane routing active.")
             # Refinement may only improve a calibration that is verified against this
             # desktop (ADR-v2-149): UNVERIFIED is "cannot tell", not "fine".

@@ -29,9 +29,13 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-__all__ = ["CameraConsumer", "CameraStatus", "CameraSwitch"]
+__all__ = ["BeforeOpen", "CameraConsumer", "CameraStatus", "CameraSwitch"]
 
 log = logging.getLogger(__name__)
+
+#: ``hook(index, may_move)`` -> None, or ``(index, active)`` to point the owners at.
+#: See :meth:`CameraSwitch.set_before_open`.
+BeforeOpen = Callable[[int | None, bool], "tuple[int, dict[str, object] | None] | None"]
 
 #: Longest failure reason kept; a camera error is a sentence, not a payload.
 _MAX_REASON = 200
@@ -129,6 +133,7 @@ class CameraSwitch:
         self._guards: list[Callable[[], None]] = []
         self._start_note = ""
         self._notes: list[Callable[[], str]] = []
+        self._before_open: BeforeOpen | None = None
 
     @property
     def is_on(self) -> bool:
@@ -174,6 +179,68 @@ class CameraSwitch:
         with self._lock:
             self._active = dict(active) if active else None
             self._start_note = str(note)
+
+    def set_before_open(self, hook: BeforeOpen | None) -> None:
+        """Run *hook* inside every transition that (re)opens a camera, before any owner does.
+
+        ``on``, ``toggle`` to on, the retry that ``on`` is while already on, the reopen at
+        the end of :meth:`use_camera` and :meth:`uncover` all call it. It is told the index
+        the owners are set to and whether owners may be moved (not while a covered camera
+        is given back), and returns None or ``(index, active)``: the owners are then
+        pointed at *index* -- released first and reopened after when the switch is ON --
+        and *active* replaces what :attr:`active` says. For a camera that may have moved
+        since it was chosen (#924). A hook that raises is logged and changes nothing.
+        """
+        with self._lock:
+            self._before_open = hook
+
+    def _owner_index(self) -> int | None:
+        with self._lock:
+            consumers = list(self._consumers)
+        indexes = sorted({i for i in (_index_of(c) for c in consumers) if i is not None})
+        return indexes[0] if indexes else None
+
+    def _reestablish(self, *, may_move: bool = True) -> None:
+        """Run the before-open hook. The caller holds ``_transition``."""
+        with self._lock:
+            hook = self._before_open
+        if hook is None:
+            return
+        try:
+            moved = hook(self._owner_index(), may_move)
+        except Exception:
+            log.warning("Camera check before reopening failed.", exc_info=True)
+            return
+        if moved is None:
+            return
+        index, active = moved
+        with self._lock:
+            consumers = [c for c in self._consumers if c.set_index is not None]
+            on = self._on
+            if active is not None:
+                self._active = dict(active)
+                self._start_note = ""  # superseded by what the hook found now
+        if not may_move or {_index_of(c) for c in consumers} <= {int(index)}:
+            return
+        movers = [c for c in consumers if _index_of(c) != int(index)]
+        if on:
+            for consumer in reversed(movers):
+                self._pause_one(consumer)
+        self._point(movers, int(index))
+        if on:
+            for consumer in movers:
+                self._resume_one(consumer)
+
+    @staticmethod
+    def _point(consumers: list[CameraConsumer], index: int) -> None:
+        for consumer in consumers:
+            if consumer.set_index is None:
+                continue
+            try:
+                consumer.set_index(int(index))
+            except Exception:
+                log.warning("Camera feature %s could not switch to camera %d.",
+                            consumer.name, index, exc_info=True)
 
     def add_note(self, provider: Callable[[], str]) -> None:
         """Show ``provider()`` in :meth:`status` whenever it is not empty."""
@@ -226,6 +293,8 @@ class CameraSwitch:
         on = bool(on)
         with self._transition:
             self._user_transition()
+            if on:
+                self._reestablish()
             changed = self._apply(on)
         if changed:
             self._announce([on])
@@ -306,14 +375,7 @@ class CameraSwitch:
                 consumers = list(self._consumers)
             if was_on and self._apply(False):
                 states.append(False)
-            for consumer in consumers:
-                if consumer.set_index is None:
-                    continue
-                try:
-                    consumer.set_index(int(index))
-                except Exception:
-                    log.warning("Camera feature %s could not switch to camera %d.",
-                                consumer.name, index, exc_info=True)
+            self._point(consumers, int(index))
             if on_swap is not None:
                 try:
                     on_swap()
@@ -323,6 +385,8 @@ class CameraSwitch:
                 self._active = {"index": int(index), "name": str(name)}
                 self._start_note = ""
             log.info("Camera selected: %s (index %d).", name or "unnamed", index)
+            if was_on:
+                self._reestablish()
             if was_on and self._apply(True):
                 states.append(True)
             ended_on = self._on
@@ -340,6 +404,8 @@ class CameraSwitch:
         with self._transition:
             self._user_transition()
             target = not self._on
+            if target:
+                self._reestablish()
             changed = self._apply(target)
             ended_on = self._on
         if changed:
@@ -377,6 +443,7 @@ class CameraSwitch:
                     return False
                 self._covered.discard(index)
                 owners = [c for c in self._consumers if _index_of(c) == index]
+            self._reestablish(may_move=False)
             for consumer in owners:
                 self._resume_one(consumer)
         self.note_holders()

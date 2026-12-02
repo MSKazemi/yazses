@@ -190,6 +190,12 @@ def call_camera(action: str, client=None, target: str = "") -> dict:
 def describe(action: str, result: dict) -> tuple[str, str]:
     """The ``(title, body)`` notification for *result*. Pure."""
     if not result.get("ok"):
+        if action == USE and result.get("problem") in ("missing", "ambiguous", "empty"):
+            # The daemon's reason repeats the target and lists every camera with its
+            # /dev/v4l/by-id path, which carries the serial number; a desktop
+            # notification is no place for that, and the menu chose by path (#924).
+            return "YazSes", ("That camera is no longer connected, or cannot be told apart "
+                              "from another. See: yazses camera list")
         return "YazSes", str(result.get("reason") or result.get("error") or "That did not work.")
     if action == OFF:
         return "YazSes", "Camera off: released for other applications."

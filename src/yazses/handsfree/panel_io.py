@@ -129,8 +129,8 @@ def gather_panel_inputs(
     camera_reason = camera_remedy = ""
     try:
         from yazses.handsfree.probe import (
-            calibration_facts,
             facts_from_config,
+            gaze_calibration_facts,
             gaze_destructive_flags,
             gaze_target_facts,
             pointer_facts,
@@ -151,12 +151,8 @@ def gather_panel_inputs(
                 live=headpointer,
             )
         if "gaze" in static.features_requested:
-            from yazses.gaze.camera_binding import configured_gaze_camera_id
-
-            validity, reason = calibration_facts(
-                platform.paths.data_dir,
-                configured_gaze_camera_id(cfg, platform.paths.data_dir),
-                read_context=read_context,
+            validity, reason = gaze_calibration_facts(
+                cfg, platform.paths.data_dir, read_context=read_context
             )
             static = replace(static, calibration_validity=validity, calibration_reason=reason)
             confirm, refuse = gaze_destructive_flags(cfg)

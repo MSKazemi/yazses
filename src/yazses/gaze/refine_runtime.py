@@ -126,18 +126,23 @@ class GuardedContext:
 
 
 class _CameraContext:
-    """The refiner's context check, and "the calibrated camera is live" on top of it."""
+    """The refiner's context check, and "the calibrated camera is live" on top of it.
+
+    Called per click pair and before a promotion, not per frame, so it re-reads the
+    camera listing (``CameraBinding.verify``): a camera swapped underneath by a replug
+    discards what was gathered instead of teaching the map (#924).
+    """
 
     def __init__(self, camera: CameraBinding, layout: Callable[[], bool] | None) -> None:
         self._camera = camera
         self._layout = layout
 
     def __call__(self) -> bool:
-        return self._camera.matches() and (self._layout is None or bool(self._layout()))
+        return self._camera.verify() and (self._layout is None or bool(self._layout()))
 
     def confirm(self) -> bool:
         confirm = getattr(self._layout, "confirm", None)
-        return self._camera.matches() and (confirm is None or bool(confirm()))
+        return self._camera.verify() and (confirm is None or bool(confirm()))
 
 
 def context_fingerprint(
