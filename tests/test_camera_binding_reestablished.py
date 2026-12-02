@@ -16,6 +16,8 @@ Everything is faked: the device listing, the gaze backend, the desktop. No camer
 from __future__ import annotations
 
 import dataclasses
+import sys
+import threading
 import types
 from pathlib import Path
 
@@ -34,11 +36,19 @@ from yazses.gaze.camera_binding import (
 )
 from yazses.gaze.confidence import GazeSample
 from yazses.gaze.display import current_context
-from yazses.gaze.store import calibration_path, save_calibration
+from yazses.gaze.store import (
+    RefinementInfo,
+    calibration_path,
+    load_calibration_record,
+    promote_refinement,
+    rollback_calibration,
+    save_calibration,
+)
 from yazses.gaze.topology import Display, DisplayTopology
 from yazses.ipc.protocol import Request
 from yazses.perception.devices import CameraDevice
 from yazses.perception.saved import camera_key
+from yazses.perception.switch import CameraConsumer, CameraSwitch
 from yazses.platform import get_platform
 
 SHIFT = CalibrationMap(A=np.array([[1.0, 0.0, 600.0], [0.0, 1.0, 0.0]]))
@@ -335,7 +345,7 @@ def test_a_camera_saved_after_a_legacy_calibration_does_not_inherit_it(rig):
     assert "yazses gaze calibrate" in notes
 
 
-def test_the_marker_names_one_calibration_file(tmp_path: Path):
+def test_the_mark_lasts_until_a_new_calibration(tmp_path: Path):
     save_calibration(SHIFT, tmp_path, current_context(camera_id="0", provider=Provider()))
     refuse_legacy_calibration(tmp_path)
     assert legacy_calibration_refused(tmp_path)
@@ -360,6 +370,7 @@ def test_saving_a_camera_over_a_legacy_calibration_stops_trusting_it(monkeypatch
         "ok": True, "state": "on", "holders": [], "consumers": []})
     monkeypatch.setattr("yazses.perception.devices.default_enumerator",
                         lambda *a, **k: (lambda: [cam_b(0)]))
+    monkeypatch.setattr("yazses.gaze.camera_binding.list_without_opening", lambda: [cam_b(0)])
     save_calibration(SHIFT, tmp_path, current_context(camera_id="0", provider=Provider()))
     before = calibration_path(tmp_path).read_bytes()
 
@@ -392,6 +403,13 @@ def test_saving_over_a_calibration_tied_to_a_camera_leaves_it_alone(monkeypatch,
 
 
 # --------------------------------------------------------------------------- the reports
+
+
+def test_the_privacy_statement_names_the_mark():
+    from yazses.gaze.store import CAMERA_UNKNOWN_FILENAME
+
+    page = Path(__file__).resolve().parents[1] / "docs" / "privacy-statement.md"
+    assert CAMERA_UNKNOWN_FILENAME in page.read_text(encoding="utf-8")
 
 
 def _report_cfg(device: str = "") -> Config:
@@ -481,3 +499,416 @@ def test_doctor_reads_the_shutter_of_the_saved_camera_where_it_is_now():
         daemon_covered=[], signal=signal, listing=lambda: [cam_b(2), cam_a(0)],
     )
     assert asked == [0]
+
+
+# --------------------------------------------------------------------------- the mark lasts
+
+
+def _legacy(data: Path) -> None:
+    save_calibration(SHIFT, data, current_context(camera_id="0", provider=Provider()))
+
+
+def _refine(data: Path) -> None:
+    promote_refinement(data, SHIFT, RefinementInfo(10, 5, 90.0, 40.0))
+
+
+def test_rolling_back_a_refined_legacy_calibration_stays_refused(rig):
+    _legacy(rig.data)
+    _refine(rig.data)
+    assert refuse_legacy_calibration(rig.data)
+    assert rollback_calibration(rig.data) is not None  # the older legacy bytes are live again
+    assert legacy_calibration_refused(rig.data)
+    daemon, _ = rig.build([cam_b(0)], stored=None, saved=B_PATH)
+    assert daemon._gaze_targeter is None
+
+
+def test_a_refinement_promoted_after_the_camera_was_saved_stays_refused(rig):
+    """A running daemon goes on refining after `camera use --save`: the file changes."""
+    _legacy(rig.data)
+    assert refuse_legacy_calibration(rig.data)
+    _refine(rig.data)
+    assert legacy_calibration_refused(rig.data)
+    daemon, _ = rig.build([cam_b(0)], stored=None, saved=B_PATH)
+    assert daemon._gaze_targeter is None
+
+
+def test_only_a_calibration_that_was_written_clears_the_mark(monkeypatch, tmp_path: Path):
+    _legacy(tmp_path)
+    assert refuse_legacy_calibration(tmp_path)
+
+    def full(_path, _data):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patched:
+        patched.setattr("yazses.gaze.store._atomic_write_bytes", full)
+        with pytest.raises(OSError):
+            _legacy(tmp_path)
+    assert legacy_calibration_refused(tmp_path)
+    _legacy(tmp_path)  # a new calibration without a listing is index-only, and trusted again
+    assert not legacy_calibration_refused(tmp_path)
+
+
+# --------------------------------------------------------------------------- new calibrations
+
+
+def _wizard(monkeypatch, tmp_path: Path, listings: list[list[CameraDevice] | None]):
+    """`yazses gaze calibrate` with fakes; each listing read takes the next of *listings*."""
+    from typer.testing import CliRunner
+
+    from yazses import cli
+
+    cfg = Config()
+    cfg.gaze.enabled = True
+    cfg.gaze.route_dictation = True
+    now = {"devices": listings[0]}
+    monkeypatch.setattr(cli, "get_platform", lambda: types.SimpleNamespace(
+        paths=types.SimpleNamespace(config_file=tmp_path / "c.toml", data_dir=tmp_path,
+                                    ipc_socket=tmp_path / "s")))
+    monkeypatch.setattr("yazses.config.load_config", lambda _p: cfg)
+    monkeypatch.setattr("yazses.gaze.desktop.build_desktop",
+                        lambda: types.SimpleNamespace(screen_size=lambda: (1000, 1000)))
+    monkeypatch.setattr(cli, "_install_feature_deps", lambda feat, *, skip: None)
+    monkeypatch.setattr("yazses.gaze.factory.build_gaze", lambda _cfg: Backend())
+    monkeypatch.setattr("yazses.gaze.display.build_topology_provider", Provider)
+    monkeypatch.setattr("yazses.gaze.camera_binding.list_without_opening",
+                        lambda: now["devices"])
+
+    def collect(_backend, _targets, _before):
+        now["devices"] = listings[-1]  # what is listed once the samples are taken
+        grid = [(0.0, 100.0), (300.0, 100.0), (100.0, 500.0), (0.0, 900.0), (300.0, 900.0)]
+        return [((x, y), (x + 600.0, y)) for x, y in grid]  # the map SHIFT is
+
+    monkeypatch.setattr("yazses.gaze.calibrate.collect_samples", collect)
+    return CliRunner().invoke(cli.app, ["gaze", "calibrate", "--no-install"])
+
+
+def _stored_camera(data: Path) -> str:
+    record = load_calibration_record(data)
+    assert record is not None and record.context is not None
+    return record.context.camera_id
+
+
+def test_calibrating_with_nothing_saved_records_the_physical_camera(monkeypatch, tmp_path):
+    result = _wizard(monkeypatch, tmp_path, [[cam_a(0), cam_b(2)]])
+    assert result.exit_code == 0, result.output
+    assert _stored_camera(tmp_path) == KEY_A
+
+
+@pytest.mark.parametrize("devices", [None, []])
+def test_calibrating_where_no_camera_is_listed_records_the_index(monkeypatch, tmp_path, devices):
+    result = _wizard(monkeypatch, tmp_path, [devices])
+    assert result.exit_code == 0, result.output
+    assert _stored_camera(tmp_path) == "0"
+
+
+def test_a_camera_swapped_during_the_wizard_saves_nothing(monkeypatch, tmp_path):
+    result = _wizard(monkeypatch, tmp_path, [[cam_a(0)], [cam_b(0)]])
+    assert result.exit_code == 1, result.output
+    assert "camera changed while you were calibrating" in result.output
+    assert not calibration_path(tmp_path).exists()
+
+
+def _save_camera(monkeypatch, tmp_path: Path, device: CameraDevice, listable: bool = True):
+    """`yazses camera use <index> --save`; *listable* False is macOS/Windows."""
+    from typer.testing import CliRunner
+
+    from yazses import cli
+
+    config = tmp_path / "config.toml"
+    config.write_text("", encoding="utf-8")
+    monkeypatch.setattr(cli, "get_platform", lambda: types.SimpleNamespace(
+        paths=types.SimpleNamespace(config_file=config, data_dir=tmp_path,
+                                    ipc_socket=tmp_path / "s")))
+    monkeypatch.setattr(cli, "_camera_call", lambda action, **_p: {
+        "ok": True, "state": "on", "holders": [], "consumers": []})
+    monkeypatch.setattr("yazses.perception.devices.default_enumerator",
+                        lambda *a, **k: (lambda: [device]))
+    monkeypatch.setattr("yazses.gaze.camera_binding.list_without_opening",
+                        lambda: [device] if listable else None)
+    result = CliRunner().invoke(cli.app, ["camera", "use", str(device.index), "--save"])
+    assert result.exit_code == 0, result.output
+    return result.output
+
+
+def test_saving_the_camera_a_new_calibration_was_made_on_keeps_it(monkeypatch, rig):
+    with monkeypatch.context() as cli_only:  # the daemon below keeps the rig's fakes
+        assert _wizard(cli_only, rig.data, [[cam_a(0)]]).exit_code == 0
+        output = _save_camera(cli_only, rig.data, cam_a(0))
+    assert "before cameras were identified" not in output
+    daemon, _ = rig.build([cam_a(0)], stored=None)  # nothing saved
+    assert _routes(daemon)
+    daemon, _ = rig.build([cam_a(0)], stored=None, saved=A_PATH)
+    assert _routes(daemon)
+
+
+def test_saving_where_cameras_cannot_be_listed_does_not_disable_gaze(monkeypatch, rig):
+    camera = CameraDevice(0, "Camera 0")
+    _legacy(rig.data)
+    output = _save_camera(monkeypatch, rig.data, camera, listable=False)
+    assert "not used for the saved camera" not in output
+    assert "by camera index" in output
+    assert not legacy_calibration_refused(rig.data)
+    daemon, _ = rig.build([camera], stored=None, saved="Camera 0", no_listing=True)
+    assert _routes(daemon)
+
+
+def test_without_a_listing_another_index_is_refused_with_an_unreadable_layout(rig):
+    rig.provider[0] = Unreadable()
+    daemon, _ = rig.build([], stored="0", saved="Camera 2", saved_index=2, no_listing=True)
+    assert daemon._gaze_targeter is None
+
+
+def test_a_mark_that_cannot_be_written_is_reported(monkeypatch, tmp_path):
+    _legacy(tmp_path)
+
+    def read_only(_path, _data):
+        raise OSError("read-only")
+
+    monkeypatch.setattr("yazses.gaze.store._atomic_write_bytes", read_only)
+    output = _save_camera(monkeypatch, tmp_path, cam_b(0))
+    assert "may still be used" in output and "yazses gaze calibrate" in output
+
+
+def test_gaze_waits_for_the_calibrated_camera_that_is_absent_at_start(rig):
+    """An unchanged single-camera setup: the webcam is plugged in after the daemon starts."""
+    daemon, listing = rig.build([], stored=KEY_A)
+    assert daemon._gaze_targeter is not None
+    assert not _routes(daemon)
+    assert any("another camera" in n for n in _camera(daemon, "status").get("notes", []))
+    listing[:] = [cam_b(0)]
+    assert not _routes(daemon)
+    listing[:] = [cam_a(0)]
+    assert _routes(daemon)
+
+
+def test_reports_do_not_say_ready_while_the_calibrated_camera_is_absent(monkeypatch, tmp_path):
+    from yazses.handsfree.probe import gaze_calibration_facts
+
+    save_calibration(SHIFT, tmp_path, current_context(camera_id=KEY_A, provider=Provider()))
+    monkeypatch.setattr("yazses.gaze.camera_binding.list_without_opening", lambda: [])
+    same = lambda: current_context(camera_id=KEY_A, provider=Provider())  # noqa: E731
+    validity, reason = gaze_calibration_facts(_report_cfg(), tmp_path, read_context=same)
+    assert validity == "unverified" and "no camera is listed" in reason
+    result = _gaze_status(monkeypatch, tmp_path, Provider)
+    assert "Ready" not in result.output
+    assert "no camera is listed" in result.output
+
+
+def _gaze_status(monkeypatch, tmp_path: Path, provider):
+    from typer.testing import CliRunner
+
+    from yazses import cli
+
+    cfg = _report_cfg()
+    cfg.gaze.route_dictation = True
+    monkeypatch.setattr(cli, "get_platform", lambda: types.SimpleNamespace(
+        paths=types.SimpleNamespace(config_file=tmp_path / "config.toml", data_dir=tmp_path,
+                                    ipc_socket=tmp_path / "s"),
+        click_observer_factory=None))
+    monkeypatch.setattr("yazses.config.load_config", lambda _p: cfg)
+    monkeypatch.setattr("yazses.gaze.factory.gaze_backend_available", lambda _c: (True, ""))
+    monkeypatch.setattr("yazses.gaze.desktop.build_desktop", Desktop)
+    monkeypatch.setattr("yazses.gaze.display.build_topology_provider", provider)
+    result = CliRunner().invoke(cli.app, ["gaze", "status"])
+    assert result.exit_code == 0, result.output
+    return result
+
+
+def test_rollback_says_a_restored_map_belongs_to_another_camera(monkeypatch, tmp_path):
+    from typer.testing import CliRunner
+
+    from yazses import cli
+
+    save_calibration(SHIFT, tmp_path, current_context(camera_id=KEY_A, provider=Provider()))
+    _refine(tmp_path)
+    monkeypatch.setattr(cli, "get_platform", lambda: types.SimpleNamespace(
+        paths=types.SimpleNamespace(config_file=tmp_path / "config.toml", data_dir=tmp_path)))
+    monkeypatch.setattr("yazses.config.load_config", lambda _p: _report_cfg())
+    monkeypatch.setattr("yazses.gaze.display.build_topology_provider", Unreadable)
+    monkeypatch.setattr("yazses.gaze.camera_binding.list_without_opening", lambda: [cam_b(0)])
+    result = CliRunner().invoke(cli.app, ["gaze", "rollback"])
+    assert result.exit_code == 0, result.output
+    assert "will not be used" in result.output and "another camera" in result.output
+
+
+# --------------------------------------------------------------------------- nothing at start
+
+
+def test_an_index_only_calibration_is_held_to_the_first_camera_that_appears(rig):
+    daemon, listing = rig.build([], stored="0")
+    listing[:] = [cam_a(0)]
+    assert _routes(daemon)
+    listing[:] = [cam_b(0)]
+    assert not _routes(daemon)
+    listing[:] = [cam_a(0)]
+    assert _routes(daemon)
+
+
+# --------------------------------------------------------------------------- the held device
+
+
+class Kernel:
+    """V4L minors: a camera takes the lowest number no camera and no open handle has."""
+
+    def __init__(self):
+        self.nodes: dict[int, object] = {}
+        self.caps: list[KernelCap] = []
+
+    def plug(self, camera) -> int:
+        busy = set(self.nodes) | {c.minor for c in self.caps if c.held}
+        minor = next(i for i in range(16) if i not in busy)
+        self.nodes[minor] = camera
+        return minor
+
+    def unplug(self, minor: int) -> None:
+        del self.nodes[minor]
+        for cap in self.caps:
+            if cap.minor == minor:
+                cap.dead = True
+
+    def listing(self):
+        return [camera(minor) for minor, camera in sorted(self.nodes.items())]
+
+    def open(self, index: int):
+        cap = KernelCap(index, index in self.nodes)
+        self.caps.append(cap)
+        return cap
+
+    def held(self) -> list[int]:
+        return [c.minor for c in self.caps if c.held]
+
+
+class KernelCap:
+    def __init__(self, minor: int, opened: bool):
+        self.minor, self.held, self.dead = minor, opened, False
+
+    def isOpened(self):
+        return self.held
+
+    def read(self):
+        return (False, None) if self.dead else (True, object())
+
+    def release(self):
+        self.held = False
+
+
+@pytest.fixture(params=["mediapipe", "l2cs"])
+def own_capture(request, monkeypatch, rig):
+    """The daemon over a real own-capture gaze backend whose cv2 is a fake kernel."""
+    from tests.test_camera_own_capture_loss import _gaze
+
+    kernel = Kernel()
+    kernel.plug(cam_a)
+    backend, _caps, _clock = _gaze(monkeypatch, request.param)
+    sys.modules["cv2"].VideoCapture = kernel.open
+    backend._cv2 = sys.modules["cv2"]
+    if request.param == "l2cs":
+        backend._pipeline = types.SimpleNamespace(
+            step=lambda _f: types.SimpleNamespace(yaw=[100.0], pitch=[500.0]))
+    else:
+        backend.estimate_sample = lambda: (
+            None if backend._read_frame() is None else GazeSample(100.0, 500.0, 0.9))
+    monkeypatch.setattr("yazses.gaze.factory.build_gaze", lambda _cfg, perception=None: backend)
+    daemon, _ = rig.build(kernel.listing(), stored=KEY_A)
+    daemon._camera_listing_fn = kernel.listing
+    assert _routes(daemon) and kernel.held() == [0]
+    return types.SimpleNamespace(daemon=daemon, kernel=kernel, backend=backend)
+
+
+def test_a_failed_identity_check_releases_the_device_so_a_replug_recovers(own_capture):
+    daemon, kernel = own_capture.daemon, own_capture.kernel
+    kernel.unplug(0)
+    assert kernel.plug(cam_a) == 1, "the dead handle keeps video0 taken"
+    assert not _routes(daemon)
+    assert kernel.held() == []
+    reply = _camera(daemon, "status")
+    assert "released" in reply["failures"]["gaze"] and reply["holders"] == []
+    reply = _camera(daemon, "on")  # it is still video1: say so
+    assert "could not be reopened" in reply["failures"]["gaze"]
+    kernel.unplug(1)
+    assert kernel.plug(cam_a) == 0
+    _camera(daemon, "on")
+    assert kernel.held() == [0] and _routes(daemon)
+    assert _camera(daemon, "status")["failures"] == {}
+
+
+def test_camera_on_releases_a_dead_device_without_waiting_for_a_hold(own_capture):
+    daemon, kernel = own_capture.daemon, own_capture.kernel
+    kernel.unplug(0)
+    assert kernel.plug(cam_a) == 1
+    reply = _camera(daemon, "on")
+    assert kernel.held() == []
+    assert "could not be reopened" in reply["failures"]["gaze"]
+
+
+def test_camera_use_still_follows_the_calibrated_camera_after_the_release(own_capture):
+    daemon, kernel = own_capture.daemon, own_capture.kernel
+    kernel.unplug(0)
+    kernel.plug(cam_a)
+    assert not _routes(daemon)
+    daemon._camera_enumerator_fn = kernel.listing
+    reply = _camera(daemon, "use", target="Camera A")
+    assert reply["ok"] and kernel.held() == [1] and _routes(daemon)
+
+
+def test_the_release_never_happens_under_a_read(monkeypatch, own_capture):
+    module = type(own_capture.backend).__module__
+    monkeypatch.setattr(f"{module}._CLOSE_WAIT_S", 0.05)
+    taken, done = threading.Event(), threading.Event()
+
+    def reading():
+        with own_capture.backend._camera_lock:
+            taken.set()
+            done.wait(5)
+
+    reader = threading.Thread(target=reading)
+    reader.start()
+    try:
+        assert taken.wait(5)
+        own_capture.kernel.unplug(0)
+        assert not _routes(own_capture.daemon)
+        assert own_capture.kernel.held() == [0]
+    finally:
+        done.set()
+        reader.join(5)
+    assert not _routes(own_capture.daemon)
+    assert own_capture.kernel.held() == []
+
+
+# --------------------------------------------------------------------------- the hook
+
+
+def _owner(switch: CameraSwitch, resumed: list[int]):
+    switch.register(CameraConsumer(
+        name="gaze", pause=lambda: None, resume=lambda: resumed.append(0),
+        set_index=lambda _i: pytest.fail("an uncover moved an owner"),
+        camera_index=lambda: 0,
+    ))
+
+
+def test_uncovering_checks_the_camera_but_moves_nothing():
+    switch, asked, resumed = CameraSwitch(), [], []
+    _owner(switch, resumed)
+
+    def hook(index, may_move):
+        asked.append((index, may_move))
+        return 3, {"index": 3, "name": "Camera A"}
+
+    switch.set_before_open(hook)
+    assert switch.cover(0) and switch.uncover(0)
+    assert asked == [(0, False)] and resumed == [0]
+
+
+def test_a_hook_that_raises_changes_nothing_and_the_owners_still_reopen(caplog):
+    switch, resumed = CameraSwitch(), []
+    _owner(switch, resumed)
+
+    def hook(_index, _may_move):
+        raise RuntimeError("listing broke")
+
+    switch.set_before_open(hook)
+    switch.set(False)
+    assert switch.set(True)
+    assert switch.cover(0) and switch.uncover(0)
+    assert resumed == [0, 0] and switch.is_on
+    assert "Camera check before reopening failed" in caplog.text

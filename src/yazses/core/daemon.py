@@ -3445,6 +3445,11 @@ class Daemon:
                 moved = (index, active)
         if binding is not None:
             self._select_gaze_camera(binding, camera_ref(index, devices))
+            targeter = getattr(self, "_gaze_targeter", None)
+            if targeter is not None and not binding.matches():
+                # A handle on a pulled camera reports nothing until it is read; dropping it
+                # here lets this reopen say whether there is a camera at all.
+                targeter.release_unmatched_camera()
         return moved
 
     def _find_saved_camera(self, listed: list[Any]) -> Any:
@@ -3769,6 +3774,7 @@ class Daemon:
         try:
             from yazses.gaze.camera_binding import (
                 CameraBinding,
+                CameraRef,
                 camera_ref,
                 judge_calibration_camera,
             )
@@ -3846,17 +3852,31 @@ class Daemon:
                 )
             # `camera use` can move gaze to another camera while running; the guard above
             # watches the screens, this watches the camera (#924).
+            index = cfg.gaze.camera_index
+            listing_failed = False
             try:
                 listed = self._camera_listing()
             except Exception:
                 log.debug("camera listing failed; gaze camera known by index", exc_info=True)
-                listed = None
-            self._gaze_camera = CameraBinding(
-                camera_ref(cfg.gaze.camera_index, listed), listing=self._camera_listing
-            )
-            if judged.note:  # trusted by index only: say so for as long as it is
-                self._gaze_camera_start_note = judged.note
+                listed, listing_failed = None, True
+            live = camera_ref(index, listed)
+            if judged.waiting:
+                # The calibrated camera is not there yet: bound to it, paused until it is.
+                self._gaze_camera = CameraBinding(
+                    CameraRef(index, stored_camera), listing=self._camera_listing
+                )
+                self._gaze_camera.select(live)
                 log.warning("%s", judged.note)
+            else:
+                # With no camera listed to hold an index-only calibration to, the first
+                # one that appears at the index is it.
+                self._gaze_camera = CameraBinding(
+                    live, listing=self._camera_listing,
+                    adopt=live.key is None and (listing_failed or listed is not None),
+                )
+                if judged.note:  # trusted by index only: say so for as long as it is
+                    self._gaze_camera_start_note = judged.note
+                    log.warning("%s", judged.note)
             log.info("Glance-Type look-to-pane routing active.")
             # Refinement may only improve a calibration that is verified against this
             # desktop (ADR-v2-149): UNVERIFIED is "cannot tell", not "fine".

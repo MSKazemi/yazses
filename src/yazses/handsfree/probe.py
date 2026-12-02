@@ -131,7 +131,8 @@ def gaze_calibration_facts(
 
     A calibration the daemon refuses because it belongs to another camera reads as
     ``stale`` with the daemon's reason, even when the layout check alone would say
-    ``unverified``: a report must not say "ready" while the daemon keeps gaze off.
+    ``unverified``: a report must not say "ready" while the daemon keeps gaze off. One
+    whose camera is not there yet reads as ``unverified`` with that sentence.
     Reads only the listing that opens no camera.
     """
     from yazses.gaze.camera_binding import configured_calibration_camera
@@ -140,6 +141,8 @@ def gaze_calibration_facts(
     validity, reason = calibration_facts(data_dir, judged.camera_id, read_context=read_context)
     if judged.refusal and validity not in ("missing", "unknown"):
         return ("stale", judged.refusal)
+    if judged.waiting and validity not in ("missing", "unknown", "stale"):
+        return ("unverified", judged.note)
     if judged.note and validity not in ("missing", "unknown", "stale"):
         return (validity, f"{reason}; {judged.note}")
     return (validity, reason)
