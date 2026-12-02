@@ -159,6 +159,12 @@ data directory. The one network access is the one-time download of the face-land
 enable one of these features. Lip-reading and sign-language input are listed as camera
 features too, but they are not wired into this build and open no camera.
 
+The gaze calibration also records which camera made it, as a short hash of the camera's name or
+Linux by-id name, or as its index. Beside it YazSes keeps `gaze_calibration.previous.json` (the
+map a refinement replaced) and, after `yazses camera use --save` found a calibration that names
+only an index, `gaze_calibration.camera-unknown`, a one-line mark holding nothing about you or
+the camera. Removing the data directory removes all of them.
+
 ## What is written to your data directory
 
 Most of what YazSes persists lives in one directory — `~/.local/share/yazses/` on Linux,

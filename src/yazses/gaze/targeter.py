@@ -105,15 +105,37 @@ class GazeTargeter:
         No sample is taken while another camera is live, and one that a switch happened
         during is discarded: it may be either camera's. Both reads re-check the camera's
         identity where the system lists cameras without opening them, so a replug or the
-        backend's own reopen onto another camera is caught here too (#924).
+        backend's own reopen onto another camera is caught here too (#924). While the
+        check fails the backend's own device is released: no read will fail to release it,
+        and a handle kept on a pulled camera makes it come back under another index.
         """
         if self._camera is None:
             return self._sample()
         token = self._camera.token(verify=True)
+        if token is not None:
+            sample = self._sample()
+            after = self._camera.token(verify=True)
+            if after == token:
+                return sample
+            token = after
         if token is None:
-            return None, 0.0
-        sample = self._sample()
-        return sample if self._camera.token(verify=True) == token else (None, 0.0)
+            self.release_unmatched_camera()
+        return None, 0.0
+
+    def release_unmatched_camera(self) -> None:
+        """Let go of the backend's own device because it is not the calibrated camera.
+
+        A backend on the shared source has nothing of its own to release. Never raises.
+        """
+        fn = getattr(self._backend, "release_camera", None)
+        if fn is None:
+            return
+        from yazses.gaze.camera_binding import RELEASED_REASON
+
+        try:
+            fn(RELEASED_REASON)
+        except Exception:
+            log.warning("Gaze could not release the camera.", exc_info=True)
 
     def retarget(self, activate: bool = True) -> RouteDecision:
         """Sample gaze, remember the decision, and (optionally) focus the target.

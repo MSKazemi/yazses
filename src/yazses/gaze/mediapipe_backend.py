@@ -232,6 +232,26 @@ class MediapipeGazeBackend:
             return None
         return GazeSample(signal.raw_x, signal.raw_y, signal.confidence)
 
+    def release_camera(self, why: str) -> None:
+        """Give up a held device that gaze must not use, and say *why* in the status.
+
+        Nothing held, nothing to do. As in :meth:`close`, a device whose read does not
+        return in time stays held; the next call tries again.
+        """
+        if not self._camera_lock.acquire(timeout=_CLOSE_WAIT_S):
+            log.warning("Gaze left camera %d open: a read from it has not returned.",
+                        self._open_index)
+            return
+        try:
+            if self._cap is None:
+                return
+            reason = f"camera {self._open_index} was released: {why}"
+            log.warning("Gaze released the camera: %s.", reason)
+            self.close()
+            self._lost = self._camera_failure = reason
+        finally:
+            self._camera_lock.release()
+
     def close(self) -> None:
         """Release the device, unless a read of it does not return in time.
 

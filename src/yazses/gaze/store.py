@@ -97,6 +97,11 @@ FILENAME = "gaze_calibration.json"
 #: The file the previous calibration is kept in while a refinement is live.
 PREVIOUS_FILENAME = "gaze_calibration.previous.json"
 
+#: Present once a camera was saved while a stored calibration named only a camera index
+#: (#924): no such calibration here is applied to a saved camera. It names no file, so a
+#: promotion and a rollback leave it standing; only :func:`save_calibration` removes it.
+CAMERA_UNKNOWN_FILENAME = "gaze_calibration.camera-unknown"
+
 #: Bumped from 1 when the context field was added, and from 2 when source/saved_at/
 #: refinement were. Older versions still load.
 SCHEMA_VERSION = 3
@@ -173,6 +178,16 @@ def previous_calibration_path(data_dir: Path) -> Path:
     return Path(data_dir) / PREVIOUS_FILENAME
 
 
+def camera_unknown_path(data_dir: Path) -> Path:
+    """Return the path of the :data:`CAMERA_UNKNOWN_FILENAME` mark under *data_dir*."""
+    return Path(data_dir) / CAMERA_UNKNOWN_FILENAME
+
+
+def mark_camera_unknown(data_dir: Path) -> None:
+    """Write the :data:`CAMERA_UNKNOWN_FILENAME` mark. Raises ``OSError``."""
+    _atomic_write_bytes(camera_unknown_path(data_dir), b"saved camera unknown to the calibration\n")
+
+
 def _now() -> str:
     return datetime.now(timezone.utc).replace(microsecond=0).isoformat()
 
@@ -246,11 +261,16 @@ def save_calibration(
     replaces is removed first — restoring it later would put back a calibration made on a
     setup the user has just recalibrated. (Removed *before* the write: a crash in between
     costs the rollback, never a stale map restored over a new calibration.)
+
+    The "which camera made it is unknown" mark goes too, but only *after* the write: until
+    the new file exists the old one is still the calibration the mark is about.
     """
     path = calibration_path(data_dir)
     with contextlib.suppress(OSError):
         previous_calibration_path(data_dir).unlink(missing_ok=True)
     _atomic_write_bytes(path, _encode(_payload(cal, context, SOURCE_EXPLICIT, _now(), None)))
+    with contextlib.suppress(OSError):  # left behind it only refuses more (#924)
+        camera_unknown_path(data_dir).unlink(missing_ok=True)
     return path
 
 
@@ -317,10 +337,15 @@ def promote_refinement(
 
 def rollback_available(data_dir: Path) -> bool:
     """Whether a readable rollback copy exists."""
+    return load_previous_calibration_record(data_dir) is not None
+
+
+def load_previous_calibration_record(data_dir: Path) -> CalibrationRecord | None:
+    """The rollback copy's map and context, or ``None`` if absent/unreadable."""
     try:
-        return _parse(previous_calibration_path(data_dir).read_bytes()) is not None
+        return _parse(previous_calibration_path(data_dir).read_bytes())
     except OSError:
-        return False
+        return None
 
 
 def rollback_calibration(data_dir: Path) -> CalibrationRecord | None:

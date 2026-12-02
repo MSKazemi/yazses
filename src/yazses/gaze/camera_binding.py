@@ -4,45 +4,51 @@ The 2x3 map is fitted on one camera: its position and optics are in the coeffici
 Two questions follow, and both are answered here.
 
 **At start:** what camera identity should the stored calibration be compared with, and is
-it known to be another camera's? (:func:`judge_calibration_camera`). With ``[camera]
-device`` unset the identity is the index, as it has always been. With a saved camera found
-in the listing it is that physical camera, so a new index after a replug still matches and a
-different camera on the old index does not. A calibration tied to a physical camera
-(``dev:...``) that is not the live one is refused even when the screen layout cannot be
-read, which the layout check alone would let through as "unverified".
+it known to be another camera's? (:func:`judge_calibration_camera`). Wherever the system
+lists cameras without opening them, a calibration records the physical camera at the index
+it was made on (``dev:...``), saved camera or not, so a new index after a replug of a saved
+camera still matches and a different camera on the old index does not. Without a listing,
+and in a file written before this, it records the index only. A ``dev:`` calibration that
+is not the live camera is refused even when the screen layout cannot be read, which the
+layout check alone would let through as "unverified". With nothing saved and *no* camera
+listed at the index it is not refused but waits: gaze starts paused and routes once that
+camera is there.
 
 **While running:** :class:`CameraBinding` says whether the live camera is the calibrated
 one. Every reopen the daemon controls re-selects it (``CameraSwitch`` runs the daemon's
 hook before an owner reopens), and on Linux every gaze sample that routes dictation
 re-reads the listing, so a camera that a replug or the backend's own reopen swapped
 underneath is caught too. While it is not the calibrated camera, or cannot be identified,
-gaze does not route and implicit refinement does not learn. Nothing here writes or deletes
-the stored calibration.
+gaze does not route, implicit refinement does not learn, and gaze's own capture device is
+released. Nothing here writes or deletes the stored calibration.
 
 What is and is not guaranteed:
 
 * Linux with ``/sys/class/video4linux``, calibration made with this release: another
-  physical camera is never routed with the map. Two cameras with the same name and no
-  ``/dev/v4l/by-id`` path are told apart only by index.
-* A calibration recorded before cameras were identified holds only an index. It is
-  trusted, with a standing note in ``camera status``, the tray and ``gaze status``, for a
-  saved camera found at the index the calibration names. Saving a camera with this
-  release while such a calibration exists stops that trust (:func:`refuse_legacy_calibration`):
-  which camera made it cannot be known.
-* No saved camera and a calibration that holds an index, or a system with no listing
-  (macOS, Windows, the BSDs): the index decides, as before; a different camera on the same
-  index is not detected.
+  physical camera is not routed with the map. Cameras are told apart by their
+  ``/dev/v4l/by-id`` name, else their name; two with the same name and no by-id path only
+  by index; two that report the same by-id name not at all. The check is made around each
+  sample, so a swap and swap back within one read is not seen.
+* A calibration that holds only an index (made by an earlier release, or without a
+  listing) is trusted by index. For a saved camera found at that index this comes with a
+  standing note in ``camera status``, the tray and ``gaze status``. Saving a camera with
+  this release, where cameras can be listed, stops that trust
+  (:func:`refuse_legacy_calibration`) until the next calibration by this release: which
+  camera made it cannot be known, and a rollback or a refinement does not change that.
+* Nothing saved and an index-only calibration: the index decides which camera it is for.
+  The daemon then holds it to the camera listed there when it started, or, with none
+  listed then, to the first one that appears.
+* A file with no recorded context at all names no camera; none of the above applies to it.
+* A system with no listing (macOS, Windows, the BSDs): only the index is ever compared; a
+  different camera on the same index is not detected.
 
 No camera and no threads of its own; the device listing is injected.
 """
 from __future__ import annotations
 
-import contextlib
-import hashlib
 import threading
 from collections.abc import Sequence
 from dataclasses import dataclass
-from pathlib import Path
 from typing import Any
 
 from yazses.perception.devices import CameraDevice, list_without_opening
@@ -55,19 +61,24 @@ from yazses.perception.saved import (
 )
 
 __all__ = [
+    "ABSENT_CAMERA_NOTE",
     "FOREIGN_CALIBRATION_NOTE",
     "LEGACY_REFUSED_NOTE",
     "OTHER_CAMERA_NOTE",
+    "RELEASED_REASON",
     "CalibrationCamera",
     "CameraBinding",
     "CameraRef",
     "calibration_camera_id",
     "camera_ref",
+    "cameras_listable",
     "configured_calibration_camera",
     "configured_gaze_camera_id",
+    "holds_index_only_calibration",
     "is_legacy_camera_id",
     "judge_calibration_camera",
     "legacy_calibration_refused",
+    "listed_camera",
     "refuse_legacy_calibration",
 ]
 
@@ -76,6 +87,13 @@ OTHER_CAMERA_NOTE = (
     "Look-to-pane paused: the camera in use is another camera than the one gaze was "
     "calibrated on, or it cannot be identified. Dictation stays on the focused window "
     "until the calibrated camera is back (`yazses camera use`)."
+)
+#: Why gaze let go of its own capture device while the identity check fails.
+RELEASED_REASON = "it is not, or cannot be identified as, the camera gaze was calibrated on"
+#: Nothing saved, and no camera is listed at the index a ``dev:`` calibration is used on.
+ABSENT_CAMERA_NOTE = (
+    "Look-to-pane is waiting: no camera is listed at camera index {index}. It routes once "
+    "the calibrated camera is there."
 )
 #: Look-to-pane never started: the stored calibration is tied to another camera.
 FOREIGN_CALIBRATION_NOTE = (
@@ -95,14 +113,29 @@ _LEGACY_TRUSTED_NOTE = (
 )
 
 _KEY_PREFIX = "dev:"
-#: Beside the calibration: the hash of an index-only calibration that a later
-#: ``camera use --save`` stopped trusting.
-_LEGACY_MARKER = "gaze_calibration.camera-unknown"
 
 
 def is_legacy_camera_id(stored: str) -> bool:
     """A calibration's camera id that is an index, not a physical camera."""
     return bool(stored) and not stored.startswith(_KEY_PREFIX)
+
+
+def _listed(listing: Listing | None) -> list[CameraDevice] | None:
+    """The listing, or None where there is none or it fails."""
+    try:
+        return (listing or list_without_opening)()
+    except Exception:
+        return None
+
+
+def cameras_listable(listing: Listing | None = None) -> bool:
+    """Whether cameras can be listed without opening them here (Linux with sysfs)."""
+    return _listed(listing) is not None
+
+
+def listed_camera(index: int, listing: Listing | None = None) -> CameraRef:
+    """The camera listed at *index* right now (known by index alone without a listing)."""
+    return camera_ref(index, _listed(listing))
 
 
 def calibration_camera_id(
@@ -117,22 +150,19 @@ def calibration_camera_id(
 
     *index* is the camera gaze opens, *stored* the id in the existing calibration.
 
-    * No saved camera: the index. Only a calibration that was bound to a physical camera
-      (and so says ``dev:...``) makes this list the cameras, so ``camera use --clear``
-      does not by itself invalidate it.
+    * No saved camera: for a new calibration, or one bound to a physical camera
+      (``dev:...``) that is the one listed at *index*, that camera's identity; else the
+      index. An index-only calibration never makes this list the cameras.
     * Saved camera found: its physical identity. A calibration made before identities
       were recorded holds the saved index and is accepted while *legacy_trusted*.
     * Saved camera not found: the identity of whatever is at the fallback index, which a
       calibration made on the saved camera does not match.
     """
     if saved is None:
-        if stored.startswith(_KEY_PREFIX):
-            try:
-                devices = (listing or list_without_opening)() or []
-            except Exception:
-                devices = []
-            if camera_ref(index, devices).key == stored:
-                return stored
+        if not stored or stored.startswith(_KEY_PREFIX):
+            key = camera_ref(index, _listed(listing)).key
+            if key is not None and stored in ("", key):
+                return key
         return str(index)
     if saved.problem == UNCHECKED:
         return str(index)
@@ -152,8 +182,10 @@ class CalibrationCamera:
     camera_id: str
     #: Non-empty: the map belongs to another camera, whatever the layout check says.
     refusal: str = ""
-    #: Non-empty: trusted, but only by index (a calibration from before identities).
+    #: Non-empty: something to say about a map that is not refused.
     note: str = ""
+    #: The calibrated camera is not there to be used yet (:data:`ABSENT_CAMERA_NOTE`).
+    waiting: bool = False
 
 
 def judge_calibration_camera(
@@ -166,28 +198,33 @@ def judge_calibration_camera(
 ) -> CalibrationCamera:
     """:func:`calibration_camera_id`, plus whether to refuse or flag the stored map.
 
-    A ``dev:`` calibration that is not the live camera is refused whenever it does not
-    match, including with no listing at all: its camera cannot then be identified.
+    A ``dev:`` calibration that is not the live camera is refused, including with no
+    listing at all: its camera cannot then be identified. The exception is *waiting*:
+    nothing saved and no camera listed at *index*, so there is no other camera to refuse.
     """
     legacy = ""
-    if (saved is not None and saved.found and is_legacy_camera_id(stored)
-            and stored == str(saved.configured_index)):
-        refused = data_dir is not None and legacy_calibration_refused(data_dir)
-        legacy = "refused" if refused else "trusted"
+    if saved is not None and is_legacy_camera_id(stored):
+        if data_dir is not None and legacy_calibration_refused(data_dir):
+            legacy = "refused"
+        elif saved.found and stored == str(saved.configured_index):
+            legacy = "trusted"
     camera_id = calibration_camera_id(
         index, saved=saved, stored=stored, listing=listing,
         legacy_trusted=legacy != "refused",
     )
-    refusal = ""
+    if legacy == "refused":
+        return CalibrationCamera(camera_id, LEGACY_REFUSED_NOTE)
     if stored and stored != camera_id:
-        if legacy == "refused":
-            refusal = LEGACY_REFUSED_NOTE
-        elif stored.startswith(_KEY_PREFIX) or (
-            saved is not None and saved.problem != UNCHECKED
-        ):
-            refusal = FOREIGN_CALIBRATION_NOTE
+        if saved is None and stored.startswith(_KEY_PREFIX):
+            devices = _listed(listing)
+            if devices is not None and all(d.index != index for d in devices):
+                return CalibrationCamera(
+                    stored, note=ABSENT_CAMERA_NOTE.format(index=index), waiting=True
+                )
+        if saved is not None or stored.startswith(_KEY_PREFIX):
+            return CalibrationCamera(camera_id, FOREIGN_CALIBRATION_NOTE)
     note = _LEGACY_TRUSTED_NOTE.format(index=stored) if legacy == "trusted" else ""
-    return CalibrationCamera(camera_id, refusal, note)
+    return CalibrationCamera(camera_id, note=note)
 
 
 def configured_calibration_camera(
@@ -219,43 +256,43 @@ def configured_gaze_camera_id(cfg: Any, data_dir: Any, listing: Listing | None =
     return configured_calibration_camera(cfg, data_dir, listing).camera_id
 
 
-def _calibration_digest(data_dir: Any) -> str | None:
-    from yazses.gaze.store import calibration_path
+def holds_index_only_calibration(data_dir: Any) -> bool:
+    """Whether the stored calibration, or its rollback copy, names only a camera index."""
+    from yazses.gaze.store import load_calibration_record, load_previous_calibration_record
 
-    try:
-        return hashlib.sha256(calibration_path(Path(data_dir)).read_bytes()).hexdigest()
-    except OSError:
-        return None
+    records = (load_calibration_record(data_dir), load_previous_calibration_record(data_dir))
+    return any(
+        record is not None and record.context is not None
+        and is_legacy_camera_id(record.context.camera_id)
+        for record in records
+    )
 
 
 def refuse_legacy_calibration(data_dir: Any) -> bool:
-    """Stop trusting the index-only calibration now in *data_dir* for a saved camera.
+    """Stop applying any index-only calibration in *data_dir* to a saved camera.
 
     For ``camera use --save``: the camera being saved may not be the one the calibration
-    was made on, and an index cannot say. The marker names this exact file (by hash), so a
-    new calibration is unaffected and ``gaze rollback`` to this one stays refused. Returns
-    whether a marker was written; never raises.
+    was made on, and an index cannot say. The mark is about the data directory, not one
+    file, so a refinement (also by a daemon still running) and ``gaze rollback`` do not
+    shed it; the next ``gaze calibrate`` removes it. Returns whether a mark was written:
+    False when there is nothing index-only or it could not be written. Never raises.
     """
-    digest = _calibration_digest(data_dir)
-    if digest is None:
+    if not holds_index_only_calibration(data_dir):
         return False
     try:
-        from yazses.gaze.store import _atomic_write_bytes
+        from yazses.gaze.store import mark_camera_unknown
 
-        _atomic_write_bytes(Path(data_dir) / _LEGACY_MARKER, (digest + "\n").encode("ascii"))
+        mark_camera_unknown(data_dir)
     except OSError:
         return False
     return True
 
 
 def legacy_calibration_refused(data_dir: Any) -> bool:
-    """Whether :func:`refuse_legacy_calibration` named the calibration now in *data_dir*."""
-    marker = ""
-    with contextlib.suppress(OSError, UnicodeDecodeError):
-        marker = (Path(data_dir) / _LEGACY_MARKER).read_text(encoding="ascii").strip()
-    if not marker:
-        return False
-    return marker == _calibration_digest(data_dir)
+    """Whether the mark of :func:`refuse_legacy_calibration` stands in *data_dir*."""
+    from yazses.gaze.store import camera_unknown_path
+
+    return camera_unknown_path(data_dir).exists()
 
 
 @dataclass(frozen=True)
@@ -289,12 +326,17 @@ class CameraBinding:
 
     *listing* is the non-opening device listing. Given, and the calibrated camera has an
     identity, :meth:`verify` re-reads it and judges the camera at the live index again;
-    a listing that fails or no longer lists it fails closed. Thread-safe: the switch
-    selects from its transition, the dictation and refinement threads read.
+    a listing that fails or no longer lists it fails closed. *adopt* is for a calibrated
+    index with no camera listed on it yet: the first one seen there becomes the calibrated
+    one. Thread-safe: the switch selects from its transition, the dictation and refinement
+    threads read.
     """
 
-    def __init__(self, calibrated: CameraRef, listing: Listing | None = None) -> None:
+    def __init__(
+        self, calibrated: CameraRef, listing: Listing | None = None, *, adopt: bool = False
+    ) -> None:
         self._lock = threading.Lock()
+        self._adopt = adopt and listing is not None and not calibrated.key
         self._calibrated = calibrated
         self._live = calibrated
         self._listing = listing
@@ -310,6 +352,7 @@ class CameraBinding:
     def select(self, live: CameraRef) -> bool:
         """Gaze now opens *live*. Returns :meth:`matches`."""
         with self._lock:
+            self._adopt_first(live)
             self._live = live
             self._matches = self._calibrated.same_camera(live)
             self._generation += 1
@@ -322,18 +365,24 @@ class CameraBinding:
         the index then decides, as it always has.
         """
         with self._lock:
-            if self._listing is None or not self._calibrated.key:
+            if self._listing is None or not (self._calibrated.key or self._adopt):
                 return self._matches
             try:
                 devices = self._listing()
             except Exception:
                 devices = None
             live = camera_ref(self._live.index, devices)
+            self._adopt_first(live)
             matches = self._calibrated.same_camera(live)
             if live != self._live or matches != self._matches:
                 self._generation += 1
             self._live, self._matches = live, matches
             return matches
+
+    def _adopt_first(self, live: CameraRef) -> None:
+        """The caller holds the lock."""
+        if self._adopt and live.key and live.index == self._calibrated.index:
+            self._calibrated, self._adopt = live, False
 
     def matches(self) -> bool:
         """The last verdict; reads nothing."""

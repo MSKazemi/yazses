@@ -122,6 +122,26 @@ def _no_test_may_pop_a_toast_on_the_users_desktop(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_calibration_identity_from_this_machines_cameras():
+    """A gaze calibration made or judged in a test must not name the developer's webcam.
+
+    `gaze/camera_binding.py` records the physical camera wherever the system lists cameras
+    without opening them (#924), so on a machine with a webcam a faked `gaze calibrate`
+    would store that webcam's identity. The default is "this system cannot list cameras";
+    a test about identities patches the same name with its own listing.
+
+    Not built on the ``monkeypatch`` fixture, for the reason
+    `_fake_audio_is_not_judged_for_speech` gives.
+    """
+    from yazses.gaze import camera_binding
+
+    original = camera_binding.list_without_opening
+    camera_binding.list_without_opening = lambda: None
+    yield
+    camera_binding.list_without_opening = original
+
+
+@pytest.fixture(autouse=True)
 def _no_test_may_hand_a_url_to_the_real_desktop_portal():
     """A test must not reach the real xdg-desktop-portal `OpenURI`.
 
