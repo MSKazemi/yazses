@@ -213,6 +213,168 @@ def test_a_failed_connect_replaces_the_instance_before_closing_it(monkeypatch):
     assert server._open_instances == 0
 
 
+def _count_probe(server, live: set, seen: list) -> None:  # noqa: ANN001
+    """Record what any other thread could read right now, if it could read it at all.
+
+    Called from inside a create or close. The count is read under ``_instances_lock``, so
+    if the lock is free here another thread could read the count mid-change: that is
+    recorded as ``(count, real handles)``. If it is held, as it should be, nothing is.
+    """
+    if server._instances_lock.acquire(blocking=False):
+        try:
+            seen.append((server._open_instances, len(live)))
+        finally:
+            server._instances_lock.release()
+
+
+def test_the_count_never_disagrees_with_the_open_handles_where_others_can_read_it(monkeypatch):
+    record = _fake_pywin32(monkeypatch)
+    server = _server_with_descriptor()
+    live: set = set()
+    seen: list[tuple[int, int]] = []
+    create = sys.modules["win32pipe"].CreateNamedPipe
+    first_flags: list[tuple[bool, int]] = []
+
+    def _create(name, open_mode, *rest):  # noqa: ANN001, ANN002, ANN202
+        _count_probe(server, live, seen)
+        first_flags.append((bool(open_mode & _FIRST), len(live)))
+        handle = create(name, open_mode, *rest)
+        live.add(handle)
+        return handle
+
+    def _close(handle):  # noqa: ANN001, ANN202
+        live.discard(handle)  # the handle is gone from this line on
+        _count_probe(server, live, seen)
+        record["closed"].append(handle)
+
+    sys.modules["win32pipe"].CreateNamedPipe = _create  # type: ignore[attr-defined]
+    sys.modules["win32file"].CloseHandle = _close  # type: ignore[attr-defined]
+    win32file = sys.modules["win32file"]
+
+    first = server._create_instance()
+    second = server._create_instance()
+    server._close_instance(win32file, first)
+    server._close_instance(win32file, second)  # the last one: the name is free now
+    third = server._create_instance()
+    server._close_instance(win32file, third)
+
+    # Every probe ran in the middle of a create or close. With the lock held across them
+    # (the fix) none could take it, so `seen` is empty: another thread could not have
+    # read the count at those moments. Any entry is a moment where it could, and the
+    # count then could disagree with the handles (the old code recorded (1, 0)).
+    assert seen == [], seen
+    # The name is claimed whenever, and only when, no instance of ours is open. This is
+    # the check that guards the regression itself.
+    assert all(claimed == (handles == 0) for claimed, handles in first_flags), first_flags
+    assert server._open_instances == 0
+
+
+def test_a_new_instance_waits_for_a_close_that_is_still_under_way(monkeypatch):
+    """The interleaving that used to join another process's pipe.
+
+    One thread has closed the last instance but not yet counted it. If the accept thread
+    reads the count now it sees one instance, claims nothing, and the instance it opens
+    joins whatever pipe took the name in the gap.
+    """
+    record = _fake_pywin32(monkeypatch)
+    server = _server_with_descriptor()
+    win32file = sys.modules["win32file"]
+    last = server._create_instance()
+    modes_before = len(record["created"])
+
+    closed = threading.Event()
+    go_on = threading.Event()
+    reader_tried = threading.Event()
+    reader_was_blocked: list[bool] = []
+    real_lock = server._instances_lock
+
+    class _SpyLock:
+        def __enter__(self) -> None:
+            if threading.current_thread().name == "accept-thread":
+                # Try without waiting: failing proves the close still holds the lock.
+                free = real_lock.acquire(blocking=False)
+                reader_was_blocked.append(not free)
+                reader_tried.set()
+                if free:
+                    return
+            real_lock.acquire()
+
+        def __exit__(self, *exc) -> None:  # noqa: ANN002
+            real_lock.release()
+
+    server._instances_lock = _SpyLock()  # type: ignore[assignment]
+
+    def _close(handle):  # noqa: ANN001, ANN202
+        record["closed"].append(handle)
+        closed.set()  # gone; the count is not yet down
+        assert go_on.wait(5)
+
+    win32file.CloseHandle = _close  # type: ignore[attr-defined]
+    opened: list[int] = []
+
+    def _accept() -> None:
+        server._create_instance()
+        opened.append(record["created"][-1][0])
+
+    closer = threading.Thread(target=server._close_instance, args=(win32file, last))
+    accepter = threading.Thread(target=_accept, name="accept-thread")
+    closer.start()
+    assert closed.wait(5)
+    accepter.start()
+    assert reader_tried.wait(5)  # it went for the count, with the close unfinished
+    go_on.set()
+    closer.join(5)
+    accepter.join(5)
+
+    assert reader_was_blocked == [True], "the count could be read during the close"
+    assert len(record["created"]) == modes_before + 1
+    assert opened[0] & _FIRST, "an instance opened without claiming a free name"
+    assert server._open_instances == 1
+
+
+class _Interrupt(BaseException):
+    pass
+
+
+def test_a_close_that_raises_still_leaves_the_count_right_and_the_lock_free(monkeypatch):
+    _fake_pywin32(monkeypatch)
+    server = _server_with_descriptor()
+    handles = [server._create_instance(), server._create_instance()]
+
+    def _bad_close(handle):  # noqa: ANN001, ANN202
+        raise _FakeError(6)  # ERROR_INVALID_HANDLE
+
+    win32file = sys.modules["win32file"]
+    win32file.CloseHandle = _bad_close  # type: ignore[attr-defined]
+    server._close_instance(win32file, handles[0])  # an Exception is swallowed, as before
+    assert server._open_instances == 1
+
+    def _interrupted(handle):  # noqa: ANN001, ANN202
+        raise _Interrupt
+
+    win32file.CloseHandle = _interrupted  # type: ignore[attr-defined]
+    with pytest.raises(_Interrupt):
+        server._close_instance(win32file, handles[1])
+    assert server._open_instances == 0
+    assert server._instances_lock.acquire(blocking=False), "the lock was left held"
+    server._instances_lock.release()
+
+
+def test_a_create_that_fails_leaves_the_count_and_the_lock_alone(monkeypatch):
+    _fake_pywin32(monkeypatch)
+    server = _server_with_descriptor()
+
+    def _full(*args):  # noqa: ANN002, ANN202
+        raise _FakeError(231)
+
+    sys.modules["win32pipe"].CreateNamedPipe = _full  # type: ignore[attr-defined]
+    with pytest.raises(_FakeError):
+        server._create_instance()
+    assert server._open_instances == 0
+    assert server._instances_lock.acquire(blocking=False)
+    server._instances_lock.release()
+
+
 def test_no_pipe_is_opened_when_its_permissions_cannot_be_set(monkeypatch, caplog):
     record = _fake_pywin32(monkeypatch)
     server = win_ipc.NamedPipeIpcServer(Path("daemon.sock"))
