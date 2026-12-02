@@ -51,6 +51,17 @@ The daemon counts the pipe connections it holds, and only claims the pipe name (
 
 Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
 
+### Fixed — biosignal: ThinkGear diagnostics that said more than the run showed ([#831](https://github.com/MSKazemi/yazses/issues/831))
+
+- `monitor` kept showing `Source health: trusted` while a ThinkGear link was silent and the source had already judged it stale. A stall, which the source judges only while rearming, kept showing `rearming`. It now shows the verdict standing.
+- `check-source` could report trusted reads, with a latest verdict of trusted, after the serial port failed during the run. Its ThinkGear summary now says `TRANSPORT LOST` (`transport_lost` with `--json`). The exit code is still the conformance verdict, which can be a pass.
+- `check-source --json` now carries, as `source_health.rate_t0_note`, the caveat the text output already had: for ThinkGear, `rate_t0` is not a measurement of throughput.
+- When the stream-integrity hold clears, `monitor` says that this gate no longer holds events instead of `Events are accepted again`, which another gate could contradict.
+- On a stream that has sent no contact report, a clean read after a corrupt one now says the contact is unknown instead of repeating `corrupt_packet`. A refusal in that state is counted under `quality`, no longer under `stream`, unless the stream-integrity gate is also closed; then it is still counted under `stream`.
+- Docs: `check-source` runs no waveform quality monitor and cannot show that no packet was lost; the list of sources the `biosignal` commands read is corrected; contributors are told to redact ports and addresses.
+
+Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
+
 ### Fixed — camera switch messages ([#924](https://github.com/MSKazemi/yazses/issues/924))
 
 - `yazses camera use <camera> --save` no longer adds "not saved" to the line it prints after saving, and `yazses camera status` no longer says so for a saved choice. The note now appears only when the active camera differs from the one saved in `[camera]`.

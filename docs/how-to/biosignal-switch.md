@@ -111,7 +111,8 @@ Run `yazses biosignal --help` for exact options. The ones you will use first, in
    whether a calibration profile exists and what is wrong with it for this source, whether BrainFlow is
    installed, the serial ports it can list, and a self-check of the pipeline on a **generated** signal.
    **It never opens your device or recording**, so it cannot tell you that samples arrive, at what rate,
-   or whether the signal is flat, clipped or full of mains hum: `check-source` and `monitor` do that. For
+   or whether the signal is flat, clipped or full of mains hum. `check-source` tests whether samples
+   arrive and at what rate; `monitor` also judges the signal quality. For
    an `lsl:`, `thinkgear:`, `bitalino:` or `myo:` source it describes the device and sends you to
    `check-source` (see [Other devices](biosignal-hardware.md#other-devices-and-recordings)); the
    system-wide `yazses doctor` row has their advice too. Each problem comes with the reason and the fix,
@@ -481,7 +482,15 @@ you should not paste one into a public issue. For a bug report, share the output
 can hold a serial port path, a stream name or a Bluetooth address), the serial ports it lists and the path
 of your calibration file (which usually contains your user name): remove those before you share it. The
 same applies to `check-source`: the `source` field of its `--json` output and the text of a failed clause
-can name your port or address.
+can name your port or address. So can the error messages and the logged warnings on stderr, from these and
+the other `biosignal` commands, so read a pasted terminal log before you share it. On standard output,
+`monitor` prints `Monitoring <spec>`, text-mode `field-test` prints `Field test on <spec>`, and a
+`Stopped (...)` line can repeat a source error that names the port. `calibrate` prints
+`Calibrating on <spec>` and `Saved to <path>`, the path of your calibration file. `record` prints
+`Recording <spec> ... to <path>` and `Saved ... to <path>`; its `--json` output holds the `path` and
+`truth` file paths, and a `stopped` field that can repeat a source error. Text-mode `field-test` can
+print `(The test ended early: <why>. ...)`, which can repeat one too. This list is not exhaustive, so
+read each line before you share it.
 
 ## Troubleshooting
 
