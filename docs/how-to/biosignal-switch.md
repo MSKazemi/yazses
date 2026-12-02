@@ -292,9 +292,12 @@ yazses biosignal field-test-pool ft-*.json       # several saved sessions as one
 
 The session prompts you on screen to sit still, talk, chew, type and use the mouse, and look around, one
 activity at a time, with your real detectors running on your real signal. Then it asks you for each
-gesture on cue, for the switches that are on in `[biosignal]`. A muscle squeeze that cannot fire (the
-source has no muscle channel, as with a ThinkGear headset, or you have not calibrated) is skipped and the
-reason printed; if nothing is left that could fire, the test does not start. **Nothing is typed or acted on, and no signal is saved.** Whatever a switch fires on
+gesture on cue, for the switches that are on in `[biosignal]`. A switch that cannot fire on your source is
+skipped and the reason printed: a muscle squeeze when the source has no muscle channel (as with a
+ThinkGear headset) or you have not calibrated, a blink when no channel is EOG or named `Fp1`, `Fp2`, `AF7`
+or `AF8`, and a jaw clench when no channel has a name its detector reads (the message lists them). If
+nothing is left that could fire, the test does not start. `monitor` says the same about a blink or jaw
+clench that cannot fire, so that silence is not read as a quiet switch. **Nothing is typed or acted on, and no signal is saved.** Whatever a switch fires on
 while you were not trying to trigger it is a *phantom activation*; the report gives those per hour of
 usable signal for each activity, so you can see whether the trouble is the chewing, the talking or the
 desk. A single natural blink is not counted as a phantom (it is not mapped to an action). Time the quality
@@ -316,13 +319,16 @@ yazses biosignal field-test-pool ft-monday.json ft-tuesday.json
 ```
 
 It adds the counts and the usable seconds and computes every rate and bound again from the totals; it never
-averages rates. Pool one person and one configuration (board, placement, calibration, thresholds) at a
+averages rates. It refuses a file whose numbers no session could have written (such as more usable than
+total seconds, or a repeated phase), and warns when the files did not cue the same gestures or one is
+itself a pooled result. Pool one person and one configuration (board, placement, calibration, thresholds) at a
 time: the files record none of these, so the command cannot check it. A default session cues each gesture 8
 times; `--cues` raises that.
 
 The test acts on nothing, so it cannot show that a switch never leaves the microphone open. Only a squeeze
 (`mode_map`) opens a hold. The default `intent_map` sends a double blink as a one-off `undo`, which opens
-none, so weeks without a stuck microphone on that setup say nothing about holds.
+none, so weeks without a stuck microphone on that setup say nothing about holds. `field-test` prints that
+warning when none of the gestures it cued can open a hold with your mapping.
 
 If you choose to share your result (for example in an
 [issue](https://github.com/MSKazemi/yazses/issues)), share the JSON from `--json` or `--out` and add, in
@@ -353,6 +359,22 @@ released, and `doctor` and the status say why in plain words. The muscle-squeeze
 defaults, so it stays off until you calibrate again; the blink and jaw-clench switches fall back to
 conservative built-in values. Failing closed is deliberate: a calibration for a different electrode is a
 guess, and a guess here opens the microphone.
+
+### A ThinkGear headset's microvolt scale
+
+A `thinkgear:` source turns raw counts into microvolts with NeuroSky's nominal factor (about 0.2197 µV per
+count). If your unit's front end differs, set your own factor in the source spec:
+
+```toml
+[biosignal]
+source = "thinkgear:/dev/rfcomm0:uv_scale=0.25"    # an example value, not a recommendation
+```
+
+YazSes does not measure the factor for you. Calibrated thresholds, the blink floor among them, are in
+microvolts, so **run `yazses biosignal calibrate` again after adding, changing or removing `uv_scale`**.
+A scale other than the nominal one is part of the board identity the profile stores, so a profile made at
+another scale is reported as not matching and is not used. A profile made with a non-default `uv_scale` by
+YazSes 2.53.0 or earlier did not record the scale and needs one new calibration too.
 
 ## The speech guard
 
