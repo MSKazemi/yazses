@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — dependency updates, with `typer` held below 0.29
+
+- Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
+  `pydantic` and the compiled `pydantic-core` part of every base install.
+
 ### Added — CI: the Windows installer test starts the daemon and asks for its status
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
