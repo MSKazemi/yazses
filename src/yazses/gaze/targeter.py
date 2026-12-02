@@ -245,6 +245,12 @@ class GazeTargeter:
         if fn is not None:
             fn(index)
 
+    def set_frame_observer(self, observer) -> None:
+        """Show the backend's own frames to *observer* (the covered-camera check, #923)."""
+        fn = getattr(self._backend, "set_frame_observer", None)
+        if fn is not None:
+            fn(observer)
+
     def resume_camera(self) -> None:
         fn = getattr(self._backend, "resume_camera", None)
         if fn is not None:

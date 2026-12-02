@@ -93,6 +93,8 @@ def camera_entry(status: dict, devices: Sequence[CameraDevice] = ()) -> CameraEn
     covered = on and isinstance(raw_covered, (list, tuple)) and len(raw_covered) > 0
     if not on:
         indicator = "Camera off: released for other applications"
+    elif covered and raw.get("unreadable"):
+        indicator = "Camera covered, cannot be checked: it is not readable"
     elif covered:
         indicator = "Camera covered: released until it is uncovered"
     elif holders:

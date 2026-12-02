@@ -1927,8 +1927,8 @@ def _camera_check(
 
 
 def _camera_cover_check(
-    cfg, platform, camera_row: _Check | None, *, daemon_covered=None, signal=None,
-    listing=None,
+    cfg, platform, camera_row: _Check | None, *, daemon_covered=None, daemon_unreadable=(),
+    signal=None, listing=None,
 ) -> _Check | None:
     """The covered-camera row (#923) — only with `[camera] cover_detection` on.
 
@@ -1936,14 +1936,25 @@ def _camera_cover_check(
     It never captures a frame: it asks the running daemon which cameras it released as
     covered, and reads the hardware's privacy signal where the platform has one.
 
-    ``daemon_covered`` (a list of camera indexes), ``signal`` (``index -> bool | None``)
-    and ``listing`` (the cameras, for a saved one) are the test seams; all three are read
-    here in a real run.
+    ``daemon_covered`` and ``daemon_unreadable`` (lists of camera indexes), ``signal``
+    (``index -> bool | None``) and ``listing`` (the cameras, for a saved one) are the test
+    seams; they are read here in a real run.
     """
     if camera_row is None or not cfg.camera.cover_detection:
         return None
     label = "Camera cover"
-    covered = _daemon_covered_cameras(platform) if daemon_covered is None else daemon_covered
+    covered, unreadable = (
+        _daemon_covered_cameras(platform)
+        if daemon_covered is None
+        else (list(daemon_covered), list(daemon_unreadable))
+    )
+    if unreadable:
+        which = ", ".join(str(i) for i in unreadable)
+        return (label, "WARN",
+                f"camera {which} looked covered and now cannot be checked: it is not "
+                "readable; YazSes keeps it released\n"
+                "check that it is plugged in and no other application has it, then run "
+                "`yazses camera on`")
     if covered:
         which = ", ".join(str(i) for i in covered)
         return (label, "WARN",
@@ -1975,19 +1986,24 @@ def _camera_cover_check(
     return (label, "OK",
             "detection on; no hardware privacy signal here, so a cover is judged from "
             "black frames (thresholds not yet measured across webcams) while a face switch "
-            "or the shared camera is reading")
+            "or the shared camera is reading, or over several key holds on gaze's own "
+            "camera")
 
 
-def _daemon_covered_cameras(platform) -> list[int]:
-    """The camera indexes the running daemon released as covered. Read-only, never raises."""
+def _daemon_covered_cameras(platform) -> tuple[list[int], list[int]]:
+    """The cameras the running daemon released as covered, and those of them it can no
+    longer read. Read-only, never raises."""
     try:
         if not platform.lifecycle.is_running():
-            return []
+            return [], []
         client = platform.ipc_client_factory(platform.paths.ipc_socket)
         reply = client.call("camera", action="status")
-        return [int(i) for i in reply.get("covered") or []]
+        return (
+            [int(i) for i in reply.get("covered") or []],
+            [int(i) for i in reply.get("unreadable") or []],
+        )
     except Exception:  # noqa: BLE001 - no answer is "nothing known", never a doctor failure
-        return []
+        return [], []
 
 
 def _camera_ready(camera_row: _Check | None) -> bool | None:

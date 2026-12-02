@@ -8,6 +8,13 @@ and -- once the camera has been released -- a short, infrequent probe. The one o
 ``yazses camera off`` uses, and the user's own switch always wins: while it is off nothing
 here touches a camera, and any ``camera on`` / ``off`` / ``use`` forgets the verdict.
 
+A reader that looks only now and then (:meth:`CoverWatch.observe_sparse`: gaze on its own
+capture reads one frame per key hold) cannot show an unbroken picture, so its blank frames
+only get the camera released and probed; the probe has to see a blank picture too before it
+counts as covered, and anything else gives the camera straight back. A covered camera whose
+probes stop getting any frame (unplugged, or taken by another application) stays released
+and probed, and is reported as one that cannot be checked.
+
 Frames arrive on capture threads (:meth:`CoverWatch.observe`), which only count them. The
 switch is driven from this object's own thread (:meth:`CoverWatch.tick`), because
 releasing a camera joins the very loop that delivered the frame.
@@ -17,16 +24,20 @@ Pure apart from that thread: the probe, the signal and the clock are injected.
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from collections.abc import Callable
 
 from yazses.perception.cover import (
+    PROBE_BLANK,
     PROBE_CLEAR,
     PROBE_UNKNOWN,
+    UNREADABLE_AFTER,
     CoverDetector,
     FrameStats,
     frame_stats,
+    is_blank,
     probe_delay,
 )
 from yazses.perception.switch import CameraSwitch
@@ -73,18 +84,23 @@ class CoverWatch:
         self._detectors: dict[int, CoverDetector] = {}
         self._measured_at: dict[int, float] = {}
         self._pending: dict[int, FrameStats] = {}
+        #: The same two for the readers that only look now and then.
+        self._sparse: dict[int, CoverDetector] = {}
+        self._suspects: dict[int, FrameStats] = {}
+        #: Probes in a row that got no frame from a covered camera.
+        self._unknown: dict[int, int] = {}
         #: Covered cameras whose hardware signal said so: its "open" uncovers them.
         self._by_signal: set[int] = set()
         self._next_probe: dict[int, float] = {}
         self._attempts: dict[int, int] = {}
         switch.add_guard(self._yield_probe)
 
-    # -- capture threads ---------------------------------------------------- #
+    # -- the camera features' own threads ----------------------------------- #
 
     def observe(self, index: int, frame: object) -> None:
         """Count one frame from camera *index*. Never raises, never keeps the frame."""
         try:
-            if not self._switch.is_on or index in self._switch.covered:
+            if not self._switch.is_on or index in self._switch.released:
                 return
             now = self._clock()
             with self._lock:
@@ -98,9 +114,35 @@ class CoverWatch:
                 if stats is None:
                     return
                 self._measured_at[index] = now
+                if not is_blank(stats):  # any reader's picture speaks for the camera
+                    self._forget_sparse_locked(index)
                 detector = self._detectors.setdefault(index, CoverDetector())
                 if detector.observe(stats, now):
                     self._pending[index] = stats
+        except Exception as exc:  # the type only: nothing about a frame reaches a log
+            log.debug("camera cover: %s while measuring a frame", type(exc).__name__)
+
+    def observe_sparse(self, index: int, frame: object) -> None:
+        """:meth:`observe` for a reader that looks only now and then. Never raises.
+
+        Every frame counts and the time between two of them does not restart the run; a
+        run long enough only gets the camera released and probed by the next :meth:`tick`.
+        """
+        try:
+            if not self._switch.is_on or index in self._switch.released:
+                return
+            stats = frame_stats(frame)
+            if stats is None:
+                return
+            now = self._clock()
+            with self._lock:
+                self._sync_locked()
+                if not is_blank(stats):
+                    self._forget_sparse_locked(index)
+                    return
+                detector = self._sparse.setdefault(index, CoverDetector(max_gap_s=math.inf))
+                if detector.observe(stats, now):
+                    self._suspects[index] = stats
         except Exception as exc:  # the type only: nothing about a frame reaches a log
             log.debug("camera cover: %s while measuring a frame", type(exc).__name__)
 
@@ -112,25 +154,30 @@ class CoverWatch:
             generation = self._sync_locked()
         if not self._switch.is_on:
             return
-        covered = set(self._switch.covered)
+        released = set(self._switch.released)
         closed: set[int] = set()
-        for index in sorted(covered | set(self._switch.held_indices())):
+        for index in sorted(released | set(self._switch.held_indices())):
             reading = self._read_signal(index)
             if reading is True:
-                if index in covered or self._cover(
+                if index in released or self._cover(
                     index, generation, "its privacy shutter or switch reports closed"
                 ):
                     closed.add(index)
                     self._by_signal.add(index)
+                    self._switch.confirm(index, generation)
+                    self._answered(index, generation)
             elif reading is False and index in self._by_signal:
                 self._uncover(index, generation)
         with self._lock:
             pending, self._pending = self._pending, {}
+            suspects, self._suspects = self._suspects, {}
         for index, stats in sorted(pending.items()):
             self._cover(
                 index, generation,
                 f"blank frames: mean {stats.mean:.0f}, spread {stats.spread:.1f}",
             )
+        for index, stats in sorted(suspects.items()):
+            self._check(index, generation, stats)
         for index in self._switch.covered:
             if index not in closed:
                 self._probe_if_due(index, generation)
@@ -169,6 +216,9 @@ class CoverWatch:
             self._detectors.clear()
             self._measured_at.clear()
             self._pending.clear()
+            self._sparse.clear()
+            self._suspects.clear()
+            self._unknown.clear()
             self._by_signal.clear()
             self._next_probe.clear()
             self._attempts.clear()
@@ -179,9 +229,15 @@ class CoverWatch:
             self._detectors.pop(index, None)
             self._measured_at.pop(index, None)
             self._pending.pop(index, None)
+            self._forget_sparse_locked(index)
+            self._unknown.pop(index, None)
             self._by_signal.discard(index)
             self._next_probe.pop(index, None)
             self._attempts.pop(index, None)
+
+    def _forget_sparse_locked(self, index: int) -> None:
+        self._sparse.pop(index, None)
+        self._suspects.pop(index, None)
 
     def _read_signal(self, index: int) -> bool | None:
         if self._signal is None:
@@ -210,23 +266,54 @@ class CoverWatch:
         if self._switch.uncover(index, generation):
             log.info("Camera %d is no longer covered; camera features resume.", index)
 
-    def _probe_if_due(self, index: int, generation: int) -> None:
-        due = self._next_probe.setdefault(index, self._clock() + probe_delay(0))
-        if self._clock() < due:
+    def _check(self, index: int, generation: int, stats: FrameStats) -> None:
+        """Release a camera a sparse reader saw only blank, and let a probe decide."""
+        if not self._switch.cover(index, generation, confirmed=False):
             return
+        self._forget(index)
+        log.info(
+            "Camera %d gave only blank frames over several reads (mean %.0f, spread %.1f). "
+            "YazSes released it to check whether it is covered.",
+            index, stats.mean, stats.spread,
+        )
+        verdict = self._run_probe(index, generation)
+        if verdict is None:
+            return
+        if verdict == PROBE_BLANK:
+            self._next_probe[index] = self._clock() + probe_delay(0)
+            if self._switch.confirm(index, generation):
+                log.info(
+                    "Camera %d looks covered. It stays released and resumes when it is "
+                    "uncovered; `yazses camera on` checks now.", index,
+                )
+            return
+        self._forget(index)
+        if self._switch.uncover(index, generation):
+            log.info("Camera %d: the check did not confirm a cover (%s); camera features "
+                     "resume.", index, verdict)
+
+    def _run_probe(self, index: int, generation: int) -> str | None:
+        """Probe camera *index*; ``None`` when a stop or a user switch overtook it."""
 
         def cancelled() -> bool:
             return self._stop.is_set() or self._switch.generation != generation
 
         with self._probe_lock:
             if cancelled():
-                return
+                return None
             try:
                 verdict = self._probe(index, cancelled)
             except Exception:
                 log.debug("camera cover: probing camera %d failed", index, exc_info=True)
                 verdict = PROBE_UNKNOWN
-        if cancelled():
+        return None if cancelled() else verdict
+
+    def _probe_if_due(self, index: int, generation: int) -> None:
+        due = self._next_probe.setdefault(index, self._clock() + probe_delay(0))
+        if self._clock() < due:
+            return
+        verdict = self._run_probe(index, generation)
+        if verdict is None:
             return
         if verdict == PROBE_CLEAR:
             self._uncover(index, generation)
@@ -234,6 +321,24 @@ class CoverWatch:
         attempts = self._attempts.get(index, 0) + 1
         self._attempts[index] = attempts
         self._next_probe[index] = self._clock() + probe_delay(attempts)
+        if verdict != PROBE_UNKNOWN:
+            self._answered(index, generation)
+            return
+        self._unknown[index] = self._unknown.get(index, 0) + 1
+        if self._unknown[index] >= UNREADABLE_AFTER and self._switch.set_unreadable(
+            index, True, generation
+        ):
+            log.warning(
+                "Camera %d looked covered and now cannot be checked: it is not readable "
+                "(unplugged, or in use by another application). YazSes keeps it released "
+                "and keeps checking.", index,
+            )
+
+    def _answered(self, index: int, generation: int) -> None:
+        """Covered camera *index* said something again: it can be checked."""
+        self._unknown.pop(index, None)
+        if self._switch.set_unreadable(index, False, generation):
+            log.info("Camera %d can be checked again; it still counts as covered.", index)
 
     def _yield_probe(self) -> None:
         """Wait for a probe to release the camera: ``camera off`` means free *now*."""

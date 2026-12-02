@@ -151,7 +151,7 @@ processed in memory on your device and are neither saved nor transmitted: the ca
 and keeps nothing, and none of the camera features writes an image or video file. With
 `[camera] cover_detection` on, each measured frame is also reduced to two numbers, its average
 brightness and how much it varies, to tell a closed privacy cover; the daemon log records
-those two numbers when it decides a camera is covered. What *is* saved,
+those two numbers when it decides a camera is covered or releases one to check. What *is* saved,
 when you calibrate, is numbers: the screen mapping in `gaze_calibration.json` and your
 resting face levels in `facegesture_baseline.json` and `facegesture_levels.json`, in your
 data directory. The one network access is the one-time download of the face-landmark model

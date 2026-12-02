@@ -59,6 +59,7 @@ __all__ = [
     "FAILURE_REMEDIES",
     "PAYLOAD_KEYS",
     "HEAD_STATES",
+    "COVERED_UNREADABLE_REASON",
     "PERCEPTION_COVERED",
     "PERCEPTION_FAILED",
     "PERCEPTION_RUNNING",
@@ -90,6 +91,10 @@ PERCEPTION_UNKNOWN = "unknown"
 PERCEPTION_FAILED = "failed"
 #: A camera looks covered and was released on purpose (#923); it comes back by itself.
 PERCEPTION_COVERED = "covered"
+#: ``perception_reason`` of a covered camera that has since stopped answering altogether.
+COVERED_UNREADABLE_REASON = (
+    "a camera looked covered and now cannot be checked: it is not readable"
+)
 
 #: The age past which a sample may no longer act, when the watchdog's own window is not
 #: known (`[handsfree_safety]` off, or a surface that did not read it). Not a new threshold:
@@ -490,6 +495,15 @@ def _perception_row(facts: HandsFreeFacts) -> HealthRow | None:
             detail.append("the camera permission is checked by `yazses doctor`, not on a poll")
         return HealthRow(label, Health.OK, "; ".join(detail))
     if facts.perception_state == PERCEPTION_COVERED:
+        if facts.perception_reason == COVERED_UNREADABLE_REASON:
+            return HealthRow(
+                label,
+                Health.DEGRADED,
+                f"covered — {wanted}; {COVERED_UNREADABLE_REASON}, so YazSes keeps it "
+                "released",
+                "check that it is plugged in and no other application has it, then run "
+                "`yazses camera on`",
+            )
         return HealthRow(
             label,
             Health.DEGRADED,

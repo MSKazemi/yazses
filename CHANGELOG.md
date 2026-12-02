@@ -6,6 +6,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — covered camera: gaze on its own camera, and a covered camera that stops answering ([#923](https://github.com/MSKazemi/yazses/issues/923))
+
+Both only with `[camera] cover_detection = true` (off by default).
+
+- Glance-Type gaze on its own camera was released for a closed shutter only on a hardware signal or when another feature saw the blank picture. Its own frames now count: after at least five key holds in a row with a black and even frame, spanning at least 5 seconds, YazSes releases the camera, looks briefly, and calls it covered only if that look sees a black picture too; otherwise the camera goes straight back. Dictation stays on the focused window while it is released. A look at an already covered camera is unchanged.
+- A camera that was covered and then unplugged, or taken by another application, stayed "covered" with nothing to say it could no longer be checked. After three looks in a row with no frame, `camera status`, the tray, `yazses status` and `doctor` say it is not readable. It stays released, is looked at as often as before, resumes by itself when a picture appears at that index, and no other camera is sought. The `camera` IPC reply gains `unreadable`, a list of camera indexes, present only when it is not empty.
+
+Tested with fake cameras and generated frames only. The frame thresholds are unchanged and still not measured on real webcams.
+
 ### Fixed — camera selection: gaze calibration, saved cameras and the tray ([#924](https://github.com/MSKazemi/yazses/issues/924))
 
 - After `yazses camera use` moved to another camera, look-to-pane went on mapping its gaze with the first camera's calibration, so dictation could go to the wrong window, and `[gaze_refine]` could refine that map from the new camera. Both now pause while the live camera is not the calibrated one: dictation stays on the focused window, `camera status` and the tray say why, and switching back resumes. The stored calibration is not changed.

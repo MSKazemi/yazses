@@ -7052,7 +7052,15 @@ def _echo_camera(result: dict) -> None:
         typer.echo(f"Held by: {', '.join(holders)}")
     elif not covered:
         typer.echo("YazSes is not holding the camera.")
+    unreadable = result.get("unreadable") or []
     for index in covered:
+        if index in unreadable:
+            typer.echo(
+                f"Camera {index} looked covered and now cannot be checked: it is not "
+                "readable (unplugged, or in use by another application). YazSes keeps it "
+                "released and keeps checking. Check now: yazses camera on"
+            )
+            continue
         typer.echo(
             f"Camera {index} looks covered: YazSes released it and resumes when it is "
             "uncovered. Check now: yazses camera on"

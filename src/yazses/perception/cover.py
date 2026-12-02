@@ -5,7 +5,10 @@ evidence is the picture: almost black, and almost perfectly even. Both condition
 needed. A dim room with a face lit by the screen is dark but not even, a blank wall is
 even but not dark, and "no face in view" is neither -- none of them is a cover. And one
 such frame proves nothing (a webcam warming up is black for a second or two), so the
-picture has to stay that way, without a break, for :data:`COVER_AFTER_S`.
+picture has to stay that way, without a break, for :data:`COVER_AFTER_S`. A reader that
+looks only now and then (gaze on its own capture: one frame per key hold) cannot show an
+unbroken picture; its blank frames add up however far apart they are, and what they lead
+to is only a check by :class:`ProbeJudge`, never "covered" by themselves.
 
 **Every threshold here is PROVISIONAL: chosen, not measured.** How dark and how even a
 covered sensor reads depends on its gain and noise, and no set of webcams has been
@@ -36,8 +39,10 @@ __all__ = [
     "PROBE_CLEAR",
     "PROBE_DELAY_S",
     "PROBE_MAX_DELAY_S",
+    "PROBE_UNCLEAR",
     "PROBE_UNKNOWN",
     "PROBE_WINDOW_S",
+    "UNREADABLE_AFTER",
     "CoverDetector",
     "FrameStats",
     "ProbeJudge",
@@ -75,8 +80,14 @@ PROBE_MAX_DELAY_S = 30.0
 
 PROBE_CLEAR = "clear"
 PROBE_BLANK = "blank"
+#: Frames arrived, but the last one was not blank and there were too few clear ones. A
+#: covered camera stays covered on it; a camera only suspected of being covered is not.
+PROBE_UNCLEAR = "unclear"
 #: The probe got no frame at all (another app has the camera). Not evidence either way.
 PROBE_UNKNOWN = "unknown"
+#: Consecutive probes that got no frame before a covered camera is reported as one that
+#: cannot be checked (unplugged, or another application has it). Probing goes on.
+UNREADABLE_AFTER = 3
 
 #: Every Nth row and column is read: the two figures do not need every pixel.
 _STRIDE = 4
@@ -168,12 +179,12 @@ class ProbeJudge:
     def __init__(self, *, clear_frames: int = CLEAR_FRAMES) -> None:
         self._needed = int(clear_frames)
         self._run = 0
-        self._seen = 0
+        self._last: FrameStats | None = None
 
     def feed(self, stats: FrameStats | None) -> bool:
         """Count one frame; ``True`` when the answer is settled as clear."""
         if stats is not None:
-            self._seen += 1
+            self._last = stats
             self._run = self._run + 1 if is_clear(stats) else 0
         return self._run >= self._needed
 
@@ -181,7 +192,9 @@ class ProbeJudge:
     def verdict(self) -> str:
         if self._run >= self._needed:
             return PROBE_CLEAR
-        return PROBE_BLANK if self._seen else PROBE_UNKNOWN
+        if self._last is None:
+            return PROBE_UNKNOWN
+        return PROBE_BLANK if is_blank(self._last) else PROBE_UNCLEAR
 
 
 def probe_delay(attempts: int) -> float:

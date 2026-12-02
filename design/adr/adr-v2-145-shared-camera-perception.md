@@ -169,8 +169,10 @@ resumes it afterwards.
   discards it.
 - **Evidence, in order.** A hardware signal behind the `CameraCoverSignal` platform Protocol
   where one exists; otherwise frames that are both dark and even for several seconds without a
-  gap. Invariant 3 holds: frames are measured where they already are and only two numbers
-  leave.
+  gap. A feature that reads only now and then (gaze on its own capture, one frame per hold)
+  cannot show a run without gaps: its repeated blank frames only get the camera released and
+  probed, and it counts as covered if the probe sees a blank picture too (added 2026-12-02).
+  Invariant 3 holds: frames are measured where they already are and only two numbers leave.
 - **A released camera is probed**, briefly and with a backoff. This is the one open outside the
   single owner (invariant 1); it happens only while every owner of that camera is paused, and
   `camera off` waits for it to end.
