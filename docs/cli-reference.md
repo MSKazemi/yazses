@@ -1259,6 +1259,20 @@ The on/off state is a runtime state, not a config key: it is not saved, and a re
 starts with the camera on. A camera chosen with `camera use` is kept across a restart only with
 `--save`. It never turns a feature on that you did not enable.
 
+`--save` remembers the camera by its `/dev/v4l/by-id/...` path, or by its name when it has none.
+On Linux it is looked up again at start, so it is followed when its index changes. If it is not
+found, or two cameras answer to it, the configured index applies and `camera status` says so. The
+lookup reads `/sys/class/video4linux` and opens no camera; on macOS, Windows and the BSDs there is
+no such list, so the saved index applies. Two cameras with the same name and no by-id path cannot
+be told apart after a restart, and `--save` warns about that.
+
+Gaze calibration belongs to one camera. While another camera is selected, look-to-pane and
+`[gaze_refine]` pause and dictation stays on the focused window; switching back resumes them.
+Look-to-pane that was already off at start for this reason does not start on `camera use`:
+reconnect the calibrated camera, or save the camera you want (`--save`) and run
+`yazses gaze calibrate`, then `yazses restart`. `gaze calibrate` calibrates the configured or
+saved camera, not one chosen without `--save`.
+
 With `[camera] cover_detection = true` (off by default) a covered camera is released by itself;
 see [Covered camera](troubleshooting.md#covered-camera-privacy-shutter).
 

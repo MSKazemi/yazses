@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — camera selection: gaze calibration, saved cameras and the tray ([#924](https://github.com/MSKazemi/yazses/issues/924))
+
+- After `yazses camera use` moved to another camera, look-to-pane went on mapping its gaze with the first camera's calibration, so dictation could go to the wrong window, and `[gaze_refine]` could refine that map from the new camera. Both now pause while the live camera is not the calibrated one: dictation stays on the focused window, `camera status` and the tray say why, and switching back resumes. The stored calibration is not changed.
+- A camera saved with `yazses camera use --save` was remembered but only its index applied after a restart. With `[camera] device` set and a camera feature enabled, it is now looked up again at start and by `gaze calibrate`, `status`, `rollback`, `measure` and `facegesture calibrate`, so it is followed when its index changes. A missing or ambiguous saved camera falls back to the configured index, and the log, `camera status`, the tray and those commands say so. The lookup opens no camera and works only where Linux lists cameras in `/sys/class/video4linux`; elsewhere the saved index applies as before.
+- A camera with no `/dev/v4l/by-id/...` path is now saved by name, not as `/dev/videoN`. A `/dev/videoN` saved by 2.53.0 is still only an index: run `camera use ... --save` again.
+- Gaze calibration with a saved camera is tied to that camera, not its index. One recorded before this change is still accepted while the saved camera is found; run `yazses gaze calibrate` once to tie it to the camera.
+- The Linux tray reported a slow camera switch as "Daemon not reachable". It now says the daemon is still switching.
+- The tray names the camera, shows the daemon's notes, offers **Retry camera** after a failed reopen, and shows holders and failures together. The Linux tray also has **Choose camera (until restart)**. The `camera` block of `status` gains the optional keys `indexes` and `notes`.
+
+Tested with simulated cameras only. The Linux menu was built offscreen, not on a real desktop; the macOS and Windows menu lines have not been run on those systems.
+
 ### Added — CI: the Windows installer test starts the daemon and asks for its status
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.

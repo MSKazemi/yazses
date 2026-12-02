@@ -299,9 +299,22 @@ Wrong camera? `yazses camera list` shows each camera's name and stable path, and
 `yazses camera use "Logitech C920"` (or the index, or the `/dev/v4l/by-id/...` path) moves every
 camera feature onto it without a restart. Add `--save` to keep the choice after a restart.
 
+If `camera status` says the saved camera was not found, YazSes is using the configured camera
+index. Reconnect the camera and run `yazses restart`, or save another one. On macOS, Windows and
+the BSDs the saved camera cannot be looked up without opening cameras, so only its index applies.
+A saved choice written as `/dev/videoN` (YazSes 2.53.0 did this for a camera without a by-id
+path) is also only an index: run `camera use ... --save` again.
+
+Look-to-pane stopped after changing cameras? The gaze calibration belongs to the camera it was
+made on. Switch back, or save the new camera with `--save`, run `yazses gaze calibrate` and then
+`yazses restart`. A calibration made before this was tracked is accepted for the saved camera;
+calibrate once more to tie it to that camera.
+
 The tray menu has the same switch: a **Camera** entry (checked while on) and, under it, a line
-saying whether YazSes holds the camera right now and which features do. It only appears while a
-camera feature is enabled.
+saying whether YazSes holds the camera right now and which features do, the camera's name, any
+note about it, and **Retry camera** when a feature could not reopen it. The Linux tray also has
+**Choose camera (until restart)**; that choice is not saved. The block only appears while a camera
+feature is enabled.
 
 ## Covered camera (privacy shutter)
 
