@@ -462,6 +462,9 @@ On `main` after the #889 follow-up:
 - **6**: `yazses biosignal field-test-pool FILE...`; every report prints the exact Poisson bound.
 - **7**: withdrawn. The double-blink detector never emits a single blink, so none reaches the ledger.
 - **8a, 8b**: fixed (`uv_scale=`, and `--source` help names `thinkgear:`).
+- **8c**: the default is unchanged, but `field-test` no longer cues a squeeze that cannot fire.
+- **8d**: unchanged; the validation protocol now says such a setup does not exercise the hold path.
+- **9**: fixed by #887.
 
 ### Update, 2026-12-02
 
@@ -469,9 +472,6 @@ On `main` after the #889 follow-up:
 - **8c**: `field-test` no longer cues the squeeze on a ThinkGear source, and `doctor` no longer asks for a squeeze calibration there.
 - **8d**: the default mapping is unchanged; `field-test` now says that a zero stuck-mic count is weak evidence on such a setup.
 - **9**: fixed by #887; see Stage E.
-- **8c**: the default is unchanged, but `field-test` no longer cues a squeeze that cannot fire.
-- **8d**: unchanged; the validation protocol now says such a setup does not exercise the hold path.
-- **9**: fixed by #887.
 
 With #831 (section 1 and sections 5 and 6 above record the state before it):
 
