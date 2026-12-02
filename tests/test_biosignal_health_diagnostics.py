@@ -27,6 +27,7 @@ from tests.thinkgear_gate_trace import (
     blink_counts,
     build_trace,
     quality,
+    trace_source,
 )
 from yazses.biosignal import cli_impl, fieldtest, source_gates
 from yazses.biosignal.calibration import CalibrationProfile, default_profile_path, save_profile
@@ -791,3 +792,72 @@ def test_source_override_is_judged_against_its_own_calibration(
     else:
         run_field_test(cfg, tmp_path, source=override, as_json=True)   # narration on stderr
         assert ("not cued" not in capsys.readouterr().err) is usable
+
+
+# ---------------------------------------------- how a refused block is filed (#831)
+
+
+class _StreamIntegrityClosed:
+    """An inner gate whose stream-integrity verdict is closed for every block."""
+
+    overall = "BAD"
+    suppress_events = True
+    bad_during_update = True
+    integrity_reason = "stream integrity: gap (synthetic)"
+
+    def update(self, block: Any) -> "_StreamIntegrityClosed":
+        return self
+
+
+def _vetoed(trace: Any, inner: Any = None) -> list[tuple[str, str]]:
+    """(health reason, integrity reason) for every block the source-health gate vetoed,
+    in order, read through the gate the pipeline uses. ``inner`` replaces the stream
+    integrity gate when a test needs it closed."""
+    guard = source_gates.guard_source(trace_source(trace), SPEC)
+    guard.start()
+    if inner is None:
+        gate = source_gates.compose_quality_gate(guard, None, SPEC)
+    else:
+        gate = source_gates.SourceHealthGate(guard, inner)
+    out: list[tuple[str, str]] = []
+    while True:
+        block = guard.read()
+        if block is None:
+            if not guard.available:
+                break
+            continue
+        report = gate.update(block)
+        if report.source_vetoed:
+            code = report.source_health.reason.value if report.source_health else "none"
+            out.append((code, report.integrity_reason))
+    return out
+
+
+def _no_contact_then_corrupt() -> Any:
+    """No contact report all session; one corrupt packet at 1 s, then clean reads."""
+    return build_trace(blink_counts((), 6.0), contact=lambda second: None,
+                       inject=((1.0, bad_checksum_raw()),))
+
+
+def test_a_refusal_after_a_corrupt_read_with_no_contact_report_is_filed_as_quality() -> None:
+    """The integrity gate is open, so the held clean reads are contact refusals."""
+    from yazses.biosignal import pipeline as pipeline_mod
+
+    vetoes = _vetoed(_no_contact_then_corrupt())
+    corrupt = [i for i, (code, _) in enumerate(vetoes) if code == "corrupt_packet"]
+    assert corrupt, "the corrupt read was never held"
+    later = vetoes[corrupt[0] + 1:]
+    assert later and all(code == "unknown_contact" for code, _ in later)
+    assert not any(why.startswith(pipeline_mod._STREAM_REASON) for _, why in later)
+    assert vetoes[corrupt[0]][1].startswith(pipeline_mod._STREAM_REASON)   # the read itself
+
+
+def test_the_same_refusal_is_filed_as_stream_when_the_integrity_gate_is_also_closed() -> None:
+    from yazses.biosignal import pipeline as pipeline_mod
+
+    vetoes = _vetoed(_no_contact_then_corrupt(), inner=_StreamIntegrityClosed())
+    corrupt = [i for i, (code, _) in enumerate(vetoes) if code == "corrupt_packet"]
+    assert corrupt, "the corrupt read was never held"
+    later = vetoes[corrupt[0] + 1:]
+    assert later and all(code == "unknown_contact" for code, _ in later)
+    assert all(why.startswith(pipeline_mod._STREAM_REASON) for _, why in later)

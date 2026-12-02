@@ -485,7 +485,12 @@ same applies to `check-source`: the `source` field of its `--json` output and th
 can name your port or address. So can the error messages and the logged warnings on stderr, from these and
 the other `biosignal` commands, so read a pasted terminal log before you share it. On standard output,
 `monitor` prints `Monitoring <spec>`, text-mode `field-test` prints `Field test on <spec>`, and a
-`Stopped (...)` line can repeat a source error that names the port.
+`Stopped (...)` line can repeat a source error that names the port. `calibrate` prints
+`Calibrating on <spec>` and `Saved to <path>`, the path of your calibration file. `record` prints
+`Recording <spec> ... to <path>` and `Saved ... to <path>`; its `--json` output holds the `path` and
+`truth` file paths, and a `stopped` field that can repeat a source error. Text-mode `field-test` can
+print `(The test ended early: <why>. ...)`, which can repeat one too. This list is not exhaustive, so
+read each line before you share it.
 
 ## Troubleshooting
 

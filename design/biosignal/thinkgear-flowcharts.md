@@ -200,7 +200,7 @@ checks.
 | UNKNOWN | clean, no zero report | vetoed | UNKNOWN | `:300-301` |
 | UNKNOWN or UNTRUSTED | clean, at least one zero report | vetoed | REARMING. Counts every zero in the read, and only the samples **after** the first zero | `:291-299` |
 | UNKNOWN or UNTRUSTED | clean, and that one read already has 2 zeros and 512 samples after the first zero | vetoed | READY | `:299` via `_maybe_ready` `:325-329` |
-| UNTRUSTED | clean, no zero report | vetoed | UNTRUSTED (reason unchanged, except `unknown_contact` when no contact report has come yet in the session) | `:291-301` |
+| UNTRUSTED | clean, no zero report | vetoed | UNTRUSTED (reason unchanged, except `unknown_contact` when no contact report has come yet in the session) | `:486-498` |
 | any but UNTRUSTED | fault | vetoed | UNTRUSTED, counters cleared, epoch + 1 | `:289-290`, `_enter_untrusted` `:351-357` |
 | UNTRUSTED | fault | vetoed | UNTRUSTED, counters cleared, **same epoch** | `:352-353` |
 | REARMING | clean | vetoed | REARMING, or READY once 2 zeros and 512 samples are counted | `:302-306` |
