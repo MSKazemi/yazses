@@ -102,7 +102,7 @@ POOR_SIGNAL_NO_CONTACT = 200
 
 # A run-summary code only, never a read's verdict: the open port failed mid-run.
 _TRANSPORT_LOST = "transport_lost"
-# Said with every run summary, in both its forms.
+# Said with every run summary: always in as_dict(), and in lines() only when bytes were read.
 _RATE_T0_NOTE = (
     f"t0 counts delivered samples at the nominal {THINKGEAR_FS:g} Hz, so the rate_t0 clause "
     "is not a",
