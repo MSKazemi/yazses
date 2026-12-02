@@ -100,6 +100,15 @@ TRANSPORT_STALL_S = 1.5
 #: "200 ... the ThinkGear electrodes aren't contacting a person's skin".
 POOR_SIGNAL_NO_CONTACT = 200
 
+# A run-summary code only, never a read's verdict: the open port failed mid-run.
+_TRANSPORT_LOST = "transport_lost"
+# Said with every run summary, in both its forms.
+_RATE_T0_NOTE = (
+    f"t0 counts delivered samples at the nominal {THINKGEAR_FS:g} Hz, so the rate_t0 clause "
+    "is not a",
+    "measurement of throughput; rate_arrival is.",
+)
+
 
 class HealthState(str, Enum):
     """Where the source stands. Only READY can admit, and only from the next clean read."""
@@ -212,7 +221,9 @@ class HealthTally:
     untrusted reads under the reason each was held for; ``trust_breaks`` counts the fault
     epochs under the reason that opened each (including one seen on a read with no bytes).
     ``longest_report_gap_s`` is the longest stretch of the host's monotonic clock, from the
-    first read on, in which no contact report arrived.
+    first read on, in which no contact report arrived. ``transport_lost`` is True when the
+    open port failed during the session (a normal stop is not a loss); ``last_trusted`` and
+    ``last_reason`` then say so instead of repeating the last read's verdict.
     """
 
     reads: int = 0                    # serial reads that carried bytes
@@ -228,6 +239,7 @@ class HealthTally:
     trust_breaks: dict[str, int] = field(default_factory=dict)
     last_trusted: bool = False
     last_reason: str = "unknown_contact"
+    transport_lost: bool = False
 
     @property
     def quality_reports(self) -> int:
@@ -250,8 +262,11 @@ class ProtocolHealth:
 
     @property
     def result(self) -> str:
-        """``not_observed``, ``no_contact_report``, ``never_trusted`` or ``trusted_reads_seen``."""
+        """``transport_lost``, ``not_observed``, ``no_contact_report``, ``never_trusted`` or
+        ``trusted_reads_seen``. A lost port outranks the rest: it ended the observation."""
         t = self.tally
+        if t.transport_lost:
+            return _TRANSPORT_LOST
         if t.reads == 0:
             return "not_observed"
         if t.quality_reports == 0:
@@ -269,6 +284,7 @@ class ProtocolHealth:
             # Packets carry no sequence number: after any loss the count is unknowable.
             lost_samples=("unknown" if self.tally.rejected_packets or self.tally.skipped_bytes
                           else "none detected"),
+            rate_t0_note=" ".join(_RATE_T0_NOTE),
             result=self.result,
         )
         return out
@@ -303,19 +319,23 @@ class ProtocolHealth:
             if counts:
                 listed = ", ".join(f"{k} {n}" for k, n in sorted(counts.items()))
                 out.append(f"  {title}: {listed}")
-        if t.last_trusted:
+        if t.transport_lost:
+            out.append(f"  latest verdict: not trusted ({_TRANSPORT_LOST}: the serial port "
+                       "was lost during the run)")
+        elif t.last_trusted:
             out.append("  latest verdict: trusted")
         else:
             reason = HealthReason(t.last_reason)
             out.append(f"  latest verdict: not trusted ({reason.value}: {reason.describe()})")
         out.append(f"  Result: {_RESULTS[self.result]}")
-        out.append("  Note: t0 counts delivered samples at the nominal "
-                   f"{THINKGEAR_FS:g} Hz, so the rate_t0 clause is not a")
-        out.append("  measurement of throughput; rate_arrival is.")
+        out.append(f"  Note: {_RATE_T0_NOTE[0]}")
+        out.append(f"  {_RATE_T0_NOTE[1]}")
         return out
 
 
 _RESULTS: dict[str, str] = {
+    _TRANSPORT_LOST: "TRANSPORT LOST during the run. The serial port stopped streaming, so "
+                     "nothing here shows a link that stays up.",
     "not_observed": "NOT OBSERVED. No bytes arrived, so nothing about the protocol was checked.",
     "no_contact_report": "UNQUALIFIED, needs investigation. No contact report was seen, so "
                          "every event would be held.",
@@ -338,7 +358,8 @@ class ThinkGearHealth:
     :meth:`observe_batch` judges one serial read; :meth:`observe_idle` lets a read that
     returned no bytes age the state (a report going stale, a stall while rearming).
     :meth:`invalidate` (stop, disconnect) and :meth:`reset` (a fresh start: new session)
-    clear every bit of trust.
+    clear every bit of trust. :meth:`record_transport_loss` tells the run summary that the
+    disconnect was a failure.
     """
 
     def __init__(self, fs: float = THINKGEAR_FS) -> None:
@@ -365,6 +386,13 @@ class ThinkGearHealth:
         :attr:`tally` is kept, so a finished run can still be described."""
         self._clear()
 
+    def record_transport_loss(self) -> None:
+        """The open port failed mid-session. Diagnostics only: the caller still has to
+        :meth:`invalidate`, which is what clears trust."""
+        self.tally.transport_lost = True
+        self.tally.last_trusted = False
+        self.tally.last_reason = _TRANSPORT_LOST
+
     def _new_tally(self) -> None:
         # Diagnostics only: nothing here is read when a verdict is decided.
         self.tally = HealthTally()
@@ -382,13 +410,23 @@ class ThinkGearHealth:
 
     # ---- the transitions -----------------------------------------------------
 
-    def observe_idle(self, now: float) -> None:
-        """A read that returned no bytes: only the clock moved."""
+    def observe_idle(self, now: float) -> BatchHealth | None:
+        """A read that returned no bytes: only the clock moved. When that is itself a fault,
+        returns the verdict now standing, for display (it judges no samples); else ``None``."""
         self._tally_gap(now, reported=False)
         fault = self._timing_fault(now)
         if fault is not None:
             self._enter_untrusted(fault)
         self._note_time(now)
+        if fault is None:
+            return None
+        return BatchHealth(
+            session=self.session, epoch=self.epoch, trusted=False, state=self.state,
+            reason=self.reason, raw_samples=0, nonzero_quality_reports=0,
+            zero_quality_reports=0, rejected_packet_delta=0, skipped_byte_delta=0,
+            last_poor_signal=self._last_poor, consecutive_good_reports=0,
+            continuous_good_samples=0, sample_gap_unknown=False,
+        )
 
     def observe_batch(
         self, now: float, packets: Sequence[PacketReport], rejected_packets: int,
@@ -454,7 +492,9 @@ class ThinkGearHealth:
                 self._good_reports = zeros
                 self._good_samples = after
                 self._maybe_ready()
-            elif self.state is HealthState.UNKNOWN:
+            elif self._last_poor is None:
+                # No contact report yet this session: that is what holds this clean read,
+                # not an earlier read's fault. The state does not move.
                 self.reason = HealthReason.UNKNOWN_CONTACT
         elif self.state is HealthState.REARMING:
             self._good_reports += zeros
