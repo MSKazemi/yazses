@@ -37,6 +37,7 @@ class GazeTargeter:
         confidence_min: float = 0.5,
         topology_guard=None,
         grounder=None,
+        camera=None,
     ) -> None:
         self._backend = backend
         self._calibration = calibration
@@ -49,6 +50,10 @@ class GazeTargeter:
         #: layout. None keeps the pre-ADR behaviour for callers that do not wire it.
         self._topology_guard = topology_guard
         self._suspension_logged = False
+        #: Optional :class:`~yazses.gaze.camera_binding.CameraBinding`. While the live
+        #: camera is not the calibrated one (``yazses camera use``), the focused window
+        #: is kept, as with no calibration at all (#924).
+        self._camera = camera
         #: Optional :class:`~yazses.gaze.grounded.GazeGrounder`. None on every install
         #: today — ADR-v2-151 ships no platform semantic source until its coverage
         #: study lands — and None is what keeps the window-level path untouched, so
@@ -94,6 +99,20 @@ class GazeTargeter:
         gaze = self._backend.estimate()
         return (None, 0.0) if gaze is None else (gaze, 1.0)
 
+    def _sample_calibrated_camera(self) -> tuple[tuple[float, float] | None, float]:
+        """:meth:`_sample`, but only from the camera the calibration was made on.
+
+        No sample is taken while another camera is live, and one that a switch happened
+        during is discarded: it may be either camera's.
+        """
+        if self._camera is None:
+            return self._sample()
+        token = self._camera.token()
+        if token is None:
+            return None, 0.0
+        sample = self._sample()
+        return sample if self._camera.token() == token else (None, 0.0)
+
     def retarget(self, activate: bool = True) -> RouteDecision:
         """Sample gaze, remember the decision, and (optionally) focus the target.
 
@@ -128,7 +147,7 @@ class GazeTargeter:
             self.last_decision = decision
             return decision
         self._suspension_logged = False
-        gaze, confidence = self._sample()
+        gaze, confidence = self._sample_calibrated_camera()
         if gaze is None:
             decision = route_target(None, 0.0, focused, confidence_min=self._confidence_min)
             self.last_decision = decision

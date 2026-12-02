@@ -90,9 +90,14 @@ class CameraStatus:
     active: dict[str, object] | None = None
     #: Camera indexes released because they look covered (#923).
     covered: tuple[int, ...] = ()
+    #: The camera indexes the owners are set to open (usually one).
+    indexes: tuple[int, ...] = ()
+    #: Sentences a user should see: a saved camera that was not found, gaze paused
+    #: on another camera than the calibrated one (#924).
+    notes: tuple[str, ...] = ()
 
     def as_payload(self) -> dict[str, object]:
-        return {
+        payload: dict[str, object] = {
             "active": dict(self.active) if self.active else None,
             "state": "on" if self.on else "off",
             "holders": list(self.holders),
@@ -100,6 +105,11 @@ class CameraStatus:
             "consumers": list(self.consumers),
             "covered": list(self.covered),
         }
+        if self.indexes:
+            payload["indexes"] = list(self.indexes)
+        if self.notes:
+            payload["notes"] = list(self.notes)
+        return payload
 
 
 class CameraSwitch:
@@ -117,6 +127,8 @@ class CameraSwitch:
         self._covered: set[int] = set()
         self._generation = 0
         self._guards: list[Callable[[], None]] = []
+        self._start_note = ""
+        self._notes: list[Callable[[], str]] = []
 
     @property
     def is_on(self) -> bool:
@@ -152,6 +164,35 @@ class CameraSwitch:
                 guard()
             except Exception:
                 log.debug("camera switch guard raised", exc_info=True)
+
+    def describe_start(self, active: dict[str, object] | None, note: str = "") -> None:
+        """Say which camera the daemon started on, without moving any owner (#924).
+
+        *note* explains a saved camera that was not found. Both are replaced by the
+        next :meth:`use_camera`.
+        """
+        with self._lock:
+            self._active = dict(active) if active else None
+            self._start_note = str(note)
+
+    def add_note(self, provider: Callable[[], str]) -> None:
+        """Show ``provider()`` in :meth:`status` whenever it is not empty."""
+        with self._lock:
+            self._notes.append(provider)
+
+    def _current_notes(self) -> tuple[str, ...]:
+        with self._lock:
+            start, providers = self._start_note, list(self._notes)
+        notes = [start] if start else []
+        for provider in providers:
+            try:
+                text = str(provider() or "")
+            except Exception:
+                log.debug("camera note provider raised", exc_info=True)
+                continue
+            if text:
+                notes.append(text)
+        return tuple(notes)
 
     def register(self, consumer: CameraConsumer) -> None:
         """Add a camera owner. If the switch is already OFF it is paused at once."""
@@ -243,8 +284,13 @@ class CameraSwitch:
                     log.debug("camera switch observer raised", exc_info=True)
         self.note_holders()
 
-    def use_camera(self, index: int, name: str = "") -> bool:
+    def use_camera(
+        self, index: int, name: str = "", on_swap: Callable[[], object] | None = None
+    ) -> bool:
         """Point every camera owner at *index*, reopening if the switch is ON (#924).
+
+        *on_swap* runs inside the transition, after every owner has the new index and
+        before any of them reopens: for state that belongs to a particular camera.
 
         OFF -> swap the index -> ON, so the device is never held on the old camera
         while the new one opens. If the switch was already OFF, the new index is
@@ -268,8 +314,14 @@ class CameraSwitch:
                 except Exception:
                     log.warning("Camera feature %s could not switch to camera %d.",
                                 consumer.name, index, exc_info=True)
+            if on_swap is not None:
+                try:
+                    on_swap()
+                except Exception:
+                    log.warning("Camera selection follow-up failed.", exc_info=True)
             with self._lock:
                 self._active = {"index": int(index), "name": str(name)}
+                self._start_note = ""
             log.info("Camera selected: %s (index %d).", name or "unnamed", index)
             if was_on and self._apply(True):
                 states.append(True)
@@ -390,6 +442,10 @@ class CameraSwitch:
             consumers=tuple(c.name for c in consumers),
             active=self.active,
             covered=self.covered,
+            indexes=tuple(sorted(
+                {i for i in (_index_of(c) for c in consumers) if i is not None}
+            )),
+            notes=self._current_notes(),
         )
 
     @staticmethod

@@ -345,7 +345,7 @@ This has bitten before: `[injection] fallback_to_clipboard` was documented in se
 | Key | Type | Default | Status | Notes |
 |---|---|---|---|---|
 | `device` | str | `""` |  | stable id of the chosen camera; "" = none chosen |
-| `index` | int | `-1` |  | chosen camera index; -1 = not chosen (legacy keys apply) |
+| `index` | int | `-1` |  | its index when chosen; -1 = not chosen (legacy keys apply) |
 | `cover_detection` | bool | `false` |  | release a covered camera (privacy shutter), resume when uncovered |
 
 ## `[gaze_refine]`

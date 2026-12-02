@@ -36,6 +36,7 @@ if TYPE_CHECKING:
     from yazses.commands.profiles import Keymap, ProfileRegistry
     from yazses.earcon.play import EarconPlayer
     from yazses.endpoint.autostop import AutoStopTurn
+    from yazses.gaze.camera_binding import CameraBinding, CameraRef
     from yazses.gaze.refine_runtime import RefinementRuntime
     from yazses.gaze.targeter import GazeTargeter
     from yazses.hesitation.stream import HesitationMonitor
@@ -49,6 +50,7 @@ if TYPE_CHECKING:
     from yazses.meeting.lock import MeetingLock
     from yazses.perception import SharedPerceptionSource
     from yazses.perception.coverwatch import CoverWatch
+    from yazses.perception.saved import SavedCamera
     from yazses.perception.switch import CameraSwitch
     from yazses.pilot.service import PilotService
     from yazses.predict.runtime import PredictRuntime
@@ -628,6 +630,15 @@ class Daemon:
         # How `yazses camera list|use` finds cameras (perception/devices.py). Injected so a
         # test never touches /sys; the real one reads sysfs on Linux and probes elsewhere.
         self._camera_enumerator_fn: Callable[[], Any] | None = None
+        # The listing that opens no camera (sysfs; None where there is none). Injected
+        # like the enumerator above.
+        self._camera_listing_fn: Callable[[], Any] | None = None
+        # `[camera] device` looked up at start (perception/saved.py); None = none saved.
+        self._saved_camera: SavedCamera | None = None
+        # Whether the live camera is the one gaze was calibrated on (gaze/camera_binding.py),
+        # and why look-to-pane never started when a saved camera was the reason.
+        self._gaze_camera: CameraBinding | None = None
+        self._gaze_camera_start_note = ""
         # Verbatim/autoformat mode (ADR-v2-078): a persistent gate toggled by the
         # spoken commands "dictate verbatim" / "resume formatting". Lazily created on
         # first use when [verbatim] enabled; holds mode across bursts. None = feature off.
@@ -2193,6 +2204,9 @@ class Daemon:
         # camera feature keeps the path it has always had. Built *before* the gaze
         # targeter because gaze is the first consumer to take a lease (#396); building
         # it opens nothing, the first lease does. `shutdown` closes it.
+        # Before any of them: a saved camera is found again by name or path, since its
+        # index may have moved (#924). Nothing to do unless `[camera] device` is set.
+        self._saved_camera = self._resolve_saved_camera(cfg)
         self._perception = self._build_perception_source(cfg)
 
         # Glance-Type look-to-pane (design/v2-cognitive-layer §3.3). Dormant unless
@@ -3229,12 +3243,56 @@ class Daemon:
             self._camera_enumerator_fn = default_enumerator()
         return self._camera_enumerator_fn()
 
+    def _camera_listing(self) -> Any:
+        """The cameras listed without opening any, or None where that cannot be done."""
+        fn = getattr(self, "_camera_listing_fn", None)
+        if fn is None:
+            from yazses.perception.devices import list_without_opening
+
+            fn = list_without_opening
+        return fn()
+
+    def _resolve_saved_camera(self, cfg) -> SavedCamera | None:
+        """Point the camera features at the saved camera, wherever it is now (#924).
+
+        None, with nothing imported or read, unless `[camera] device` is set and a camera
+        feature is on. Never opens a camera and never raises: dictation does not need one.
+        """
+        try:
+            if not cfg.camera.device.strip() or not (
+                cfg.gaze.enabled or cfg.facegesture.enabled or cfg.perception.enabled
+                or cfg.headpointer.enabled or cfg.gesture.enabled
+            ):
+                return None
+            from yazses.perception.saved import use_saved_camera
+
+            saved = use_saved_camera(cfg, self._camera_listing)
+            if saved is None:
+                return None
+            if saved.note():
+                log.warning("%s", saved.note())
+            elif not saved.found:
+                log.info("The saved camera cannot be looked up on this system without "
+                         "opening cameras; using camera index %d.", saved.index)
+            elif saved.index != saved.configured_index:
+                log.info("The saved camera %r is now camera index %d (saved as %d).",
+                         saved.name, saved.index, saved.configured_index)
+            return saved
+        except Exception:
+            log.warning("The saved camera could not be looked up; the configured camera "
+                        "index applies.", exc_info=True)
+            return None
+
     def _register_camera_consumers(self) -> None:
         """Tell the camera switch who owns a device. Never raises; dictation is not in here."""
         try:
             perception = getattr(self, "_perception", None)
-            if (perception is None and getattr(self, "_gaze_targeter", None) is None
-                    and not any(hasattr(src, "pause_camera") for src in self._extra_activations)):
+            saved = getattr(self, "_saved_camera", None)
+            owned = not (
+                perception is None and getattr(self, "_gaze_targeter", None) is None
+                and not any(hasattr(src, "pause_camera") for src in self._extra_activations)
+            )
+            if not owned and saved is None:
                 return  # no camera owner: nothing to switch, nothing to import
             from yazses.perception.devices import default_enumerator  # noqa: F401
             from yazses.perception.source import SourceState
@@ -3294,10 +3352,39 @@ class Daemon:
                     set_index=getattr(owner, "set_camera_index", None),
                     camera_index=_own_index(owner),
                 ))
-            self._start_cover_watch(switch, perception, shared_index)
+            self._describe_cameras(switch, saved)
+            if owned:
+                self._start_cover_watch(switch, perception, shared_index)
         except Exception:
             log.warning("Camera switch registration failed; `yazses camera` will report "
                         "nothing to switch.", exc_info=True)
+
+    def _describe_cameras(self, switch: CameraSwitch, saved: SavedCamera | None) -> None:
+        """Put what `camera status` and the tray should say about the cameras (#924)."""
+        if saved is not None and (saved.found or saved.note()):
+            switch.describe_start(
+                {"index": saved.index, "name": saved.name,
+                 "saved" if saved.found else "fallback": True},
+                saved.note(),
+            )
+        binding = getattr(self, "_gaze_camera", None)
+        if binding is not None:
+            switch.add_note(binding.note)
+        start_note = getattr(self, "_gaze_camera_start_note", "")
+        if start_note:
+            switch.add_note(lambda: start_note)
+
+    @staticmethod
+    def _select_gaze_camera(binding: CameraBinding, live: CameraRef) -> None:
+        was = binding.matches()
+        if not binding.select(live):
+            log.warning(
+                "Look-to-pane paused: the live camera is another camera than the one gaze "
+                "was calibrated on. Dictation stays on the focused window until you "
+                "switch back; the stored calibration is not changed."
+            )
+        elif not was:
+            log.info("Look-to-pane resumed: back on the calibrated camera.")
 
     def _start_cover_watch(
         self, switch: CameraSwitch, perception: Any, shared_index: list[int]
@@ -3355,11 +3442,22 @@ class Daemon:
                         **switch.status().as_payload()}
             if action == "use":
                 target = str(request.params.get("target", ""))
-                found = resolve_camera(self._camera_enumerator(), target)
+                devices = self._camera_enumerator()
+                found = resolve_camera(devices, target)
                 if found.device is None:
                     return {"ok": False, "reason": found.message(), "problem": found.problem,
                             "devices": [dev.as_payload() for dev in found.candidates]}
-                switch.use_camera(found.device.index, found.device.name)
+                on_swap = None
+                binding = getattr(self, "_gaze_camera", None)
+                if binding is not None:
+                    from yazses.gaze.camera_binding import camera_ref
+
+                    live = camera_ref(found.device.index, devices)
+
+                    def on_swap() -> None:
+                        self._select_gaze_camera(binding, live)
+
+                switch.use_camera(found.device.index, found.device.name, on_swap)
                 return {"ok": True, **switch.status().as_payload()}
             if action == "on":
                 switch.set(True)
@@ -3576,11 +3674,16 @@ class Daemon:
         if not (cfg.gaze.enabled and (cfg.gaze.route_dictation or cfg.gaze.deixis)):
             return None
         try:
+            from yazses.gaze.camera_binding import (
+                CameraBinding,
+                calibration_camera_id,
+                camera_ref,
+            )
             from yazses.gaze.desktop import build_desktop, unavailable_reason
             from yazses.gaze.display import build_topology_provider, current_context
             from yazses.gaze.factory import build_gaze
             from yazses.gaze.shared import shared_source_for_gaze
-            from yazses.gaze.store import calibration_state
+            from yazses.gaze.store import calibration_state, load_calibration_record
             from yazses.gaze.targeter import GazeTargeter
             from yazses.gaze.topology import SessionTopologyGuard, Validity
 
@@ -3593,10 +3696,32 @@ class Daemon:
                             unavailable_reason())
                 return None
             provider = build_topology_provider()
-            context = current_context(
-                camera_id=str(cfg.gaze.camera_index), provider=provider
+            # The camera half of the context (#924): the index, or with a saved camera
+            # the physical camera, so a different one reads as not matching.
+            record = load_calibration_record(self._platform.paths.data_dir)
+            bound = None if record is None else record.context
+            stored_camera = "" if bound is None else bound.camera_id
+            saved = getattr(self, "_saved_camera", None)
+            camera_id = calibration_camera_id(
+                cfg.gaze.camera_index, saved=saved, stored=stored_camera,
+                listing=self._camera_listing,
             )
+            context = current_context(camera_id=camera_id, provider=provider)
             calibration, check = calibration_state(self._platform.paths.data_dir, context)
+            # A saved camera also refuses another camera's map when the screen layout
+            # cannot be read, which the context check reports as merely unverified.
+            if (saved is not None and saved.problem != "unchecked"
+                    and stored_camera and stored_camera != camera_id):
+                self._gaze_camera_start_note = (
+                    "Look-to-pane is off: the gaze calibration was made on another camera "
+                    "(`yazses gaze calibrate`)."
+                )
+                log.warning(
+                    "Gaze calibration belongs to another camera than the one in use. "
+                    "Look-to-pane dormant until `yazses gaze calibrate` runs on this "
+                    "camera or the calibrated one is back; the calibration is kept."
+                )
+                return None
             if calibration is None:
                 if check.stale:  # a file exists and is damaged (#415): say that, not "never"
                     log.warning("Gaze routing enabled but %s; dormant.", check.reason)
@@ -3626,14 +3751,17 @@ class Daemon:
             if provider is not None:
                 guard = SessionTopologyGuard(
                     context,
-                    lambda: current_context(
-                        camera_id=str(cfg.gaze.camera_index), provider=provider
-                    ),
+                    lambda: current_context(camera_id=camera_id, provider=provider),
                 )
+            # `camera use` can move gaze to another camera while running; the guard above
+            # watches the screens, this watches the camera (#924).
+            try:
+                listed = self._camera_listing()
+            except Exception:
+                log.debug("camera listing failed; gaze camera known by index", exc_info=True)
+                listed = None
+            self._gaze_camera = CameraBinding(camera_ref(cfg.gaze.camera_index, listed))
             log.info("Glance-Type look-to-pane routing active.")
-            from yazses.gaze.store import load_calibration_record
-
-            record = load_calibration_record(self._platform.paths.data_dir)
             # Refinement may only improve a calibration that is verified against this
             # desktop (ADR-v2-149): UNVERIFIED is "cannot tell", not "fine".
             from yazses.gaze.refine_runtime import GuardedContext, context_fingerprint
@@ -3645,14 +3773,13 @@ class Daemon:
             )
             if provider is not None:
                 self._gaze_context_fingerprint = context_fingerprint(
-                    lambda: current_context(
-                        camera_id=str(cfg.gaze.camera_index), provider=provider
-                    ),
+                    lambda: current_context(camera_id=camera_id, provider=provider),
                     accepted=context,
                     clock=time.monotonic,
                 )
             return GazeTargeter(
-                backend, calibration, desktop, cfg.gaze.confidence_min, topology_guard=guard
+                backend, calibration, desktop, cfg.gaze.confidence_min, topology_guard=guard,
+                camera=self._gaze_camera,
             )
         except Exception:
             log.debug("Gaze targeter init failed; skipping", exc_info=True)
@@ -3691,6 +3818,7 @@ class Daemon:
                 fps=cfg.perception.fps,
                 clock=time.monotonic,  # the clock the shared source stamps samples with
                 fingerprint=getattr(self, "_gaze_context_fingerprint", None),
+                camera=getattr(self, "_gaze_camera", None),
             )
         except Exception as exc:
             log.debug("Implicit gaze calibration init failed; skipping", exc_info=True)
