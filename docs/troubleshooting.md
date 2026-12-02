@@ -308,7 +308,8 @@ path) is also only an index: run `camera use ... --save` again.
 
 Look-to-pane stopped after changing cameras, or after a replug? The gaze calibration belongs to
 the camera it was made on, and while the camera at the open index is another one, or cannot be
-identified, dictation stays on the focused window and gaze releases its own camera. Reconnect the
+identified, dictation stays on the focused window and gaze releases its own camera when it checks
+(`camera on`, Retry or `use` opens it again only until the next gaze sample). Reconnect the
 calibrated camera and run `yazses camera on`. If `camera status` still says it cannot be opened,
 it came back under another index: unplug and plug it in again and run `camera on`, or run
 `yazses camera use <name>`. To change cameras for good, save the new one with `--save`, run

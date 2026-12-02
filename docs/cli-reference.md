@@ -1278,14 +1278,19 @@ The camera is checked again on every reopen, not only on `camera use`: `camera o
 opened) and follow the saved or chosen camera to its index now. On Linux, `gaze calibrate` records
 which physical camera is at the index it opens (saved camera or not), and each gaze sample that
 routes dictation re-checks it, so a camera swapped by a replug, or reopened by the gaze backend by
-itself, is not routed with another camera's map. While the check fails, look-to-pane pauses and
-gaze releases its own camera (`camera status` says so). Releasing it matters after a replug: a
+itself, is not routed with another camera's map. When a check fails, look-to-pane pauses and
+gaze releases its own camera (`camera status` says so). A later `camera on`, **Retry camera** or
+`camera use` opens the camera at that index again until the next gaze sample releases it; nothing
+is routed from it. Releasing it matters after a replug: a
 held handle on the pulled camera makes it return under another index. If it already did,
 `camera on` reports that it cannot be opened; unplug and plug it in again and run `camera on`,
 or move to it with `camera use <name>`. Cameras are told apart by their `/dev/v4l/by-id` name,
 else their name: two with the same name and no by-id path only by index, and two that report the
-same by-id name not at all. With nothing saved and no camera at the index when the daemon starts,
-look-to-pane waits for the calibrated camera.
+same by-id name not at all. If one device offers two capture nodes that claim the same by-id name,
+the link can move between them after a reboot, and look-to-pane then stays off until you
+recalibrate. With nothing saved and no camera at the index when the daemon starts, look-to-pane
+waits for the calibrated camera, provided cameras can be listed at that moment; if Linux has no
+`/sys/class/video4linux` yet, it stays off until `yazses restart`.
 
 A calibration made by an earlier release, or where cameras cannot be listed (macOS, Windows, the
 BSDs), names only an index, and the index decides which camera it is for. It is used for a saved
@@ -1293,8 +1298,8 @@ camera found at that index, with a note in `camera status` and the tray. `camera
 system that lists cameras stops it being used for a saved camera, also after a refinement or
 `gaze rollback`, until the next `gaze calibrate`. Without a saved camera the daemon holds such a
 calibration to the camera listed at its index when it started, or to the first one that appears
-there. Where cameras cannot be listed, only the index is ever compared, so a different camera on
-the same index is not detected.
+there, if cameras could be listed at start. Where they cannot be listed, only the index is ever
+compared, so a different camera on the same index is not detected.
 
 With `[camera] cover_detection = true` (off by default) a covered camera is released by itself;
 see [Covered camera](troubleshooting.md#covered-camera-privacy-shutter).
