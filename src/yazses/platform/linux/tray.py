@@ -415,21 +415,7 @@ class LinuxTray:
                 lambda _checked=False, a=entry.action: self._on_meeting(a)
             )
 
-        # Camera switch (#924): a checkable toggle (checked = ON) plus a held/released
-        # line. Absent when no camera feature is enabled; the daemon has the final say.
-        from yazses.tray.camera import camera_entry
-
-        cam = camera_entry(status)
-        if cam is not None:
-            menu.addSeparator()
-            cam_act = menu.addAction(cam.label)
-            cam_act.setCheckable(True)
-            cam_act.setChecked(cam.checked)
-            cam_act.triggered.connect(
-                lambda _checked=False, a=cam.action: self._on_camera(a)
-            )
-            held = menu.addAction(cam.indicator)
-            held.setEnabled(False)
+        self._add_camera_entries(menu, status)
 
         menu.addSeparator()
         menu.addAction("Restart daemon").triggered.connect(self._on_restart)
@@ -451,6 +437,57 @@ class LinuxTray:
 
         menu.addSeparator()
         menu.addAction("Quit tray").triggered.connect(self._on_quit_tray)
+
+    def _add_camera_entries(self, menu, status: dict) -> None:
+        """The camera block (#924). Absent when no camera feature is enabled.
+
+        A checkable toggle (checked = ON), a held/released line, which camera, the
+        daemon's notes, a retry after a failed reopen, and a submenu to choose another.
+        The listing behind the submenu is read from the system and opens no camera.
+        """
+        from PySide6.QtGui import QActionGroup
+
+        from yazses.tray.camera import (
+            CHOOSE_LABEL,
+            ON,
+            RETRY_LABEL,
+            camera_choices,
+            camera_entry,
+        )
+
+        if camera_entry(status) is None:
+            return
+        lister = getattr(self._controller, "list_cameras", None)
+        devices = (lister() if lister is not None else None) or []
+        cam = camera_entry(status, devices)
+        if cam is None:  # pragma: no cover - the same status answered above
+            return
+        menu.addSeparator()
+        cam_act = menu.addAction(cam.label)
+        cam_act.setCheckable(True)
+        cam_act.setChecked(cam.checked)
+        cam_act.triggered.connect(lambda _checked=False, a=cam.action: self._on_camera(a))
+        for line in (cam.indicator, cam.name_line, *cam.notes):
+            if line:
+                menu.addAction(line).setEnabled(False)
+        if cam.retry:
+            menu.addAction(RETRY_LABEL).triggered.connect(
+                lambda _checked=False: self._on_camera(ON)
+            )
+        choices = camera_choices(cam, devices)
+        if not choices:
+            return
+        submenu = menu.addMenu(CHOOSE_LABEL)
+        group = QActionGroup(submenu)
+        group.setExclusive(True)
+        for choice in choices:
+            act = submenu.addAction(choice.label)
+            act.setCheckable(True)
+            act.setChecked(choice.checked)
+            group.addAction(act)
+            act.triggered.connect(
+                lambda _checked=False, t=choice.target: self._on_camera_use(t)
+            )
 
     # ---- menu action handlers ---------------------------------------------
 
@@ -521,11 +558,22 @@ class LinuxTray:
         ctrl = self._controller
         if ctrl is None:
             return
+        self._camera_in_background(lambda: describe(action, ctrl.set_camera(action == ON)))
 
+    def _on_camera_use(self, target: str) -> None:
+        """Move the camera features to another camera and say what the daemon answered."""
+        from yazses.tray.camera import USE, describe
+
+        ctrl = self._controller
+        if ctrl is None:
+            return
+        self._camera_in_background(lambda: describe(USE, ctrl.use_camera(target)))
+
+    def _camera_in_background(self, call: Callable[[], tuple[str, str]]) -> None:
         def _work() -> None:
             # The daemon call waits for the device to be released or reopened, which can
             # take seconds; on the Qt thread that would freeze the menu and the icon.
-            message = describe(action, ctrl.set_camera(action == ON))
+            message = call()
             bridge = self._bridge
             if bridge is not None:
                 bridge.notified.emit(message)

@@ -20,7 +20,7 @@ from yazses.tray.about import (
     fit_balloon_title,
     help_links,
 )
-from yazses.tray.camera import CAMERA_LABEL, camera_entry
+from yazses.tray.camera import CAMERA_LABEL, ON, RETRY_LABEL, camera_entry
 from yazses.tray.menu import (
     ABOUT_LABEL,
     HELP_LABEL,
@@ -123,7 +123,8 @@ class WindowsTray:
         return (
             tuple(e.enabled for e in entries),
             meeting_notice(entries),
-            (cam.checked, cam.indicator) if cam is not None else None,
+            (cam.checked, cam.indicator, cam.name_line, cam.notes, cam.retry)
+            if cam is not None else None,
             self._fix(),
         )
 
@@ -220,12 +221,15 @@ class WindowsTray:
             return _handler
 
         def _camera_clicked(icon, _item) -> None:  # noqa: ANN001
-            # Off the UI thread, like the meeting actions: it is an IPC round trip.
             entry = camera_entry(self._status)
-            if entry is None:
-                return
-            action = entry.action
+            if entry is not None:
+                _camera_run(icon, entry.action)
 
+        def _camera_retry_clicked(icon, _item) -> None:  # noqa: ANN001
+            _camera_run(icon, ON)
+
+        def _camera_run(icon, action: str) -> None:  # noqa: ANN001
+            # Off the UI thread, like the meeting actions: it is an IPC round trip.
             def _work() -> None:
                 from yazses.tray.camera import run_camera_action
 
@@ -289,6 +293,34 @@ class WindowsTray:
                 None,
                 enabled=False,
                 visible=lambda _item: camera_entry(self._status) is not None,
+            ),
+            # Which camera, the daemon's notes, and a retry after a failed reopen.
+            pystray.MenuItem(
+                lambda _item: (
+                    e.name_line if (e := camera_entry(self._status)) else ""
+                ),
+                None,
+                enabled=False,
+                visible=lambda _item: bool(
+                    (e := camera_entry(self._status)) and e.name_line
+                ),
+            ),
+            pystray.MenuItem(
+                lambda _item: (
+                    " ".join(e.notes) if (e := camera_entry(self._status)) else ""
+                ),
+                None,
+                enabled=False,
+                visible=lambda _item: bool(
+                    (e := camera_entry(self._status)) and e.notes
+                ),
+            ),
+            pystray.MenuItem(
+                RETRY_LABEL,
+                _camera_retry_clicked,
+                visible=lambda _item: bool(
+                    (e := camera_entry(self._status)) and e.retry
+                ),
             ),
             pystray.Menu.SEPARATOR,
             # No "Pause hotkey" here any more: it was a greyed-out placeholder with

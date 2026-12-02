@@ -217,8 +217,34 @@ class TrayController:
 
     # ---- Camera switch (#924) ---------------------------------------------
     def set_camera(self, on: bool) -> dict:
-        """Switch every camera feature ON or OFF; the daemon's answer, untouched."""
-        return self._call("camera", action="on" if on else "off", wait_s=15.0)
+        """Switch every camera feature ON or OFF; the daemon's answer, or why there is none.
+
+        Through ``call_camera`` rather than ``_call``: a switch that outlasts the wait is
+        "still switching", not an unreachable daemon.
+        """
+        from yazses.tray.camera import OFF, ON, call_camera
+
+        return call_camera(ON if on else OFF, client=self._client)
+
+    def use_camera(self, target: str) -> dict:
+        """Move every camera feature to *target* until the next restart (not saved)."""
+        from yazses.tray.camera import USE, call_camera
+
+        return call_camera(USE, client=self._client, target=target)
+
+    def list_cameras(self):
+        """The cameras for the menu, read from the system listing without opening any.
+
+        None where the system has no such listing (or it cannot be read): finding out
+        would mean opening cameras, which building a menu must not do.
+        """
+        from yazses.perception import devices
+
+        try:
+            return devices.list_without_opening()
+        except Exception as exc:  # pragma: no cover - the listing already skips bad rows
+            log.debug("tray camera list failed: %s", exc)
+            return None
 
     # ---- help / about / updates -------------------------------------------
     def open_url(self, url: str) -> bool:
