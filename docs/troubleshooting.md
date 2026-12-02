@@ -300,15 +300,24 @@ Wrong camera? `yazses camera list` shows each camera's name and stable path, and
 camera feature onto it without a restart. Add `--save` to keep the choice after a restart.
 
 If `camera status` says the saved camera was not found, YazSes is using the configured camera
-index. Reconnect the camera and run `yazses restart`, or save another one. On macOS, Windows and
+index. Reconnect the camera and run `yazses camera on` (or **Retry camera** in the tray), or save
+another one. On macOS, Windows and
 the BSDs the saved camera cannot be looked up without opening cameras, so only its index applies.
 A saved choice written as `/dev/videoN` (YazSes 2.53.0 did this for a camera without a by-id
 path) is also only an index: run `camera use ... --save` again.
 
-Look-to-pane stopped after changing cameras? The gaze calibration belongs to the camera it was
-made on. Switch back, or save the new camera with `--save`, run `yazses gaze calibrate` and then
-`yazses restart`. A calibration made before this was tracked is accepted for the saved camera;
-calibrate once more to tie it to that camera.
+Look-to-pane stopped after changing cameras, or after a replug? The gaze calibration belongs to
+the camera it was made on, and while the camera at the open index is another one, or cannot be
+identified, dictation stays on the focused window. Reconnect the calibrated camera and run
+`yazses camera on` (`yazses camera use <name>` if it was never saved or chosen), or save the new
+camera with `--save`, run `yazses gaze calibrate` and then `yazses restart`.
+
+`camera status` says the gaze calibration "was made before cameras were identified"? It names
+only a camera index, and it is used because the saved camera is at that index. If it was made on
+another camera, run `yazses gaze calibrate`. Saving a camera while such a calibration exists stops
+it being used, since which camera made it cannot be known; calibrate again. Without a saved
+camera a calibration names only an index too; on macOS, Windows and the BSDs only the index is
+ever compared.
 
 The tray menu has the same switch: a **Camera** entry (checked while on) and, under it, a line
 saying whether YazSes holds the camera right now and which features do, the camera's name, any

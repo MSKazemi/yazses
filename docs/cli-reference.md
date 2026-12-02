@@ -1273,6 +1273,18 @@ reconnect the calibrated camera, or save the camera you want (`--save`) and run
 `yazses gaze calibrate`, then `yazses restart`. `gaze calibrate` calibrates the configured or
 saved camera, not one chosen without `--save`.
 
+The camera is checked again on every reopen, not only on `camera use`: `camera on`, the tray's
+**Retry camera** and the reopen after a switch first look the cameras up (sysfs only, no camera is
+opened) and follow the saved or chosen camera to its index now. On Linux each gaze sample that
+routes dictation also re-checks which camera is at the open index, so a camera swapped by a
+replug, or reopened by the gaze backend by itself, is not routed with another camera's map; a
+camera that cannot be identified pauses look-to-pane. A calibration made before cameras were
+identified names only an index: it is used for a saved camera found at that index, with a note in
+`camera status` and the tray, and not for a camera saved after it. Without a saved camera a
+calibration names an index, so at start the index decides which camera it is for; the checks above
+then hold the daemon to the camera it started on. On macOS, Windows and the BSDs there is no
+listing, and only the index is ever compared.
+
 With `[camera] cover_detection = true` (off by default) a covered camera is released by itself;
 see [Covered camera](troubleshooting.md#covered-camera-privacy-shutter).
 
