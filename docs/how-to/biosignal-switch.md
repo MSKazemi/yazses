@@ -481,7 +481,8 @@ you should not paste one into a public issue. For a bug report, share the output
 can hold a serial port path, a stream name or a Bluetooth address), the serial ports it lists and the path
 of your calibration file (which usually contains your user name): remove those before you share it. The
 same applies to `check-source`: the `source` field of its `--json` output and the text of a failed clause
-can name your port or address.
+can name your port or address. So can the error messages and the logged warnings on stderr, from these and
+the other `biosignal` commands, so read a pasted terminal log before you share it.
 
 ## Troubleshooting
 
