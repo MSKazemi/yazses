@@ -18,7 +18,13 @@ import typer.main
 from typer.testing import CliRunner
 
 import yazses.cli as cli
-from tests.thinkgear_gate_trace import blink_counts, build_trace, trace_source
+from tests.thinkgear_gate_trace import (
+    FakeClock,
+    TraceSerial,
+    blink_counts,
+    build_trace,
+    trace_source,
+)
 from yazses.biosignal import cli_impl, fieldtest
 from yazses.biosignal.calibration import CalibrationProfile, default_profile_path, save_profile
 from yazses.biosignal.cli_impl import (
@@ -31,6 +37,7 @@ from yazses.biosignal.cli_impl import (
     run_monitor,
 )
 from yazses.biosignal.sources import SyntheticSource
+from yazses.biosignal.thinkgear import ThinkGearSource
 from yazses.biosignal.types import EventKind
 from yazses.config import BiosignalConfig, Config
 
@@ -344,3 +351,249 @@ def test_pool_command_parses_its_arguments(tmp_path: Path) -> None:
     assert result.exit_code == 0, result.output
     assert json.loads(result.output)["sessions"] == 1
     assert runner.invoke(cli.app, ["biosignal", "field-test-pool"]).exit_code == 2
+
+
+# ---------------------------------------------------------------------------
+# a blink or jaw clench that cannot fire (#889 follow-up)
+
+OFF_NAME = "thinkgear:/dev/fake-thinkgear:name=Fp1L"
+
+
+def _thinkgear_off_name(_spec: str, realtime: bool = False) -> Any:
+    clock = FakeClock()
+    trace = build_trace(blink_counts((), 4.0))
+    return ThinkGearSource("/dev/fake-thinkgear", channel_name="Fp1L",
+                           serial_factory=lambda: TraceSerial(trace, clock), clock=clock)
+
+
+def _calibrate_synthetic_emg(data_dir: Path) -> None:
+    src = _synthetic("synthetic:emg")
+    save_profile(CalibrationProfile(
+        created_at=datetime.now(UTC).isoformat(), board_id="synthetic",
+        channels=tuple(c.name for c in src.channels),
+        channel_kinds=tuple(c.kind.value for c in src.channels), fs=float(src.fs),
+        baseline_rms=10.0, noise_floor=5.0, mvc_rms=400.0, light_rms=80.0,
+        phases=("relax", "squeeze_hard")), default_profile_path(data_dir))
+
+
+@pytest.mark.parametrize(("spec", "cued", "refused"), [
+    ("synthetic:emg", ["gesture_squeeze"], ("Double blink", "Jaw clench")),
+    ("synthetic:eog", ["gesture_double_blink"], ("Jaw clench",)),
+], ids=["emg-only", "eog-only"])
+def test_a_blink_or_jaw_clench_that_cannot_fire_is_not_cued_and_says_why(
+        spec: str, cued: list[str], refused: tuple[str, ...],
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    _calibrate_synthetic_emg(tmp_path)
+    monkeypatch.setattr(cli_impl, "_open", _synthetic)
+    seen = _capture_protocol(monkeypatch)
+    run_field_test(_cfg(spec, jaw=True), tmp_path, as_json=True)
+    assert len(seen) == 1 and _gestures(seen[0]) == cued
+    err = capsys.readouterr().err
+    for label in refused:
+        assert f"{label}: not cued, its detector reads only" in err
+
+
+@pytest.mark.parametrize(("spec", "opener", "emg"), [
+    (OFF_NAME, _thinkgear_off_name, True),
+    ("synthetic:emg", _synthetic, False),
+], ids=["thinkgear-channel-name", "emg-only"])
+def test_a_source_no_detector_reads_is_refused_with_the_reason(
+        spec: str, opener: Any, emg: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    """No blink could ever fire, so a test would have reported a perfectly quiet switch."""
+    monkeypatch.setattr(cli_impl, "_open", opener)
+    seen = _capture_protocol(monkeypatch)
+    assert run_field_test(_cfg(spec, emg=emg, jaw=True), tmp_path) == UNUSABLE
+    assert seen == []
+    captured = capsys.readouterr()
+    text = captured.out + captured.err
+    assert "Double blink: not cued" in text and "Jaw clench: not cued" in text
+    assert "nothing to test" in captured.err
+
+
+def test_monitor_says_a_blink_and_jaw_clench_cannot_fire(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(cli_impl, "_open", _thinkgear_off_name)
+    run_monitor(_cfg(OFF_NAME, jaw=True), tmp_path)
+    out = capsys.readouterr().out
+    assert "Double blink: cannot fire here" in out and "Jaw clench: cannot fire here" in out
+    assert "Fp1L" in out
+
+
+def test_monitor_says_nothing_of_the_kind_for_the_default_headset_channel(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(cli_impl, "_open", _thinkgear)
+    run_monitor(_cfg(THINKGEAR, jaw=True), tmp_path)
+    assert "cannot fire here" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# a setup on which no cued gesture can hold the microphone open
+
+_SESSION = fieldtest.FieldTestSession
+
+
+class _FinishedSession:
+    """A field-test session that is over at once, with a real (empty) report."""
+
+    finished = True
+
+    def __init__(self, source: Any, factory: Any, **kw: Any) -> None:
+        self._real = _SESSION(None, lambda: None, protocol=kw["protocol"])
+
+    def result(self) -> Any:
+        return self._real.result()
+
+
+@pytest.mark.parametrize("as_json", [False, True], ids=["text", "json"])
+def test_the_default_double_blink_undo_makes_a_stuck_mic_zero_weak_evidence(
+        as_json: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(cli_impl, "_open", _synthetic)
+    monkeypatch.setattr(fieldtest, "FieldTestSession", _FinishedSession)
+    assert run_field_test(_cfg("synthetic:eog", emg=False), tmp_path, as_json=as_json) == OK
+    captured = capsys.readouterr()
+    said = captured.err if as_json else captured.out
+    assert "can open a microphone hold" in said and 'double_blink -> one-shot "undo"' in said
+    assert "weak evidence" in said
+    if as_json:
+        assert json.loads(captured.out)["verdict"] == "inconclusive"
+
+
+@pytest.mark.parametrize(("mode_map", "holds"), [
+    ({"light": "full_text", "hard": "command"}, True),
+    ({}, True),                                    # empty: the runner's default map
+    ({"on": "command"}, True),
+    ({"light": "full_text"}, False),               # no "hard": the plain detector only says on
+    ({"light": "", "hard": ""}, False),
+    ({"light": "dictate", "hard": "type"}, False),  # not modes: the daemon refuses them
+])
+def test_whether_a_cued_squeeze_can_hold_follows_the_mode_map(
+        mode_map: dict[str, str], holds: bool) -> None:
+    bio = dataclasses.replace(BiosignalConfig(), mode_map=mode_map)
+    assert (cli_impl._weak_hold_evidence(bio, EVERY) == "") is holds
+
+
+def test_a_cued_squeeze_with_a_mode_gives_no_notice(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    _calibrate_synthetic_emg(tmp_path)
+    monkeypatch.setattr(cli_impl, "_open", _synthetic)
+    monkeypatch.setattr(fieldtest, "FieldTestSession", _FinishedSession)
+    assert run_field_test(_cfg("synthetic:emg", blink=False), tmp_path) == OK
+    assert "weak evidence" not in capsys.readouterr().out
+
+
+# ---------------------------------------------------------------------------
+# field-test-pool: files no session could have written, and mismatched inputs
+
+
+def _edited(name: str, **changes: Any) -> dict[str, Any]:
+    data = _result()
+    _phase(data, name).update(changes)
+    return data
+
+
+def _repeated_phase() -> dict[str, Any]:
+    data = _result()
+    data["phases"].append(dict(data["phases"][0]))
+    return data
+
+
+@pytest.mark.parametrize(("data", "why"), [
+    (_edited("gesture_double_blink", cues_total=7), "more scored cues than cues"),
+    (_edited("rest", signal_s=119), "more usable than total signal"),
+    (_edited("rest", counts={"double_blink": 2}), "phantom activations"),
+    (_edited("rest", phantom_activations=1, counts={"blink": 1}), "phantom activations"),
+    (_repeated_phase(), "duplicate phase name"),
+], ids=["cues", "usable", "counts-without-phantom", "phantom-without-counts", "duplicate"])
+def test_a_result_no_session_could_have_written_is_refused(
+        data: dict[str, Any], why: str, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    assert run_field_test_pool([_write(tmp_path / "bad.json", data)]) == UNUSABLE
+    captured = capsys.readouterr()
+    assert "Cannot read" in captured.err and why in captured.err and captured.out == ""
+
+
+def _real_session_payload() -> dict[str, Any]:
+    """What a real session over a synthetic blink recording writes."""
+    src = SyntheticSource("eog", seed=3, duration=90.0, mains_uv=0.0)
+    for t in (16.0, 16.5, 56.0, 56.5, 61.0, 61.5):
+        src.schedule_blink(t)
+    pipeline, _parts, _ledger = cli_impl._build_pipeline(
+        Config().biosignal, src, BLINK_ONLY, Path("."))
+    phases = (
+        fieldtest.Phase("rest", "rest", "", 40.0, False, workday_weight=1.0),
+        fieldtest.Phase("gesture_double_blink", "blink", "", 45.0, True,
+                        expected=(EventKind.DOUBLE_BLINK,), cues=8),
+    )
+    session = fieldtest.FieldTestSession(src, lambda: pipeline, protocol=phases)
+    return fieldtest.report_to_dict(session.run())
+
+
+def test_what_a_session_writes_still_pools_with_and_without_the_newer_fields(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    payload = _real_session_payload()
+    assert _phase(payload, "rest")["phantom_activations"] > 0      # counts are exercised
+    older = json.loads(json.dumps(payload))
+    for phase in older["phases"]:
+        del phase["phantom_exact_upper_per_hour"]
+    files = [_write(tmp_path / "new.json", payload), _write(tmp_path / "old.json", older)]
+    assert run_field_test_pool(files, as_json=True) == OK
+    captured = capsys.readouterr()
+    assert json.loads(captured.out)["sessions"] == 2
+    assert "did not cue the same gestures" not in captured.err
+    assert "pooled result" not in captured.err
+
+
+def test_different_gesture_sets_are_pooled_with_a_warning(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    both = _result()
+    both["phases"].append({**_phase(_result(), "gesture_double_blink"),
+                           "name": "gesture_squeeze", "label": "gesture_squeeze"})
+    files = [_write(tmp_path / "blink.json", _result()),
+             _write(tmp_path / "both.json", both)]
+    assert run_field_test_pool(files, as_json=True) == OK
+    captured = capsys.readouterr()
+    assert "did not cue the same gestures" in captured.err
+    assert "gesture_squeeze" in captured.err and "blink.json" in captured.err
+    assert json.loads(captured.out)["sessions"] == 2
+
+
+def test_pooling_a_pooled_result_warns(
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    files = [_write(tmp_path / "a.json", _result()),
+             _write(tmp_path / "b.json", _result(phantoms=1))]
+    assert run_field_test_pool(files, as_json=True) == OK
+    pooled = _write(tmp_path / "pooled.json", capsys.readouterr().out)
+    third = _write(tmp_path / "c.json", _result(usable_s=150))
+    assert run_field_test_pool([pooled, third], as_json=True) == OK
+    captured = capsys.readouterr()
+    assert "pooled.json is itself a pooled result (2 sessions)" in captured.err
+    assert json.loads(captured.out)["sessions"] == 3
+
+
+# ---------------------------------------------------------------------------
+# doctor, and the shortest --minutes the bench runbook quotes
+
+
+@pytest.mark.parametrize(("spec", "expected"), [(THINKGEAR, False), ("myo:AA:BB", True)])
+def test_doctor_mentions_squeeze_calibration_only_where_a_squeeze_can_apply(
+        spec: str, expected: bool, monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    monkeypatch.setattr(cli_impl, "_serial_ports", list)
+    monkeypatch.setattr(cli_impl, "_brainflow_state", lambda: (False, ""))
+    monkeypatch.setattr(cli_impl, "_self_check", lambda: (True, []))
+    cli_impl.run_doctor(_cfg(spec), tmp_path)
+    out = capsys.readouterr().out
+    assert ("muscle-squeeze switch stays off without it" in out) is expected
+    assert ("Muscle squeeze: not available on this source" in out) is not expected
+
+
+def test_the_shortest_blink_only_test_is_five_and_a_half_minutes() -> None:
+    with pytest.raises(ProtocolTooShort) as info:
+        cli_impl._scaled_protocol(fieldtest, 5.0, BLINK_ONLY)
+    assert info.value.minimum == pytest.approx(5.5)

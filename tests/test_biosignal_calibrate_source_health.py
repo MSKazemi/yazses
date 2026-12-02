@@ -14,6 +14,7 @@ Synthetic wire traces only (``tests/thinkgear_gate_trace``); no headset.
 from __future__ import annotations
 
 import dataclasses
+from pathlib import Path
 from typing import Any
 
 import numpy as np
@@ -35,6 +36,8 @@ from yazses.biosignal.calibration import (
     IssueCode,
 )
 from yazses.biosignal.cli_impl import run_calibrate
+from yazses.biosignal.pipeline import CalibrationCheck, board_id_from_spec
+from yazses.biosignal.thinkgear import THINKGEAR_RAW_TO_UV
 from yazses.biosignal.types import ChannelInfo, SampleBlock, SignalKind
 from yazses.config import BiosignalConfig, Config
 
@@ -205,3 +208,50 @@ def test_a_source_without_health_is_read_as_before(monkeypatch, tmp_path) -> Non
     cfg = _cfg()
     cfg.biosignal = dataclasses.replace(cfg.biosignal, source="file:/nonexistent.edf")
     assert run_calibrate(cfg, tmp_path, yes=True) == cli_impl.OK
+
+
+# ------------------------------------------------------------------ uv_scale and identity
+
+
+@pytest.mark.parametrize("spec", [
+    SPEC,
+    "thinkgear:COM5:baud=9600,name=Fp1",
+    f"thinkgear:COM5:uv_scale={THINKGEAR_RAW_TO_UV!r}",
+    "thinkgear:COM5:uv_scale=0.2197265625",
+    "thinkgear:COM5:uv_scale=big",                    # unopenable; nothing to tell apart
+])
+def test_the_default_scale_keeps_the_identity_existing_calibrations_carry(spec: str) -> None:
+    assert board_id_from_spec(spec) == "thinkgear"
+
+
+def test_a_non_default_scale_is_part_of_the_identity() -> None:
+    assert board_id_from_spec("thinkgear:COM5:uv_scale=0.25") == "thinkgear:uv_scale=0.25"
+    assert board_id_from_spec("ThinkGear:/dev/rfcomm1:name=Fp1,uv_scale=2.5e-1") == \
+        "thinkgear:uv_scale=0.25"
+    assert board_id_from_spec("thinkgear:COM5:uv_scale=0.3") != "thinkgear:uv_scale=0.25"
+    assert board_id_from_spec("brainflow:38:COM5") == "brainflow:38"
+    assert board_id_from_spec("lsl:name") == "lsl"
+
+
+@pytest.mark.parametrize(("made_with", "read_with"), [
+    (SPEC, SPEC + ":uv_scale=0.25"),
+    (SPEC + ":uv_scale=0.25", SPEC),
+    (SPEC + ":uv_scale=0.25", SPEC + ":uv_scale=0.3"),
+])
+def test_a_calibration_made_at_another_scale_reads_as_not_matching(
+        made_with: str, read_with: str, monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path) -> None:
+    _drive(monkeypatch, build_trace(blink_counts((), 16.0)))
+    cfg = _cfg()
+    cfg.biosignal = dataclasses.replace(cfg.biosignal, source=made_with)
+    assert run_calibrate(cfg, tmp_path, yes=True) == cli_impl.OK
+    profile = cal.load_profile(cli_impl.profile_path(cfg.biosignal, tmp_path))
+    assert profile is not None
+    assert profile.board_id == board_id_from_spec(made_with)
+    assert cli_impl.calibration_problems(profile, made_with) == []
+    assert cli_impl.calibration_problems(profile, read_with) != []
+    same = CalibrationCheck(profile, board_id=board_id_from_spec(made_with))
+    other = CalibrationCheck(profile, board_id=board_id_from_spec(read_with))
+    assert same.evaluate(CH, FS).state == "ok"
+    verdict = other.evaluate(CH, FS)
+    assert verdict.state == "mismatch" and "uv_scale" in verdict.reason

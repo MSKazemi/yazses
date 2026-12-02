@@ -193,9 +193,10 @@ def calibration_problems(profile: Any, spec: str, now: datetime | None = None) -
     answer cannot be read) the wrong-board and too-old checks. Never an amplitude.
     """
     from yazses.biosignal import calibration
+    from yazses.biosignal.pipeline import board_id_from_spec
 
     when = now or datetime.now(UTC)
-    board = ":".join(spec.split(":")[:2]) if _scheme(spec) == "brainflow" else _scheme(spec)
+    board = board_id_from_spec(spec)
     check = getattr(calibration, "check_profile", None)
     if callable(check):
         try:
@@ -462,10 +463,13 @@ def run_doctor(cfg: Any, data_dir: Path, *, boards: bool = False, source: str = 
     from yazses.biosignal.calibration import load_profile, profile_is_stale
 
     profile = load_profile(path)
-    needs_squeeze = sw.emg and scheme not in ("", "synthetic") and squeeze_expected(spec)
+    squeeze_applies = sw.emg and squeeze_expected(spec)
+    if sw.emg and not squeeze_applies:
+        _say(f"  Muscle squeeze: {_NO_MUSCLE_CHANNEL}.")
+    needs_squeeze = squeeze_applies and scheme not in ("", "synthetic")
     if profile is None:
         _say(f"  calibration: none at {path}  ->  run `yazses biosignal calibrate`"
-             + ("  (the muscle-squeeze switch stays off without it)" if sw.emg else ""))
+             + ("  (the muscle-squeeze switch stays off without it)" if squeeze_applies else ""))
         if needs_squeeze:
             steps.append("run `yazses biosignal calibrate` (the muscle-squeeze switch stays "
                          "off without it)")
@@ -617,10 +621,11 @@ def run_calibrate(
             _warn("Skipping the blink step: no EEG/EOG channel on this source.")
         if want_clench and not have_clench:
             _warn("Skipping the jaw-clench step: no EEG/EMG channel on this source.")
-        board = ":".join(spec.split(":")[:2]) if _scheme(spec) == "brainflow" else _scheme(spec)
+        from yazses.biosignal.pipeline import board_id_from_spec
+
         try:
             session = CalibrationSession(
-                board, src.channels, float(src.fs),
+                board_id_from_spec(spec), src.channels, float(src.fs),
                 include_squeeze=bool(bio.emg) and SignalKind.EMG in kinds,
                 include_blink=want_blink and have_blink,
                 include_clench=want_clench and have_clench,
@@ -866,6 +871,9 @@ def run_monitor(
             _say(f"  Muscle squeeze: {_NO_MUSCLE_CHANNEL}.")
         elif not any(type(d).__name__.startswith(("Emg", "GradedEmg")) for d in parts.detectors):
             _say("  Muscle squeeze: off until you calibrate (`yazses biosignal calibrate`).")
+    for name, blocked in _cannot_fire(dataclasses.replace(sw, emg=False), parts, src).items():
+        _say(f"  {_SWITCH_LABELS[name]}: cannot fire here, {blocked}. Zero detections from it "
+             "say nothing about false triggers.")
 
     counts: dict[Any, int] = {}
     started = time.monotonic()
@@ -1889,6 +1897,71 @@ def _squeeze_blocker(parts: Any, source: Any) -> str:
     return ""
 
 
+_SWITCH_LABELS = {"emg": "Muscle squeeze", "double_blink": "Double blink",
+                  "jaw_clench": "Jaw clench"}
+
+
+def _artifact_blocker(parts: Any, source: Any, kind: type[Any], reads: str) -> str:
+    """Why the built blink or jaw-clench detector (``kind``) can never fire on this source,
+    or ``""``. Asks the detector which channels it would read; changes nothing about that."""
+    detector = next((d for d in parts.detectors if isinstance(d, kind)), None)
+    if detector is None:
+        return "its detector could not be built for this source (the log says why)"
+    channels = tuple(getattr(source, "channels", ()))
+    if channels and not detector.readable_channels(channels):
+        return (f"its detector reads only {reads}, and this source has none "
+                f"(it has {', '.join(c.name for c in channels)})")
+    return ""
+
+
+def _cannot_fire(switches: Any, parts: Any, source: Any) -> dict[str, str]:
+    """Each switch that is on but can never fire with this pipeline and source, with why."""
+    from yazses.biosignal import artifacts
+
+    found: dict[str, str] = {}
+    if switches.emg:
+        found["emg"] = _squeeze_blocker(parts, source)
+    if switches.double_blink:
+        found["double_blink"] = _artifact_blocker(
+            parts, source, artifacts.BlinkDetector,
+            "an EOG channel or one named " + ", ".join(artifacts.DEFAULT_BLINK_CHANNELS))
+    if switches.jaw_clench:
+        found["jaw_clench"] = _artifact_blocker(
+            parts, source, artifacts.JawClenchDetector,
+            "channels named " + ", ".join(artifacts.DEFAULT_JAW_CHANNELS))
+    return {name: why for name, why in found.items() if why}
+
+
+def _weak_hold_evidence(bio: Any, switches: Any) -> str:
+    """A warning when no cued gesture can open a microphone hold with the user's mapping,
+    or ``""``. Only a squeeze whose ``mode_map`` names a mode opens one; a blink or a clench
+    is a one-shot command (``intent_map``). Mirrors the runner's reading of both maps."""
+    from yazses.biosignal.pipeline import DEFAULT_INTENT_MAP
+    from yazses.biosignal.runner import DEFAULT_MODE_MAP
+
+    if _nothing_to_test(switches):
+        return ""
+    mode_map = {str(k).lower(): str(v) for k, v in dict(bio.mode_map or {}).items()}
+    mapped: list[str] = []
+    if switches.emg:
+        # Without a "hard" entry the plain detector is built, which only ever says "on".
+        levels = ("light", "hard", "on") if not mode_map or "hard" in mode_map else ("on",)
+        effective = mode_map or DEFAULT_MODE_MAP
+        if any((effective.get(level) or effective.get("on") or "").strip().lower()
+               in ("command", "full_text") for level in levels):
+            return ""
+        mapped.append("squeeze -> no microphone mode")
+    intents = {str(k).lower(): str(v or "").strip()
+               for k, v in (dict(bio.intent_map or {}) or DEFAULT_INTENT_MAP).items()}
+    for name in ("double_blink", "jaw_clench"):
+        if getattr(switches, name):
+            phrase = intents.get(name, "")
+            mapped.append(f'{name} -> one-shot "{phrase}"' if phrase else f"{name} -> nothing")
+    return ("Stuck microphone: no gesture cued here can open a microphone hold with your "
+            f"mapping ({'; '.join(mapped)}), so a zero stuck-microphone count on this setup "
+            "is weak evidence. Only a squeeze mapped to a mode in [biosignal] mode_map opens one.")
+
+
 def _nothing_to_test(switches: Any) -> bool:
     return not (switches.emg or switches.double_blink or switches.jaw_clench)
 
@@ -1914,7 +1987,8 @@ def _profile_rules_out_squeeze(bio: Any, spec: str, data_dir: Path) -> bool:
 
 
 _NOTHING_TO_TEST = ("No enabled switch can fire on this source, so there is nothing to test. "
-                    "Calibrate, or turn on [biosignal] double_blink or jaw_clench.")
+                    "Fix what is named above, or turn on a [biosignal] switch this source "
+                    "can drive.")
 
 
 def run_field_test(
@@ -1928,9 +2002,10 @@ def run_field_test(
     gives those as a rate per hour of each activity. Only those counts are reported or
     saved -- never the signal, never an amplitude. Nothing is typed or acted on.
 
-    ``cues`` is the number of cues per gesture phase. A squeeze that is on in the config but
-    cannot fire here (no muscle channel, no calibration) is not cued, and the reason is
-    printed: cues nobody can hit would count against the switch.
+    ``cues`` is the number of cues per gesture phase. A switch that is on in the config but
+    cannot fire here (a squeeze without a muscle channel or calibration, a blink or jaw
+    clench on channels its detector does not read) is not cued, and the reason is printed:
+    cues nobody can hit would count against the switch, and its silence would read as quiet.
     """
     from yazses.biosignal import fieldtest
     bio = cfg.biosignal
@@ -1996,20 +2071,21 @@ def run_field_test(
 
         pipeline, parts, _ledger = _build_pipeline(bio, guard, sw, data_dir, spec=spec)
         parts.quality = source_gates.compose_quality_gate(guard, parts.quality, spec)
-        blocker = _squeeze_blocker(parts, guard) if sw.emg else ""
-        if blocker:
-            sw = dataclasses.replace(sw, emg=False)
-            narrate(f"Muscle squeeze: not cued, {blocker}.")
+        blocked = _cannot_fire(sw, parts, guard)
+        if too_short is not None and "emg" not in blocked:
+            # The profile changed while the source was opening: the squeeze can fire after
+            # all, so the first refusal stands.
+            _warn(str(too_short))
+            return UNUSABLE
+        if blocked:
+            sw = dataclasses.replace(sw, **dict.fromkeys(blocked, False))
+            for name, why_not in blocked.items():
+                narrate(f"{_SWITCH_LABELS[name]}: not cued, {why_not}.")
             if _nothing_to_test(sw):
                 _warn(_NOTHING_TO_TEST)
                 return UNUSABLE
             # Fewer phases need less time, so a length accepted above is still accepted.
             protocol, total, note = _scaled_protocol(fieldtest, minutes, sw, cues)
-        elif too_short is not None:
-            # The profile changed while the source was opening: the squeeze can fire after
-            # all, so the first refusal stands.
-            _warn(str(too_short))
-            return UNUSABLE
 
         def make_pipeline(_source: Any = None) -> Any:
             return pipeline
@@ -2086,6 +2162,9 @@ def run_field_test(
             _say(f"(The test ended early: {why}. Rates from a short test are rough.)")
         if out_path is not None:
             _say(f"Saved the counts to {out_path} [mode 0600].")
+    weak = _weak_hold_evidence(bio, sw)
+    if weak:
+        narrate(weak)
     return OK if why in ("finished", "stopped early") else FAILED
 
 
@@ -2099,12 +2178,31 @@ _POOL_NOTE = ("Pool one participant and one configuration (board, electrode plac
               "these, so nothing here can check it.")
 
 
+def _pool_warnings(paths: list[Path], reports: list[Any]) -> list[str]:
+    """What about these (individually valid) inputs makes their sum doubtful."""
+    lines = [
+        f"Warning: {path} is itself a pooled result ({report.sessions} sessions). If any "
+        "of the sessions in it is also named here, it counts twice."
+        for path, report in zip(paths, reports, strict=True) if report.sessions > 1
+    ]
+    gestures = [sorted(p.name for p in report.phases if p.expects_intent) for report in reports]
+    if any(g != gestures[0] for g in gestures):
+        listed = "; ".join(f"{path}: {', '.join(g) or 'none'}"
+                           for path, g in zip(paths, gestures, strict=True))
+        lines.append(
+            f"Warning: these results did not cue the same gestures ({listed}). Quiet time "
+            "from a session where a switch was off or skipped still tightens the combined "
+            "bound, though that switch could not fire in it.")
+    return lines
+
+
 def run_field_test_pool(paths: list[str], *, as_json: bool = False) -> int:
     """Add several saved field-test results into one and recompute every bound.
 
     Counts and seconds are summed (``FieldTestAggregate``); rates are never averaged. Each
-    file is a ``field-test --out`` (or ``--json``) result. The same file named twice is
-    refused; two files with identical contents are pooled with a warning. Reads only the
+    file is a ``field-test --out`` (or ``--json``) result. The same file named twice, or a
+    file no session could have written, is refused. Identical contents, differing gesture
+    phases and an input that is already pooled are pooled with a warning. Reads only the
     files named and writes nothing.
     """
     from yazses.biosignal import fieldtest
@@ -2142,6 +2240,8 @@ def run_field_test_pool(paths: list[str], *, as_json: bool = False) -> int:
     except ValueError as exc:
         _warn(f"These results cannot be pooled: {exc}")
         return UNUSABLE
+    for line in _pool_warnings([path for path, _data in seen], reports):
+        _warn(line)
     if as_json:
         _say(json.dumps(fieldtest.report_to_dict(pooled), indent=2))
         return OK

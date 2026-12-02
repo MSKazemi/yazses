@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — biosignal: switches that could never fire, unchecked pool files, and a calibration that ignored `uv_scale` ([#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- `yazses biosignal field-test` cued a double blink or jaw clench on a source whose channels that detector does not read (a muscle-only source such as a Myo, or a ThinkGear channel renamed to `name=Fp1L`), where no event can ever occur. Such a switch is now skipped with the reason, the test does not start if nothing could fire, and `monitor` says it too. Which channels the detectors read has not changed.
+- `field-test` now says that a zero stuck-microphone count is weak evidence when none of the cued gestures can open a microphone hold with your `mode_map` and `intent_map`, as with the default double blink to `undo`. The verdict is unchanged.
+- `field-test-pool` refuses a result file with more scored cues than cues, more usable than total signal, phantom totals that differ from the per-kind counts, or a repeated phase name. It warns when the files did not cue the same gestures or one is already a pooled result.
+- A calibration did not record `uv_scale` in a `thinkgear:` source, so changing it reused an old blink floor in microvolts. A non-default scale is now part of the board identity. Calibrations made without `uv_scale` keep matching; **one made with a non-default `uv_scale` has to be redone once.**
+- `yazses biosignal doctor` no longer tells a ThinkGear user that the muscle-squeeze switch waits for a calibration.
+- Docs: the switch how-to describes `uv_scale`, and the ThinkGear bench runbook no longer says that `uv_scale` is refused, that `calibrate` bypasses the contact veto or that a short `--minutes` runs the standard test.
+
+Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
+
 ### Added — CI: the Windows installer test starts the daemon and asks for its status
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
