@@ -95,13 +95,15 @@ def test_run_field_test_refuses_a_too_short_run_before_opening_the_source(
 
 
 def _squeeze_and_blink() -> Config:
+    """Muscle and frontal channels (``synthetic:mixed``), so both switches have a source
+    channel: on a muscle-only source the blink is not cued either (#889)."""
     cfg = _cfg()
-    cfg.biosignal = dataclasses.replace(cfg.biosignal, source="synthetic:emg", emg=True)
+    cfg.biosignal = dataclasses.replace(cfg.biosignal, source="synthetic:mixed", emg=True)
     return cfg
 
 
 def _save_profile(data_dir: Path, **over: Any) -> None:
-    src = SyntheticSource("emg", seed=3, duration=4.0, mains_uv=0.0)
+    src = SyntheticSource("mixed", seed=3, duration=4.0, mains_uv=0.0)
     fields: dict[str, Any] = dict(
         created_at=datetime.now(UTC).isoformat(), board_id="synthetic",
         channels=tuple(c.name for c in src.channels),
@@ -126,7 +128,7 @@ def _run_squeeze_and_blink(
 
     def _open(spec: str, realtime: bool = False) -> Any:
         opened.append(spec)
-        return SyntheticSource("emg", seed=3, duration=4.0, mains_uv=0.0)
+        return SyntheticSource("mixed", seed=3, duration=4.0, mains_uv=0.0)
 
     monkeypatch.setattr(cli_impl, "_open", _open)
     monkeypatch.setattr(fieldtest, "FieldTestSession", Session)
@@ -150,7 +152,7 @@ def test_a_squeeze_the_calibration_rules_out_does_not_lengthen_the_minimum(
     err = capsys.readouterr().err
     assert "too short" not in err
     assert "Muscle squeeze: not cued, off without a usable calibration" in err
-    assert opened == ["synthetic:emg"] and len(seen) == 1
+    assert opened == ["synthetic:mixed"] and len(seen) == 1
     assert _gestures(seen[0]) == ["gesture_double_blink"]
     assert sum(p.duration_s for p in seen[0]) == pytest.approx(minutes * 60.0)
 

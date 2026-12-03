@@ -9348,8 +9348,9 @@ def biosignal_field_test(
     real detectors run on your signal. Afterwards you get the phantom activations per
     hour for each activity: the number that decides whether a switch is safe to leave on.
     Only those counts are reported or saved, never the signal. Nothing is typed or acted on.
-    Only the switches turned on in [biosignal] are cued, and a squeeze that cannot fire
-    (no muscle channel, no calibration) is skipped with the reason.
+    Only the switches turned on in [biosignal] are cued, and one that cannot fire on
+    this source (a squeeze without a muscle channel or calibration, a blink or jaw clench
+    on channels its detector does not read) is skipped with the reason.
     """
     from yazses.biosignal.cli_impl import run_field_test
 
@@ -9375,7 +9376,8 @@ def biosignal_field_test_pool(
     usable seconds are summed and every rate and bound is computed again from the totals,
     including the exact Poisson upper bound for each activity. Pool one person and one
     configuration at a time: the files record neither. Reads only the named files, writes
-    nothing; exit 2 when a file cannot be read or the results cannot be combined.
+    nothing; exit 2 when a file cannot be read, holds numbers no session could have
+    written, or the results cannot be combined.
     """
     from yazses.biosignal.cli_impl import run_field_test_pool
 
