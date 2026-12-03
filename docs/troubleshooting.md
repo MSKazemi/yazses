@@ -290,6 +290,20 @@ fuser -v /dev/video0                   # Linux: which process has the device ope
 yazses logs | grep "holding camera"    # which camera YazSes took
 ```
 
+To have the face switch hand the camera back by itself while you are away, set
+`[facegesture] release_when_idle = true` (off by default; `idle_timeout_s` is how long without a
+face first, 60 seconds unless you change it) and run `yazses restart`. While it is released, the
+switch looks every 10 seconds or so: it opens the camera for about 3 seconds and keeps it only
+if it sees a face, and a camera another app holds is simply tried again later. The switch cannot
+see a gesture while the camera is released, so the first moments after you sit down can be
+missed. The camera light blinks at each probe. Worse, each probe holds the camera for about 3
+seconds out of every 13, roughly a quarter of the time it is released, and a call app that opens
+the camera during that window finds it busy and may fail to start (try again, or run
+`yazses camera off` before the call). This option suits you only if you can tolerate that.
+`yazses camera off` and a covered camera still win: nothing is reopened while either holds the
+camera. This applies to the face switch's own camera, not to the shared camera (`[perception]`),
+gaze or the Head-Pointer.
+
 To keep the camera free for good, turn the camera feature off in `config.toml` (for the face
 switch, `[facegesture] enabled = false`) and run `yazses restart`. YazSes cannot share the camera
 with a call app; that is tracked in
