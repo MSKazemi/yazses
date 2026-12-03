@@ -14,9 +14,10 @@ issues, says what is known and unknown, and lists the next five tests. It builds
 Status as of **2026-10-16**, with every issue state read from GitHub that day. The latest release
 is v2.42.0. This page changed nothing on GitHub: the recommendations below are for the maintainer.
 
-**Status refreshed 2026-12-03.** The audit below is kept as it was written. The
-[refresh section](#status-refreshed-2026-12-03), placed after the Findings at the end of the audit,
-records what has changed since, with the source for each change.
+**Status refreshed 2026-12-03.** The audit below is kept as it was written, except that its Findings
+heading is now level 2 and its Gatekeeper bullet was rewritten (both noted in the refresh). The
+[refresh section](#status-refreshed-2026-12-03), placed after the Findings, records what has changed
+since, with the source for each change.
 
 ## What is known on Apple silicon
 
@@ -73,8 +74,9 @@ and keep #24 as the catch-all.
 
 ## Status refreshed 2026-12-03
 
-Status refreshed 2026-12-03. The audit above is unchanged. This section gives the state of each item
-now, with the source read on that date. None of it is a new macOS test result: the last macOS
+Status refreshed 2026-12-03. The audit above is unchanged except for two edits: the Findings heading
+(promoted from level 3 to level 2) and the Gatekeeper bullet under Findings, which now names the
+Open Anyway route. This section gives the state of each item now, with the source read on that date. None of it is a new macOS test result: the last macOS
 hardware row on `main` is still E3, from 2026-10-05, on v2.40.0.
 
 | Item | Audit, 2026-10-16 | Now, 2026-12-03 | Source |
