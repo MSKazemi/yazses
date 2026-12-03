@@ -364,11 +364,15 @@ def protocol_from_dict(data: Mapping[str, Any] | Sequence[Mapping[str, Any]]) ->
 
 
 def _check_unique(phases: Sequence[Phase]) -> None:
+    _check_unique_names(p.name for p in phases)
+
+
+def _check_unique_names(names: Iterable[str]) -> None:
     seen: set[str] = set()
-    for p in phases:
-        if p.name in seen:
-            raise ValueError(f"duplicate phase name {p.name!r}")
-        seen.add(p.name)
+    for name in names:
+        if name in seen:
+            raise ValueError(f"duplicate phase name {name!r}")
+        seen.add(name)
 
 
 # ======================================================================================
@@ -1233,7 +1237,10 @@ def report_from_dict(data: Mapping[str, Any]) -> FieldTestReport:
 
     Only the counted fields are read, so a stored report cannot disagree with its own
     counts. Raises ``ValueError`` for a malformed or unsupported dictionary, including one
-    with a negative or non-finite number or more hits than scored cues.
+    with a negative or non-finite number, a repeated phase name, more hits than scored
+    cues, more scored cues than cues, more usable than total signal, or a no-intent phase
+    whose phantom total differs from the trigger events in its per-kind counts. A phase
+    without ``cues_total``, or with no per-kind counts, is not compared on that.
     """
     try:
         if int(data.get("schema", 0)) != SCHEMA:
@@ -1264,8 +1271,18 @@ def report_from_dict(data: Mapping[str, Any]) -> FieldTestReport:
         if not (_finite(budget) and budget > 0 and _finite(min_phase_s) and min_phase_s >= 0
                 and sessions >= 1):
             raise ValueError("budget_per_hour, min_phase_s or sessions is out of range")
-        for p in phases:
+        triggers = {k.value for k in kinds}
+        for row, p in zip(data["phases"], phases, strict=True):
             _check_counts(p)
+            if "cues_total" in row and p.cues_scored > p.cues_total:
+                raise ValueError(f"phase {p.name!r}: more scored cues than cues")
+            if p.counts and not p.expects_intent:         # empty: nothing to compare
+                counted = sum(n for k, n in p.counts if k in triggers)
+                if counted != p.phantom_activations:
+                    raise ValueError(
+                        f"phase {p.name!r}: {p.phantom_activations} phantom activations, but "
+                        f"its per-kind counts hold {counted} trigger events")
+        _check_unique_names(p.name for p in phases)
         return _build_report(
             phases, budget_per_hour=budget, min_phase_s=min_phase_s, trigger_kinds=kinds,
             aborted=bool(data.get("aborted", False)), sessions=sessions,
@@ -1285,6 +1302,8 @@ def _check_counts(p: PhaseResult) -> None:
         raise ValueError(f"phase {p.name!r}: a number is negative or not finite")
     if p.hits > p.cues_scored:
         raise ValueError(f"phase {p.name!r}: more hits than scored cues")
+    if p.usable_s > p.signal_s:
+        raise ValueError(f"phase {p.name!r}: more usable than total signal")
 
 
 def _num(x: float | None, spec: str = ".1f") -> str:
