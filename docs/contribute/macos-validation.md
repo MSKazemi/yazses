@@ -14,8 +14,9 @@ issues, says what is known and unknown, and lists the next five tests. It builds
 Status as of **2026-10-16**, with every issue state read from GitHub that day. The latest release
 is v2.42.0. This page changed nothing on GitHub: the recommendations below are for the maintainer.
 
-**Status refreshed 2026-12-03.** The audit below is kept as it was written, except that its Findings
-heading is now level 2 and its Gatekeeper bullet was rewritten (both noted in the refresh). The
+**Status refreshed 2026-12-03.** The audit, which had already been amended after 2026-10-16, is left
+as it stood before this refresh, except that its Findings heading is now level 2 and its Gatekeeper
+bullet now dates what it says about the install page and notes that the page has changed. The
 [refresh section](#status-refreshed-2026-12-03), placed after the Findings, records what has changed
 since, with the source for each change.
 
@@ -66,20 +67,23 @@ and keep #24 as the catch-all.
   is *why* the grants stop applying is a hypothesis, not a result. Check UPG-3 covers it.
 * **Which program is asked.** `doctor` run from Terminal may be judged by Terminal's permission,
   not the app's. This is also a hypothesis from one report; the daemon log is the reliable witness.
-* **The Gatekeeper path changed in practice.** The documented route is right-click, Open. The
-  report on macOS 26.6.2 had to use System Settings, Privacy & Security, Open Anyway
-  ([#562](https://github.com/MSKazemi/yazses/issues/562)). When this was audited on 2026-10-16 the
-  [install page](../macos-install.md#first-launch--gatekeeper-bypass) did not mention it; the
-  refresh below records that it now does. Confirming the path on a second Mac is still open.
+* **The Gatekeeper path changed in practice.** The report on macOS 26.6.2 had to use System Settings,
+  Privacy & Security, Open Anyway ([#562](https://github.com/MSKazemi/yazses/issues/562)). When this
+  was audited on 2026-10-16 the documented route was right-click, Open, and the
+  [install page](../macos-install.md#first-launch--gatekeeper-bypass) did not mention Open Anyway;
+  the refresh below records that it now does. Confirming the path on a second Mac is still open.
 
 ## Status refreshed 2026-12-03
 
-Status refreshed 2026-12-03. The audit above is unchanged except for two edits: the Findings heading
-(promoted from level 3 to level 2) and the Gatekeeper bullet under Findings, which now names the
-Open Anyway route. This section gives the state of each item now, with the source read on that date. None of it is a new macOS test result: the last macOS
-hardware row on `main` is still E3, from 2026-10-05, on v2.40.0.
+This refresh made two edits to the audit text. The Findings heading was promoted from level 3 to
+level 2. The Gatekeeper bullet under Findings already named the Open Anyway route; what changed is
+what it says about the install page: it now dates the old statement (on 2026-10-16 the documented
+route was right-click, Open, and the page did not mention Open Anyway) and says that the page now
+does. This section gives the state of each item now, with the source read on 2026-12-03. None of it
+is a new macOS test result: the last macOS hardware row on `main` is still E3, from 2026-10-05, on
+v2.40.0.
 
-| Item | Audit, 2026-10-16 | Now, 2026-12-03 | Source |
+| Item | Audit text before this refresh | Now, 2026-12-03 | Source |
 |---|---|---|---|
 | Latest release | v2.42.0 | v2.53.0, dated 2026-11-28 | `gh release list` marks v2.53.0 as Latest; the tag exists; `CHANGELOG.md` heading `[2.53.0] - 2026-11-28` |
 | [#578](https://github.com/MSKazemi/yazses/issues/578) daemon survived Quit | Open, "active, undiagnosed"; the v2.43.1 fix not yet on a Mac | **Closed 2026-11-24** by the merge of [PR #912](https://github.com/MSKazemi/yazses/pull/912) ("Fixes #578"), whose notes say "Needs a Mac to confirm." The #578 changes are in the CHANGELOG sections for 2.43.1 (Quit, and replacing an older daemon), 2.43.2 (the tray supervisor's log line, which cites #578), 2.44.0 (permission prompt), 2.51.0 (two entries) and 2.52.0 (Quit gaps). The 2.44.0, 2.51.0 and 2.52.0 entries say the macOS behaviour is not confirmed on a Mac | `gh issue view 578` (closedAt 2026-11-24); `gh api` timeline showing PR #912 cross-referenced; PR #912 merged 2026-11-24 with the notes; CHANGELOG headings and entries as named |
@@ -99,7 +103,8 @@ Each task in [the next five tests](#the-next-five-tests) is still open. Each not
    retest on that build. Still open: no Mac has reported since v2.40.0.
 2. **Intel `.dmg`.** Still open; #216 is open and no Intel report exists on `main`. The audit's
    claims about the `.dmg` and the cask were not re-checked on 2026-12-03.
-3. **Homebrew cask.** Still open, with no report. The tap state was not re-checked on 2026-12-03.
+3. **Homebrew cask.** Still open: the matrix's cask reports (E4, E5) are from the stale 2.18.2 tap.
+   The tap state was not re-checked on 2026-12-03.
 4. **#562 on a second Mac.** Still open, with #562 open. No second Mac has reported.
 5. **pipx on a Mac.** Still open, with no report. #182 and #216 are open.
 
