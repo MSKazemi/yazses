@@ -402,3 +402,50 @@ def test_camera_use_arriving_as_the_probe_timer_expires_is_answered(monkeypatch)
     assert lost == [], "the command's wake-up was dropped; it waits out its timeout"
     assert answered == [(True, True)]
     assert [c.index for c in sim.caps] == [0, 1]
+
+
+def test_a_resume_racing_the_idle_release_is_answered_not_dropped(monkeypatch):
+    # The idle release sets `_idle` before the loop clears its wake-up. A pause and a resume
+    # landing right after the release leave `_wake` set; a clear after the release dropped
+    # that wake-up, so the resume waited out its timeout. The release is injected, so the
+    # race is deterministic: the resume runs from another thread while the camera is released.
+    sim, face = _rig(monkeypatch)
+    wake = face._wake = _Wake(sim)
+    release = face._release_camera
+    race: dict[str, threading.Thread] = {}
+    resumed = threading.Event()
+    wake_on_idle_wait: list[bool] = []
+
+    def pause_then_resume():
+        face.pause_camera()
+        face.resume_camera()
+        resumed.set()
+
+    def release_then_race(cap):
+        released = release(cap)
+        if cap is not None and not race:  # the first release is the idle one
+            race["thread"] = threading.Thread(target=pause_then_resume, daemon=True)
+            race["thread"].start()
+            assert wake.signalled.wait(5)  # the resume has set the wake-up
+        return released
+
+    def hook(s, name, timeout):
+        if name != "wake" or not race:
+            return
+        if not wake_on_idle_wait:
+            wake_on_idle_wait.append(wake.is_set())  # the first wait after the release
+            if not wake_on_idle_wait[0]:
+                face.stop()  # a dropped wake-up: the probe interval would now pass
+            return
+        face.stop()  # the camera has been reopened (or the run is past the check)
+
+    face._release_camera = release_then_race
+    sim.hook = hook
+    face.run()
+    race["thread"].join(5)
+    assert not race["thread"].is_alive()
+    assert resumed.is_set()
+    assert wake_on_idle_wait == [True], "the resume's wake-up was dropped at the release"
+    assert len(sim.caps) >= 2
+    # Reopened at the moment of the release, not after the idle probe interval.
+    assert sim.caps[1].opened_at == sim.caps[0].released_at

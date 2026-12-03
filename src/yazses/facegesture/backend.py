@@ -439,11 +439,13 @@ class FaceGestureBackend:
                         # device back. Nothing off or covered is involved, so the camera
                         # is not "paused": the loop probes it again by itself.
                         self._drain()
+                        # A wake-up left from while the camera was held (a `camera on`
+                        # that found nothing to do) must not read as a new one. Cleared
+                        # before the release: once `_idle` is set a pause and resume can
+                        # complete, and a clear after that would drop the resume's wake-up.
+                        self._wake.clear()
                         cap = self._release_camera(cap)
                         policy.note_released(self._clock())
-                        # A wake-up left from while the camera was held (a `camera on`
-                        # that found nothing to do) must not read as a new one.
-                        self._wake.clear()
                         log.info("Face-gesture switch idle: camera released for other "
                                  "applications; it looks again every few seconds.")
                     continue
