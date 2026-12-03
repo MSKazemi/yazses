@@ -3293,9 +3293,9 @@ class Daemon:
         try:
             perception = getattr(self, "_perception", None)
             saved = getattr(self, "_saved_camera", None)
-            owned = not (
-                perception is None and getattr(self, "_gaze_targeter", None) is None
-                and not any(hasattr(src, "pause_camera") for src in self._extra_activations)
+            owned = (
+                perception is not None or getattr(self, "_gaze_targeter", None) is not None
+                or any(hasattr(src, "pause_camera") for src in self._extra_activations)
             )
             if not owned and saved is None and not getattr(
                 self, "_gaze_camera_start_note", ""
