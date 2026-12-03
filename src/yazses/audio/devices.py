@@ -275,7 +275,7 @@ def is_sample_rate_refusal(exc: BaseException) -> bool:
     ``sounddevice.PortAudioError`` carries the PortAudio error code as its second
     argument; the message is checked too, for a wrapper that kept only the text.
     """
-    args = getattr(exc, "args", ())
+    args: tuple[object, ...] = getattr(exc, "args", ())
     if len(args) > 1 and args[1] == _PA_INVALID_SAMPLE_RATE:
         return True
     return "invalid sample rate" in str(exc).lower()

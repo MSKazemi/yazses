@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — dependency updates, with `typer` held below 0.29
+
+- Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
+  `pydantic` and the compiled `pydantic-core` part of every base install.
+
 ### Added — CI: the Windows installer test starts the daemon and asks for its status
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
@@ -17,6 +22,10 @@ When two clients (the tray, the window, a `yazses` command) reached the daemon a
 ### Fixed — models: `doctor` and the first-run check called an interrupted speech-model download cached
 
 `yazses doctor`, `yazses model download`, `yazses model recommend`, the daemon's "downloading the speech model" notice and the language-pack check treated a Hugging Face cache folder as a downloaded model as soon as it held a `snapshots` folder, which a download creates before it fetches the first byte. They now use the rule `yazses model list` already used: a Whisper model counts as downloaded only when a snapshot holds `model.bin` and a vocabulary file. A custom hub id counts when a snapshot holds a weights file (`.bin`, `.onnx`, `.safetensors` and similar), or else holds a file while the cache has no unfinished `*.incomplete` download; a stale `*.incomplete` file beside a snapshot with weights does not hide it. A path to a local folder still counts, and a name still matches only its own repo.
+
+### Fixed — Windows: the daemon could reopen its pipe without checking that nobody else had taken the name
+
+The daemon counts the pipe connections it holds, and only claims the pipe name (and refuses to share one another program created) when that count is zero. A connection was closed before it was counted out, so for an instant after the last one closed the count still said the name was held. If the daemon opened its next connection in that instant it skipped the check. The close and the count now change together. This was found by reading the code and reproduced with test doubles; it has not been observed on a real Windows machine.
 
 ### Fixed — models: `model remove` could delete files you had pointed the config at ([#929](https://github.com/MSKazemi/yazses/issues/929))
 
@@ -43,6 +52,17 @@ When two clients (the tray, the window, a `yazses` command) reached the daemon a
 - When no packet from a ThinkGear headset could be used (for example at a wrong baud rate), `monitor` never printed a `Source health:` line. It now does (`corrupt framing`), and the stall message says that no usable samples are arriving, not that no data is.
 - A ThinkGear source that kept rejecting packets logged a warning on almost every read. It now logs the first at once, then at most one summary every 30 seconds, and what is left when the session ends. The counters are unchanged.
 - `yazses biosignal field-test --minutes` refused a length that fits once the muscle squeeze is left out, when the saved calibration already ruled the squeeze out (none usable, no maximum contraction, another board, or too old). A length that is too short is still refused before the source is opened.
+
+Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
+
+### Fixed — biosignal: ThinkGear diagnostics that said more than the run showed ([#831](https://github.com/MSKazemi/yazses/issues/831))
+
+- `monitor` kept showing `Source health: trusted` while a ThinkGear link was silent and the source had already judged it stale. A stall, which the source judges only while rearming, kept showing `rearming`. It now shows the verdict standing.
+- `check-source` could report trusted reads, with a latest verdict of trusted, after the serial port failed during the run. Its ThinkGear summary now says `TRANSPORT LOST` (`transport_lost` with `--json`). The exit code is still the conformance verdict, which can be a pass.
+- `check-source --json` now carries, as `source_health.rate_t0_note`, the caveat the text output already had: for ThinkGear, `rate_t0` is not a measurement of throughput.
+- When the stream-integrity hold clears, `monitor` says that this gate no longer holds events instead of `Events are accepted again`, which another gate could contradict.
+- On a stream that has sent no contact report, a clean read after a corrupt one now says the contact is unknown instead of repeating `corrupt_packet`. A refusal in that state is counted under `quality`, no longer under `stream`, unless the stream-integrity gate is also closed; then it is still counted under `stream`.
+- Docs: `check-source` runs no waveform quality monitor and cannot show that no packet was lost; the list of sources the `biosignal` commands read is corrected; contributors are told to redact ports and addresses.
 
 Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
 

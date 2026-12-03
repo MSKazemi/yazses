@@ -188,6 +188,10 @@ records the seam.
 * **The verdict is duck-typed.** The gate reads `trusted` (admits only when it is exactly `True`),
   `reason` (with a `value` code and a `describe()` text, and optionally `category()` for `monitor`), and
   `session` and `epoch`, whose change resets detector state.
+* **Offer `last_health` too**, if `monitor` should report a read that carries no samples. A read whose
+  packets were all rejected, or a silence long enough to change the verdict, produces no block. `last_health`
+  is the verdict now standing, or `None` before anything has been judged. `monitor` only prints it; the
+  gate never reads it.
 * **Fail closed.** A missing verdict or an exception holds events. Add the scheme to `HEALTH_SCHEMES` in
   `source_gates.py`, so the source is gated even if the method is missing.
 * **Optionally offer `protocol_health()`** for `check-source`. It returns an object with `as_dict()` and
@@ -277,13 +281,16 @@ with a flat or noisy waveform. Check the signal with `yazses biosignal monitor` 
 
 ## What to put in the pull request
 
-A driver pull request must show:
+A driver pull request must show what is listed below. A pull request is public, so first redact serial
+port paths and Bluetooth (MAC) addresses from everything you paste: a `myo:` spec is a MAC address, and
+failed clauses, `--json` output, error messages and logged warnings can repeat your port or address.
 
-* **The device.** Model, firmware or version, the operating system, and the spec you used.
+* **The device.** Model, firmware or version, the operating system, and the spec you used, with any
+  port path or address replaced (for example `thinkgear:<port>`).
 * **Whether it was real hardware.** Say so in one line. If you tested with a replay file or only with
   bytes you built, say that.
-* **The `check-source` output.** Paste the full report from the real device, with the `--seconds`
-  value you used. Include the exit code.
+* **The `check-source` output.** Paste the full report from the real device, redacted as above, with
+  the `--seconds` value you used. Include the exit code.
 * **The tests you ran.** The parser tests and the transport tests, and the commands you used. The
   project gates are `uv run python -m pytest tests/ -v` and `uv run ruff check src tests scripts`. Report any gate that fails. Do not leave it out.
 * **The docs you changed.** A driver that users can reach needs an entry in `CHANGELOG.md` under
