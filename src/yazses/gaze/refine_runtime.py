@@ -43,6 +43,7 @@ from pathlib import Path
 
 from yazses.gaze.association import AssociationPolicy
 from yazses.gaze.calibrate import CalibrationMap
+from yazses.gaze.camera_binding import CameraBinding
 from yazses.gaze.capture import ClickGazeCapture, ImplicitCaptureService, ThrottledFingerprint
 from yazses.gaze.clicks import ClickObserver, ClickObserverError
 from yazses.gaze.refine import ImplicitRefiner, RefinementPolicy, RefinementResult
@@ -78,6 +79,8 @@ class RefinementRuntime:
     capture: ClickGazeCapture
     stop_event: threading.Event
     worker: object | None = None
+    #: The ``CameraBinding``: nothing is learned while another camera is live (#924).
+    camera: CameraBinding | None = None
 
     def observer_running(self) -> bool | None:
         """Whether the click observer says it is still delivering; ``None`` = it cannot say.
@@ -120,6 +123,26 @@ class GuardedContext:
         from yazses.gaze.topology import Validity
 
         return bool(self._guard.verify_now().validity is Validity.VALID)
+
+
+class _CameraContext:
+    """The refiner's context check, and "the calibrated camera is live" on top of it.
+
+    Called per click pair and before a promotion, not per frame, so it re-reads the
+    camera listing (``CameraBinding.verify``): a camera swapped underneath by a replug
+    discards what was gathered instead of teaching the map (#924).
+    """
+
+    def __init__(self, camera: CameraBinding, layout: Callable[[], bool] | None) -> None:
+        self._camera = camera
+        self._layout = layout
+
+    def __call__(self) -> bool:
+        return self._camera.verify() and (self._layout is None or bool(self._layout()))
+
+    def confirm(self) -> bool:
+        confirm = getattr(self._layout, "confirm", None)
+        return self._camera.verify() and (confirm is None or bool(confirm()))
 
 
 def context_fingerprint(
@@ -190,8 +213,12 @@ def build_refinement_runtime(
     clock: Callable[[], float] | None = None,
     fingerprint: Callable[[], str | None] | None = None,
     observer_unavailable_reason: str | None = None,
+    camera: CameraBinding | None = None,
 ) -> tuple[RefinementRuntime | None, str]:
     """Start implicit refinement, or return ``(None, why not)``. See the module docstring.
+
+    *camera* says whether the live camera is the calibrated one; while it is not, no gaze
+    is recorded, no click is paired and nothing is promoted (#924).
 
     *clock* is the clock the shared source stamps samples with (the daemon passes
     ``time.monotonic``, the source's default). Given, a click stamped on a different clock
@@ -257,10 +284,13 @@ def build_refinement_runtime(
         policy,
         persist=persist,
         activate=targeter.set_calibration,
-        context_valid=context_valid,
+        context_valid=context_valid if camera is None else _CameraContext(camera, context_valid),
         source=source,
     )
-    capture = ClickGazeCapture(refiner.observe, association, clock=clock, fingerprint=fingerprint)
+    capture = ClickGazeCapture(
+        refiner.observe, association, clock=clock, fingerprint=fingerprint,
+        camera=None if camera is None else camera.token,
+    )
     clamped = min(_MAX_FPS, max(_MIN_FPS, int(fps)))
     try:
         observer = observer_factory()
@@ -281,7 +311,7 @@ def build_refinement_runtime(
         return None, f"refinement could not start ({type(exc).__name__})"
 
     stop = threading.Event()
-    runtime = RefinementRuntime(refiner, service, capture, stop)
+    runtime = RefinementRuntime(refiner, service, capture, stop, camera=camera)
     try:
         runtime.worker = (spawn or _spawn_thread)(lambda: service.run(stop))
     except Exception as exc:
@@ -313,6 +343,9 @@ _OBSERVER_STOPPED = (
     "the click observer stopped after it started (see the daemon log for why); "
     "restart the daemon to try again"
 )
+_OTHER_CAMERA = (
+    "paused: the live camera is another camera than the calibrated one; switch back to it"
+)
 
 
 @dataclass(frozen=True)
@@ -341,9 +374,12 @@ def refinement_status_payload(
         return {"active": False, "reason": reason or _NO_REASON, "clicks": 0, "paired": 0}
     stats = runtime.capture.stats()
     active = runtime.observer_running() is not False
+    why = "" if active else _OBSERVER_STOPPED
+    if active and runtime.camera is not None and not runtime.camera.matches():
+        active, why = False, _OTHER_CAMERA
     return {
         "active": active,
-        "reason": "" if active else _OBSERVER_STOPPED,
+        "reason": why,
         "clicks": int(stats.clicks),
         "paired": int(stats.accepted),
     }

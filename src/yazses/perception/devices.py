@@ -31,7 +31,9 @@ __all__ = [
     "enumerate_by_probe",
     "enumerate_v4l",
     "format_devices",
+    "list_without_opening",
     "resolve_camera",
+    "stable_handle",
 ]
 
 log = logging.getLogger(__name__)
@@ -43,6 +45,8 @@ V4L_BY_ID = Path("/dev/v4l/by-id")
 #: How many indexes the probe-based enumerator tries; cameras beyond this are not listed.
 PROBE_LIMIT = 8
 _VIDEO_NODE = re.compile(r"^video(\d+)$")
+#: A ``/dev/videoN`` spelling: the index again, not a stable handle.
+_VIDEO_PATH = re.compile(r"^/dev/video\d+$")
 
 
 @dataclass(frozen=True)
@@ -189,6 +193,32 @@ def enumerate_v4l(sys_root: Path = V4L_SYS, by_id_root: Path = V4L_BY_ID) -> lis
         paths = tuple(by_id.get(idx, ())) + (f"/dev/video{idx}",)
         devices.append(CameraDevice(idx, found[idx], paths))
     return devices
+
+
+def stable_handle(device: CameraDevice) -> str:
+    """What to remember a camera by: its by-id path, else its name.
+
+    ``/dev/videoN`` is never returned. It is the index under another spelling, and the
+    kernel hands it to whichever camera appears first after a reboot or a replug.
+    """
+    for path in device.paths:
+        if not _VIDEO_PATH.match(path):
+            return path
+    return device.name
+
+
+def list_without_opening(
+    sys_root: Path = V4L_SYS, by_id_root: Path = V4L_BY_ID
+) -> list[CameraDevice] | None:
+    """The cameras the system lists without opening any, or None where it cannot.
+
+    Safe at daemon start and in a status read: only sysfs and symlinks are read. None
+    (no ``/sys/class/video4linux``: macOS, Windows, the BSDs) is "cannot tell", which is
+    not the same as ``[]``, "no camera".
+    """
+    if not sys_root.is_dir():
+        return None
+    return enumerate_v4l(sys_root, by_id_root)
 
 
 def enumerate_by_probe(
