@@ -12,7 +12,9 @@ machine**, with the evidence, and where nobody has.
 * Evidence was read from the public issues, merged pull requests and CI runs listed in the
   [evidence log](#evidence-log) on **2026-10-16** (one row, Windows arm64, corrected on
   2026-10-20 from E23; the Windows Scoop and `.exe` rows updated on 2026-10-22 from E41 and
-  E42; the Windows pipx row updated on 2026-11-22 from E43). Nothing here is inferred from how the code
+  E42; the Windows pipx row updated on 2026-11-22 from E43; E44 added on 2026-12-03 from
+  [#241](https://github.com/MSKazemi/yazses/issues/241); the source-install rows added the same day
+  with no evidence, so every cell in them is UNVERIFIED). Nothing here is inferred from how the code
   looks. If a cell has no entry in the log, it says **UNVERIFIED**.
 * The latest release at that date is v2.42.0. Hardware evidence is for the version named in each
   entry, and **a later release does not inherit it**.
@@ -48,6 +50,13 @@ Apple silicon and Intel are separate rows: they ship separate `.dmg` files.
 | **Apple silicon, pipx** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | The permission goes to the terminal app, not to a bundle. [#182](https://github.com/MSKazemi/yazses/issues/182) and [#216](https://github.com/MSKazemi/yazses/issues/216) both ask; nobody has walked it. |
 | **Intel, `.dmg`** | **CI only** E21. The x86_64 `.dmg` builds and its contents are verified on an Intel runner (v2.42.0). | **CI only** E21. The bundle's `--cli --version` and `doctor` run on that runner; a GUI launch is not exercised. | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | An Intel Mac with the x86_64 `.dmg`. [#216](https://github.com/MSKazemi/yazses/issues/216) still tells testers the `.dmg` will not work; that text is out of date. |
 | **Intel, pipx** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | An Intel Mac. This route outlives GitHub's Intel runners (see [platform support](platform-support.md#macos)). |
+| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No user guide documents this route. The contributor setup is in [AGENTS.md](https://github.com/MSKazemi/yazses/blob/main/AGENTS.md). Nobody has run it on a Mac. |
+
+The Mac report in [#241](https://github.com/MSKazemi/yazses/issues/241) (E44) is a failed first-run
+microphone prompt. It is **Reported**, so it sits in the log and not in a cell: the tester did not
+state the chip, the macOS build or the YazSes version. The maintainer's later comment on that thread
+(2026-08-22) gives a cause, a missing Input Monitoring check, and says it is fixed on `main`. No
+hardware run in the log confirms that fix.
 
 ## Windows
 
@@ -58,6 +67,7 @@ Apple silicon and Intel are separate rows: they ship separate `.dmg` files.
 | **Windows 11 x64, `.exe` installer** | **CI only** E22. Silent install, payload present, `yazses-cli --version` and `doctor` run, `PATH` entry added and removed (v2.42.0). **Reported** E41: 2.43.2 from the release `.exe` (SHA-256 checked) and winget's 2.42.0, both installed and uninstalled. | **CI only** E22. The CLI runs; the windowed app is not launched. **Reported** E41: 2.43.2 `YazSesApp.exe --tray` starts the tray and the daemon; `doctor` all OK. | **Reported** E41. 2.43.2: `doctor` Microphone, Keyboard capture and Elevated windows OK. | UNVERIFIED | UNVERIFIED | **Reported** E41. 2.43.2 and 2.42.0: `start`, `restart` and `stop` exit 0 with no console window. With the tray running, `stop` was undone by the running tray ([#616](https://github.com/MSKazemi/yazses/pull/616)). | UNVERIFIED | none | E41 was run by an AI agent, not a person: a human repeating it upgrades it to Verified (HW). Not tried on this route: capture, transcription and injection. |
 | **Windows 11 arm64, `.exe` installer** | **CI only** E22 E23. The `windows-arm64` leg passed the same install, run and uninstall checks on v2.42.0, but that file was an x64 build; from v2.43.1 there is no arm64 installer and ARM PCs run the x64 one (E23). | **CI only** E22 | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | A Windows-on-ARM device running the x64 installer. A runner has no microphone and no hold-to-talk key. |
 | **Windows 10 x64, any route** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | [#217](https://github.com/MSKazemi/yazses/issues/217). The one volunteer asked has no Windows 10 machine (E40). |
+| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No user guide documents this route. The contributor setup is in [AGENTS.md](https://github.com/MSKazemi/yazses/blob/main/AGENTS.md). Nobody has run it on Windows. |
 
 ## Linux
 
@@ -66,6 +76,7 @@ Apple silicon and Intel are separate rows: they ship separate `.dmg` files.
 | **Ubuntu 24.04, GNOME Wayland** | UNVERIFIED | UNVERIFIED | UNVERIFIED | **Reported** E30. Dell Inspiron built-in microphone with PipeWire 1.0.5: clean capture at the default `vad_threshold`. Version and install route not stated. | UNVERIFIED | UNVERIFIED | UNVERIFIED | 2026-09-10 (E30, merge date) | [#206](https://github.com/MSKazemi/yazses/issues/206) has no report. Wayland injection is the open question. |
 | **Ubuntu 24.04, GNOME X11** | UNVERIFIED | UNVERIFIED | UNVERIFIED | **Reported** E31 E32. Built-in and external microphones. No version stated. | **Reported** E31 E32. VS Code, Bash, gedit (E31); terminal, VS Code, commit messages (E32). | UNVERIFIED | UNVERIFIED | 2026-09-30 (E31) | E32 is the maintainer's own machine, so treat it as the least independent entry here. [#207](https://github.com/MSKazemi/yazses/issues/207) is still open. |
 | **Any other distro or desktop** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | The open slots: [#171](https://github.com/MSKazemi/yazses/issues/171), [#172](https://github.com/MSKazemi/yazses/issues/172), [#180](https://github.com/MSKazemi/yazses/issues/180), [#181](https://github.com/MSKazemi/yazses/issues/181), [#208](https://github.com/MSKazemi/yazses/issues/208) to [#215](https://github.com/MSKazemi/yazses/issues/215). None has a comment. |
+| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No user guide documents this route. The contributor setup is in [AGENTS.md](https://github.com/MSKazemi/yazses/blob/main/AGENTS.md). Nobody has run it on Linux. |
 
 Not shown because there is no hardware evidence to put in a row: FreeBSD and the other BSDs
 (see [platform support](platform-support.md#bsd--experimental)), and the snap, Flatpak, apt and
@@ -114,6 +125,7 @@ Dates are the date of the report. Handles are public GitHub handles from the lin
 | E41 | [#504 Windows evidence](https://github.com/MSKazemi/yazses/issues/504#issuecomment-6345883319) | an AI agent at @MSKazemi's request, on the maintainer's laptop (not a human run) | 2026-10-22 | HP Notebook, Intel i7-6500U, Windows 11 Home 22H2 build 22621.4317; `.exe` installer v2.43.2 and winget v2.42.0, fresh |
 | E42 | [#504 Windows evidence](https://github.com/MSKazemi/yazses/issues/504#issuecomment-6345883319) | an AI agent at @MSKazemi's request, on the maintainer's laptop (not a human run) | 2026-10-22 | Same machine; Scoop v2.43.2 fresh, and a v2.43.1 → v2.43.2 bucket update |
 | E43 | [#330 comment 11-18](https://github.com/MSKazemi/yazses/issues/330#issuecomment-6977200088) | @fall-water-zxc | 2026-11-18 | Windows 11 (model and build not stated), pipx upgrade 2.40.1 → 2.51.0; `doctor` result summarised, not pasted |
+| E44 | [#241 comment](https://github.com/MSKazemi/yazses/issues/241#issuecomment-5325189284) | @happytester-funbugs | 2026-08-18 | Mac (chip, macOS build and YazSes version not stated). Tried the `.dmg`, an earlier `.dmg` and the Homebrew cask. The Microphone permission prompt did not appear; the app was unsigned and Accessibility was on. Reported, not Failed (HW): the record is incomplete |
 
 Further Windows 11 entries exist in SHOWCASE.md ([#317](https://github.com/MSKazemi/yazses/pull/317),
 [#391](https://github.com/MSKazemi/yazses/pull/391),
