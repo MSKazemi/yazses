@@ -1087,6 +1087,115 @@ def test_a_fifo_with_a_writer_delivers_frames_and_ends_at_eof(tmp_path):
     assert [json.loads(line)["text"] for line in stdout.splitlines()] == ["over a pipe"]
 
 
+# -- which backend opens the port -----------------------------------------------------
+
+
+def test_win32_always_wants_pyserial():
+    assert reader._wants_pyserial("win32", speed_known=True, is_char_device=False) is True
+    assert reader._wants_pyserial("win32", speed_known=False, is_char_device=False) is True
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_unsupported_baud_on_a_character_device_wants_pyserial(platform):
+    assert reader._wants_pyserial(platform, speed_known=False, is_char_device=True) is True
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_fifo_or_regular_file_never_wants_pyserial(platform):
+    assert reader._wants_pyserial(platform, speed_known=False, is_char_device=False) is False
+
+
+@pytest.mark.parametrize("platform", ["linux", "darwin"])
+def test_a_supported_baud_never_wants_pyserial(platform):
+    assert reader._wants_pyserial(platform, speed_known=True, is_char_device=True) is False
+    assert reader._wants_pyserial(platform, speed_known=True, is_char_device=False) is False
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="termios is POSIX only")
+def test_the_default_baud_has_a_termios_constant_and_a_made_up_one_does_not():
+    assert reader._termios_has_speed(reader.DEFAULT_BAUD) is True
+    assert reader._termios_has_speed(123457) is False
+
+
+@pytest.fixture
+def fake_pyserial(monkeypatch):
+    """A stand-in pyserial that fails the test if the example ever opens a port with it."""
+
+    class Serial:
+        def __init__(self, path, baud, **_kwargs):
+            raise AssertionError(f"pyserial must not open {path} at {baud}")
+
+    module = types.ModuleType("serial")
+    module.Serial = Serial  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "serial", module)
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
+@pytest.mark.timeout(30)
+def test_a_fifo_never_reaches_pyserial_even_when_installed(tmp_path, fake_pyserial):
+    fifo = tmp_path / "link"
+    os.mkfifo(fifo)
+    gen = reader.iter_device(str(fifo), idle_s=0.05)
+    try:
+        assert next(gen) is None  # no writer: an idle tick, not a blocked open
+    finally:
+        gen.close()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX only")
+@pytest.mark.timeout(30)
+def test_a_pty_at_a_supported_baud_never_reaches_pyserial(fake_pyserial):
+    import pty
+
+    master, slave = pty.openpty()
+    try:
+        gen = reader.iter_device(os.ttyname(slave), idle_s=0.1)
+        assert next(gen) is None
+        os.write(master, b"hello")
+        assert next(gen) == b"hello"
+        gen.close()
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX only")
+@pytest.mark.timeout(30)
+def test_pyserial_path_on_a_tty_restores_the_settings_it_changed(monkeypatch):
+    import pty
+    import termios
+    import tty
+
+    class FakeSerial:  # like pyserial on open: the device is switched to raw mode
+        def __init__(self, path, baud, **_kwargs):
+            self.fd = os.open(path, os.O_RDWR | os.O_NOCTTY)
+            tty.setraw(self.fd)
+
+        def read(self, _size):
+            return b""
+
+        def close(self):
+            os.close(self.fd)
+
+    module = types.ModuleType("serial")
+    module.Serial = FakeSerial  # type: ignore[attr-defined]
+    monkeypatch.setitem(sys.modules, "serial", module)
+    master, slave = pty.openpty()
+    try:
+        before = termios.tcgetattr(slave)
+        gen = reader.iter_device(os.ttyname(slave), baud=123457, idle_s=0.05)  # no termios speed
+        assert next(gen) is None
+        assert termios.tcgetattr(slave)[3] != before[3]  # the fake really changed it
+        gen.close()
+        after = termios.tcgetattr(slave)
+        pendin = getattr(termios, "PENDIN", 0) | 0x20000000  # see the restore test above
+        assert after[3] & ~pendin == before[3] & ~pendin
+        assert after[:3] == before[:3]
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
 # -- the board script, round 2 ----------------------------------------------------------
 
 
