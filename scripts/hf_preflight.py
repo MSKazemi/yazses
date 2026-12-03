@@ -39,10 +39,10 @@ exit status is 1 if there is any):
   URL built at run time or held in a variable is not seen, and a pass does not replace
   reading the code. A Space's ``requirements.txt`` may name packages and versions only,
   never a URL, a repository, a local path or a pip option;
-* every uploaded Python file parses, and none gives a written-out remote address to a
-  recognised network call, runs curl or wget on one, or runs fetched content through exec or
-  eval. Model downloads through Hub library calls and addresses built at run time are not
-  judged (details in `check_external_code`);
+* every uploaded Python file parses, and none contains a recognised form that gives a
+  written-out remote address to a network call, runs curl or wget on one, or runs fetched
+  content through exec or eval. This too is NOT complete, and model downloads through Hub
+  library calls are not judged (the forms seen and not seen are in `check_external_code`);
 * the benchmark exporter's ``--check`` is current (a read-only subprocess);
 * with ``--require-approved``: every selected destination is ``owner_approved`` and
   ``status == "live"``.
@@ -1301,6 +1301,7 @@ def _url_calls() -> dict[str, tuple[int, str]]:
         "urllib.request.Request": (0, "url"),
         "urllib.request.build_opener().open": (0, "fullurl"),
         "requests.Request": (1, "url"),
+        "httpx.Request": (1, "url"),
         "aiohttp.request": (1, "url"),
         "aiohttp.ClientSession": (0, "base_url"),
         "aiohttp.ClientSession().ws_connect": (0, "url"),
@@ -1318,7 +1319,7 @@ def _url_calls() -> dict[str, tuple[int, str]]:
 _URL_CALLS = _url_calls()
 #: Calls that only describe a request or a client: their result is not fetched content.
 _NOT_A_FETCH = frozenset(
-    {"urllib.request.urlretrieve", "urllib.request.Request", "requests.Request",
+    {"urllib.request.Request", "requests.Request", "httpx.Request",
      "aiohttp.ClientSession", "httpx.Client", "httpx.AsyncClient"}
 )  # fmt: skip
 #: Constructors whose result is followed, so that ``s = requests.Session(); s.get(...)`` is seen.
@@ -1345,12 +1346,43 @@ _SHELL_CALLS = {
 _PROCESS_CALLS = frozenset(
     {"subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "subprocess.Popen"}
 )
+#: The os calls that start a program -> (position of its path, whether argv is one list or tuple).
+_ARGV_CALLS = {
+    **{f"os.exec{kind}": (0, "v" in kind) for kind in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")},
+    **{f"os.spawn{kind}": (1, "v" in kind) for kind in ("l", "le", "lp", "lpe", "v", "ve", "vp", "vpe")},
+    "os.posix_spawn": (0, True),
+    "os.posix_spawnp": (0, True),
+}
 _RUN_CODE = frozenset({"exec", "eval", "builtins.exec", "builtins.eval"})
 _KNOWN_ROOTS = frozenset({"urllib", "requests", "httpx", "aiohttp", "http", "socket", "subprocess", "os", "asyncio"})
 _PY_REMOTE_PREFIXES = ("http://", "https://", "ws://", "wss://", "ftp://")
-#: Words that may stand in front of the program a command actually runs.
-_COMMAND_WRAPPERS = frozenset({"sudo", "env", "nohup", "time", "exec", "command", "then", "do", "else"})
+#: Shell words that may stand in front of the program a command actually runs.
+_SHELL_WORDS = frozenset({"!", "{", "if", "elif", "while", "until", "then", "do", "else"})
+#: Programs that run the command after them -> (short option letters that take a value, long
+#: options that take a value, number of operands that stand before the command).
+_WRAPPERS: dict[str, tuple[str, frozenset[str], int]] = {
+    "command": ("", frozenset(), 0),
+    "doas": ("aCu", frozenset(), 0),
+    "env": ("Cu", frozenset({"--chdir", "--unset"}), 0),
+    "exec": ("a", frozenset(), 0),
+    "nice": ("n", frozenset({"--adjustment"}), 0),
+    "nohup": ("", frozenset(), 0),
+    "setsid": ("", frozenset(), 0),
+    "stdbuf": ("eio", frozenset({"--error", "--input", "--output"}), 0),
+    "sudo": (
+        "CDghpRrtTUu",
+        frozenset({"--chdir", "--chroot", "--close-from", "--command-timeout", "--group", "--host",
+                   "--other-user", "--prompt", "--role", "--type", "--user"}),
+        0,
+    ),  # fmt: skip
+    "time": ("fo", frozenset({"--format", "--output"}), 0),
+    "timeout": ("ks", frozenset({"--kill-after", "--signal"}), 1),
+}
 _SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
+#: A shell redirection operator. It does not end a command, although some contain "&" or "|".
+_REDIRECTION = re.compile(r"&>>?|[<>]+[&|]?")
+#: How many assignments in a row are followed to find what a name stands for.
+_MAX_FOLLOWED = 20
 
 
 class _Scope:
@@ -1360,6 +1392,11 @@ class _Scope:
         #: name -> list of ("import", dotted origin), ("value", expression) or ("other", None)
         self.bindings: dict[str, list[tuple[str, object]]] = {}
         self.globals: set[str] = set()
+        # Caches, filled only after every binding has been collected. Without them a name
+        # assigned many times is resolved again for each of its uses.
+        self.real: dict[str, list[tuple[str, object]]] = {}
+        self.origins: dict[tuple[str, int], str | None] = {}
+        self.fetched: dict[str, bool] = {}
 
     def bind(self, name: str, kind: str, value: object = None) -> None:
         self.bindings.setdefault(name, []).append((kind, value))
@@ -1440,17 +1477,31 @@ def _lookup(name: str, scope: _Scope) -> tuple[_Scope, list[tuple[str, object]]]
     current: _Scope | None = scope
     while current is not None:
         if name in current.bindings:
-            # ``x = None`` is the usual fallback beside an optional import; it says nothing.
-            real = [
-                (kind, value) for kind, value in current.bindings[name]
-                if not (kind == "value" and isinstance(value, ast.Constant) and value.value is None)
-            ]
-            return current, real
+            if name not in current.real:
+                # ``x = None`` is the usual fallback beside an optional import; it says nothing.
+                current.real[name] = [
+                    (kind, value) for kind, value in current.bindings[name]
+                    if not (kind == "value" and isinstance(value, ast.Constant) and value.value is None)
+                ]
+            return current, current.real[name]
         current = current.parent
     return None
 
 
-def _qualified(node: ast.AST, scope: _Scope, seen: frozenset = frozenset()) -> str | None:
+def _origin(bindings: list[tuple[str, object]], owner: _Scope, depth: int) -> str | None:
+    """The one dotted name that a name with these bindings stands for, or None."""
+    named: list[str] = []
+    for kind, value in bindings:
+        origin = value if kind == "import" else (
+            _qualified(value, owner, depth) if isinstance(value, ast.expr) else None
+        )
+        if not isinstance(origin, str):
+            return None  # one binding that cannot be followed makes the name unknown
+        named.append(origin)
+    return next((o for o in named if o.split(".")[0] in _KNOWN_ROOTS), named[0] if named else None)
+
+
+def _qualified(node: ast.AST, scope: _Scope, depth: int = 0) -> str | None:
     """The dotted name `node` stands for, following imports and plain assignments, or None."""
     attributes: list[str] = []
     while isinstance(node, ast.Attribute):
@@ -1458,24 +1509,17 @@ def _qualified(node: ast.AST, scope: _Scope, seen: frozenset = frozenset()) -> s
         node = node.value
     base: str | None = None
     if isinstance(node, ast.Call):
-        base = _CLIENTS.get(_qualified(node.func, scope, seen) or "")
+        base = _CLIENTS.get(_qualified(node.func, scope, depth) or "")
     elif isinstance(node, ast.Name):
         found = _lookup(node.id, scope)
         if found is None:
             base = node.id if node.id in ("exec", "eval") else None
-        else:
+        elif depth < _MAX_FOLLOWED:  # this also ends a cycle such as ``a = b; b = a``
             owner, bindings = found
-            key = (id(owner), node.id)
-            if key not in seen and len(seen) < 20:
-                origins = [
-                    value if kind == "import" else
-                    _qualified(value, owner, seen | {key}) if isinstance(value, ast.expr) else None
-                    for kind, value in bindings
-                ]
-                # One binding that cannot be followed makes the name unknown.
-                named = [o for o in origins if isinstance(o, str)]
-                if named and len(named) == len(origins):
-                    base = next((o for o in named if o.split(".")[0] in _KNOWN_ROOTS), named[0])
+            key = (node.id, depth)
+            if key not in owner.origins:
+                owner.origins[key] = _origin(bindings, owner, depth + 1)
+            base = owner.origins[key]
     if base is None:
         return None
     return ".".join([base, *reversed(attributes)])
@@ -1491,7 +1535,10 @@ def _argument(call: ast.Call, position: int, keyword: str) -> ast.expr | None:
 
 
 def _literal_str(node: ast.AST | None) -> str | None:
-    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+    """The text of a string that is written out in full, including an f-string with no placeholder."""
+    parts = node.values if isinstance(node, ast.JoinedStr) else [node]
+    texts = [p.value for p in parts if isinstance(p, ast.Constant) and isinstance(p.value, str)]
+    return "".join(texts) if len(texts) == len(parts) else None
 
 
 def _is_this_machine(host: str) -> bool:
@@ -1527,21 +1574,83 @@ def _remote_host(value: str | None) -> str | None:
     return value if host and not _is_this_machine(host) else None
 
 
-def _downloaded_url(words: list[str | None], depth: int = 0) -> str | None:
-    """The remote URL a command fetches, if its program is curl or wget. None marks a word
-    that is not written out."""
+def _program(word: str | None) -> str:
+    return posixpath.basename((word or "").replace("\\", "/")).lower().removesuffix(".exe")
+
+
+def _after_options(words: list[str | None], index: int, short: str, long: frozenset[str]) -> int:
+    """The index of the first word from `index` that is neither an option nor an option's value."""
+    while index < len(words):
+        word = words[index]
+        if word is None or not word.startswith("-"):
+            break
+        index += 1
+        if word == "--":
+            break
+        if word.startswith("--"):
+            index += word in long
+            continue
+        for at, letter in enumerate(word[1:], start=1):  # a cluster such as -Eu
+            if letter in short:
+                index += at == len(word) - 1  # otherwise the value is the rest of the word
+                break
+    return index
+
+
+def _program_index(words: list[str | None]) -> int | None:
+    """Where the program that really runs stands, past shell words, assignments and wrappers."""
     index = 0
     while index < len(words):
         word = words[index]
-        if word is None or not (word in _COMMAND_WRAPPERS or re.match(r"^[A-Za-z_]\w*=", word)):
+        if word is None:
             break
-        index += 1
-    if index >= len(words):
+        if word in _SHELL_WORDS or re.match(r"^[A-Za-z_]\w*=", word):
+            index += 1
+            continue
+        wrapper = _program(word)
+        if wrapper not in _WRAPPERS:
+            break
+        short, long, operands = _WRAPPERS[wrapper]
+        after = _after_options(words, index + 1, short, long)
+        if wrapper == "command" and {"-v", "-V"}.intersection(words[index + 1 : after]):
+            return None  # only looks the program up
+        index = after + operands
+    return index if index < len(words) else None
+
+
+def _shell_script(args: list[str | None]) -> str | None:
+    """The command line a shell is given with -c, also in a cluster of options such as -lc."""
+    wanted = False
+    index = 0
+    while index < len(args):
+        word = args[index]
+        if word is None:  # not written out: an option before -c, or the command line itself
+            if wanted:
+                return None
+            index += 1
+        elif word == "--":
+            index += 1
+            break
+        elif word.startswith("--"):
+            index += 2 if word in ("--init-file", "--rcfile") else 1
+        elif len(word) > 1 and word[0] in "-+":
+            wanted = wanted or (word[0] == "-" and "c" in word)
+            index += 1 + word.count("o") + word.count("O")  # each takes the next word
+        else:
+            break
+    return args[index] if wanted and index < len(args) else None
+
+
+def _downloaded_url(words: list[str | None], depth: int = 0) -> str | None:
+    """The remote URL a command fetches, if its program is curl or wget. None marks a word
+    that is not written out."""
+    index = _program_index(words)
+    if index is None:
         return None
-    program = posixpath.basename((words[index] or "").replace("\\", "/")).lower().removesuffix(".exe")
+    program = _program(words[index])
     rest = words[index + 1 :]
-    if program in _SHELLS and "-c" in rest[:-1] and depth < 3:
-        script = rest[rest.index("-c") + 1]
+    if program in _SHELLS:
+        script = _shell_script(rest) if depth < 3 else None
         return _command_url(script, depth + 1) if script is not None else None
     if program not in ("curl", "wget"):
         return None
@@ -1554,17 +1663,44 @@ def _downloaded_url(words: list[str | None], depth: int = 0) -> str | None:
     return None
 
 
+def _without_comment(line: str) -> str:
+    """`line` up to its shell comment. "#" starts one only at the start of a word, outside
+    quotes; shlex would also cut at the "#" of ``$#``."""
+    quote = ""
+    word_start = True
+    index = 0
+    while index < len(line):
+        char = line[index]
+        if char == "\\" and quote != "'":
+            index += 2
+            word_start = False
+            continue
+        if quote:
+            quote = "" if char == quote else quote
+        elif char in "'\"":
+            quote = char
+        elif char == "#" and word_start:
+            return line[:index]
+        word_start = not quote and char in " \t;()<>|&"
+        index += 1
+    return line
+
+
 def _command_url(command: str, depth: int = 0) -> str | None:
     """The same, for a shell command line: each simple command in it is judged by itself."""
     for line in command.replace("\\\n", " ").splitlines():
+        line = _without_comment(line)
         lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
         lexer.whitespace_split = True
+        lexer.commenters = ""
         try:
             tokens = list(lexer)
         except ValueError:  # an unbalanced quote
             tokens = line.split()
         words: list[str | None] = []
         for token in [*tokens, ";"]:
+            if _REDIRECTION.fullmatch(token):
+                continue
             if set(token) <= set("();<>|&") and set(token) & set("();|&"):
                 url = _downloaded_url(words, depth)
                 if url:
@@ -1584,19 +1720,25 @@ def _fetches(node: ast.AST, scope: _Scope) -> bool:
     )
 
 
+def _bound_to_fetches(name: str, scope: _Scope) -> bool:
+    """Whether every binding of `name` is an expression with a fetch written in it."""
+    found = _lookup(name, scope)
+    if not found or not found[1]:
+        return False
+    owner, bindings = found
+    if name not in owner.fetched:
+        owner.fetched[name] = all(
+            kind == "value" and isinstance(value, ast.expr) and _fetches(value, owner)
+            for kind, value in bindings
+        )
+    return owner.fetched[name]
+
+
 def _uses_fetched_content(node: ast.expr, scope: _Scope) -> bool:
     """A fetch written inside `node`, or a name in it that is only ever bound to one."""
-    if _fetches(node, scope):
-        return True
-    for inner in ast.walk(node):
-        if isinstance(inner, ast.Name):
-            found = _lookup(inner.id, scope)
-            if found and found[1] and all(
-                kind == "value" and isinstance(value, ast.expr) and _fetches(value, found[0])
-                for kind, value in found[1]
-            ):
-                return True
-    return False
+    return _fetches(node, scope) or any(
+        isinstance(inner, ast.Name) and _bound_to_fetches(inner.id, scope) for inner in ast.walk(node)
+    )
 
 
 def _shown_url(url: str) -> str:
@@ -1633,6 +1775,17 @@ def _command_download(call: ast.Call, name: str) -> str | None:
     """The remote URL that `call` has curl or wget fetch, if it is a recognised way to run one."""
     if name == "asyncio.create_subprocess_exec":
         return _downloaded_url([_literal_str(a) for a in call.args])
+    if name in _ARGV_CALLS:
+        at, packed = _ARGV_CALLS[name]
+        argv: list[ast.expr] = call.args[at + 1 :]
+        if packed:
+            first = argv[0] if argv else None
+            argv = first.elts if isinstance(first, (ast.List, ast.Tuple)) else []
+        if not argv:
+            return None
+        words = [_literal_str(a) for a in argv]
+        # The path names the program; argv[0] stands in for it when the path is not written out.
+        return _downloaded_url([_literal_str(call.args[at]) or words[0], *words[1:]])
     if name in _PROCESS_CALLS:
         command = _argument(call, 0, "args")
         if isinstance(command, (ast.List, ast.Tuple)):
@@ -1670,24 +1823,45 @@ def check_external_code(root: Path, name: str, dest: dict, files: list[str], rep
 
     Pages and stylesheets are text-scanned (see the section comment above `remote_loads`),
     and pip input files may name packages only. Python files are parsed with `ast` and never
-    run; these are reported:
+    run. This is a check of specific forms; these are reported:
 
-    * a written-out remote URL or host given to urllib.request, requests, httpx, aiohttp,
-      http.client or a socket connection, also through an import alias, an assigned name or
-      a client or session object bound to a name;
-    * a curl or wget command with a written-out remote URL, run through os, subprocess or
-      asyncio;
-    * exec or eval of an expression that fetches over the network, or of a name bound
-      directly to one.
+    * a remote URL or host written out as one string (an f-string only if it has no
+      placeholder) and given to a call listed in ``_URL_CALLS``, ``_HOST_CALLS`` or
+      ``_ADDRESS_CALLS`` (urllib.request, requests, httpx, aiohttp, http.client, socket
+      connections), also through an import alias, an assigned name or a client or session
+      object bound to a name;
+    * a curl or wget command with a written-out http, https, ws, wss or ftp URL, run through
+      os (system, popen, exec*, spawn*, posix_spawn*), subprocess or asyncio. In front of
+      the program it reads past assignments, the shell words in ``_SHELL_WORDS`` and the
+      wrappers in ``_WRAPPERS`` with their usual options, and it reads the command line given
+      to sh, bash, zsh or dash with ``-c``, up to three shells deep;
+    * exec or eval of an expression with a listed fetching call in it, or of a name whose
+      every assignment (apart from ``= None``) is such an expression.
 
     A file that cannot be parsed is rejected. This machine (localhost, loopback addresses)
     is not another server, and a URL that is only text is allowed.
 
     Not judged: Hugging Face Hub model downloads through library calls (``WhisperModel(name)``,
     ``hf_hub_download``, ``from_pretrained`` and the like). Whether those need a rule is an
-    open owner question. Not seen: an address built at run time or kept in a variable, other
-    network libraries, objects stored in attributes or containers, ``import *``, and dynamic
-    imports. A pass does not replace reading the code.
+    open owner question.
+
+    Not seen, among others:
+
+    * an address, command line or argument list that is built at run time (concatenation,
+      formatting, an f-string with a placeholder even after a written-out host) or kept in a
+      variable, and an address without one of those schemes (``curl example.org``);
+    * other network libraries and other calls; objects stored in attributes or containers,
+      ``import *``, dynamic imports, a name that also has a binding that cannot be followed,
+      and a long chain of assignments;
+    * fetched content passed on through a second name, unpacked into several names, or saved
+      to a file that is later named by its path and run;
+    * in commands: other wrappers and launchers (xargs, find -exec, ssh, busybox,
+      ``env -S``), other shells and other programs that download (pip, git, ``python -c``),
+      a string given to the shell's ``eval`` or piped into a shell, a substitution in
+      backticks or inside quotes, a redirection written before the program, and a command
+      line passed as a list together with ``shell=True``.
+
+    A pass does not replace reading the code.
     """
     where = f"destination {name}"
     source = root / dest["source_dir"]

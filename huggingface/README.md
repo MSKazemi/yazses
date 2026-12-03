@@ -33,10 +33,12 @@ this repository stays where it is, in particular:
 imports nothing that talks to the Hub, and a test asserts that. The remote-load check is a
 text scan for known forms written out literally in the source, so it does not see an address
 that a script builds at run time or keeps in a variable. Uploaded Python files are parsed,
-never run: a written-out remote address given to a recognised network call, `curl` or `wget`
-run on one, and `exec` or `eval` of fetched content are rejected, as is a file that does not
-parse. Model downloads through Hugging Face Hub library calls are not judged. A pass does not
-replace reading the code.
+never run, and checked for specific forms only: a written-out remote address given to a
+listed network call, `curl` or `wget` run on one through a listed way of starting a command,
+and `exec` or `eval` of content that a listed call fetches. A file that does not parse is
+rejected. Model downloads through Hugging Face Hub library calls are not judged. The check is
+not complete; the docstring of `check_external_code` lists forms it does not see. A pass does
+not replace reading the code.
 
 ## Everyday commands (all offline, nothing is uploaded)
 

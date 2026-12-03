@@ -1001,6 +1001,133 @@ def test_ordinary_python_stays_clean(source, tmp_path, capsys) -> None:
 
 @pytest.mark.parametrize(
     "source",
+    [
+        "import urllib.request\nexec(open(urllib.request.urlretrieve(address)[0]).read())\n",
+        "from urllib.request import urlretrieve\ngot = urlretrieve(address)\nexec(open(got[0]).read())\n",
+    ],
+)
+def test_running_a_downloaded_file_is_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    assert "runs content fetched over the network" in _failures(err), err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Shell keywords in front of the program.
+        "if curl -f https://cdn.example/x; then echo ok; fi",
+        "while ! wget -q https://cdn.example/x; do sleep 1; done",
+        "until curl https://cdn.example/x; do :; done",
+        "! curl https://cdn.example/x",
+        "{ curl https://cdn.example/x; }",
+        # Wrappers with their options and operands.
+        "timeout 60 curl https://cdn.example/x",
+        "timeout -s KILL --preserve-status 60 curl https://cdn.example/x",
+        "sudo -E curl https://cdn.example/x",
+        "sudo -Eu nobody -- wget https://cdn.example/x",
+        "env -i PATH=/bin curl https://cdn.example/x",
+        "/usr/bin/env curl https://cdn.example/x",
+        "nice -n 10 stdbuf -oL curl https://cdn.example/x",
+        "setsid --fork curl https://cdn.example/x",
+        "time -p curl https://cdn.example/x",
+        # -c inside a cluster of shell options.
+        'bash -lc "curl https://cdn.example/x"',
+        'sh -euxc "curl https://cdn.example/x"',
+        'bash -o pipefail -ec "curl https://cdn.example/x"',
+        'bash -eo pipefail -c -- "curl https://cdn.example/x"',
+        # Redirections do not end a command, and "#" inside a word is not a comment.
+        "curl -s 2>&1 https://cdn.example/x",
+        "curl -s &>log https://cdn.example/x",
+        "echo $#; curl https://cdn.example/x",
+        "echo a#b && curl https://cdn.example/x",
+    ],
+)
+def test_a_wrapped_download_in_a_shell_command_is_rejected(command, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(f"import os\nos.system({command!r})\n")
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    assert "os.system runs curl or wget on https://cdn.example/x" in _failures(err), err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import subprocess\nsubprocess.run(["env", "-i", "curl", "https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["timeout", "-k", "5", str(limit), "curl", "https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["sudo", "-u", user, "curl", "https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["bash", "-lc", "curl https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["/bin/bash", "--norc", "-xec", "curl https://cdn.example/x"])\n',
+        # An f-string with no placeholder is written out as much as any other string.
+        'import requests\nrequests.get(f"https://cdn.example/x")\n',
+        'import os\nos.system(f"curl https://cdn.example/x")\n',
+        'import subprocess\nsubprocess.run([f"curl", "https://cdn.example/x"])\n',
+        # The exec and spawn families.
+        'import os\nos.execvp("curl", ["curl", "https://cdn.example/x"])\n',
+        'import os\nos.execv(path, ["wget", "https://cdn.example/x"])\n',
+        'import os\nos.execl("/usr/bin/curl", "curl", "https://cdn.example/x")\n',
+        'import os\nos.execlpe("env", "env", "-i", "curl", "https://cdn.example/x", environment)\n',
+        'import os\nos.spawnlp(os.P_WAIT, "wget", "wget", "https://cdn.example/x")\n',
+        'import os\nos.spawnvpe(os.P_WAIT, "curl", ("curl", "https://cdn.example/x"), environment)\n',
+        'import os\nos.posix_spawnp("curl", ["curl", "https://cdn.example/x"], os.environ)\n',
+        'import httpx\nhttpx.Request("GET", "https://cdn.example/x")\n',
+    ],
+)
+def test_more_ways_of_reaching_a_literal_remote_address_are_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    text = _failures(err)
+    assert "cdn.example" in text, err
+    assert len(text.splitlines()) == 1, err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import os\nos.system("timeout 60 echo curl https://cdn.example/x")\n',
+        'import os\nos.system("sudo -u curl echo https://cdn.example/x")\n',
+        'import os\nos.system("command -v curl https://cdn.example/x")\n',
+        'import os\nos.system("if echo curl https://cdn.example/x; then :; fi")\n',
+        'import os\nos.system("echo hi # curl https://cdn.example/x")\nos.system("echo a;# curl https://cdn.example/x")\n',
+        'import os\nos.system("echo \'curl https://cdn.example/x\' 2>&1")\n',
+        'import subprocess\nsubprocess.run(["bash", "run.sh", "-c", "curl https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["bash", "-l", "curl https://cdn.example/x"])\n',
+        'import os\nos.execvp("echo", ["echo", "curl", "https://cdn.example/x"])\nos.execv(path, args)\n',
+        'import httpx\nbuilt = httpx.Request("GET", address)\nexec(str(built))\n',
+    ],
+)
+def test_the_wider_command_reading_stays_quiet(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 0, err
+
+
+# Without cached name resolution each of these takes minutes or more; with it, well under a second.
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize(
+    "source",
+    [
+        'text = load()\n' + 'text = text.replace("a", "b")\n' * 3000,
+        "a = start()\n" + "a = b.strip()\nb = a.strip()\n" * 1500,
+        "import requests\n" + "code = requests.get(address).text\n" * 3000 + "exec(code)\n" * 3000,
+    ],
+    ids=["one-name", "two-names", "many-exec"],
+)
+def test_a_name_reassigned_many_times_is_scanned_quickly(source) -> None:
+    found = pf.python_remote_use(source.encode())
+    assert len(found) == (3000 if "exec(code)" in source else 0)
+
+
+def test_a_name_followed_through_many_assignments_keeps_its_origin() -> None:
+    chain = "".join(f"g{i + 1} = g{i}\n" for i in range(15))
+    source = f'import requests\ng0 = requests.get\n{chain}g15("https://cdn.example/x")\ng2("https://cdn.example/y")\n'
+    assert [line for line, _ in pf.python_remote_use(source.encode())] == [18, 19]
+
+
+@pytest.mark.parametrize(
+    "source",
     ["def broken(:\n", "print 'python two'\n", "x = 1\x00\n", "# coding: no-such-codec\nx = 1\n"],
 )
 def test_a_python_file_that_cannot_be_parsed_is_rejected(source, tmp_path, capsys) -> None:
