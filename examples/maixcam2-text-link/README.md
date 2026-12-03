@@ -37,7 +37,8 @@ capabilities, which is why it lives here and not in the daemon.
 ## Run it
 
 From the repository root, with nothing to install (the example uses only the standard
-library; `pyserial` is used for a real device only if it happens to be installed):
+library; `pyserial` is used for a real device only on Windows, or for a baud rate termios
+lacks, and only if it is installed):
 
 ```sh
 # The self-test: every simulated scenario through the parser, at several chunkings.

@@ -200,15 +200,37 @@ _MISSING_REASON = (f"no calibration found; {_RECALIBRATE}. The squeeze switch st
 def board_id_from_spec(spec: str) -> str:
     """The board identity a calibration stores for a ``[biosignal] source`` spec.
 
-    Must stay in step with how ``yazses biosignal calibrate`` names the board it records:
-    ``brainflow:<id>`` (the port is not part of the identity), otherwise the scheme alone.
-    ``""`` for an empty spec, which means "board unknown": the board is then not compared.
+    ``yazses biosignal calibrate`` names the board it records with this too:
+    ``brainflow:<id>`` (the port is not part of the identity), ``thinkgear`` plus a
+    non-default ``uv_scale`` (the calibrated amplitudes are microvolts on that scale),
+    otherwise the scheme alone. ``""`` for an empty spec, which means "board unknown": the
+    board is then not compared.
     """
     text = str(spec or "").strip()
     scheme = text.partition(":")[0].strip().lower()
     if not scheme:
         return ""
+    if scheme == "thinkgear":
+        return _thinkgear_identity(text)
     return ":".join(text.split(":")[:2]) if scheme == "brainflow" else scheme
+
+
+def _thinkgear_identity(spec: str) -> str:
+    """``thinkgear``, or ``thinkgear:uv_scale=<n>`` when the spec changes the µV scale.
+
+    The default scale, written out or not, keeps the bare scheme, so calibrations saved
+    without the option keep matching. A spec that cannot be parsed cannot be opened
+    either, and keeps the bare scheme.
+    """
+    from yazses.biosignal.thinkgear import THINKGEAR_RAW_TO_UV, parse_thinkgear_spec
+
+    try:
+        scale = parse_thinkgear_spec(spec).get("uv_scale")
+    except ValueError:
+        return "thinkgear"
+    if scale is None or math.isclose(scale, THINKGEAR_RAW_TO_UV, rel_tol=1e-9):
+        return "thinkgear"
+    return f"thinkgear:uv_scale={scale!r}"
 
 
 class CalibrationCheck:
@@ -278,6 +300,8 @@ class CalibrationCheck:
     def _what_differs(self, board: str, names: tuple[str, ...]) -> str:
         profile = self.profile
         if str(profile.board_id) != board:
+            if str(profile.board_id).partition(":")[0] == board.partition(":")[0] == "thinkgear":
+                return "a different uv_scale"
             return "a different board"
         if sorted(profile.channels) != sorted(names):
             return "different electrode channels"

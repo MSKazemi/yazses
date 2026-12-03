@@ -64,12 +64,11 @@ def test_the_controller_chooses_a_camera_with_the_switch_wait():
 
 
 def test_listing_for_the_menu_opens_no_camera(monkeypatch):
-    import yazses.perception.devices as devices
-
-    monkeypatch.setattr(devices, "list_without_opening", lambda: [C920])
-    monkeypatch.setattr(devices, "_cv2_probe", lambda _i: pytest.fail("probed a camera"))
+    devices = "yazses.perception.devices"
+    monkeypatch.setattr(f"{devices}.list_without_opening", lambda: [C920])
+    monkeypatch.setattr(f"{devices}._cv2_probe", lambda _i: pytest.fail("probed a camera"))
     assert TrayController(_Client()).list_cameras() == [C920]
-    monkeypatch.setattr(devices, "list_without_opening", lambda: None)
+    monkeypatch.setattr(f"{devices}.list_without_opening", lambda: None)
     assert TrayController(_Client()).list_cameras() is None
 
 

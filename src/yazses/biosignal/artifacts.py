@@ -68,6 +68,7 @@ from numpy.typing import NDArray
 
 from yazses.biosignal.types import (
     BioEvent,
+    ChannelInfo,
     EventKind,
     SampleBlock,
     SignalKind,
@@ -190,6 +191,10 @@ class _ChannelSelector:
             return kind in self._any
         return name.lower() in self._names_ci or kind in self._always
 
+    def matching(self, channels: Sequence[ChannelInfo]) -> tuple[str, ...]:
+        """The names of ``channels`` a detector with this selector reads."""
+        return tuple(c.name for c in channels if self._wanted(c.name, c.kind))
+
     def select(self, block: SampleBlock) -> tuple[FloatArray | None, bool]:
         """Return ``(rows, lost)``. ``rows`` is None when nothing matches (yet) or lost."""
         data = np.asarray(block.data, dtype=np.float64)
@@ -200,7 +205,7 @@ class _ChannelSelector:
             )
         index = {c.name: i for i, c in enumerate(block.channels)}
         if self._locked is None:
-            chosen = tuple(c.name for c in block.channels if self._wanted(c.name, c.kind))
+            chosen = self.matching(block.channels)
             if not chosen:
                 return None, False
             self._locked = chosen
@@ -568,6 +573,10 @@ class BlinkDetector:
     def reset(self) -> None:
         """Forget the baseline, any open excursion and any pending blink (and the counters)."""
         self._reset_state()
+
+    def readable_channels(self, channels: Sequence[ChannelInfo]) -> tuple[str, ...]:
+        """The channels of a stream this detector would read; empty means it cannot fire on it."""
+        return self._selector.matching(channels)
 
     def health(self) -> dict[str, Any]:
         """A small snapshot a runner or CLI can show without touching internals.
@@ -1189,6 +1198,10 @@ class JawClenchDetector:
     def reset(self) -> None:
         """Forget the baseline, any burst in progress, the chewing history and the counters."""
         self._reset_state()
+
+    def readable_channels(self, channels: Sequence[ChannelInfo]) -> tuple[str, ...]:
+        """The channels of a stream this detector would read; empty means it cannot fire on it."""
+        return self._selector.matching(channels)
 
     def health(self) -> dict[str, Any]:
         """A small snapshot a runner or CLI can show without touching internals.

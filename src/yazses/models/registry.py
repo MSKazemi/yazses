@@ -375,23 +375,8 @@ def _read_user_config() -> tuple[object | None, str]:
     return loaded.config, ""
 
 
-def _holds_a_speech_model(folder: Path) -> bool:
-    """True when a snapshot in *folder* holds what CTranslate2 loads: weights and vocabulary.
-
-    huggingface_hub creates ``snapshots/<commit>/`` before it fetches a file's bytes, so
-    the folder being there says nothing about the download having finished.
-    """
-    try:
-        return any(
-            (s / "model.bin").is_file() and any(v.is_file() for v in s.glob("vocabulary.*"))
-            for s in (folder / "snapshots").iterdir()
-        )
-    except OSError:
-        return False
-
-
 def _stt_entries(hf_cache: Path) -> list[ModelEntry]:
-    from yazses.stt.download import WHISPER_MODELS, whisper_repo_id
+    from yazses.stt.download import WHISPER_MODELS, holds_a_speech_model, whisper_repo_id
 
     out: list[ModelEntry] = []
     for name in sorted(WHISPER_MODELS):
@@ -404,7 +389,7 @@ def _stt_entries(hf_cache: Path) -> list[ModelEntry]:
         if not on_disk:
             state = "missing"
         else:
-            state = "present" if _holds_a_speech_model(folder) else "partial"
+            state = "present" if holds_a_speech_model(folder) else "partial"
         paths = (folder,) if on_disk else ()
         out.append(ModelEntry(
             "stt", name, _OWNERS["stt"], _STT_SIZE_MB.get(name), state, paths, _size_of(paths),

@@ -37,6 +37,18 @@ Tested with simulated cameras only. The Linux menu was built offscreen, not on a
 
 With `release_when_idle = true` the face switch releases its own camera after `idle_timeout_s` (default 60) seconds with no face seen, so a video-call app can open it. While released it probes: about every 10 s it reopens the camera for 3 s and keeps it only if a face appears, and a camera another application holds is retried later, not fought over, without a warning or a failure in `yazses camera status`. It composes with the existing controls: `yazses camera off` and a covered camera win, and no probe opens a camera either of them released; an uncover, or `yazses camera on` after a `camera off`, reopens it at once. A plain `yazses camera on` while the camera is merely idle-released changes nothing: the next probe takes it back. Off by default, so an existing install keeps holding the camera as before (the new keys are `release_when_idle` and `idle_timeout_s`). Before each probe the cameras are looked up as for `camera on` (#924), so after a replug the probe follows the saved or chosen camera to its new index, moving the other camera features with it. When that camera is not connected there is nothing to follow, and `camera status` and the tray say so; as on `camera on`, camera features set to different indexes are then put on one, gaze's when look-to-pane is set up and otherwise the lowest any of them is set to, so a probe can move the face switch off its own `[facegesture] camera_index` and open that index instead. While another camera is released for a cover, a probe moves nothing. The idle and probe decisions are a pure module (`facegesture/camera_lease.py`); the backend only opens and releases, and starts no thread. Limits: the face switch cannot see a gesture while the camera is released (a probe window is the wake-up), the camera light blinks at each probe, each probe holds the camera for about 3 s of every 13 (roughly a quarter of the released time), so a call app that opens it in that window finds it busy and may fail to start, which makes this suit only users who tolerate that, it applies to the face switch's own camera and not to the shared `[perception]` source, gaze or the Head-Pointer, and a camera that is busy at daemon start still waits for `yazses camera on`. Checked with fakes and a simulated clock; not checked against a real webcam or a real call app.
 
+### Fixed — biosignal: switches that could never fire, unchecked pool files, and a calibration that ignored `uv_scale` ([#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- `yazses biosignal field-test` cued a double blink or jaw clench on a source whose channels that detector does not read (a muscle-only source such as a Myo, or a ThinkGear channel renamed to `name=Fp1L`), where no event can ever occur. Such a switch is now skipped with the reason, the test does not start if nothing could fire, and `monitor` says it too. Which channels the detectors read has not changed.
+- `field-test` now says that a zero stuck-microphone count is weak evidence when none of the cued gestures can open a microphone hold with your `mode_map` and `intent_map`, as with the default double blink to `undo`. The verdict is unchanged.
+- `field-test-pool` refuses a result file with more scored cues than cues, more usable than total signal, phantom totals that differ from the per-kind counts, or a repeated phase name. It warns when the files did not cue the same gestures or one is already a pooled result.
+- A calibration did not record `uv_scale` in a `thinkgear:` source, so changing it reused an old blink floor in microvolts. A non-default scale is now part of the board identity. Calibrations made without `uv_scale` keep matching; **one made with a non-default `uv_scale` has to be redone once.** Until then the blink and jaw clench detectors run on their built-in thresholds, which have no floor from your own calibration and can be looser than the calibrated ones.
+- `yazses biosignal doctor` no longer tells a ThinkGear user that the muscle-squeeze switch waits for a calibration.
+- Docs: the switch how-to describes `uv_scale`, and the ThinkGear bench runbook no longer says that `uv_scale` is refused, that `calibrate` bypasses the contact veto or that a short `--minutes` runs the standard test.
+
+Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
+
+
 ### Changed — dependency updates, with `typer` held below 0.29
 
 - Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
@@ -46,9 +58,17 @@ With `release_when_idle = true` the face switch releases its own camera after `i
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
 
+### Fixed — examples: the MaixCAM2 host reader failed on FIFOs and ptys when pyserial was installed
+
+- `examples/maixcam2-text-link/host_reader.py` now opens a device with the standard library by default and uses pyserial only on Windows or for a baud rate termios lacks, so the tests pass with or without pyserial installed.
+
 ### Fixed — Windows: requests that arrive together could fail with "daemon not reachable"
 
 When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
+
+### Fixed — models: `doctor` and the first-run check called an interrupted speech-model download cached
+
+`yazses doctor`, `yazses model download`, `yazses model recommend`, the daemon's "downloading the speech model" notice and the language-pack check treated a Hugging Face cache folder as a downloaded model as soon as it held a `snapshots` folder, which a download creates before it fetches the first byte. They now use the rule `yazses model list` already used: a Whisper model counts as downloaded only when a snapshot holds `model.bin` and a vocabulary file. A custom hub id counts when a snapshot holds a weights file (`.bin`, `.onnx`, `.safetensors` and similar), or else holds a file while the cache has no unfinished `*.incomplete` download; a stale `*.incomplete` file beside a snapshot with weights does not hide it. A path to a local folder still counts, and a name still matches only its own repo.
 
 ### Fixed — Windows: the daemon could reopen its pipe without checking that nobody else had taken the name
 
@@ -65,7 +85,7 @@ The daemon counts the pipe connections it holds, and only claims the pipe name (
 
 ### Fixed — a feature that opens its own camera now releases a covered or dead one
 
-- With the L2CS gaze backend on its own camera, covered-camera detection could never release the camera. It now can, under the same limits as the other gaze backend: `[camera] cover_detection = true` is needed (off by default), and gaze's own frames are never judged, so it is released only when a hardware privacy signal reports closed (Linux only; most machines have none) or when another feature on the same camera index sees blank frames.
+- With the L2CS gaze backend on its own camera, covered-camera detection could never release the camera. It now can, under the same limits as the other gaze backend: `[camera] cover_detection = true` is needed (off by default), and gaze's own frames are judged too (see the #923 entry near the top for the release rules), so it is released after a run of its own blank frames, when a hardware privacy signal reports closed (Linux only; most machines have none), or when another feature on the same camera index sees blank frames.
 - Gaze and the face-gesture switch, on their own capture rather than the shared camera source, kept holding an unplugged or dead camera and reported no problem. They now release it and `yazses camera status` says why. The face switch does so after 5 seconds of nothing but failed reads, and `yazses camera on` opens it again; one pause between two reads, such as a suspend, counts for at most a second, so a camera that answers each read slowly takes longer. Gaze reads one frame per hold, so it does so after five failed reads in a row spanning at least 5 seconds, tries again on a later hold or on `yazses camera on`, and keeps showing the reason until a picture arrives. Either releases at once a capture that reports itself closed. Tested with simulated cameras only.
 - A `yazses camera off` and `on`, or a `yazses camera use`, given while a read by the face-gesture switch was blocked for more than 2 seconds now takes effect when that read returns; before, the switch could go on using the old camera.
 
