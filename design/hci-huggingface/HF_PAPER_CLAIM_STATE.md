@@ -78,8 +78,44 @@ Checked offline on 2026-12-03 by reading the files.
 | arXiv | 2607.28878 | 2607.28878 | 2607.28878 |
 | BibTeX key | not applicable | `seyedkazemiardebili2026yazses` | `seyedkazemi2026yazses` |
 
-The two BibTeX keys differ. Both entries are otherwise the same. Choosing one key is an owner
-decision, and this record does not change either file.
+The two BibTeX entries differ in two places: the key (`seyedkazemiardebili2026yazses` against
+`seyedkazemi2026yazses`) and the `month` field (`jul` in the Space card, absent in the benchmark card).
+Title, author, journal, year and URL are the same in both. Choosing one key, and whether to add a
+month, is an owner decision, and this record does not change either file.
+
+Other surfaces, read on 2026-12-03:
+
+| Surface | BibTeX key | Month | Notes |
+|---|---|---|---|
+| `README.md` (Citation section, about lines 952-962) | `seyedkazemi2026yazses` | not given | Also a prose citation line |
+| `docs/research/index.md` (How to cite, about lines 319-328) | `seyedkazemi2026yazses` | not given | Same entry as the README |
+| `docs/hi/index.md` (about lines 659-668) | `seyedkazemi2026yazses` | not given | Prose citation and BibTeX block |
+| `docs/ru/index.md` (about lines 684-693) | `seyedkazemi2026yazses` | not given | Prose citation and BibTeX block |
+| `docs/zh-CN/index.md` (about line 312) | none | none | Prose citation only, no BibTeX block |
+| `huggingface/organization/README.md` (about line 85) | none | none | Plain-text citation, no key |
+| `huggingface/showcase/index.html` (about line 173) | none | none | Plain-text citation and link, no key |
+
+Every BibTeX entry found under `docs/`, `huggingface/` and `README.md` uses one of the two keys above.
+
+Surfaces that link the paper's arXiv page: `README.md`; `docs/index.md` (JSON-LD `citation` and
+`identifier`); `docs/llms.txt`; `docs/benchmarks.md`; `docs/hugging-face.md`; `docs/research/index.md`;
+`docs/research/get-involved.md`; `overrides/home.html` (a "Read the paper" button); the Space card
+`huggingface/space-demo/README.md`; the benchmark card `huggingface/benchmarks/README.md`; the
+organization card; the showcase page; and `CITATION.cff`. The organization card and the showcase
+link the paper as plain text.
+
+Tests that touch the citation:
+
+- `tests/test_hf_space_demo.py` checks that the Space card links the arXiv URL, that this URL matches
+  the `url:` in `CITATION.cff`, that the card has an `@article{` block containing `arXiv:2607.28878`,
+  and that the card does not link a `.pdf`. It does not check the key, the month, or any other file.
+- `tests/test_citation_hygiene.py` applies the landing-page rule to `.md` and `.bib` citations, including
+  BibTeX blocks in the docs. It does not compare keys or fields across files.
+- `tests/test_hf_collection.py` uses the arXiv ID only as a planned-scenario identifier.
+- `tests/test_check_outbound_links.py` uses the README citation string as a fixture only.
+
+No test compares the BibTeX keys or the month field across the surfaces above. The README and
+`docs/research/index.md` citations are not checked by any test for their key or field values.
 
 The benchmark card also names the corpora it draws on (LibriSpeech, Google FLEURS, Mozilla Common
 Voice and the AMI Meeting Corpus) and asks readers to cite them. This record does not check those
