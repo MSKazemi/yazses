@@ -32,8 +32,14 @@ this repository stays where it is, in particular:
 `scripts/hf_preflight.py` enforces this offline and read-only. It cannot publish: it
 imports nothing that talks to the Hub, and a test asserts that. The remote-load check is a
 text scan for known forms written out literally in the source, so it does not see an address
-that a script builds at run time or keeps in a variable. A pass does not replace reading the
-page's code.
+that a script builds at run time or keeps in a variable. Uploaded Python files are parsed,
+never run, and checked for specific forms only: a written-out remote address given to a
+listed network call, `curl` or `wget` run on one through a listed way of starting a command,
+and `exec` or `eval` of content that a listed URL-opening call fetches (`urllib.request`,
+`requests`, `httpx`, `aiohttp`; content read through `http.client` or a socket is not
+counted). A file that does not parse is rejected. Model downloads through Hugging Face Hub library calls are not judged. The check is
+not complete; the docstring of `check_external_code` lists forms it does not see. A pass does
+not replace reading the code.
 
 ## Everyday commands (all offline, nothing is uploaded)
 

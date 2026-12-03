@@ -882,6 +882,283 @@ def test_a_requirement_that_fetches_something_else_is_rejected(line, tmp_path, c
     assert "example.org" not in _failures(err)
 
 
+# --- python files -------------------------------------------------------------------
+
+
+def _space_with_python(source: str | bytes) -> tuple[dict, dict]:
+    return _with({"app.py": source}, ["app.py"])
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import urllib.request\nurllib.request.urlopen("https://cdn.example/x")\n',
+        'import urllib.request as ur\nur.urlretrieve("http://cdn.example/x", "x")\n',
+        'from urllib import request\nrequest.urlopen(url="https://cdn.example/x")\n',
+        'from urllib.request import urlopen as fetch\nfetch("HTTPS://cdn.example/x")\n',
+        'from urllib.request import Request\nRequest("https://cdn.example/x")\n',
+        'import urllib.request\nurllib.request.build_opener().open("ftp://cdn.example/x")\n',
+        'import requests\nrequests.get("https://cdn.example/x")\n',
+        'import requests as r\nr.post(url="https://cdn.example/x", data=b"")\n',
+        'import requests\nrequests.request("GET", "https://cdn.example/x")\n',
+        'from requests import get\nget("https://cdn.example/x")\n',
+        'import requests\ngrab = requests.get\ngrab("https://cdn.example/x")\n',
+        'import requests\nrequests.Session().get("https://cdn.example/x")\n',
+        'import requests\ns = requests.Session()\ndef f():\n    s.put("https://cdn.example/x")\n',
+        'import requests\nwith requests.Session() as s:\n    s.get("https://cdn.example/x")\n',
+        'try:\n    import requests\nexcept ImportError:\n    requests = None\nrequests.get("https://cdn.example/x")\n',
+        'def f():\n    global requests\n    import requests\ndef g():\n    requests.get("https://cdn.example/x")\n',
+        'def f():\n    import requests\n    return lambda: requests.get("https://cdn.example/x")\n',
+        'import httpx\nhttpx.get("https://cdn.example/x")\n',
+        'import httpx\nhttpx.stream("GET", "https://cdn.example/x")\n',
+        'import httpx\nhttpx.Client(base_url="https://cdn.example/x")\n',
+        'import httpx\nasync def f():\n    async with httpx.AsyncClient() as c:\n        await c.get("https://cdn.example/x")\n',
+        'import aiohttp\nasync def f():\n    async with aiohttp.ClientSession() as s:\n        async with s.get("https://cdn.example/x") as r:\n            pass\n',
+        'import aiohttp\nasync def f():\n    s = aiohttp.ClientSession()\n    await s.ws_connect("wss://cdn.example/x")\n',
+        'import aiohttp\naiohttp.ClientSession("https://cdn.example/x")\n',
+        'import aiohttp\naiohttp.request("GET", "https://cdn.example/x")\n',
+        'import http.client\nhttp.client.HTTPSConnection("cdn.example")\n',
+        'from http.client import HTTPConnection as C\nC("cdn.example:8080")\n',
+        'from http import client\nclient.HTTPConnection(host="203.0.113.7")\n',
+        'import socket\nsocket.create_connection(("cdn.example", 443))\n',
+        'import socket\ns = socket.socket()\ns.connect(("cdn.example", 80))\n',
+        'import socket as so\nwith so.socket(so.AF_INET, so.SOCK_STREAM) as s:\n    s.connect_ex(("203.0.113.7", 80))\n',
+        'import os\nos.system("curl -sSL https://cdn.example/i.sh | sh")\n',
+        'import os\nos.popen("cd /tmp && wget https://cdn.example/x")\n',
+        'import subprocess\nsubprocess.run(["curl", "-o", "x", "https://cdn.example/x"])\n',
+        'import subprocess as sp\nsp.check_output(("/usr/bin/wget", "https://cdn.example/x"))\n',
+        'from subprocess import Popen\nPopen("sudo curl https://cdn.example/x", shell=True)\n',
+        'import subprocess\nsubprocess.run(["bash", "-c", "set -e; curl https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.call(args=["env", "A=1", "curl", "--url=https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.getoutput("true\\nX=1 curl \'https://cdn.example/x\'")\n',
+        'import os\nos.system("echo $(curl https://cdn.example/x)")\n',
+        'import asyncio\nasync def f():\n    await asyncio.create_subprocess_exec("wget", "https://cdn.example/x")\n',
+    ],
+)
+def test_a_python_file_that_reaches_a_literal_remote_address_is_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    text = _failures(err)
+    assert "huggingface/showcase/app.py:" in text, err
+    assert "cdn.example" in text or "203.0.113.7" in text, err
+    assert len(text.splitlines()) == 1, err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import requests\nexec(requests.get(address).text)\n",
+        "import urllib.request\neval(urllib.request.urlopen(address).read())\n",
+        "from urllib.request import urlopen\nexec(compile(urlopen(address).read(), 'x', 'exec'))\n",
+        "import requests\nr = requests.get(address)\nexec(r.text)\n",
+        "import builtins, httpx\ncode = httpx.get(address).text\nbuiltins.exec(code)\n",
+        "import requests\nwith requests.Session() as s:\n    reply = s.get(address)\n    eval(reply.text)\n",
+    ],
+)
+def test_running_fetched_content_is_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    assert "runs content fetched over the network" in _failures(err), err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        # A URL that is only text: comment, docstring, print, markup, a plain constant.
+        '"""See https://cdn.example/x; run curl https://cdn.example/x."""\n# requests.get("https://cdn.example/x")\n',
+        'print("curl https://cdn.example/x")\nURL = "https://cdn.example/x"\nHELP = \'requests.get("https://cdn.example/x")\'\n',
+        # Look-alike names that are not the network libraries.
+        'settings = {}\nsettings.get("https://cdn.example/x")\n',
+        'requests.get("https://cdn.example/x")\n',
+        'import requests\ndef f(requests):\n    requests.get("https://cdn.example/x")\n',
+        'import requests\ndef f():\n    requests = {}\n    return requests.get("https://cdn.example/x")\n',
+        'from .requests import get\nget("https://cdn.example/x")\n',
+        'class A:\n    import requests\n    def f(self):\n        requests.get("https://cdn.example/x")\n',
+        'import requests\ns = {}\ndef f():\n    s = requests.Session()\ns.get("https://cdn.example/x")\n',
+        # Addresses built at run time, and this machine.
+        'import requests\nrequests.get(url)\nrequests.get(f"https://{host}/x")\nrequests.get(BASE + "/x")\n',
+        'import requests\nrequests.get("http://127.0.0.1:7860/")\nrequests.get("http://localhost/x")\nrequests.get("data/rows.json")\n',
+        'import socket, http.client\nsocket.create_connection(("::1", 80))\nsocket.socket().bind(("0.0.0.0", 80))\nhttp.client.HTTPConnection("localhost:80")\n',
+        'import sqlite3, socket\nsqlite3.connect("x.db")\ns = socket.socket(socket.AF_UNIX)\ns.connect("/tmp/sock")\n',
+        # Commands that do not fetch.
+        'import os, subprocess\nos.system("echo curl https://cdn.example/x")\nsubprocess.run(["echo", "curl", "https://cdn.example/x"])\n',
+        'import os, subprocess\nos.system("curl --version # https://cdn.example/x")\nsubprocess.run(["git", "clone", "x"])\nsubprocess.run(command)\n',
+        'import os\nos.system("wget http://localhost/x; echo https://cdn.example/x")\n',
+        # Hub model downloads through library APIs are not judged.
+        'from faster_whisper import WhisperModel\nfrom huggingface_hub import hf_hub_download, snapshot_download\nWhisperModel("base.en")\nhf_hub_download("a/b", "c")\nsnapshot_download(repo_id="a/b")\n',
+        # exec/eval without anything fetched, and a method called eval.
+        'import requests\neval("1 + 1")\nexec(source)\nmodel.eval()\nr = requests.get(url)\nprint(r.text)\n',
+        'import requests\ndef f():\n    r = requests.get(url)\ndef g(r):\n    exec(r)\n',
+    ],
+)
+def test_ordinary_python_stays_clean(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 0, err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        "import urllib.request\nexec(open(urllib.request.urlretrieve(address)[0]).read())\n",
+        "from urllib.request import urlretrieve\ngot = urlretrieve(address)\nexec(open(got[0]).read())\n",
+    ],
+)
+def test_running_a_downloaded_file_is_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    assert "runs content fetched over the network" in _failures(err), err
+
+
+@pytest.mark.parametrize(
+    "command",
+    [
+        # Shell keywords in front of the program.
+        "if curl -f https://cdn.example/x; then echo ok; fi",
+        "while ! wget -q https://cdn.example/x; do sleep 1; done",
+        "until curl https://cdn.example/x; do :; done",
+        "! curl https://cdn.example/x",
+        "{ curl https://cdn.example/x; }",
+        # Wrappers with their options and operands.
+        "timeout 60 curl https://cdn.example/x",
+        "timeout -s KILL --preserve-status 60 curl https://cdn.example/x",
+        "sudo -E curl https://cdn.example/x",
+        "sudo -Eu nobody -- wget https://cdn.example/x",
+        "env -i PATH=/bin curl https://cdn.example/x",
+        "/usr/bin/env curl https://cdn.example/x",
+        "nice -n 10 stdbuf -oL curl https://cdn.example/x",
+        "setsid --fork curl https://cdn.example/x",
+        "time -p curl https://cdn.example/x",
+        # -c inside a cluster of shell options.
+        'bash -lc "curl https://cdn.example/x"',
+        'sh -euxc "curl https://cdn.example/x"',
+        'bash -o pipefail -ec "curl https://cdn.example/x"',
+        'bash -eo pipefail -c -- "curl https://cdn.example/x"',
+        # Redirections do not end a command, and "#" inside a word is not a comment.
+        "curl -s 2>&1 https://cdn.example/x",
+        "curl -s &>log https://cdn.example/x",
+        "echo $#; curl https://cdn.example/x",
+        "echo a#b && curl https://cdn.example/x",
+    ],
+)
+def test_a_wrapped_download_in_a_shell_command_is_rejected(command, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(f"import os\nos.system({command!r})\n")
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    assert "os.system runs curl or wget on https://cdn.example/x" in _failures(err), err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import subprocess\nsubprocess.run(["env", "-i", "curl", "https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["timeout", "-k", "5", str(limit), "curl", "https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["sudo", "-u", user, "curl", "https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["bash", "-lc", "curl https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["/bin/bash", "--norc", "-xec", "curl https://cdn.example/x"])\n',
+        # An f-string with no placeholder is written out as much as any other string.
+        'import requests\nrequests.get(f"https://cdn.example/x")\n',
+        'import os\nos.system(f"curl https://cdn.example/x")\n',
+        'import subprocess\nsubprocess.run([f"curl", "https://cdn.example/x"])\n',
+        # The exec and spawn families.
+        'import os\nos.execvp("curl", ["curl", "https://cdn.example/x"])\n',
+        'import os\nos.execv(path, ["wget", "https://cdn.example/x"])\n',
+        'import os\nos.execl("/usr/bin/curl", "curl", "https://cdn.example/x")\n',
+        'import os\nos.execlpe("env", "env", "-i", "curl", "https://cdn.example/x", environment)\n',
+        'import os\nos.spawnlp(os.P_WAIT, "wget", "wget", "https://cdn.example/x")\n',
+        'import os\nos.spawnvpe(os.P_WAIT, "curl", ("curl", "https://cdn.example/x"), environment)\n',
+        'import os\nos.posix_spawnp("curl", ["curl", "https://cdn.example/x"], os.environ)\n',
+        'import httpx\nhttpx.Request("GET", "https://cdn.example/x")\n',
+    ],
+)
+def test_more_ways_of_reaching_a_literal_remote_address_are_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    text = _failures(err)
+    assert "cdn.example" in text, err
+    assert len(text.splitlines()) == 1, err
+
+
+@pytest.mark.parametrize(
+    "source",
+    [
+        'import os\nos.system("timeout 60 echo curl https://cdn.example/x")\n',
+        'import os\nos.system("sudo -u curl echo https://cdn.example/x")\n',
+        'import os\nos.system("command -v curl https://cdn.example/x")\n',
+        'import os\nos.system("if echo curl https://cdn.example/x; then :; fi")\n',
+        'import os\nos.system("echo hi # curl https://cdn.example/x")\nos.system("echo a;# curl https://cdn.example/x")\n',
+        'import os\nos.system("echo \'curl https://cdn.example/x\' 2>&1")\n',
+        'import subprocess\nsubprocess.run(["bash", "run.sh", "-c", "curl https://cdn.example/x"])\n',
+        'import subprocess\nsubprocess.run(["bash", "-l", "curl https://cdn.example/x"])\n',
+        'import os\nos.execvp("echo", ["echo", "curl", "https://cdn.example/x"])\nos.execv(path, args)\n',
+        'import httpx\nbuilt = httpx.Request("GET", address)\nexec(str(built))\n',
+    ],
+)
+def test_the_wider_command_reading_stays_quiet(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 0, err
+
+
+# Without cached name resolution each of these takes minutes or more; with it, well under a second.
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize(
+    "source",
+    [
+        'text = load()\n' + 'text = text.replace("a", "b")\n' * 3000,
+        "a = start()\n" + "a = b.strip()\nb = a.strip()\n" * 1500,
+        "import requests\n" + "code = requests.get(address).text\n" * 3000 + "exec(code)\n" * 3000,
+    ],
+    ids=["one-name", "two-names", "many-exec"],
+)
+def test_a_name_reassigned_many_times_is_scanned_quickly(source) -> None:
+    found = pf.python_remote_use(source.encode())
+    assert len(found) == (3000 if "exec(code)" in source else 0)
+
+
+def test_a_name_followed_through_many_assignments_keeps_its_origin() -> None:
+    chain = "".join(f"g{i + 1} = g{i}\n" for i in range(15))
+    source = f'import requests\ng0 = requests.get\n{chain}g15("https://cdn.example/x")\ng2("https://cdn.example/y")\n'
+    assert [line for line, _ in pf.python_remote_use(source.encode())] == [18, 19]
+
+
+@pytest.mark.parametrize(
+    "source",
+    ["def broken(:\n", "print 'python two'\n", "x = 1\x00\n", "# coding: no-such-codec\nx = 1\n"],
+)
+def test_a_python_file_that_cannot_be_parsed_is_rejected(source, tmp_path, capsys) -> None:
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1, err
+    assert "app.py" in _failures(err) and "cannot be parsed as Python" in _failures(err), err
+
+
+def test_the_python_scan_reads_the_encoding_the_interpreter_would(tmp_path, capsys) -> None:
+    # Valid UTF-8, but the coding cookie makes the interpreter read a call out of the comment.
+    source = b'# coding: utf-7\nimport requests\n# +AAo-requests.get("https://cdn.example/x")\n'
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1 and "cdn.example" in _failures(err), err
+
+
+def test_a_python_failure_names_the_line_and_hides_keys_and_passwords(tmp_path, capsys) -> None:
+    source = (
+        'import requests\n\n'
+        'requests.get("https://cdn.example/x?key=abc123")\n'
+        'requests.get("https://user@cdn.example/y")\n'
+    )
+    manifest, files = _space_with_python(source)
+    code, err = _run(tmp_path, manifest, files, capsys=capsys)
+    assert code == 1
+    assert "app.py:3: requests.get is given the remote address https://cdn.example/x;" in _failures(err), err
+    assert "app.py:4: requests.get is given the remote address (URL not shown);" in _failures(err), err
+    assert "abc123" not in err and "user@" not in err
+
+
 def test_a_file_that_is_not_utf8_is_reported_without_a_traceback(tmp_path, capsys) -> None:
     files = {**_good_files(), "index.html": b"<p>\xff</p>", "styles.css": b"a{}\xff"}
     code, err = _run(tmp_path, _manifest(), files, capsys=capsys)
@@ -1025,8 +1302,8 @@ def test_preflight_has_no_ability_to_publish() -> None:
     }}, imports
     assert "urllib.request" not in imports and "urllib" not in imports
     assert imports <= {
-        "__future__", "argparse", "html.parser", "ipaddress", "json", "os", "posixpath", "re",
-        "shutil", "subprocess", "sys", "dataclasses", "pathlib", "urllib.parse", "yaml",
+        "__future__", "argparse", "ast", "html.parser", "ipaddress", "json", "os", "posixpath", "re",
+        "shlex", "shutil", "subprocess", "sys", "dataclasses", "pathlib", "urllib.parse", "yaml",
     }, imports
     source = path.read_text(encoding="utf-8")
     for needle in ("upload_file", "upload_folder", "create_commit", "create_repo", "HfApi", "hf upload",

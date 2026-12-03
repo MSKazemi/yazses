@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
+
+- `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects specific forms: such an address or host given to a listed call of `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object); `curl` or `wget` run on one through `os`, `subprocess` or `asyncio`, also behind common shell words, wrappers such as `sudo`, `env` or `timeout`, and a shell's `-c`; and `exec` or `eval` of content that a listed call fetches. A file that does not parse is rejected.
+- Not judged: model downloads through Hugging Face Hub library calls such as `WhisperModel(name)` or `hf_hub_download`, which is an open owner question. The check is not complete. Among other things it does not see an address or command built at run time or kept in a variable, other network libraries, other wrappers and downloading programs, objects stored in attributes or containers, or fetched content passed on through a second name or a file path. The docstring of `check_external_code` has the longer list. A pass does not replace reading the code.
+
 ### Fixed — covered camera: gaze on its own camera, and a covered camera that stops answering ([#923](https://github.com/MSKazemi/yazses/issues/923))
 
 Both only with `[camera] cover_detection = true` (off by default).
