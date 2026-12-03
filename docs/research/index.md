@@ -313,8 +313,9 @@ runs on.
 
 ## Hugging Face resources
 
-These are published under the maintainer's personal Hugging Face account. The GitHub repository
-remains the canonical source. The dates below are the dates the links were recorded in the
+The Space and the dataset below are published under the maintainer's personal Hugging Face account;
+the paper page is keyed to the arXiv preprint and is not under that account. The
+GitHub repository remains the canonical source. The dates below are the dates the links were recorded in the
 repository's manifest (`huggingface/manifest.json`); they were not rechecked for this page.
 
 - **Paper page:** [huggingface.co/papers/2607.28878](https://huggingface.co/papers/2607.28878), the
