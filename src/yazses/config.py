@@ -780,8 +780,9 @@ class CameraConfig:
     it (macOS, Windows, the BSDs) opens ``index`` without looking.
 
     ``cover_detection`` (#923, off by default) releases a camera that is covered -- a
-    privacy shutter or switch the hardware reports, or, on a feature that reads the camera
-    continuously, frames that stay black and even for a few seconds -- and takes it back
+    privacy shutter or switch the hardware reports, frames that stay black and even for a
+    few seconds on a feature that reads the camera continuously, or black frames over
+    several key holds on gaze's own camera, confirmed by a short look -- and takes it back
     when it is uncovered. The frame thresholds are not yet measured across webcams
     (src/yazses/perception/cover.py).
     """

@@ -5,7 +5,11 @@ evidence is the picture: almost black, and almost perfectly even. Both condition
 needed. A dim room with a face lit by the screen is dark but not even, a blank wall is
 even but not dark, and "no face in view" is neither -- none of them is a cover. And one
 such frame proves nothing (a webcam warming up is black for a second or two), so the
-picture has to stay that way, without a break, for :data:`COVER_AFTER_S`.
+picture has to stay that way, without a break, for :data:`COVER_AFTER_S`. A reader that
+looks only now and then (gaze on its own capture: one frame per key hold) cannot show an
+unbroken picture; its blank frames add up however far apart they are, and what they lead
+to is only a check by :class:`ProbeJudge`, never "covered" by themselves. Each check that
+does not confirm a cover makes the next one need a longer run (:func:`sparse_detector`).
 
 **Every threshold here is PROVISIONAL: chosen, not measured.** How dark and how even a
 covered sensor reads depends on its gain and noise, and no set of webcams has been
@@ -21,6 +25,7 @@ is imported inside :func:`frame_stats`: every config load imports this package.
 """
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass
 
 __all__ = [
@@ -36,8 +41,10 @@ __all__ = [
     "PROBE_CLEAR",
     "PROBE_DELAY_S",
     "PROBE_MAX_DELAY_S",
+    "PROBE_UNCLEAR",
     "PROBE_UNKNOWN",
     "PROBE_WINDOW_S",
+    "UNREADABLE_AFTER",
     "CoverDetector",
     "FrameStats",
     "ProbeJudge",
@@ -45,6 +52,7 @@ __all__ = [
     "is_blank",
     "is_clear",
     "probe_delay",
+    "sparse_detector",
 ]
 
 #: A frame is blank when its mean luminance (0..255) is at most this ...
@@ -75,8 +83,14 @@ PROBE_MAX_DELAY_S = 30.0
 
 PROBE_CLEAR = "clear"
 PROBE_BLANK = "blank"
+#: Frames arrived, but the last one was not blank and there were too few clear ones. A
+#: covered camera stays covered on it; a camera only suspected of being covered is not.
+PROBE_UNCLEAR = "unclear"
 #: The probe got no frame at all (another app has the camera). Not evidence either way.
 PROBE_UNKNOWN = "unknown"
+#: Consecutive probes that got no frame before a covered camera is reported as one that
+#: cannot be checked (unplugged, or another application has it). Probing goes on.
+UNREADABLE_AFTER = 3
 
 #: Every Nth row and column is read: the two figures do not need every pixel.
 _STRIDE = 4
@@ -168,12 +182,12 @@ class ProbeJudge:
     def __init__(self, *, clear_frames: int = CLEAR_FRAMES) -> None:
         self._needed = int(clear_frames)
         self._run = 0
-        self._seen = 0
+        self._last: FrameStats | None = None
 
     def feed(self, stats: FrameStats | None) -> bool:
         """Count one frame; ``True`` when the answer is settled as clear."""
         if stats is not None:
-            self._seen += 1
+            self._last = stats
             self._run = self._run + 1 if is_clear(stats) else 0
         return self._run >= self._needed
 
@@ -181,9 +195,26 @@ class ProbeJudge:
     def verdict(self) -> str:
         if self._run >= self._needed:
             return PROBE_CLEAR
-        return PROBE_BLANK if self._seen else PROBE_UNKNOWN
+        if self._last is None:
+            return PROBE_UNKNOWN
+        return PROBE_BLANK if is_blank(self._last) else PROBE_UNCLEAR
 
 
 def probe_delay(attempts: int) -> float:
     """Seconds to wait before the next probe after *attempts* that found no picture."""
     return min(PROBE_MAX_DELAY_S, PROBE_DELAY_S * 2 ** min(max(0, int(attempts)), 16))
+
+
+def sparse_detector(unconfirmed: int = 0) -> CoverDetector:
+    """The run a reader that looks only now and then needs before its camera is checked.
+
+    Gaps do not restart it. After *unconfirmed* checks in a row that did not confirm a
+    cover, both the frames and the seconds grow with :func:`probe_delay`, up to its cap
+    (5, 10, 20, then 30 of each), so a camera that cannot be judged is released rarely.
+    """
+    factor = probe_delay(unconfirmed) / PROBE_DELAY_S
+    return CoverDetector(
+        after_s=COVER_AFTER_S * factor,
+        min_frames=round(MIN_BLANK_FRAMES * factor),
+        max_gap_s=math.inf,
+    )

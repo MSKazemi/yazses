@@ -1247,7 +1247,7 @@ options:
 
 | Command | Description |
 |---|---|
-| `yazses camera status` | Whether the camera is ON or OFF, which YazSes features hold the device right now, which camera looks covered, and why a reopen failed, if it did. |
+| `yazses camera status` | Whether the camera is ON or OFF, which YazSes features hold the device right now, which camera looks covered (or looked covered and can no longer be read), and why a reopen failed, if it did. |
 | `yazses camera off` | Release the camera for every camera feature (face switch, gaze, Head-Pointer) so a video-call app can open it. Dictation keeps working. |
 | `yazses camera on` | Let the enabled camera features reopen the camera, and say why if one could not. Run it again to retry a camera another app was holding. Also takes a covered camera back at once for another look. |
 | `yazses camera list` | Every camera with its index, name and stable `/dev/v4l/by-id/...` path. Works without the daemon. |

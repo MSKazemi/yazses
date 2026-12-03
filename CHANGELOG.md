@@ -6,6 +6,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — covered camera: gaze on its own camera, and a covered camera that stops answering ([#923](https://github.com/MSKazemi/yazses/issues/923))
+
+Both only with `[camera] cover_detection = true` (off by default).
+
+- Glance-Type gaze on its own camera was released for a closed shutter only on a hardware signal or when another feature saw the blank picture. Its own frames now count: after at least five key holds in a row with a black and even frame, spanning at least 5 seconds, YazSes releases the camera, looks briefly, and calls it covered only if that look sees a black picture too; otherwise the camera goes straight back. Dictation stays on the focused window while it is released. A look at an already covered camera is unchanged. When a look does not confirm a cover, the next one needs 10 such holds spanning 10 seconds, then 20, then 30 each time after, so the camera is not released and reopened again every five holds; a picture, `camera on`/`off`/`use` or a confirmed cover returns it to five. When gaze releases a camera because it is not the calibrated one, the black holds counted so far are dropped.
+- A camera that was covered and then unplugged, or taken by another application, stayed "covered" with nothing to say it could no longer be checked. After three looks in a row with no frame, `camera status`, the tray, `yazses status` and `doctor` say it is not readable (`doctor` also still names another camera that merely looks covered). It stays released, is looked at as often as before, resumes by itself when a picture appears at that index, and no other camera is sought. The `camera` IPC reply gains `unreadable`, a list of camera indexes, present only when it is not empty.
+
+Tested with fake cameras and generated frames only. The frame thresholds are unchanged and still not measured on real webcams.
+
 ### Fixed — camera selection: gaze calibration, saved cameras and the tray ([#924](https://github.com/MSKazemi/yazses/issues/924))
 
 - After `yazses camera use` moved to another camera, look-to-pane went on mapping its gaze with the first camera's calibration, so dictation could go to the wrong window, and `[gaze_refine]` could refine that map from the new camera. Both now pause while the live camera is not the calibrated one: dictation stays on the focused window, `camera status` and the tray say why, and switching back resumes. The stored calibration is not changed.
@@ -72,7 +81,7 @@ The daemon counts the pipe connections it holds, and only claims the pipe name (
 
 ### Fixed — a feature that opens its own camera now releases a covered or dead one
 
-- With the L2CS gaze backend on its own camera, covered-camera detection could never release the camera. It now can, under the same limits as the other gaze backend: `[camera] cover_detection = true` is needed (off by default), and gaze's own frames are never judged, so it is released only when a hardware privacy signal reports closed (Linux only; most machines have none) or when another feature on the same camera index sees blank frames.
+- With the L2CS gaze backend on its own camera, covered-camera detection could never release the camera. It now can, under the same limits as the other gaze backend: `[camera] cover_detection = true` is needed (off by default), and gaze's own frames are judged too (see the #923 entry near the top for the release rules), so it is released after a run of its own blank frames, when a hardware privacy signal reports closed (Linux only; most machines have none), or when another feature on the same camera index sees blank frames.
 - Gaze and the face-gesture switch, on their own capture rather than the shared camera source, kept holding an unplugged or dead camera and reported no problem. They now release it and `yazses camera status` says why. The face switch does so after 5 seconds of nothing but failed reads, and `yazses camera on` opens it again; one pause between two reads, such as a suspend, counts for at most a second, so a camera that answers each read slowly takes longer. Gaze reads one frame per hold, so it does so after five failed reads in a row spanning at least 5 seconds, tries again on a later hold or on `yazses camera on`, and keeps showing the reason until a picture arrives. Either releases at once a capture that reports itself closed. Tested with simulated cameras only.
 - A `yazses camera off` and `on`, or a `yazses camera use`, given while a read by the face-gesture switch was blocked for more than 2 seconds now takes effect when that read returns; before, the switch could go on using the old camera.
 

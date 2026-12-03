@@ -14,7 +14,10 @@ A **covered** camera (a privacy shutter, #923) is a second, separate reason to h
 nothing: :meth:`CameraSwitch.cover` releases the owners of one camera index and
 :meth:`CameraSwitch.uncover` gives it back, without touching the user's ON/OFF
 state. Only ``perception/coverwatch.py`` calls them, and every user transition
-(on, off, use) forgets the covered verdict, so ``camera on`` is also "look again".
+(on, off, use) forgets the covered verdict, so ``camera on`` is also "look again". A
+camera can also be released only to *check* it (``cover(..., confirmed=False)``), which
+is not reported as covered until :meth:`CameraSwitch.confirm`; and a covered camera that
+can no longer be read is marked with :meth:`CameraSwitch.set_unreadable`.
 
 Pure: no OpenCV, no threads, no I/O. Each camera owner registers a
 :class:`CameraConsumer` -- how to let go of the device, how to take it back, and
@@ -94,6 +97,8 @@ class CameraStatus:
     active: dict[str, object] | None = None
     #: Camera indexes released because they look covered (#923).
     covered: tuple[int, ...] = ()
+    #: Those of :attr:`covered` that can no longer be read, so cannot be checked.
+    unreadable: tuple[int, ...] = ()
     #: The camera indexes the owners are set to open (usually one).
     indexes: tuple[int, ...] = ()
     #: Sentences a user should see: a saved camera that was not found, gaze paused
@@ -109,6 +114,8 @@ class CameraStatus:
             "consumers": list(self.consumers),
             "covered": list(self.covered),
         }
+        if self.unreadable:
+            payload["unreadable"] = list(self.unreadable)
         if self.indexes:
             payload["indexes"] = list(self.indexes)
         if self.notes:
@@ -128,7 +135,10 @@ class CameraSwitch:
         self._observers: list[Callable[[bool], None]] = []
         self._held_logged: tuple[str, ...] = ()
         self._active: dict[str, object] | None = None
+        #: Released for a cover: the covered ones plus those still being checked.
         self._covered: set[int] = set()
+        self._checking: set[int] = set()
+        self._unreadable: set[int] = set()
         self._generation = 0
         self._guards: list[Callable[[], None]] = []
         self._start_note = ""
@@ -143,7 +153,19 @@ class CameraSwitch:
     def covered(self) -> tuple[int, ...]:
         """Camera indexes released because they look covered (sorted)."""
         with self._lock:
+            return tuple(sorted(self._covered - self._checking))
+
+    @property
+    def released(self) -> tuple[int, ...]:
+        """:attr:`covered` plus the cameras released only to be checked (sorted)."""
+        with self._lock:
             return tuple(sorted(self._covered))
+
+    @property
+    def unreadable(self) -> tuple[int, ...]:
+        """Covered cameras that can no longer be read (sorted)."""
+        with self._lock:
+            return tuple(sorted(self._unreadable))
 
     @property
     def generation(self) -> int:
@@ -304,6 +326,8 @@ class CameraSwitch:
         """One transition; the caller holds ``_transition``. No observers here."""
         with self._lock:
             covered, self._covered = self._covered, set()
+            self._checking.clear()
+            self._unreadable.clear()
             if on == self._on:
                 retry = [
                     c for c in self._consumers
@@ -412,11 +436,14 @@ class CameraSwitch:
             self._announce([target])
         return ended_on
 
-    def cover(self, index: int, generation: int | None = None) -> bool:
+    def cover(
+        self, index: int, generation: int | None = None, *, confirmed: bool = True
+    ) -> bool:
         """Release camera *index* because it looks covered. True when newly released.
 
         Refused while the switch is OFF, when no owner uses that camera, and when the
-        user has switched since *generation* was read.
+        user has switched since *generation* was read. With ``confirmed=False`` the camera
+        is released to be checked and is not in :attr:`covered` until :meth:`confirm`.
         """
         with self._transition:
             with self._lock:
@@ -428,9 +455,35 @@ class CameraSwitch:
                 if not owners:
                     return False
                 self._covered.add(index)
+                if not confirmed:
+                    self._checking.add(index)
             for consumer in reversed(owners):
                 self._pause_one(consumer)
         self.note_holders()
+        return True
+
+    def _current(self, generation: int | None) -> bool:
+        """Whether a verdict reached at *generation* still applies."""
+        return generation is None or generation == self._generation
+
+    def confirm(self, index: int, generation: int | None = None) -> bool:
+        """Call a camera released for a check covered. True when it was being checked."""
+        with self._lock:  # moves no owner, so it need not wait for a transition
+            if index not in self._checking or not self._current(generation):
+                return False
+            self._checking.discard(index)
+        return True
+
+    def set_unreadable(
+        self, index: int, unreadable: bool, generation: int | None = None
+    ) -> bool:
+        """Say whether covered camera *index* can still be read. True when that changed."""
+        with self._lock:
+            if index not in self._covered - self._checking or not self._current(generation):
+                return False
+            if (index in self._unreadable) == bool(unreadable):
+                return False
+            self._unreadable ^= {index}
         return True
 
     def uncover(self, index: int, generation: int | None = None) -> bool:
@@ -442,6 +495,8 @@ class CameraSwitch:
                 if generation is not None and generation != self._generation:
                     return False
                 self._covered.discard(index)
+                self._checking.discard(index)
+                self._unreadable.discard(index)
                 owners = [c for c in self._consumers if _index_of(c) == index]
             self._reestablish(may_move=False)
             for consumer in owners:
@@ -509,6 +564,7 @@ class CameraSwitch:
             consumers=tuple(c.name for c in consumers),
             active=self.active,
             covered=self.covered,
+            unreadable=self.unreadable,
             indexes=tuple(sorted(
                 {i for i in (_index_of(c) for c in consumers) if i is not None}
             )),

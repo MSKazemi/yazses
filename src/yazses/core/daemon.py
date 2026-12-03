@@ -3499,6 +3499,12 @@ class Daemon:
                 observe_with = getattr(source, "set_frame_observer", None)
                 if observe_with is not None:
                     observe_with(watch.observe)
+            # Gaze on its own capture reads once per hold; the shared source is above.
+            observe_with = getattr(
+                getattr(self, "_gaze_targeter", None), "set_frame_observer", None
+            )
+            if observe_with is not None:
+                observe_with(watch.observe_sparse, watch.discard_sparse)
             watch.start()
             self._cover_watch = watch
             log.info("Covered-camera detection is on.")
@@ -10230,6 +10236,7 @@ class Daemon:
         """
         try:
             from yazses.handsfree.observability import (
+                COVERED_UNREADABLE_REASON,
                 PERCEPTION_COVERED,
                 PERCEPTION_FAILED,
                 PERCEPTION_RUNNING,
@@ -10319,7 +10326,7 @@ class Daemon:
             switch = getattr(self, "_camera_switch_obj", None)
             if running and switch is not None and switch.covered:
                 perception_state = PERCEPTION_COVERED
-                reason = ""
+                reason = COVERED_UNREADABLE_REASON if switch.unreadable else ""
             # The Head-Pointer's own state and the pointer it would move -- the daemon is
             # the only process that holds them, and `status` printed "unknown" for both.
             head_facts: dict[str, Any] = {}

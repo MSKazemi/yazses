@@ -20,6 +20,7 @@ from yazses.perception.cover import (
     PROBE_CLEAR,
     PROBE_DELAY_S,
     PROBE_MAX_DELAY_S,
+    PROBE_UNCLEAR,
     PROBE_UNKNOWN,
     CoverDetector,
     FrameStats,
@@ -110,7 +111,8 @@ def test_one_picture_restarts_the_run():
 
 def test_a_gap_is_not_evidence():
     detector = CoverDetector()
-    # Two sparse readings far apart (gaze on its own camera reads once per hold).
+    # Readings far apart never cover a camera by themselves. Gaze's once-per-hold reads
+    # are counted without this rule and only lead to a probe (test_camera_cover_gaps).
     for i in range(20):
         assert detector.observe(BLANK, i * (MAX_GAP_S + 1.0)) is False
 
@@ -125,7 +127,7 @@ def test_probe_needs_consecutive_clear_frames():
     judge = ProbeJudge(clear_frames=3)
     for stats in (BLANK, CLEAR, CLEAR, BLANK, CLEAR, CLEAR):
         assert judge.feed(stats) is False
-    assert judge.verdict == PROBE_BLANK
+    assert judge.verdict == PROBE_UNCLEAR  # two clear frames: neither clear nor blank
     assert judge.feed(CLEAR) is True
     assert judge.verdict == PROBE_CLEAR
 

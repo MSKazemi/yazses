@@ -54,6 +54,9 @@ class GazeTargeter:
         #: camera is not the calibrated one (``yazses camera use``), the focused window
         #: is kept, as with no calibration at all (#924).
         self._camera = camera
+        #: Told the camera index whenever gaze lets go of a camera that is not the
+        #: calibrated one (:meth:`set_frame_observer`).
+        self._discard_frames = None
         #: Optional :class:`~yazses.gaze.grounded.GazeGrounder`. None on every install
         #: today — ADR-v2-151 ships no platform semantic source until its coverage
         #: study lands — and None is what keeps the window-level path untouched, so
@@ -125,8 +128,12 @@ class GazeTargeter:
     def release_unmatched_camera(self) -> None:
         """Let go of the backend's own device because it is not the calibrated camera.
 
-        A backend on the shared source has nothing of its own to release. Never raises.
+        What a frame observer collected from it is discarded too. A backend on the shared
+        source has nothing of its own to release. Never raises.
         """
+        index = self.camera_index
+        if self._discard_frames is not None and index is not None:
+            self._discard_frames(index)
         fn = getattr(self._backend, "release_camera", None)
         if fn is None:
             return
@@ -266,6 +273,18 @@ class GazeTargeter:
         fn = getattr(self._backend, "set_camera_index", None)
         if fn is not None:
             fn(index)
+
+    def set_frame_observer(self, observer, discard=None) -> None:
+        """Show the backend's own frames to *observer* (the covered-camera check, #923).
+
+        ``discard(index)`` is called when :meth:`release_unmatched_camera` runs: frames
+        read before that say nothing about the camera gaze will read next (#924). It must
+        not raise.
+        """
+        self._discard_frames = discard
+        fn = getattr(self._backend, "set_frame_observer", None)
+        if fn is not None:
+            fn(observer)
 
     def resume_camera(self) -> None:
         fn = getattr(self._backend, "resume_camera", None)

@@ -344,14 +344,32 @@ YazSes then treats a camera as covered when:
 - on Linux, the camera reports its privacy control as set, or a laptop's lens-cover switch is
   closed (the switch is only used while exactly one camera is plugged in); most machines have
   neither signal; or
-- the picture stays almost black and almost perfectly even for about 5 seconds.
+- the picture stays almost black and almost perfectly even for about 5 seconds, on a feature
+  that reads the camera continuously (the face switch, the Head-Pointer, gestures, or the
+  shared camera of `[perception]`); or
+- Glance-Type gaze on its own camera, which reads one frame per key hold, gets such a black and
+  even frame at least five holds in a row, spanning at least 5 seconds, and a short look right
+  afterwards still sees it. For that look YazSes releases the camera; if the picture is not
+  black, or the camera cannot be opened, the camera goes straight back and nothing is called
+  covered. The next look then needs more such holds: 10 in a row spanning at least 10 seconds,
+  after that 20 and 20 seconds, and from then on 30 and 30 seconds. A hold with a picture in
+  it, `yazses camera on`, `off` or `use`, or a confirmed cover brings it back to five.
 
 It releases the camera, and `yazses camera status`, the tray's camera line, `yazses status` and
 `yazses doctor` say it looks covered. Once the hardware signal says open, the camera comes back
 at once. Otherwise YazSes opens it briefly to look, after 5 seconds and then less often (at most
 every 30 seconds), so the camera light may blink while it is covered. `yazses camera on` looks
 immediately. With `[handsfree_safety]` on, a pointer stopped this way still needs
-`yazses handsfree resume`, as after any lost signal.
+`yazses handsfree resume`, as after any lost signal. While gaze's camera is released,
+dictation goes to the focused window.
+
+If a covered camera is then unplugged, or another application takes it, there is nothing left to
+look at. After three looks in a row that get no frame, the same places say it looked covered and
+**cannot be checked: it is not readable**. That takes about half a minute if it happens just after
+covering, and up to about a minute and a half once the looks are 30 seconds apart. YazSes keeps
+it released and keeps looking at the same camera index, and resumes by itself once it sees a
+picture there. It does not go looking for another camera. If the camera came back under another
+index, run `yazses camera on`.
 
 Limits:
 
@@ -360,11 +378,10 @@ Limits:
   the two figures (`mean`, `spread`) whenever it decides from frames.
 - A completely unlit room with a dark screen looks the same as a cover. The camera comes back
   when there is light.
-- The black-picture check needs a feature that reads the camera continuously (the face switch,
-  the Head-Pointer, gestures, or the shared camera of `[perception]`). Glance-Type gaze on its
-  own camera reads one frame per key hold, and those frames are not judged: it is released only
-  on the hardware signal, or when another feature on the same camera index sees the blank
-  picture.
+- With only Glance-Type gaze on its own camera, and no hardware signal, a cover is noticed
+  only after those key holds (up to 30 after looks that confirmed nothing); until then gaze
+  finds no face and dictation stays on the focused window. In a completely unlit room the same
+  holds release it too.
 
 ## It works, but not after I reboot
 

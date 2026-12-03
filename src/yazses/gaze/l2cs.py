@@ -11,6 +11,7 @@ from __future__ import annotations
 import logging
 import threading
 import time
+from collections.abc import Callable
 
 from yazses.perception.camera import (
     ReadStall,
@@ -69,6 +70,8 @@ class L2csGazeBackend:
     _clock = staticmethod(time.monotonic)
     #: Why the camera was given up, kept until a picture arrives or another is chosen.
     _lost = ""
+    #: The covered-camera check (#923): measures own-capture frames, keeps none.
+    _frame_observer: Callable[[int, object], None] | None = None
 
     def _ensure_camera(self):
         with self._camera_lock:
@@ -104,7 +107,12 @@ class L2csGazeBackend:
                 ok, frame = cap.read()
             finally:  # a read that raises counts too, and still reaches the caller
                 self._note_read(cap, ok and frame is not None)
-        return frame if ok and frame is not None else None
+            index = self._open_index
+        if not ok or frame is None:
+            return None
+        if self._frame_observer is not None:  # outside the lock: it needs no device
+            self._frame_observer(index, frame)
+        return frame
 
     def _note_read(self, cap, delivered: bool) -> None:
         """Give up a camera that stopped delivering; the caller holds the camera lock.
@@ -127,6 +135,13 @@ class L2csGazeBackend:
             self._open_retry_at = time.monotonic() + _OPEN_BACKOFF_S
 
     # -- camera on/off switch (perception/switch.py) ---------------------------
+
+    def set_frame_observer(self, observer: Callable[[int, object], None] | None) -> None:
+        """Call ``observer(camera_index, frame)`` for each own-capture frame (#923).
+
+        It must not keep the frame, block or raise.
+        """
+        self._frame_observer = observer
 
     def pause_camera(self) -> None:
         """Release the device and stay off it until :meth:`resume_camera`."""

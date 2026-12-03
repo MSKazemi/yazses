@@ -25,6 +25,7 @@ from yazses.core.daemon import Daemon
 from yazses.facegesture.backend import FaceGestureBackend
 from yazses.gaze.targeter import GazeTargeter
 from yazses.perception.camera import STALL_TIMEOUT_S, ReadStall
+from yazses.perception.cover import PROBE_BLANK
 from yazses.platform.factory import get_platform
 
 GAZE = ("mediapipe", "l2cs")
@@ -756,7 +757,7 @@ def test_gaze_close_gives_up_on_a_hung_read_without_releasing_under_it(monkeypat
 @pytest.mark.parametrize("which", GAZE)
 @pytest.mark.parametrize("source", ["own reads", "hardware signal", "another feature"])
 def test_what_releases_a_covered_gaze_camera(monkeypatch, which, source):
-    """Gaze's own reads are never judged: only the hardware or another reader covers it."""
+    """Gaze's own blank reads (confirmed by a probe), the hardware or another reader."""
     np = pytest.importorskip("numpy")
     backend, caps, clock = _gaze(monkeypatch, which)
     black = np.zeros((16, 16, 3), dtype=np.uint8)
@@ -774,6 +775,7 @@ def test_what_releases_a_covered_gaze_camera(monkeypatch, which, source):
     daemon._register_camera_consumers()
     watch = daemon._cover_watch
     watch._clock = clock
+    watch._probe = lambda index, cancelled: PROBE_BLANK
     backend.estimate()
     caps[0].result = (True, black)
     for _ in range(30):
@@ -786,6 +788,5 @@ def test_what_releases_a_covered_gaze_camera(monkeypatch, which, source):
     if source == "hardware signal":
         closed["value"] = True
         watch.tick()
-    released = source != "own reads"
-    assert backend.camera_held is not released
-    assert daemon._camera_switch.covered == ((0,) if released else ())
+    assert not backend.camera_held
+    assert daemon._camera_switch.covered == (0,)
