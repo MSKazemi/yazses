@@ -23,8 +23,9 @@ from tests.test_camera_binding_reestablished import (
     cam_b,
     rig,  # noqa: F401 - the daemon fixture
 )
-from tests.test_facegesture_camera_lease import _rig
+from tests.test_facegesture_camera_lease import _Ev, _rig
 from yazses.facegesture.camera_lease import PROBE_INTERVAL_S, PROBE_WINDOW_S
+from yazses.perception import switch as switch_module
 from yazses.perception.switch import CameraConsumer, CameraSwitch
 
 
@@ -259,10 +260,11 @@ def test_a_probe_never_waits_for_a_transition_in_progress():
     # The transition may be waiting for the probing thread, so waiting would stall both.
     switch, calls = CameraSwitch(), []
     entered, done = threading.Event(), threading.Event()
+    let_go: list[bool] = []  # filled when the transition's pause stops being held
 
     def slow_pause():
         entered.set()
-        assert done.wait(5)
+        let_go.append(done.wait(5))
 
     _owner(switch, "gaze", 0, calls, pause=slow_pause)
     face = _owner(switch, "face", 0, calls)
@@ -272,7 +274,131 @@ def test_a_probe_never_waits_for_a_transition_in_progress():
     try:
         assert entered.wait(5)
         assert switch.prepare_probe(face) is False
+        # A probe that waited would return only after the transition, by then refused for
+        # the OFF switch: the answer alone cannot tell.
+        assert let_go == [], "the probe waited for the transition"
     finally:
         done.set()
         off.join(5)
-    assert not off.is_alive()
+    assert not off.is_alive() and let_go == [True]
+
+
+def test_a_probe_lookup_that_outlives_the_shutdown_wait_moves_nothing(monkeypatch):
+    monkeypatch.setattr(switch_module, "_END_PROBES_WAIT_S", 0.01)
+    switch, calls = CameraSwitch(), []
+    _owner(switch, "gaze", 0, calls)
+    face = _owner(switch, "face", 0, calls)
+    entered, finish = threading.Event(), threading.Event()
+
+    def stuck(_index, _may_move):
+        entered.set()
+        finish.wait(5)
+        return 2, {"index": 2, "name": "Camera A"}
+
+    switch.set_before_open(stuck)
+    results: list[bool] = []
+    probe = threading.Thread(target=lambda: results.append(switch.prepare_probe(face)))
+    probe.start()
+    try:
+        assert entered.wait(5)
+        switch.end_probes()  # gives up on the stuck lookup; the daemon closes the owners
+    finally:
+        finish.set()
+        probe.join(5)
+    assert calls == [], "an owner was moved after the shutdown stopped waiting"
+    assert results == [False] and switch.active is None
+
+
+def test_a_shutdown_giving_up_while_an_owner_lets_go_resumes_nothing(monkeypatch):
+    monkeypatch.setattr(switch_module, "_END_PROBES_WAIT_S", 0.01)
+    switch, calls = CameraSwitch(), []
+
+    def pause_while_shutdown_gives_up():
+        calls.append(("gaze", "pause"))
+        shutdown = threading.Thread(target=switch.end_probes)
+        shutdown.start()
+        shutdown.join(5)
+        assert not shutdown.is_alive()
+
+    _owner(switch, "gaze", 0, calls, pause=pause_while_shutdown_gives_up)
+    face = _owner(switch, "face", 0, calls)
+    switch.set_before_open(lambda _index, _may_move: (2, None))
+    assert switch.prepare_probe(face) is False
+    assert calls == [("gaze", "pause")]
+
+
+# --------------------------------------------------------------- a command beside a probe
+
+
+class _Wake(_Ev):
+    """The wake event, able to run something right after a wait on it has timed out."""
+
+    def __init__(self, sim):
+        super().__init__(sim, "wake")
+        self.after_timeout = None
+        self.signalled = threading.Event()
+
+    def set(self):
+        super().set()
+        self.signalled.set()
+
+    def wait(self, timeout=None):
+        woken = super().wait(timeout)
+        run, self.after_timeout = self.after_timeout, None
+        if not woken and run is not None:
+            run()
+        return woken
+
+
+def test_camera_use_arriving_as_the_probe_timer_expires_is_answered(monkeypatch):
+    # The command holds the switch's transition while it waits for the face switch, so the
+    # probe due at that moment is refused. The command's wake-up must survive that.
+    sim, face = _rig(monkeypatch)
+    wake = face._wake = _Wake(sim)
+    switch = CameraSwitch()
+    consumer = CameraConsumer(
+        name="facegesture",
+        pause=face.pause_camera,
+        resume=face.resume_camera,
+        failure=lambda: face.camera_failure,
+        set_index=face.set_camera_index,
+        camera_index=lambda: face.camera_index,
+    )
+    switch.register(consumer)
+    checks: list[bool] = []
+
+    def check():
+        checks.append(switch.prepare_probe(consumer))
+        return checks[-1]
+
+    face.set_before_probe(check)
+    command = threading.Thread(target=switch.use_camera, args=(1,), daemon=True)
+    waits: list[float | None] = []
+    lost: list[bool] = []
+    answered: list[tuple[bool, bool]] = []
+
+    def start_command():
+        wake.signalled.clear()
+        command.start()
+        assert wake.signalled.wait(5)  # `camera use` has asked and now waits for the answer
+
+    def hook(s, name, timeout):
+        if name == "wake":
+            waits.append(timeout)
+            if len(waits) == 1:
+                wake.after_timeout = start_command
+            elif not wake.is_set():
+                lost.append(True)  # asleep again with the command still waiting
+                face.stop()
+        elif len(s.caps) == 2 and not answered:
+            command.join(5)
+            answered.append((not command.is_alive(), face.camera_held))
+            face.stop()
+
+    sim.hook = hook
+    face.run()
+    command.join(5)
+    assert checks == [False], "the probe was not refused: the test proves nothing"
+    assert lost == [], "the command's wake-up was dropped; it waits out its timeout"
+    assert answered == [(True, True)]
+    assert [c.index for c in sim.caps] == [0, 1]

@@ -534,9 +534,11 @@ class FaceGestureBackend:
         if self._paused.is_set():
             policy.note_suspended()  # off or covered while idle: that owner decides now
             return None, None
-        self._wake.clear()  # a stale wake-up must not make the next wait a "user" one
+        # The wait timed out, so a wake-up set by now is new: do not clear it. A `camera
+        # use` or `camera on` arriving here holds the switch, so the check below refuses
+        # the probe, and the next wait must see that command, which waits for an answer.
         # Before the open: a replug while released renumbers cameras (#924). No lock of
-        # this backend is held here, and a wake-up arriving from now on is kept.
+        # this backend is held here.
         if not self._may_probe():
             if self._paused.is_set():
                 policy.note_suspended()

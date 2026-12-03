@@ -296,7 +296,11 @@ face first, 60 seconds unless you change it) and run `yazses restart`. While it 
 switch looks every 10 seconds or so: it opens the camera for about 3 seconds and keeps it only
 if it sees a face, and a camera another app holds is simply tried again later. Each look first
 finds your saved or chosen camera again, as `yazses camera on` does, so a replug that renumbered
-the cameras is followed (Linux only; elsewhere the index decides). The switch cannot
+the cameras is followed (Linux only; elsewhere the index decides). If that camera is not
+connected, `yazses camera status` says so, and camera features set to different indexes are put
+on one, as `camera on` does, so a look may open another index than `[facegesture] camera_index`.
+After a replug while the camera was covered, the switch may reopen at its old index when
+uncovered, possibly on another camera (a known limitation). The switch cannot
 see a gesture while the camera is released, so the first moments after you sit down can be
 missed. The camera light blinks at each probe. Worse, each probe holds the camera for about 3
 seconds out of every 13, roughly a quarter of the time it is released, and a call app that opens

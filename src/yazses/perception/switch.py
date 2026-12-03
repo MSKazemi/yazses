@@ -237,8 +237,9 @@ class CameraSwitch:
         thread itself.
 
         False means do not open: the switch is OFF, the prober's camera is released for a
-        cover, :meth:`end_probes` was called, or a transition is in progress. It never
-        waits for one, because that transition may be waiting for the calling thread.
+        cover, :meth:`end_probes` was called (before or during the check), or a transition
+        is in progress. It never waits for one, because that transition may be waiting for
+        the calling thread.
         """
         if not self._transition.acquire(blocking=False):
             return False
@@ -248,7 +249,7 @@ class CameraSwitch:
                     return False
                 may_move = not self._covered
             self._reestablish(may_move=may_move, prober=prober)
-            return True
+            return not self._probes_ended
         finally:
             self._transition.release()
 
@@ -256,6 +257,8 @@ class CameraSwitch:
         """Refuse every later :meth:`prepare_probe` and wait for one in progress.
 
         For shutdown: a probe must not move an owner while the owners are being closed.
+        The wait is bounded. A check that outlives it starts no further move of an owner;
+        an owner call already running when it expires still finishes.
         """
         with self._lock:
             self._probes_ended = True
@@ -278,12 +281,18 @@ class CameraSwitch:
             hook = self._before_open if prober is None else self._before_probe
         if hook is None:
             return
+
+        def abandoned() -> bool:
+            # A probe's check that end_probes stopped waiting for: the owners are being
+            # closed. A user's transition (no prober) is never abandoned.
+            return prober is not None and self._probes_ended
+
         try:
             moved = hook(self._owner_index(), may_move)
         except Exception:
             log.warning("Camera check before reopening failed.", exc_info=True)
             return
-        if moved is None:
+        if moved is None or abandoned():
             return
         index, active = moved
         with self._lock:
@@ -297,9 +306,15 @@ class CameraSwitch:
         movers = [c for c in consumers if _index_of(c) != int(index)]
         cycled = [c for c in movers if c is not prober] if on else []
         for consumer in reversed(cycled):
+            if abandoned():
+                return
             self._pause_one(consumer)
+        if abandoned():
+            return
         self._point(movers, int(index))
         for consumer in cycled:
+            if abandoned():
+                return
             self._resume_one(consumer)
 
     @staticmethod
