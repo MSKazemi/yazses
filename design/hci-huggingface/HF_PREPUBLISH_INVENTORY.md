@@ -126,9 +126,10 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   The README's wording depends on it.
 - **Removal of the upload after decoding:** `validation.py` defines `safe_cleanup`, which deletes a
   file inside a temporary directory. It is tested, but **no code in `app.py` calls it.** A search over
-  the repository on 2026-12-03 found the name only in `validation.py`, its test file
-  `tests/test_hf_space_demo.py`, a separate dysfluency evaluation script with its own test, and a
-  research note. None of them is `app.py`. So removal relies on the Gradio cache sweep above.
+  the repository on 2026-12-03 found calls to the function only in `tests/test_hf_space_demo.py`. The name
+  itself also appears in `validation.py` (the definition). A dysfluency evaluation script uses different
+  identifiers that share the text (`safe_cleanups`, `safe_cleanup_yield_nonfluent`) and does not call it.
+  None of these is `app.py`. So removal relies on the Gradio cache sweep above.
 - **Secrets:** `app.py` and `validation.py` read no environment variable and no token (a search on
   2026-12-03). The preflight secret scan passed. Whether the Space settings hold any secret: NOT
   VERIFIED.
@@ -141,10 +142,10 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   container does not declare its length is passed to the decoder if it is 512 KiB or less
   (`MAX_UNKNOWN_DURATION_BYTES` in `validation.py`, `check_declared_duration`). The 60 s check then
   runs only after `model.transcribe` has returned `info.duration`, and `app.py` notes that
-  faster-whisper reads the whole file into memory before returning that value. So for such a file
+  faster-whisper decodes the whole file into memory before it returns that value. So for such a file
   the decoder reads the whole file before any length limit is applied. The queue holds at most 20
   requests (`app.py`).
-- **Hardware note (`app.py` lines 71-79):** the model runs on CPU int8, not CUDA. The Space runs on
+- **Hardware note (`app.py` lines 74-78):** the model runs on CPU int8, not CUDA. The Space runs on
   ZeroGPU, and the `@spaces.GPU(duration=60)` decorator exists because ZeroGPU refuses to start a
   Space without one.
 - **Licence:** `apache-2.0` in the README front matter for the Space's code. faster-whisper (MIT) and
