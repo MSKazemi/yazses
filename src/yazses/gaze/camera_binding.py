@@ -16,7 +16,8 @@ camera is there.
 
 **While running:** :class:`CameraBinding` says whether the live camera is the calibrated
 one. Every reopen the daemon controls re-selects it (``CameraSwitch`` runs the daemon's
-hook before an owner reopens), and on Linux every gaze sample that routes dictation
+hook before an owner reopens, the face switch's idle probe included), and on Linux every
+gaze sample that routes dictation
 re-reads the listing, so a camera that a replug or the backend's own reopen swapped
 underneath is caught too. While it is not the calibrated camera, or cannot be identified,
 gaze does not route, implicit refinement does not learn, and gaze's own capture device is
@@ -349,14 +350,19 @@ class CameraBinding:
         with self._lock:
             return self._live.index
 
-    def select(self, live: CameraRef) -> bool:
-        """Gaze now opens *live*. Returns :meth:`matches`."""
+    def select(self, live: CameraRef, *, only_changes: bool = False) -> bool:
+        """Gaze now opens *live*. Returns :meth:`matches`.
+
+        With *only_changes*, for a check nobody asked for (an idle probe's), :meth:`token`
+        keeps its number when neither the camera nor the verdict differs.
+        """
         with self._lock:
             self._adopt_first(live)
-            self._live = live
-            self._matches = self._calibrated.same_camera(live)
-            self._generation += 1
-            return self._matches
+            matches = self._calibrated.same_camera(live)
+            if not only_changes or live != self._live or matches != self._matches:
+                self._generation += 1
+            self._live, self._matches = live, matches
+            return matches
 
     def verify(self) -> bool:
         """Judge the camera at the live index from a fresh listing. Returns :meth:`matches`.

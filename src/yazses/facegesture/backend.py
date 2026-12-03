@@ -148,6 +148,7 @@ class FaceGestureBackend:
         # Idle release (#922, opt-in): True while a probe's short window is open and no face
         # has been seen, so its open and release are not worth an INFO line each.
         self._probing = False
+        self._before_probe: Callable[[], bool] | None = None  # see set_before_probe
         # The covered-camera check (#923): measures own-capture frames, keeps none.
         self._frame_observer: Callable[[int, object], None] | None = None
         # `.lower()` because `configcheck` validates enum values case-insensitively
@@ -534,6 +535,16 @@ class FaceGestureBackend:
             policy.note_suspended()  # off or covered while idle: that owner decides now
             return None, None
         self._wake.clear()  # a stale wake-up must not make the next wait a "user" one
+        # Before the open: a replug while released renumbers cameras (#924). No lock of
+        # this backend is held here, and a wake-up arriving from now on is kept.
+        if not self._may_probe():
+            if self._paused.is_set():
+                policy.note_suspended()
+            else:
+                policy.note_open_failed(self._clock())  # not now: the next interval
+            return None, None
+        if self._stop_event.is_set():
+            return None, None
         self._probing = True
         cap, cv2 = self._open_unless_paused()
         if cap is None:
@@ -569,6 +580,23 @@ class FaceGestureBackend:
     def set_camera_index(self, index: int) -> None:
         """Open camera *index* at the next (re)open instead of ``[facegesture] camera_index``."""
         self._index_override = int(index)
+
+    def set_before_probe(self, check: Callable[[], bool] | None) -> None:
+        """Call ``check()`` before each idle probe opens the camera; False skips that probe.
+
+        It runs on the capture thread while nothing is held, may call
+        :meth:`set_camera_index`, and must not wait for that thread.
+        """
+        self._before_probe = check
+
+    def _may_probe(self) -> bool:
+        if self._before_probe is None:
+            return True
+        try:
+            return bool(self._before_probe())
+        except Exception:
+            log.debug("face-gesture: the check before a probe failed", exc_info=True)
+            return False
 
     def resume_camera(self) -> None:
         """Reopen the device after :meth:`pause_camera`, or retry a failed open.

@@ -3350,7 +3350,7 @@ class Daemon:
                 return lambda: getattr(owner, "camera_index", None)
 
             for name, owner in owners:
-                switch.register(CameraConsumer(
+                consumer = CameraConsumer(
                     name=name,
                     pause=owner.pause_camera,
                     resume=owner.resume_camera,
@@ -3358,7 +3358,13 @@ class Daemon:
                     failure=_own_failure(owner),
                     set_index=getattr(owner, "set_camera_index", None),
                     camera_index=_own_index(owner),
-                ))
+                )
+                switch.register(consumer)
+                # An owner that reopens by itself (the face switch's idle probe, #922)
+                # gets the camera looked up first, like every other reopen.
+                probes = getattr(owner, "set_before_probe", None)
+                if probes is not None:
+                    probes(functools.partial(switch.prepare_probe, consumer))
             self._describe_cameras(switch, saved)
             if owned:
                 self._start_cover_watch(switch, perception, shared_index)
@@ -3383,19 +3389,24 @@ class Daemon:
         start_note = getattr(self, "_gaze_camera_start_note", "")
         if start_note:
             switch.add_note(lambda: start_note)
-        switch.set_before_open(self._camera_before_open)
+        switch.set_before_open(
+            self._camera_before_open,
+            probe=functools.partial(self._camera_before_open, probe=True),
+        )
 
     def _camera_before_open(
-        self, current: int | None, may_move: bool
+        self, current: int | None, may_move: bool, *, probe: bool = False
     ) -> tuple[int, dict[str, object] | None] | None:
         """Re-establish which camera is which before any owner (re)opens one (#924).
 
         The switch calls this inside its transition on ``on``, the tray's Retry, the reopen
-        after ``use`` and an uncover. It reads the listing that opens nothing; follows the
-        wanted camera (saved, or chosen with ``use``) to its index now; and re-selects the
-        gaze camera, so the calibration is judged against the camera about to be opened,
-        not the one that was there when the daemon started. Without a listing (macOS,
-        Windows, the BSDs) nothing moves and the index decides, as before.
+        after ``use``, an uncover and, with *probe*, before the face switch's idle probe
+        (#922). It reads the listing that opens nothing; follows the wanted camera (saved,
+        or chosen with ``use``) to its index now; and re-selects the gaze camera, so the
+        calibration is judged against the camera about to be opened, not the one that was
+        there when the daemon started. Without a listing (macOS, Windows, the BSDs) nothing
+        moves and the index decides, as before. A probe comes every few seconds, so it does
+        not repeat a warning or renew the gaze token while nothing differs.
         """
         binding = getattr(self, "_gaze_camera", None)
         wanted = getattr(self, "_wanted_camera", None)
@@ -3434,17 +3445,19 @@ class Daemon:
                 here = next((d for d in listed if d.index == index), None)
                 which = "saved" if is_saved else "chosen"
                 using = f"camera index {index}" + (f" ({here.name})" if here else "")
-                self._camera_missing_note = (
+                note = (
                     f"The {which} camera is not connected; {using} is set instead. "
                     "See: yazses camera list"
                 )
-                log.warning("%s", self._camera_missing_note)
+                repeated = probe and note == getattr(self, "_camera_missing_note", "")
+                self._camera_missing_note = note
+                log.log(logging.DEBUG if repeated else logging.WARNING, "%s", note)
                 active = {"index": index, "name": "" if here is None else here.name}
                 if is_saved:
                     active["fallback"] = True
                 moved = (index, active)
         if binding is not None:
-            self._select_gaze_camera(binding, camera_ref(index, devices))
+            self._select_gaze_camera(binding, camera_ref(index, devices), only_changes=probe)
             targeter = getattr(self, "_gaze_targeter", None)
             if targeter is not None and not binding.matches():
                 # A handle on a pulled camera reports nothing until it is read; dropping it
@@ -3462,9 +3475,11 @@ class Daemon:
         return saved.device_at(saved.index)
 
     @staticmethod
-    def _select_gaze_camera(binding: CameraBinding, live: CameraRef) -> None:
+    def _select_gaze_camera(
+        binding: CameraBinding, live: CameraRef, *, only_changes: bool = False
+    ) -> None:
         was = binding.matches()
-        if not binding.select(live):
+        if not binding.select(live, only_changes=only_changes):
             if not was:
                 return  # already paused and said so
             log.warning(
@@ -10935,6 +10950,12 @@ class Daemon:
                 cover_watch.stop()  # no probe or resume while cameras are closing
             except Exception:
                 log.exception("Covered-camera watch stop raised")
+        camera_switch = getattr(self, "_camera_switch_obj", None)
+        if camera_switch is not None:
+            try:
+                camera_switch.end_probes()  # an idle probe moves no owner from here on
+            except Exception:
+                log.exception("Camera switch stop raised")
         # ADR-v2-148 shutdown order: suppress actions first, release backends afterwards,
         # so nothing can fire into a half-closed pointer sink -- and before the camera
         # source below is closed under the Head-Pointer's lease.

@@ -294,7 +294,9 @@ To have the face switch hand the camera back by itself while you are away, set
 `[facegesture] release_when_idle = true` (off by default; `idle_timeout_s` is how long without a
 face first, 60 seconds unless you change it) and run `yazses restart`. While it is released, the
 switch looks every 10 seconds or so: it opens the camera for about 3 seconds and keeps it only
-if it sees a face, and a camera another app holds is simply tried again later. The switch cannot
+if it sees a face, and a camera another app holds is simply tried again later. Each look first
+finds your saved or chosen camera again, as `yazses camera on` does, so a replug that renumbered
+the cameras is followed (Linux only; elsewhere the index decides). The switch cannot
 see a gesture while the camera is released, so the first moments after you sit down can be
 missed. The camera light blinks at each probe. Worse, each probe holds the camera for about 3
 seconds out of every 13, roughly a quarter of the time it is released, and a call app that opens
