@@ -134,7 +134,7 @@ def rig(monkeypatch, tmp_path: Path):
     monkeypatch.setattr("yazses.gaze.factory.build_gaze", lambda _cfg, perception=None: backend)
 
     def build(devices, *, stored: str | None, saved: str = "", saved_index: int = 0,
-              no_listing: bool = False):
+              no_listing: bool = False, activations: tuple[object, ...] = ()):
         if stored is not None:  # None: keep the calibration file already there
             save_calibration(
                 SHIFT, tmp_path, current_context(camera_id=stored, provider=Provider())
@@ -156,6 +156,7 @@ def rig(monkeypatch, tmp_path: Path):
         daemon._saved_camera = daemon._resolve_saved_camera(cfg)
         backend.index = cfg.gaze.camera_index
         daemon._gaze_targeter = daemon._build_gaze_targeter(cfg)
+        daemon._extra_activations = list(activations)
         daemon._register_camera_consumers()
         return daemon, listing
 

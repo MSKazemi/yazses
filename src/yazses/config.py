@@ -722,6 +722,17 @@ class FacegestureConfig:
     confidence_floor: float = 0.0     # 0..1; frames below it never count toward a hold (0 = off)
     refractory_frames: int = 0        # frames after a release before a new hold may begin
     max_hold_s: float = 0.0           # seconds: release a hold open this long, once (stuck-open guard; 0 = off)
+    # Camera sharing (#922), dormant: by default the own-capture path holds the webcam for the
+    # daemon's whole life, so a video-call app cannot open it. With `release_when_idle` the
+    # camera is released after `idle_timeout_s` seconds with no face seen, and reopened by a
+    # short probe every few seconds (a busy camera is retried, never fought over). `yazses
+    # camera off` and a covered camera still win: nothing is probed or reopened while either
+    # holds the camera. Cost: each probe holds the camera for about 3 s every 10 s or so, roughly
+    # a quarter of the released time, so a call app that opens it in that window finds it busy
+    # and may fail to start; this suits users who tolerate that. Ignored when the camera is the
+    # shared `[perception]` source, which owns the device itself.
+    release_when_idle: bool = False
+    idle_timeout_s: float = 60.0      # seconds without a face before the camera is released (> 0)
     # Active-level calibration (EYE-FACE-004), dormant: `yazses facegesture calibrate --active`
     # (and `--talk`) store your own levels; with `use_active_levels` the hold/release thresholds
     # are derived between them per gesture, or left as written (reason logged) when rest, active
@@ -780,8 +791,9 @@ class CameraConfig:
     it (macOS, Windows, the BSDs) opens ``index`` without looking.
 
     ``cover_detection`` (#923, off by default) releases a camera that is covered -- a
-    privacy shutter or switch the hardware reports, or, on a feature that reads the camera
-    continuously, frames that stay black and even for a few seconds -- and takes it back
+    privacy shutter or switch the hardware reports, frames that stay black and even for a
+    few seconds on a feature that reads the camera continuously, or black frames over
+    several key holds on gaze's own camera, confirmed by a short look -- and takes it back
     when it is uncovered. The frame thresholds are not yet measured across webcams
     (src/yazses/perception/cover.py).
     """
