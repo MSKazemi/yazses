@@ -311,6 +311,23 @@ runs on.
 **[Browse contributor lanes →](https://github.com/MSKazemi/yazses/issues/22)** ·
 **[Student & thesis projects →](get-involved.md)**
 
+## Hugging Face resources
+
+The Space and the dataset below are published under the maintainer's personal Hugging Face account;
+the paper page is keyed to the arXiv preprint and is not under that account. The
+GitHub repository remains the canonical source. The dates below are the dates the links were recorded in the
+repository's manifest (`huggingface/manifest.json`); they were not rechecked for this page.
+
+- **Paper page:** [huggingface.co/papers/2607.28878](https://huggingface.co/papers/2607.28878), the
+  YazSes preprint (arXiv 2607.28878). Recorded 2026-10-28, not rechecked.
+- **Showcase Space:** [huggingface.co/spaces/mskazemi/yazses-showcase](https://huggingface.co/spaces/mskazemi/yazses-showcase),
+  a static showcase of the offline dictation project. Recorded as public on 2026-10-29, not rechecked.
+- **Benchmark dataset:** [huggingface.co/datasets/mskazemi/yazses-benchmark-results](https://huggingface.co/datasets/mskazemi/yazses-benchmark-results),
+  the word error rate and speed results behind the paper, as CSV with export metadata. Recorded
+  2026-10-28, not rechecked.
+
+No Hugging Face Collection is linked here. Which Collection is canonical is an open owner decision.
+
 ## How to cite
 
 The system is described in a preprint, and every page in this section is part

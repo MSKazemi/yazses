@@ -18,10 +18,11 @@ size_categories:
 
 ## Summary
 
-Sixteen hand-authored scenarios for a decision-layer prototype that combines gaze, voice
+Twenty-one hand-authored scenarios for a decision-layer prototype that combines gaze, voice
 intent and a deliberate activation. Each scenario holds simulated inputs, the decision a
-reference resolver should reach, and relative timestamps. The set includes negative examples
-(accidental and false activations), not only successes.
+reference resolver should reach, and relative timestamps. Four of the scenarios are negative
+examples (accidental and false activations, a released muscle hold and EMG chatter), not only
+successes.
 
 ## Explicit statements
 
@@ -63,12 +64,12 @@ to estimate real-world accuracy.
 
 ## Splits
 
-None. The set is too small and too artificial to split. All 16 scenarios are one evaluation
+None. The set is too small and too artificial to split. All 21 scenarios are one evaluation
 set, used only to check that a resolver reproduces the expected decisions.
 
 ## Limitations
 
-- Sixteen scenarios cover the rules, not the variety of real signals, users or environments.
+- Twenty-one scenarios cover the rules, not the variety of real signals, users or environments.
 - Thresholds are illustrative defaults, not tuned or validated values.
 - The `lighting` and `device` notes are descriptive labels only; no such conditions were measured.
 - The schema is provisional and will change.

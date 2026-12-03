@@ -115,6 +115,23 @@ Opening paragraphs must say, in this order: what is simulated; that no camera, m
 is used and nothing leaves the browser; that every number is illustrative; that it is not a YazSes
 product feature; the maintainer; and the GitHub source link.
 
+Card fields for the Space use the field names of the dataset card in 4.2, without its Contents row.
+The order is not the same. Each `<TBD>` stays a placeholder until the owner decides it or the
+exporter measures it; the other values are drafted text to check against the artifact before use.
+
+| Field | Content |
+|---|---|
+| Intended use | Showing how a simulated gaze, voice and switch decision is proposed, confirmed or refused; a research demo |
+| Not intended for | Live use with a real camera, microphone or sensor; accessibility claims; any measured device or user accuracy |
+| Licence | `<TBD: owner decision>` (the front matter `license:` line carries the same placeholder) |
+| Source and version | GitHub path `examples/hci-hf-lab/`, the full commit hash `<TBD: commit of the reviewed upload>`, and the fixture `schema_version` |
+| Exact hashes | `<TBD: produced by the exporter for each uploaded file>`; never typed by hand |
+| Synthetic-data statement | "Every scenario is hand-authored; no person, sensor recording or user data is included" (confirm against the fixtures before use) |
+| Limitations | Illustrative confidences, ages and durations; the scenario set is small; no device, latency or accuracy measurement; the browser is the only intended runtime |
+| Consent and rights | `<TBD: owner to confirm>`; no human data is expected, so no consent step is expected either |
+| Maintenance owner | `<TBD: named maintainer>` and `<TBD: issue tracker link>` |
+| Links to GitHub | `<TBD: canonical GitHub source link>` and `<TBD: governing issue or PR link>` |
+
 ### 4.2 Dataset card
 
 | Field | Content |
@@ -129,13 +146,34 @@ product feature; the maintainer; and the GitHub source link.
 | Limitations | Illustrative confidences and ages; no hardware measurement; coverage is what the schema lists |
 | Exact hashes | File checksums, produced by the exporter, not typed by hand |
 | Maintenance owner | `<TBD: named maintainer>` and the issue tracker link |
+| Links to GitHub | `<TBD: canonical GitHub source link>` and `<TBD: governing issue or PR link>` |
 
 ### 4.3 Model card (only if an audited redistribution is ever approved)
 
-Not planned. If it ever is: the card must name the exact upstream repository, the commit it was
-taken from, the upstream licence and the redistributor's, a hash of every file, the conversion
-steps, and who maintains it. A mismatch between the conversion's declared licence and the upstream
-card blocks the upload until the owner resolves it.
+Not planned. If it ever is, the card is filled in from this table. Every `<TBD>` stays open until
+the owner has audited the source; none is a licence grant or a statement that a file is fit to use.
+
+| Field | Content |
+|---|---|
+| Intended use | `<TBD: owner decision>`; the card must say it is a redistribution of upstream weights, if that is the case |
+| Not intended for | `<TBD: owner decision>`; include any use the upstream card restricts |
+| Upstream repository | `<TBD: exact Hub repository id>` and its Hub URL |
+| Source revision | `<TBD: full commit hash the files were taken from>` |
+| Upstream licence | `<TBD: licence as stated on the upstream card, quoted>` |
+| Redistributor licence | `<TBD: licence of the conversion or re-upload, quoted>`; if it differs from the upstream licence, the upload is blocked until the owner resolves it |
+| Conversion steps | `<TBD: script path and commit, or "none">` |
+| Exact hashes | `<TBD: sha256 of every file, produced by the exporter>` |
+| Limitations | `<TBD: quoted from the upstream card>`; plus any limit the owner measured |
+| Synthetic-data statement | Not applicable to weights; state that no user or person data is included, if that holds |
+| Consent and rights | `<TBD: owner to confirm the upstream terms allow redistribution>` |
+| Maintenance owner | `<TBD: named maintainer>` and `<TBD: issue tracker link>` |
+| Links to GitHub | `<TBD: GitHub source or provenance entry>` and `<TBD: governing issue or PR link>` |
+
+The provenance inventory (#694) records a licence for most of the models YazSes uses today, and
+records "unknown" or "not read" for the rest: the sherpa-hosted segmentation conversion, the
+3D-Speaker weights, both Silero VAD entries, MediaPipe FaceLandmarker and L2CS-Net. Its records are a
+starting point for this table, not a licence grant, and they show that a conversion's declared
+licence can differ from the upstream card.
 
 ## 5. Manual creation, change control and review
 
