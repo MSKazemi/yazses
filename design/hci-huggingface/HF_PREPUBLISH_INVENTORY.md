@@ -22,6 +22,7 @@ own behaviour is **NOT VERIFIED**.
 | Owner approval, benchmark dataset | OPEN |
 | Owner approval, hosted demo Space (hosted-audio policy, section 2.2) | OPEN |
 | Owner approval, Collection | OPEN (owner decision on canonical Collection) |
+| Owner approval, personal `mskazemi` profile text (section 1.7) | OPEN (draft only; not a manifest destination) |
 | Reviewer name and date | OPEN. Not filled in by this document |
 | Overall release | **BLOCKED** until the owner approves each artifact in writing |
 
@@ -53,7 +54,8 @@ that flag and does not treat it as approval. See section 6 for what `--require-a
 - **Network and egress:** no resource is loaded from another server when the page opens. The page
   has no script, iframe or image or stylesheet from elsewhere: its stylesheet, icon, logo and
   screenshot are files in the Space (`<link>` and `<img>` tags in `index.html`). The preflight's
-  remote-load scan passed. `HF_PRIVACY_PREPUBLISH.md` row A3 records the showcase's static check.
+  remote-load scan passed. `HF_PRIVACY_PREPUBLISH.md` records the showcase's static check in the
+  "A3 (showcase)" line of its 2026-11-06 re-check table.
   The page has outbound links that transmit nothing until a visitor follows them.
 - **Images:** `settings-window.png` is a screenshot of the desktop app's Features window. Looked at
   on 2026-12-03: it shows the app's interface, with no personal data or file paths visible. Its
@@ -77,8 +79,10 @@ that flag and does not treat it as approval. See section 6 for what `--require-a
   1. `data/export-metadata.json` has an `excluded` list of archive paths with the reason each was
      left out. The paths show the layout of the private archive. Read in part only (the first
      entries); NOT REVIEWED line by line. Owner decision whether that is acceptable to publish.
-  2. The `machine` fields describe the maintainer's hardware and OS. A search on 2026-12-03 found
-     no hostname field in the data.
+  2. The `machine` fields describe the hosts the measurements ran on, with CPU model, logical CPUs,
+     RAM and OS. The card's section 6 names three: an Intel Core i7-1370P laptop and two virtual
+     machines (Intel Xeon Platinum 8573C and AMD EPYC). A search on 2026-12-03 found no hostname
+     field in the data. Owner decision whether these descriptions are acceptable to publish.
   3. The `argv` column replaces home directories with `$HOME` (per the card). The preflight's
      home-path scan passed.
 - **Network and egress:** none from the content.
@@ -105,14 +109,17 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 - **Files (preflight plan):** `README.md` (4464 B), `app.py` (6947 B), `requirements.txt` (807 B),
   `validation.py` (7843 B), all in `huggingface/space-demo/`.
 - **Data handled:** the visitor's recording or upload (audio). The transcript goes back to the
-  visitor. The code writes no audio or transcript to disk, a database or a log. The only file
-  access is reading the upload's header and size (`validation.py`).
+  visitor. The code writes no audio or transcript to disk, a database or a log. It does read the
+  uploaded file: `validation.py` checks that it exists, its extension and size, and reads its header
+  for a declared length (`wave`, or PyAV); `app.py` also calls `os.path.getsize` on it and passes
+  `audio_path` to `model.transcribe`, which decodes the whole file (the comment at `app.py` lines
+  91-94 says faster-whisper decodes it all into memory).
 - **Network and egress from the code:**
-  1. On the first request the Space loads the `base.en` model through faster-whisper
-     (`WhisperModel(MODEL_NAME, ...)` in `app.py`). The repository maps `base.en` to
-     `Systran/faster-whisper-base.en` in `src/yazses/stt/download.py` (line 49). So the Space
-     downloads the model from the Hub at run time. The library does this, not code in this
-     repository.
+  1. On the first request that passes the upload checks, the Space loads the `base.en` model through
+     faster-whisper (`WhisperModel(MODEL_NAME, ...)` in `app.py`). The repository maps `base.en` to
+     `Systran/faster-whisper-base.en` in `src/yazses/stt/download.py` (line 49). If the model is not
+     already cached on the server, the library fetches it from the Hub at run time. That download is
+     done by the library, not by code in this repository, and was not observed.
   2. `app.py` and `validation.py` contain no other network call (a search on 2026-12-03 found no
      `requests`, `urllib` or `socket` use in either file).
   3. Gradio's own network traffic is outside the repository: NOT VERIFIED.
@@ -153,8 +160,9 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 - **Model licence (affects the model the Space loads):** the Systran conversion card for `base.en`
   declares `mit`, while the upstream `openai/whisper-base.en` card declares `apache-2.0`
   (`design/hci-huggingface/model-provenance.md`). That mismatch is recorded there. Owner decision OPEN.
-- **Attribution:** the README names faster-whisper and SYSTRAN, links the source and the paper, and
-  gives a BibTeX entry.
+- **Attribution:** the README names faster-whisper (CTranslate2), links the source and the paper, and
+  gives a BibTeX entry. It does not name SYSTRAN, and neither does `app.py`. Owner decision whether
+  to add it.
 - **Owner:** OPEN. See section 5 for the open questions.
 
 ### 1.5 Collection (manifest `collection`)
@@ -177,11 +185,13 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 - **Origin recorded:** `scripts/download-sample.py` fetches `samples/jfk.wav` from the
   `ggerganov/whisper.cpp` repository on GitHub and writes the reference text. The script has no
   licence statement.
-- **Rights recorded:** one line, `design/research/2026-11-20-dictation-latency-decode.md`, says the
-  clip is "public domain, 11 s". `CHANGELOG.md` (lines 5444-5449, which names the JFK sample) and
-  `docs/releases/v2.43.2.md` (line 34, "a public-domain speech sample") also call the sample public
-  domain. These are repeated statements, not a licence. No licence file or upstream licence text is in
-  the repository. **NOT VERIFIED.** The claim has not been checked against the upstream source.
+- **Rights recorded:** `design/research/2026-11-20-dictation-latency-decode.md` says the clip is
+  "public domain, 11 s". `CHANGELOG.md` (lines 5444-5449, which names the JFK sample),
+  `docs/releases/v2.43.2.md` (line 34, "a public-domain speech sample"),
+  `src/yazses/audio/speech_presence.py` (lines 17 and 38) and `tests/test_speech_presence.py`
+  (line 14) also call the sample public domain. These are repeated statements, not a licence. No
+  licence file or upstream licence text for the clip was found in the repository. **NOT VERIFIED.**
+  The claim has not been checked against the upstream source.
 - **Decision:** nothing in this inventory uploads the clip. Any future upload needs a separate owner
   decision and a verified licence.
 
@@ -192,13 +202,14 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   against the Hub profile page.
 - **Data handled:** none. Static text: a short bio and an About text. It names no personal contact
   detail; the contact email in `CITATION.cff` is not copied.
-- **Network and egress:** the text contains links (GitHub, the paper, the demo Space). They transmit
-  nothing until a visitor follows them.
+- **Network and egress:** the About text contains the URLs of GitHub, the paper and the demo Space.
+  A link transmits nothing until a visitor follows it. How the Hub renders them: NOT VERIFIED.
 - **Demo disclosure:** the draft says the hosted demo processes audio on Hugging Face infrastructure
   and points to the desktop app for private use. Keep that sentence wherever the demo is linked.
 - **Ownership:** the personal `mskazemi` account, as recorded in #715 on 2026-10-29 (issue #726 and
-  #717 both cite this). The draft does not name any organization.
-- **Owner:** OPEN. The owner approves the wording (`HF_PROFILE_TEXT.md`, section 6). Profile field
+  #717 both cite this). The paste-ready text (sections 1 and 2 of the draft) does not name any
+  organization.
+- **Owner:** OPEN. The owner approves the wording (`HF_PROFILE_TEXT.md`, section 9). Profile field
   limits and the Hub's rendering: NOT VERIFIED.
 
 ## 2. Two policies, kept apart
@@ -231,7 +242,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   - it has no consent step before recording or upload beyond the notice (no checkbox or
     acknowledgement in `app.py`);
   - it does not call `safe_cleanup` after a decode;
-  - it states no retention period on the page beyond the README text.
+  - the text in `app.py` states no retention period; the README describes the cache sweep.
 - **Open owner decisions (questions, not requirements this inventory asserts):**
   1. Whether a consent or acknowledgement step is required before recording or upload. OWNER DECISION OPEN.
   2. Whether `safe_cleanup` should run after each decode, or whether the Gradio cache setting is
@@ -240,8 +251,10 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
      makes no promise about this. Whether the page should say more is an owner decision.
   4. Whether the wording of the notice matches the owner's intent, including the text "This is a hosted
      demonstration. Audio submitted here is processed on Hugging Face infrastructure." OWNER DECISION OPEN.
-- **Standing rule (`design/hci-huggingface/HF_PUBLICATION.md` section 2):** free resources only. No
-  paid plan, hardware upgrade or credit purchase for this Space.
+- **Cost limits:** #718 says never to buy hardware for this Space, and #715 says no billing or paid
+  compute without owner approval. The free-resources rule in `design/hci-huggingface/HF_PUBLICATION.md`
+  section 2 is limited to "any HCI artifact", and that playbook says it does not describe the existing
+  product pages (section 7).
 - **Status: BLOCKED** until the owner answers items 1 to 4 and signs off.
 
 ## 3. Licences and attribution, summary
@@ -249,29 +262,31 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 | Item | Licence as stated in the repository | Gap or conflict |
 |---|---|---|
 | Organization card, showcase, demo code | `apache-2.0` (front matter; README states Apache-2.0) | The `LICENSE` file is present. Its text was not compared. |
-| Benchmark dataset | `cc-by-4.0` (card front matter) | Owner confirmation OPEN. Third-party corpus licences NOT RECORDED. |
+| Benchmark dataset | `cc-by-4.0` (card front matter) | Owner confirmation OPEN. The corpus licences the card states are in the corpora row below. |
 | Systran `base.en`, `tiny.en`, `small.en` conversions | `mit` on the Systran cards | Upstream `openai/whisper-*.en` cards say `apache-2.0`. Recorded in `model-provenance.md`. Owner decision OPEN. No model is re-uploaded. |
 | faster-whisper, PyAV | faster-whisper MIT, PyAV BSD-3-Clause, both in `NOTICE` | Recorded; upstream licence text not compared |
 | Gradio, `spaces` | NOT RECORDED in the repository | NOT VERIFIED |
-| Benchmark corpora (LibriSpeech, FLEURS, Common Voice `fa`, AMI) | As stated in `huggingface/benchmarks/README.md` section 12 | Card's statement; not checked upstream |
-| JFK sample | "public domain" (one line in a research note; repeated in `CHANGELOG.md` and `docs/releases/v2.43.2.md`) | NOT VERIFIED. Not uploaded. |
+| Benchmark corpora (LibriSpeech, FLEURS, Common Voice `fa`, AMI) | LibriSpeech CC BY 4.0, FLEURS CC BY 4.0, Common Voice `fa` CC0 1.0, AMI CC BY (`huggingface/benchmarks/README.md` section 12) | Card's statement; not checked upstream |
+| JFK sample | "public domain" (stated in the files listed in section 1.6) | NOT VERIFIED. Not uploaded. |
 
 ## 4. Rollback and credential revocation
 
 - **Rollback:** as in `HF_LAUNCH_STATUS_MATRIX.md` section 6. That section is drafted from
   `HF_PUBLICATION.md` section 6 and is not reviewed.
-- **Credentials:** the repository holds no token. The publish workflow uses GitHub OIDC and Hugging
-  Face Trusted Publishers, with no stored secret (`huggingface/README.md`; the workflow's header).
+- **Credentials:** the publish workflow uses GitHub OIDC and Hugging Face Trusted Publishers, with no
+  stored token (`huggingface/README.md`; the workflow's header). The preflight's secret scan covers the
+  files in the upload set, not the whole repository.
 - **If a token were ever exposed:** no revocation procedure is recorded in the repository. NOT DRAFTED.
   Any revocation would happen in the Hub's token settings, whose address is not recorded in the
   repository.
 
 ## 5. Open items and blockers
 
-1. Owner approval for each of the four live destinations and the Collection. OPEN. The manifest's
-   `owner_approved: true` flags are not approval (section 0).
+1. Owner approval for each of the four live destinations, the Collection and the personal profile
+   text. OPEN. The manifest's `owner_approved: true` flags are not approval (section 0).
 2. Organization or personal ownership (ownership conflict). OWNER DECISION OPEN.
-3. Benchmark `excluded` path list in `export-metadata.json`. Owner review OPEN. Read in part only.
+3. Benchmark `excluded` path list in `export-metadata.json` (read in part only) and the `machine`
+   descriptions (section 1.3). Owner review OPEN.
 4. Benchmark export check: no `export_check` in the manifest, exporter not in `scripts/`. NOT VERIFIED.
 5. Benchmark file count: manifest evidence says 18 files; the upload set has 17. NOT VERIFIED.
 6. Demo: the live Space's code has not been compared with the repository. NOT VERIFIED.
@@ -289,6 +304,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
     DECISION OPEN, together with item 2 of section 2.2.
 17. Personal profile `mskazemi` (section 1.7): wording approval OPEN; not in the manifest, so the
     preflight does not check it.
+18. Demo: the Space README does not name SYSTRAN (section 1.4). Owner decision OPEN.
 
 ## 6. Checks behind this inventory (2026-12-03, offline)
 
@@ -299,9 +315,10 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   demo Space, and `owner_approved` is `true` for the Collection, so that option does not enforce the
   OPEN/BLOCKED state of this document.
 - Read on 2026-12-03: `huggingface/manifest.json`; `huggingface/space-demo/app.py` and `validation.py`;
-  `NOTICE` (faster-whisper, PyAV); `huggingface/benchmarks/README.md` section 12; `CHANGELOG.md` and
-  `docs/releases/v2.43.2.md` (JFK wording); `docs/hugging-face.md` lines 55-56; `huggingface/showcase/index.html`
-  and `styles.css` (resource tags); the draft `HF_PROFILE_TEXT.md`.
+  `NOTICE` (faster-whisper, PyAV); `huggingface/benchmarks/README.md` sections 6 and 12; `CHANGELOG.md`,
+  `docs/releases/v2.43.2.md`, `src/yazses/audio/speech_presence.py` and `tests/test_speech_presence.py`
+  (JFK wording); `docs/hugging-face.md` lines 55-56; `huggingface/showcase/index.html` and `styles.css`
+  (resource tags); the draft `HF_PROFILE_TEXT.md`.
 - Searches over the repository: callers of `safe_cleanup` (`app.py` has none); environment, token and
   network use in `app.py` and `validation.py` (none); email addresses under `huggingface/` (none);
   hostname fields in the benchmark data (none); "jfk" under `huggingface/` (none).
