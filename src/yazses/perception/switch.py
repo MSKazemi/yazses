@@ -43,6 +43,9 @@ BeforeOpen = Callable[[int | None, bool], "tuple[int, dict[str, object] | None] 
 #: Longest failure reason kept; a camera error is a sentence, not a payload.
 _MAX_REASON = 200
 
+#: Longest :meth:`CameraSwitch.end_probes` waits for a probe's check in progress.
+_END_PROBES_WAIT_S = 5.0
+
 
 def _no_holders() -> tuple[str, ...]:
     return ()
@@ -144,6 +147,8 @@ class CameraSwitch:
         self._start_note = ""
         self._notes: list[Callable[[], str]] = []
         self._before_open: BeforeOpen | None = None
+        self._before_probe: BeforeOpen | None = None
+        self._probes_ended = False
 
     @property
     def is_on(self) -> bool:
@@ -202,7 +207,9 @@ class CameraSwitch:
             self._active = dict(active) if active else None
             self._start_note = str(note)
 
-    def set_before_open(self, hook: BeforeOpen | None) -> None:
+    def set_before_open(
+        self, hook: BeforeOpen | None, *, probe: BeforeOpen | None = None
+    ) -> None:
         """Run *hook* inside every transition that (re)opens a camera, before any owner does.
 
         ``on``, ``toggle`` to on, the retry that ``on`` is while already on, the reopen at
@@ -212,9 +219,53 @@ class CameraSwitch:
         pointed at *index* -- released first and reopened after when the switch is ON --
         and *active* replaces what :attr:`active` says. For a camera that may have moved
         since it was chosen (#924). A hook that raises is logged and changes nothing.
+
+        :meth:`prepare_probe` runs *probe* instead when given: the same check for a reopen
+        nobody asked for, which repeats every few seconds.
         """
         with self._lock:
             self._before_open = hook
+            self._before_probe = probe or hook
+
+    def prepare_probe(self, prober: CameraConsumer) -> bool:
+        """The before-open check for an owner about to reopen by itself, on its own thread.
+
+        *prober* is a registered owner that holds nothing right now: the face switch about
+        to probe while idle-released (#922). The check and the moving of the other owners
+        are those of ``on``, except that no owner is moved while any camera is released for
+        a cover. *prober* is only pointed: pausing and resuming it would wait on the calling
+        thread itself.
+
+        False means do not open: the switch is OFF, the prober's camera is released for a
+        cover, :meth:`end_probes` was called (before or during the check), or a transition
+        is in progress. It never waits for one, because that transition may be waiting for
+        the calling thread.
+        """
+        if not self._transition.acquire(blocking=False):
+            return False
+        try:
+            with self._lock:
+                if self._probes_ended or not self._on or _index_of(prober) in self._covered:
+                    return False
+                may_move = not self._covered
+            self._reestablish(may_move=may_move, prober=prober)
+            return not self._probes_ended
+        finally:
+            self._transition.release()
+
+    def end_probes(self) -> None:
+        """Refuse every later :meth:`prepare_probe` and wait for one in progress.
+
+        For shutdown: a probe must not move an owner while the owners are being closed.
+        The wait is bounded. A check that outlives it starts no further move of an owner;
+        an owner call already running when it expires still finishes.
+        """
+        with self._lock:
+            self._probes_ended = True
+        if self._transition.acquire(timeout=_END_PROBES_WAIT_S):
+            self._transition.release()
+        else:
+            log.warning("A camera transition is still running; shutting down without it.")
 
     def _owner_index(self) -> int | None:
         with self._lock:
@@ -222,18 +273,26 @@ class CameraSwitch:
         indexes = sorted({i for i in (_index_of(c) for c in consumers) if i is not None})
         return indexes[0] if indexes else None
 
-    def _reestablish(self, *, may_move: bool = True) -> None:
+    def _reestablish(
+        self, *, may_move: bool = True, prober: CameraConsumer | None = None
+    ) -> None:
         """Run the before-open hook. The caller holds ``_transition``."""
         with self._lock:
-            hook = self._before_open
+            hook = self._before_open if prober is None else self._before_probe
         if hook is None:
             return
+
+        def abandoned() -> bool:
+            # A probe's check that end_probes stopped waiting for: the owners are being
+            # closed. A user's transition (no prober) is never abandoned.
+            return prober is not None and self._probes_ended
+
         try:
             moved = hook(self._owner_index(), may_move)
         except Exception:
             log.warning("Camera check before reopening failed.", exc_info=True)
             return
-        if moved is None:
+        if moved is None or abandoned():
             return
         index, active = moved
         with self._lock:
@@ -245,13 +304,18 @@ class CameraSwitch:
         if not may_move or {_index_of(c) for c in consumers} <= {int(index)}:
             return
         movers = [c for c in consumers if _index_of(c) != int(index)]
-        if on:
-            for consumer in reversed(movers):
-                self._pause_one(consumer)
+        cycled = [c for c in movers if c is not prober] if on else []
+        for consumer in reversed(cycled):
+            if abandoned():
+                return
+            self._pause_one(consumer)
+        if abandoned():
+            return
         self._point(movers, int(index))
-        if on:
-            for consumer in movers:
-                self._resume_one(consumer)
+        for consumer in cycled:
+            if abandoned():
+                return
+            self._resume_one(consumer)
 
     @staticmethod
     def _point(consumers: list[CameraConsumer], index: int) -> None:

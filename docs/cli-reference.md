@@ -1274,8 +1274,15 @@ reconnect the calibrated camera, or save the camera you want (`--save`) and run
 saved camera, not one chosen without `--save`.
 
 The camera is checked again on every reopen, not only on `camera use`: `camera on`, the tray's
-**Retry camera** and the reopen after a switch first look the cameras up (sysfs only, no camera is
-opened) and follow the saved or chosen camera to its index now. On Linux, `gaze calibrate` records
+**Retry camera**, the reopen after a switch and each idle probe of the face switch
+(`[facegesture] release_when_idle`) first look the cameras up (sysfs only, no camera is
+opened) and follow the saved or chosen camera to its index now. When that camera is not
+connected, camera features set to different indexes are still put on one (gaze's when
+look-to-pane is set up, otherwise the lowest of them), so the face switch may open another index
+than `[facegesture] camera_index`. A camera coming back from a cover
+is looked up too, but nothing is moved at that moment: after a replug during the cover, the face
+switch may reopen at its old index, possibly on another camera. This is a known limitation;
+`yazses camera on` follows a connected saved or chosen camera again. On Linux, `gaze calibrate` records
 which physical camera is at the index it opens (saved camera or not), and each gaze sample that
 routes dictation re-checks it, so a camera swapped by a replug, or reopened by the gaze backend by
 itself, is not routed with another camera's map. When a check fails, look-to-pane pauses and
