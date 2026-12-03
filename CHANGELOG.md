@@ -33,6 +33,18 @@ What is guaranteed: on Linux with `/sys/class/video4linux`, a calibration made w
 
 Tested with simulated cameras only. The Linux menu was built offscreen, not on a real desktop; the macOS and Windows menu lines have not been run on those systems.
 
+### Fixed — biosignal: switches that could never fire, unchecked pool files, and a calibration that ignored `uv_scale` ([#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- `yazses biosignal field-test` cued a double blink or jaw clench on a source whose channels that detector does not read (a muscle-only source such as a Myo, or a ThinkGear channel renamed to `name=Fp1L`), where no event can ever occur. Such a switch is now skipped with the reason, the test does not start if nothing could fire, and `monitor` says it too. Which channels the detectors read has not changed.
+- `field-test` now says that a zero stuck-microphone count is weak evidence when none of the cued gestures can open a microphone hold with your `mode_map` and `intent_map`, as with the default double blink to `undo`. The verdict is unchanged.
+- `field-test-pool` refuses a result file with more scored cues than cues, more usable than total signal, phantom totals that differ from the per-kind counts, or a repeated phase name. It warns when the files did not cue the same gestures or one is already a pooled result.
+- A calibration did not record `uv_scale` in a `thinkgear:` source, so changing it reused an old blink floor in microvolts. A non-default scale is now part of the board identity. Calibrations made without `uv_scale` keep matching; **one made with a non-default `uv_scale` has to be redone once.** Until then the blink and jaw clench detectors run on their built-in thresholds, which have no floor from your own calibration and can be looser than the calibrated ones.
+- `yazses biosignal doctor` no longer tells a ThinkGear user that the muscle-squeeze switch waits for a calibration.
+- Docs: the switch how-to describes `uv_scale`, and the ThinkGear bench runbook no longer says that `uv_scale` is refused, that `calibrate` bypasses the contact veto or that a short `--minutes` runs the standard test.
+
+Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
+
+
 ### Changed — dependency updates, with `typer` held below 0.29
 
 - Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
@@ -42,9 +54,17 @@ Tested with simulated cameras only. The Linux menu was built offscreen, not on a
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
 
+### Fixed — examples: the MaixCAM2 host reader failed on FIFOs and ptys when pyserial was installed
+
+- `examples/maixcam2-text-link/host_reader.py` now opens a device with the standard library by default and uses pyserial only on Windows or for a baud rate termios lacks, so the tests pass with or without pyserial installed.
+
 ### Fixed — Windows: requests that arrive together could fail with "daemon not reachable"
 
 When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
+
+### Fixed — models: `doctor` and the first-run check called an interrupted speech-model download cached
+
+`yazses doctor`, `yazses model download`, `yazses model recommend`, the daemon's "downloading the speech model" notice and the language-pack check treated a Hugging Face cache folder as a downloaded model as soon as it held a `snapshots` folder, which a download creates before it fetches the first byte. They now use the rule `yazses model list` already used: a Whisper model counts as downloaded only when a snapshot holds `model.bin` and a vocabulary file. A custom hub id counts when a snapshot holds a weights file (`.bin`, `.onnx`, `.safetensors` and similar), or else holds a file while the cache has no unfinished `*.incomplete` download; a stale `*.incomplete` file beside a snapshot with weights does not hide it. A path to a local folder still counts, and a name still matches only its own repo.
 
 ### Fixed — Windows: the daemon could reopen its pipe without checking that nobody else had taken the name
 

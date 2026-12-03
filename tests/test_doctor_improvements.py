@@ -79,10 +79,21 @@ def test_daemon_check_ok_when_ipc_unreachable():
 
 def test_model_check_ok_when_cached(tmp_path):
     cache = tmp_path / "hub"
-    (cache / "models--Systran--faster-whisper-base.en" / "snapshots").mkdir(parents=True)
+    snap = cache / "models--Systran--faster-whisper-base.en" / "snapshots" / "rev"
+    snap.mkdir(parents=True)
+    (snap / "model.bin").write_bytes(b"x")
+    (snap / "vocabulary.json").write_bytes(b"{}")
     name, status, detail = doctor._model_check("base.en", cache)
     assert status == "OK"
     assert "base.en" in detail
+
+
+def test_model_check_warns_for_an_interrupted_download(tmp_path):
+    cache = tmp_path / "hub"
+    (cache / "models--Systran--faster-whisper-base.en" / "snapshots" / "rev").mkdir(parents=True)
+    _, status, detail = doctor._model_check("base.en", cache)
+    assert status == "WARN"
+    assert "yazses model download base.en" in detail
 
 
 def test_model_check_warns_when_absent(tmp_path):

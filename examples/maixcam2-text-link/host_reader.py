@@ -14,9 +14,12 @@ Anything that later consumes these lines must treat them as untrusted too.
 
 Usage::
 
-    python host_reader.py /dev/ttyUSB0                 # real adapter (pyserial if installed)
+    python host_reader.py /dev/ttyUSB0                 # real adapter
     python host_reader.py --replay capture.bin         # a recorded byte stream
     python host_reader.py --selftest                   # simulator through the parser, exit 0/1
+
+A device is opened with the standard library. pyserial is used only on Windows, or for a
+baud rate termios lacks, and only if it is installed.
 
 Diagnostics (counters, dropped frames) go to stderr; stdout carries only the JSON lines.
 """
@@ -29,6 +32,7 @@ import json
 import math
 import os
 import select
+import stat
 import sys
 import time
 from collections.abc import Callable, Iterator, Sequence
@@ -123,6 +127,79 @@ def _try_pyserial(path: str, baud: int) -> object | None:
     return serial.Serial(path, baud, bytesize=8, parity="N", stopbits=1, timeout=0.2)
 
 
+def _wants_pyserial(platform: str, speed_known: bool, is_char_device: bool) -> bool:
+    """Whether to open the port with pyserial (and only if it is installed).
+
+    The stdlib os.open/termios path is the default. pyserial is for the two cases that path
+    cannot serve: Windows, which has no termios, and a character device at a baud rate this
+    platform's termios has no constant for. A FIFO or a regular file never goes to pyserial,
+    which cannot open one.
+    """
+    if platform == "win32":
+        return True
+    return is_char_device and not speed_known
+
+
+def _termios_has_speed(baud: int) -> bool:
+    try:
+        import termios
+    except ImportError:  # pragma: no cover - Windows
+        return False
+    return getattr(termios, f"B{baud}", None) is not None
+
+
+def _is_char_device(path: str) -> bool:
+    try:
+        return stat.S_ISCHR(os.stat(path).st_mode)
+    except OSError:
+        return False
+
+
+def _open_nonblocking(path: str) -> int:
+    # O_NONBLOCK: opening a FIFO (or a modem-controlled tty) for reading would otherwise
+    # block until a writer shows up, and --idle-exit could never fire. Reads are gated by
+    # select() below, so the descriptor stays non-blocking.
+    return os.open(
+        path, os.O_RDONLY | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_NONBLOCK", 0)
+    )
+
+
+def _hold_tty(path: str) -> tuple[int, list[Any]] | None:
+    """POSIX, best effort: keep a second descriptor on a tty and remember its settings.
+
+    pyserial reconfigures the port when it opens it. This descriptor stays open for the whole
+    session, so closing the port does not hang the device up, and :func:`_release_tty` writes
+    the saved settings back. ``None`` when the path is not a tty or termios is missing.
+    """
+    try:
+        import termios
+    except ImportError:  # pragma: no cover - Windows
+        return None
+    try:
+        fd = _open_nonblocking(path)
+    except OSError:
+        return None
+    try:
+        return fd, termios.tcgetattr(fd)
+    except (termios.error, OSError):  # not a tty
+        os.close(fd)
+        return None
+
+
+def _release_tty(held: tuple[int, list[Any]] | None) -> None:
+    if held is None:
+        return
+    import termios  # only reached when _hold_tty succeeded, so termios is present
+
+    fd, saved = held
+    try:
+        termios.tcsetattr(fd, termios.TCSANOW, saved)
+    except (termios.error, OSError):  # the device may be gone already
+        pass
+    finally:
+        os.close(fd)
+
+
 def _configure_tty(fd: int, baud: int) -> list[Any] | None:
     """Best effort: raw 8N1 at ``baud`` on a tty file descriptor (POSIX).
 
@@ -140,11 +217,15 @@ def _configure_tty(fd: int, baud: int) -> list[Any] | None:
         return None
     try:
         tty.setraw(fd, termios.TCSANOW)  # TCSAFLUSH (the default) would drop bytes already queued
+        attrs = termios.tcgetattr(fd)
         speed = getattr(termios, f"B{baud}", None)
         if speed is not None:
-            attrs = termios.tcgetattr(fd)
             attrs[4] = attrs[5] = speed  # ispeed, ospeed
-            termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        # 8N1 with the receiver on and modem control ignored, as pyserial set it up.
+        attrs[2] = (attrs[2] | termios.CLOCAL | termios.CREAD) & ~termios.CSTOPB
+        if hasattr(termios, "CRTSCTS"):
+            attrs[2] &= ~termios.CRTSCTS
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
     except (termios.error, OSError):
         pass
     return saved
@@ -169,27 +250,28 @@ def iter_device(path: str, baud: int = DEFAULT_BAUD, idle_s: float = 1.0) -> Ite
     ``None`` lets the caller call :meth:`FrameParser.flush_partial` when the board stalls
     mid-frame. The iterator ends on EOF or when the device disappears.
     """
-    port = _try_pyserial(path, baud)
-    if port is not None:
+    if _wants_pyserial(sys.platform, _termios_has_speed(baud), _is_char_device(path)):
+        held = _hold_tty(path)  # remember the settings before pyserial changes them
         try:
-            last = time.monotonic()
-            while True:
-                chunk: bytes = port.read(READ_SIZE)  # type: ignore[attr-defined]
-                if chunk:
+            port = _try_pyserial(path, baud)
+            if port is not None:
+                try:
                     last = time.monotonic()
-                    yield chunk
-                elif time.monotonic() - last >= idle_s:
-                    last = time.monotonic()
-                    yield None
-        except OSError:
-            return
+                    while True:
+                        chunk: bytes = port.read(READ_SIZE)  # type: ignore[attr-defined]
+                        if chunk:
+                            last = time.monotonic()
+                            yield chunk
+                        elif time.monotonic() - last >= idle_s:
+                            last = time.monotonic()
+                            yield None
+                except OSError:
+                    return
+                finally:
+                    port.close()  # type: ignore[attr-defined]
         finally:
-            port.close()  # type: ignore[attr-defined]
-    # O_NONBLOCK: opening a FIFO (or a modem-controlled tty) for reading would otherwise
-    # block until a writer shows up, and --idle-exit could never fire. Reads are gated by
-    # select() below, so the descriptor stays non-blocking.
-    flags = os.O_RDONLY | getattr(os, "O_NOCTTY", 0) | getattr(os, "O_NONBLOCK", 0)
-    fd = os.open(path, flags)
+            _release_tty(held)
+    fd = _open_nonblocking(path)
     saved = None
     try:
         if os.isatty(fd):

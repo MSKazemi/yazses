@@ -49,7 +49,7 @@ Consequences for the day:
 
 - Stages A to G are **observation only**. Nothing is typed or acted on.
 - Stage H (live activation) is allowed on this code after Stages C and D have shown the contact signal working on the real unit.
-- The packet and contact **counts** still come from a short local script (section 5.1), until #831 adds a command for them. `monitor`'s `Source health:` line shows **when** trust changes, not how much time each state took.
+- At `2c5480d0` the packet and contact **counts** came only from a short local script (section 5.1). Since 2.53.0 `check-source` prints them too. `monitor`'s `Source health:` line shows **when** trust changes, not how much time each state took.
 
 ## 2. Before the unit arrives
 
@@ -123,7 +123,7 @@ document.
 ### 4.3 Configuration
 
 These are the spec forms that `parse_thinkgear_spec` accepts. They were checked by calling it on
-2026-11-13:
+2026-11-13, except the `uv_scale` row, which was re-read from the code on 2026-12-02:
 
 | Spec | Parsed to |
 |---|---|
@@ -131,7 +131,7 @@ These are the spec forms that `parse_thinkgear_spec` accepts. They were checked 
 | `thinkgear:/dev/rfcomm0:baud=57600` | `{'port': '/dev/rfcomm0', 'baudrate': 57600}` |
 | `thinkgear:/dev/rfcomm0:baud=57600,name=Fp1` | adds `'channel_name': 'Fp1'` |
 | `thinkgear:` | `ValueError`: no serial port |
-| `thinkgear:/dev/rfcomm0:uv_scale=1` | `ValueError`: unknown option. Only `baud` and `name` exist, so the nominal NeuroSky µV scale is always used. |
+| `thinkgear:/dev/rfcomm0:uv_scale=1` | adds `'uv_scale': 1.0` (µV per raw count; since 2.52.0). Leave it out on day one, so the nominal NeuroSky scale (about 0.2197) is used. A non-default value is part of the calibration's board identity (not in 2.53.0 or earlier): calibrate again after changing it. |
 
 Put this in `config.toml`. The [configuration reference](../../docs/configuration.md#biosignal) is the
 authority for the keys.
@@ -146,9 +146,11 @@ double_blink = true
 jaw_clench = false
 ```
 
-`emg = true` is the shipped default. If it stays on, `field-test` cues a squeeze phase that a
-forehead EEG channel can never satisfy, and that phase drags the verdict down. Freeze this section
-before the first scored session, and copy it verbatim onto the session sheet.
+`emg = true` is the shipped default. Since 2.53.0 `field-test` does not cue a squeeze on a
+ThinkGear source and says why, but set `emg = false` so the frozen configuration says what was
+tested. Keep the channel name `Fp1`: the blink detector reads only an EOG channel or one named
+`Fp1`, `Fp2`, `AF7` or `AF8`. Freeze this section before the first scored session, and copy it
+verbatim onto the session sheet.
 
 ## 5. Stage C: is there a raw link, and is it healthy?
 
@@ -156,11 +158,11 @@ Run these in order. **Only one program may hold the port at a time**, so never r
 
 ### 5.1 Contact-report and packet tally (stopgap for #831)
 
-`monitor` now prints a `Source health:` line each time the verdict changes (Stage D). But no
-`yazses` command **counts** `POOR_SIGNAL` reports or parser rejections, and `check-source` does not
-look at contact at all. So the report's packet reject rate and contact fractions still come from
-this script, which uses the public parser. It prints counts only: no samples, no amplitudes and no
-timestamps. Save it as `~/tg-pilot/tally.py`:
+`monitor` now prints a `Source health:` line each time the verdict changes (Stage D), and since
+2.53.0 `check-source` ends with a **ThinkGear protocol health** block that counts contact reports and
+accepted and rejected packets (section 5.2). The script below is the earlier stopgap, kept as an
+independent tally that uses only the public parser. It prints counts only: no samples, no amplitudes
+and no timestamps. Save it as `~/tg-pilot/tally.py`:
 
 ```python
 import sys
@@ -234,8 +236,9 @@ summary line and every clause that is not `PASS`, especially `no_stall` (the lon
 `rate_arrival` (samples per second arriving against the declared 512 Hz). A failing clause stops the
 day per protocol precondition 2: record it as the result.
 
-`check-source` passing proves the stream keeps the block contract for 30 s. It does **not** prove
-contact or a usable gesture: at `2c5480d0` it still passes while the headset reports no contact
+`check-source` passing shows the stream kept the block contract for the samples it read. It does
+**not** show that the stream lasted to the end: a `PASS` with `TRANSPORT LOST` underneath is possible,
+when the serial port failed during the run. It does **not** prove contact or a usable gesture: at `2c5480d0` it still passes while the headset reports no contact
 (section 1, #831).
 
 ## 6. Stage D: watch it, then provoke it (observation only)
@@ -283,10 +286,13 @@ Record three things (gate A3 of ADR-v2-152):
 - the number of attempts (on the emulator, at both `4a83e484` and `2c5480d0`, the blink step gave up after 3 failed tries and exited 1);
 - success or failure.
 
-`calibrate` does not go through the `source_gates` constructor at `2c5480d0` (code read): the
-ThinkGear contact veto does not watch it. So run the worn `tally.py` check (section 5.1) or a short
-`monitor` immediately before, and make sure `Source health: trusted` is showing. Do not touch the
-electrode during calibration. Redo it if the electrode moved.
+`calibrate` reads a ThinkGear source through the same guard as `monitor` and `field-test` (#887,
+in 2.52.0; at `2c5480d0` it did not). A read the source health or the stream-integrity gate refuses
+never reaches the profile: it prints `! Not using this signal (...)`, discards and repeats the step
+it interrupted, and reports the time it left out. A source that never becomes trusted fails the
+calibration and saves nothing. Record those lines. The veto only knows what the headset reports, so
+still do not touch the electrode during calibration, and redo it if the electrode moved. A profile
+belongs to one `uv_scale` (section 4.3): after changing it, calibrate again.
 
 `profile` prints the board, the channels and the age, never thresholds. A failed calibration is a
 result in its own right, so record it.
@@ -300,12 +306,11 @@ session:
 uv run --extra emg yazses biosignal field-test --out ~/tg-pilot/ft-<date>-s1.json
 ```
 
-- **Use the standard length (`--minutes` omitted), or a value from 6 up to 120.**
-  - **Short values fall back.** On both `4a83e484` and `2c5480d0`, `--minutes 1.5` (and `5`, and anything up to 5.3) printed `This build cannot change the length of the test; running the standard one.`, then ran `Phase 1/8`. That is the module default protocol, which cues **all three** gestures, including the switches you turned off.
-  - **Why the threshold sits there.** The cause is the gesture phase: 8 cues with a 3 s window after a 5 s lead-in need at least 29 s, which a total under about 5.35 minutes cannot give it.
-  - **Valid values.** With only the double blink enabled, the standard run has 6 phases, and `--minutes 7`, `8` and `60` scale correctly.
-  - Whatever happens, record the phase list the run actually printed.
-- Every session scores at most **8** double-blink cues, whatever `--minutes` says: at `2c5480d0` the cue count was fixed. Reaching the 16 scored cues that ADR-v2-152's 80% floor needs (with no miss) then takes at least two complete sessions. Plan for more. A revision with `field-test --cues` (#889) can score 16 or more in one session; the gate is still pooled over participants.
+- **Use the standard length (`--minutes` omitted), or any value up to 120 that the command accepts.**
+  - **A length that is too short is refused** (#888), and the message names the shortest accepted `--minutes` for your switches and `--cues` (as of 2.53.0). With only the double blink and the default 8 cues that is 5.50: every phase must keep at least 30 s. It no longer falls back to the standard protocol, as it did at `4a83e484` and `2c5480d0`.
+  - With only the double blink enabled, the standard run has 6 phases. Record the phase list the run actually printed.
+- A session cues each gesture **8** times by default, whatever `--minutes` says. `--cues` (5 to 100, #889) sets the count; the 16 scored cues that ADR-v2-152's 80% floor needs (with no miss) fit in one session with `--cues 16` or more. The gate is still pooled over participants.
+- Combine sessions of one frozen configuration with `yazses biosignal field-test-pool <files>`. It refuses a file no session could have written, and warns when the files did not cue the same gestures or one is already pooled.
 - Never overwrite a file: `--out` refuses an existing path. Use one file per session.
 - Repeat on a different day and after reseating the electrode. A reseat with a fresh calibration counts as a **new configuration**, so keep its files apart.
 - Do not change thresholds, the budget or the mapping between scored sessions of one round (see the protocol's "Tuning rounds").
@@ -461,6 +466,13 @@ On `main` after the #889 follow-up:
 - **8c**: the default is unchanged, but `field-test` no longer cues a squeeze that cannot fire.
 - **8d**: unchanged; the validation protocol now says such a setup does not exercise the hold path.
 - **9**: fixed by #887.
+
+### Update, 2026-12-02
+
+- **1**: `check-source` prints a ThinkGear protocol health block (#831).
+- **8c**: `field-test` no longer cues the squeeze on a ThinkGear source, and `doctor` no longer asks for a squeeze calibration there.
+- **8d**: the default mapping is unchanged; `field-test` now says that a zero stuck-mic count is weak evidence on such a setup.
+- **9**: fixed by #887; see Stage E.
 
 With #831 (section 1 and sections 5 and 6 above record the state before it):
 
