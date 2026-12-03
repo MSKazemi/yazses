@@ -17,18 +17,20 @@ own behaviour is **NOT VERIFIED**.
 
 | Item | State |
 |---|---|
-| Owner approval, organization card | OPEN (ownership conflict, `HF_LAUNCH_STATUS_MATRIX.md` section 1) |
+| Owner approval, organization card | OPEN (what happens to the existing `yazses` card and Collection, `HF_LAUNCH_STATUS_MATRIX.md` section 1) |
 | Owner approval, showcase | OPEN |
 | Owner approval, benchmark dataset | OPEN |
 | Owner approval, hosted demo Space (hosted-audio policy, section 2.2) | OPEN |
-| Owner approval, Collection | OPEN (owner decision on canonical Collection) |
+| Owner approval, Collection | OPEN (which Collection is canonical) |
 | Owner approval, personal `mskazemi` profile text (section 1.7) | OPEN (draft only; not a manifest destination) |
 | Reviewer name and date | OPEN. Not filled in by this document |
 | Overall release | **BLOCKED** until the owner approves each artifact in writing |
 
-**Flag mismatch:** `huggingface/manifest.json` records `owner_approved: true` for the organization
-card, showcase, benchmark dataset, demo Space and the Collection. This document does not change
-that flag and does not treat it as approval. See section 6 for what `--require-approved` checks.
+**Manifest approvals:** the owner set `owner_approved: true` in `huggingface/manifest.json` for the
+organization card, showcase, benchmark dataset, demo Space and the Collection (commit `3d3042e8`).
+That approval predates #726 and does not record the #726 privacy and licence sign-off, which stays
+open above. This document does not change the flags. See section 6 for what `--require-approved`
+checks.
 
 ## 1. Per-artifact review
 
@@ -42,8 +44,9 @@ that flag and does not treat it as approval. See section 6 for what `--require-a
 - **Secrets:** none found by the preflight secret scan (values are never printed by that scan).
 - **Licence:** `apache-2.0` in the front matter, matching the README's licence statement.
 - **Attribution:** the card names SYSTRAN for the faster-whisper models and links the source.
-- **Conflict:** the manifest marks this live with `owner_approved: true`, but issue #715 says no
-  YazSes organization should be created. Owner decision open.
+- **Ownership:** #715 decided on the personal account `mskazemi`, and says not to create a YazSes
+  organization as a prerequisite or silently. This card already exists under `yazses`; what happens
+  to it is open.
 - **Owner:** OPEN.
 
 ### 1.2 Showcase Space `mskazemi/yazses-showcase` (manifest `showcase`)
@@ -171,7 +174,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   upstream Systran models (tiny.en, base.en, small.en).
 - **Data handled:** none. Each item's note is at most 500 characters (checked by the preflight).
 - **Network, retention, secrets:** none on the YazSes side.
-- **Manifest flag:** `owner_approved: true` in `huggingface/manifest.json`. Not approval here (section 0).
+- **Manifest flag:** `owner_approved: true`, set by the owner; it is not the #726 sign-off (section 0).
 - **Owner:** OPEN. The owner decision on the canonical Collection is open (`HF_LAUNCH_STATUS_MATRIX.md`
   section 1).
 
@@ -186,7 +189,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   `ggerganov/whisper.cpp` repository on GitHub and writes the reference text. The script has no
   licence statement.
 - **Rights recorded:** `design/research/2026-11-20-dictation-latency-decode.md` says the clip is
-  "public domain, 11 s". `CHANGELOG.md` (lines 5444-5449, which names the JFK sample),
+  "public domain, 11 s". `CHANGELOG.md` (the entry that names the JFK sample),
   `docs/releases/v2.43.2.md` (line 34, "a public-domain speech sample"),
   `src/yazses/audio/speech_presence.py` (lines 17 and 38) and `tests/test_speech_presence.py`
   (line 14) also call the sample public domain. These are repeated statements, not a licence. No
@@ -282,9 +285,9 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 
 ## 5. Open items and blockers
 
-1. Owner approval for each of the four live destinations, the Collection and the personal profile
-   text. OPEN. The manifest's `owner_approved: true` flags are not approval (section 0).
-2. Organization or personal ownership (ownership conflict). OWNER DECISION OPEN.
+1. The #726 sign-off for each of the four live destinations, the Collection and the personal profile
+   text. OPEN. The manifest's `owner_approved: true` flags predate it (section 0).
+2. Ownership is decided (#715: personal account). Open: what happens to the existing `yazses` card and Collection.
 3. Benchmark `excluded` path list in `export-metadata.json` (read in part only) and the `machine`
    descriptions (section 1.3). Owner review OPEN.
 4. Benchmark export check: no `export_check` in the manifest, exporter not in `scripts/`. NOT VERIFIED.
