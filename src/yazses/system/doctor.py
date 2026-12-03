@@ -1927,7 +1927,8 @@ def _camera_check(
 
 
 def _camera_cover_check(
-    cfg, platform, camera_row: _Check | None, *, daemon_covered=None, signal=None
+    cfg, platform, camera_row: _Check | None, *, daemon_covered=None, signal=None,
+    listing=None,
 ) -> _Check | None:
     """The covered-camera row (#923) — only with `[camera] cover_detection` on.
 
@@ -1935,8 +1936,9 @@ def _camera_cover_check(
     It never captures a frame: it asks the running daemon which cameras it released as
     covered, and reads the hardware's privacy signal where the platform has one.
 
-    ``daemon_covered`` (a list of camera indexes) and ``signal``
-    (``index -> bool | None``) are the test seams; both are read here in a real run.
+    ``daemon_covered`` (a list of camera indexes), ``signal`` (``index -> bool | None``)
+    and ``listing`` (the cameras, for a saved one) are the test seams; all three are read
+    here in a real run.
     """
     if camera_row is None or not cfg.camera.cover_detection:
         return None
@@ -1953,6 +1955,13 @@ def _camera_cover_check(
     indices = {s.camera_index for s in (cfg.gaze, cfg.facegesture) if s.enabled}
     if cfg.perception.enabled or cfg.headpointer.enabled or cfg.gesture.enabled:
         indices.add(cfg.perception.camera_index)
+    # The daemon opens a saved camera where it is now, not at its configured index (#924);
+    # the same lookup, on the listing that opens nothing, so the shutter read is that one.
+    from yazses.perception.saved import resolve_saved_camera
+
+    saved = resolve_saved_camera(cfg, listing)
+    if saved is not None and saved.found and indices:
+        indices = {saved.index}
     readings = {} if signal is None else {i: signal(i) for i in sorted(indices)}
     closed = ", ".join(str(i) for i, reading in readings.items() if reading is True)
     if closed:
@@ -2075,8 +2084,8 @@ def _handsfree_checks(
     """
     from yazses.handsfree.observability import doctor_rows
     from yazses.handsfree.probe import (
-        calibration_facts,
         facts_from_config,
+        gaze_calibration_facts,
         gaze_destructive_flags,
         gaze_target_facts,
         pointer_facts,
@@ -2100,10 +2109,8 @@ def _handsfree_checks(
             live=live,
         )
     if "gaze" in facts.features_requested:
-        validity, reason = calibration_facts(
-            platform.paths.data_dir,
-            str(getattr(getattr(cfg, "gaze", None), "camera_index", 0)),
-            read_context=read_context,
+        validity, reason = gaze_calibration_facts(
+            cfg, platform.paths.data_dir, read_context=read_context
         )
         facts = replace(facts, calibration_validity=validity, calibration_reason=reason)
         confirm, refuse = gaze_destructive_flags(cfg)

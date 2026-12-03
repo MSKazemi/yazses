@@ -22,7 +22,7 @@ from yazses.tray.about import (
     about_lines,
     about_title,
 )
-from yazses.tray.camera import CAMERA_LABEL, camera_entry
+from yazses.tray.camera import CAMERA_LABEL, ON, RETRY_LABEL, camera_entry
 from yazses.tray.menu import (
     ABOUT_LABEL,
     DOCS_LABEL,
@@ -66,6 +66,8 @@ _GLYPH = {
 }
 
 _CAMERA_LINE_KEY = "yazses-camera-status"
+_CAMERA_NAME_KEY = "yazses-camera-name"
+_CAMERA_NOTE_KEY = "yazses-camera-note"
 _FIX_KEY = "yazses-fix"
 
 # The status lines at the top of the menu: engine, speech-model memory, the top warning
@@ -93,8 +95,8 @@ class MacosTray:
         # last showed, so an unchanged tick does not queue work on the main thread.
         self._status_items: list[Any] = []
         self._shown_lines: list[str] | None = None
-        # The Camera toggle (#924): its two MenuItems, what a click asks for, and the
-        # entry last shown so the menu is only touched when it changed.
+        # The Camera block (#924): its MenuItems, what a click on the toggle asks for,
+        # and the entry last shown so the menu is only touched when it changed.
         self._camera_items: list[Any] = []
         self._camera_action: str | None = None
         self._shown_camera: Any = None
@@ -128,8 +130,15 @@ class MacosTray:
                 status_items = [rumps.MenuItem(key) for key in _STATUS_SLOT_KEYS]
                 camera_item = rumps.MenuItem(CAMERA_LABEL)
                 camera_line = rumps.MenuItem(_CAMERA_LINE_KEY)
-                camera_item.hidden = True
-                camera_line.hidden = True
+                camera_name = rumps.MenuItem(_CAMERA_NAME_KEY)
+                camera_note = rumps.MenuItem(_CAMERA_NOTE_KEY)
+                camera_retry = rumps.MenuItem(
+                    RETRY_LABEL, callback=lambda _sender: _run_camera(ON)
+                )
+                camera_items = [camera_item, camera_line, camera_name, camera_note,
+                                camera_retry]
+                for item in camera_items:
+                    item.hidden = True
                 # The one fix for a reported problem, hidden while there is none. Its
                 # title changes, so the callback is bound here rather than by label.
                 fix_item = rumps.MenuItem(
@@ -154,11 +163,10 @@ class MacosTray:
                     MEETING_START_LABEL,
                     MEETING_STOP_LABEL,
                     None,
-                    # Camera switch (#924): the toggle (checkmark = ON) and a held/
-                    # released line, both hidden until the daemon reports a camera
-                    # feature. Built once, like the status slots above.
-                    camera_item,
-                    camera_line,
+                    # Camera switch (#924): the toggle (checkmark = ON), a held/released
+                    # line, which camera, a note and a retry, all hidden until the daemon
+                    # reports a camera feature. Built once, like the status slots above.
+                    *camera_items,
                     None,
                     # No "Pause hotkey": the daemon has no way to pause the dictation
                     # key, so the entry only announced a pause that never happened.
@@ -173,7 +181,7 @@ class MacosTray:
                     status_items, status_lines({"state": TrayState.LOADING.value})
                 )
                 tray._status_items = status_items
-                tray._camera_items = [camera_item, camera_line]
+                tray._camera_items = camera_items
                 tray._fix_item = fix_item
 
             @rumps.clicked(OPEN_LABEL)
@@ -379,21 +387,29 @@ def _run_fix(action: str | None) -> None:
 
 
 def _apply_camera(items: list[Any], entry: Any) -> None:
-    """Show the Camera toggle and its held/released line, or hide both (#924).
+    """Show the Camera block, or hide all of it (#924).
 
     Main thread only (AppKit items). Module-level for the reason ``_apply_status_lines``
-    is: testable without rumps. ``items`` is ``[toggle, line]``.
+    is: testable without rumps. ``items`` is ``[toggle, line, name, note, retry]``; the
+    last three are hidden while they have nothing to say.
     """
-    toggle, line = items
+    toggle, line, *rest = items
     try:
         if entry is None:
-            toggle.hidden = True
-            line.hidden = True
+            for item in items:
+                item.hidden = True
             return
         toggle.state = 1 if entry.checked else 0
         line.title = entry.indicator
         toggle.hidden = False
         line.hidden = False
+        if rest:
+            name, note, retry = rest
+            for item, text in ((name, entry.name_line), (note, " ".join(entry.notes))):
+                if text:
+                    item.title = text
+                item.hidden = not text
+            retry.hidden = not entry.retry
     except Exception:
         log.debug("tray camera update failed", exc_info=True)
 

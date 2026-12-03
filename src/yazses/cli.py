@@ -6704,6 +6704,7 @@ def facegesture_calibrate(
 
     platform = get_platform()
     cfg = load_config(platform.paths.config_file)
+    _apply_saved_camera(cfg)
     face_cfg = cfg.facegesture
     if gesture:
         wanted = gesture.strip().lower()
@@ -7037,9 +7038,14 @@ def _echo_camera(result: dict) -> None:
         label = active.get("name") or "unnamed"
         line = f"Using: {label} (index {active.get('index')})"
         # Only a camera that differs from the one saved in [camera] is "not saved" (#924).
-        if active.get("index") != _saved_camera_index():
+        # The daemon marks what it found at start: a saved camera may have a new index.
+        if active.get("fallback"):
+            line += ", not the saved camera"
+        elif not active.get("saved") and active.get("index") != _saved_camera_index():
             line += ", chosen with `yazses camera use`; not saved"
         typer.echo(line)
+    for note in result.get("notes") or []:
+        typer.echo(str(note))
     if not consumers:
         typer.echo("No camera feature is running, so nothing holds the camera.")
     elif holders:
@@ -7113,20 +7119,102 @@ def _camera_save(target: str) -> None:
     that is not there, or that two cameras share a name with, so what is saved is always
     something that was seen.
     """
-    from yazses.perception.devices import default_enumerator, resolve_camera
+    from yazses.perception.devices import default_enumerator, resolve_camera, stable_handle
     from yazses.system.configedit import ConfigChange, set_config_keys_atomic
 
-    resolution = resolve_camera(default_enumerator()(), target)
+    devices = default_enumerator()()
+    resolution = resolve_camera(devices, target)
     dev = resolution.device
     if dev is None:
         typer.echo(f"Camera: {resolution.message()}", err=True)
         raise typer.Exit(1)
-    stable = dev.paths[0] if dev.paths else dev.name
+    stable = stable_handle(dev)
     changes = [ConfigChange("camera", "device", stable), ConfigChange("camera", "index", dev.index)]
     changes += [ConfigChange(sec, "camera_index", dev.index)
                 for sec in ("gaze", "facegesture", "perception")]
-    set_config_keys_atomic(get_platform().paths.config_file, changes)
+    paths = get_platform().paths
+    set_config_keys_atomic(paths.config_file, changes)
     typer.echo(f"Saved camera {dev.name!r} (index {dev.index}) to the config file.")
+    if stable == dev.name and sum(1 for d in devices if d.name == dev.name) > 1:
+        typer.echo(
+            "Two cameras share this name and this one has no /dev/v4l/by-id path, so it "
+            f"cannot be told apart after a restart: index {dev.index} will be used.",
+            err=True,
+        )
+    from yazses.gaze.store import calibration_path
+
+    data_dir = getattr(paths, "data_dir", None)
+    if data_dir is not None:
+        _camera_save_calibration_notice(data_dir, calibration_path(data_dir).exists())
+
+
+def _camera_save_calibration_notice(data_dir, calibrated: bool) -> None:
+    """What `camera use --save` does to the gaze calibration, and what it says (#924)."""
+    from yazses.gaze.camera_binding import (
+        cameras_listable,
+        holds_index_only_calibration,
+        refuse_legacy_calibration,
+    )
+
+    # A calibration that names only an index cannot say which camera made it, so a camera
+    # saved now does not inherit it. It is kept, not deleted. Where cameras cannot be
+    # listed every calibration names an index, and the index goes on deciding.
+    if holds_index_only_calibration(data_dir):
+        if not cameras_listable():
+            typer.echo(
+                "This system cannot list cameras without opening them, so the gaze "
+                "calibration is applied by camera index. If it was not made on this "
+                "camera, run `yazses gaze calibrate` after `yazses restart`."
+            )
+        elif refuse_legacy_calibration(data_dir):
+            typer.echo(
+                "The gaze calibration was made before cameras were identified, so it is not "
+                "used for the saved camera. Run `yazses gaze calibrate` after "
+                "`yazses restart`."
+            )
+        else:
+            typer.echo(
+                "The gaze calibration does not say which camera made it, and that could not "
+                "be recorded, so it may still be used for the saved camera. Run "
+                "`yazses gaze calibrate` after `yazses restart`.",
+                err=True,
+            )
+    elif calibrated:
+        typer.echo(
+            "A gaze calibration belongs to the camera it was made on. If that was not "
+            "this one, run `yazses gaze calibrate` after `yazses restart`."
+        )
+
+
+def _apply_saved_camera(cfg):
+    """Point *cfg* at the camera saved in ``[camera] device``, as the daemon does (#924)."""
+    from yazses.perception.saved import use_saved_camera
+
+    saved = use_saved_camera(cfg)
+    if saved is not None and saved.note():
+        typer.echo(f"Camera: {saved.note()}", err=True)
+    return saved
+
+
+def _gaze_calibration_camera(cfg, data_dir, saved, *, new: bool = False):
+    """The daemon's verdict on the calibration's camera (#924); *new* is for one being made."""
+    from yazses.gaze.camera_binding import judge_calibration_camera
+
+    stored = ""
+    if not new:
+        from yazses.gaze.store import load_calibration_record
+
+        record = load_calibration_record(data_dir)
+        if record is not None and record.context is not None:
+            stored = record.context.camera_id
+    return judge_calibration_camera(
+        cfg.gaze.camera_index, saved=saved, stored=stored, data_dir=data_dir
+    )
+
+
+def _gaze_camera_id(cfg, data_dir, saved, *, new: bool = False) -> str:
+    """The camera half of the calibration context; *new* is for a calibration being made."""
+    return _gaze_calibration_camera(cfg, data_dir, saved, new=new).camera_id
 
 
 def _camera_clear() -> None:
@@ -7291,6 +7379,7 @@ def gaze_calibrate(
         raise typer.Exit(1)
 
     _camera_guard("gaze calibrate")
+    saved = _apply_saved_camera(cfg)
 
     # Auto-install the webcam gaze deps on first run (same path as
     # `yazses features enable gaze`), so calibration is turnkey.
@@ -7316,7 +7405,11 @@ def gaze_calibrate(
     # minutes, and the context stored with the map must be the one the samples were
     # measured on, not whatever the desktop looks like when the last prompt is answered.
     provider = build_topology_provider()
-    started = current_context(camera_id=str(cfg.gaze.camera_index), provider=provider)
+    from yazses.gaze.camera_binding import listed_camera
+
+    camera = listed_camera(cfg.gaze.camera_index)
+    camera_id = _gaze_camera_id(cfg, platform.paths.data_dir, saved, new=True)
+    started = current_context(camera_id=camera_id, provider=provider)
     # Targets must be on a screen. With a known layout they are placed on the real
     # displays (a union of unequal monitors has corners with no pixels in them); with an
     # unknown one the desktop's reported size is all there is, exactly as before.
@@ -7363,10 +7456,18 @@ def gaze_calibrate(
             err=True,
         )
         raise typer.Exit(1) from None
+    if listed_camera(cfg.gaze.camera_index) != camera:
+        # A replug during the wizard: the samples may be either camera's (#924).
+        typer.echo(
+            "The camera changed while you were calibrating, so nothing was saved.\n"
+            "  Run `yazses gaze calibrate` again with the camera left in place.",
+            err=True,
+        )
+        raise typer.Exit(1)
     # Bind the map to the desktop it was measured on (ADR-v2-149). Without this the
     # coefficients cannot be told apart from ones fitted on a different monitor
     # arrangement, which is the failure that misroutes dictation silently.
-    finished = current_context(camera_id=str(cfg.gaze.camera_index), provider=provider)
+    finished = current_context(camera_id=camera_id, provider=provider)
     context, run_check = settle_context(started, finished)
     if run_check.stale:
         # No single layout produced these samples, so no context can honestly be stored
@@ -7448,7 +7549,9 @@ def gaze_status() -> None:
     # downloads its model on a cold cache, which a read-only status command must not do.
     deps_ok, _deps_why = gaze_backend_available(cfg.gaze)
     desktop = build_desktop()
-    context = current_context(camera_id=str(cfg.gaze.camera_index))
+    saved = _apply_saved_camera(cfg)
+    judged = _gaze_calibration_camera(cfg, platform.paths.data_dir, saved)
+    context = current_context(camera_id=judged.camera_id)
     cal, check = calibration_state(platform.paths.data_dir, context)
 
     typer.echo("Glance-Type (look-to-pane) status:")
@@ -7485,6 +7588,12 @@ def gaze_status() -> None:
         # just answers wrongly. Say which of the three states this one is in, and why.
         typer.echo(f"  {mark(not check.stale)} calibration matches this desktop "
                    f"[{check.validity.value}] — {check.reason}")
+        # The daemon refuses another camera's map even when the layout check cannot
+        # tell (#924); say what it will do, not only what the layout says.
+        if judged.refusal:
+            typer.echo(f"  ✗ camera: {judged.refusal}")
+        elif judged.note:
+            typer.echo(f"  ! camera: {judged.note}")
         record = load_calibration_record(platform.paths.data_dir)
         if record is not None:
             if record.source == "implicit":
@@ -7526,6 +7635,8 @@ def gaze_status() -> None:
         desktop is not None,
         cal is not None,
         check.validity is not Validity.STALE,
+        not judged.refusal,
+        not judged.waiting,
     ))
     if ready:
         typer.echo("\nReady — dictation will land in the window you look at.")
@@ -7555,6 +7666,13 @@ def gaze_status() -> None:
             "\nGaze routing is off because the calibration no longer matches this desktop.\n"
             "  Next: run `yazses gaze calibrate` again."
         )
+    elif judged.refusal:
+        typer.echo(
+            "\nGaze routing is off because the calibration belongs to another camera.\n"
+            "  Next: run `yazses gaze calibrate` on this camera, or reconnect that one."
+        )
+    elif judged.waiting:
+        typer.echo("\nNext: connect the calibrated camera.")
 
 
 @gaze_app.command(
@@ -7593,9 +7711,15 @@ def gaze_rollback() -> None:
     from yazses.gaze.topology import Validity, check_context
 
     cfg = load_config(platform.paths.config_file)
-    verdict = check_context(
-        record.context, current_context(camera_id=str(cfg.gaze.camera_index))
-    )
+    saved = _apply_saved_camera(cfg)
+    judged = _gaze_calibration_camera(cfg, platform.paths.data_dir, saved)
+    verdict = check_context(record.context, current_context(camera_id=judged.camera_id))
+    if judged.refusal:
+        # The daemon refuses it whatever the screen layout check can tell (#924).
+        typer.echo(f"  But it will not be used: {judged.refusal}", err=True)
+        return
+    if judged.waiting:
+        typer.echo(f"  Note: {judged.note}")
     if verdict.validity is Validity.STALE:
         typer.echo(
             f"  But it will not be used: {verdict.reason}.\n"
@@ -7748,10 +7872,15 @@ def gaze_measure(
         raise typer.Exit(1)
     assert desktop is not None  # calibration_blocker refused a None desktop above
 
-    context = current_context(camera_id=str(cfg.gaze.camera_index))
+    saved = _apply_saved_camera(cfg)
+    judged = _gaze_calibration_camera(cfg, platform.paths.data_dir, saved)
+    camera_id = judged.camera_id
+    context = current_context(camera_id=camera_id)
     calibration, check = calibration_state(platform.paths.data_dir, context)
     if calibration is None:
         fail("There is no saved calibration to measure. Run `yazses gaze calibrate` first.")
+    if judged.refusal or judged.waiting:
+        fail(judged.refusal or judged.note)
     if check.stale:
         fail(
             "The saved calibration no longer matches this desktop, so measuring it would "
@@ -7807,7 +7936,7 @@ def gaze_measure(
     # mistake the calibration wizard had to stop making (settle_context).
     from yazses.gaze.topology import Validity, settle_context
 
-    _, settled = settle_context(context, current_context(camera_id=str(cfg.gaze.camera_index)))
+    _, settled = settle_context(context, current_context(camera_id=camera_id))
     if settled.stale:
         fail(
             "The screen layout changed while you were measuring, so these numbers describe "

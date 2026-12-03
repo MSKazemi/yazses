@@ -772,8 +772,12 @@ class CameraConfig:
     setting here: it is a session-only action, never persisted.
 
     ``device`` is the stable handle of the chosen camera (the Linux ``/dev/v4l/by-id``
-    name, otherwise the camera name) so a later release can re-find it after a replug;
-    ``index`` is the number it had when chosen and is what is opened today.
+    path, otherwise the camera name) and ``index`` the number it had when chosen. At daemon
+    start, and in the gaze and face-switch commands, the handle is looked up again
+    (src/yazses/perception/saved.py) and the index it has now is opened. When it is
+    missing or two cameras answer to it, ``index`` is used and the log, ``camera status``
+    and the tray say so. The lookup only reads ``/sys/class/video4linux``; a system without
+    it (macOS, Windows, the BSDs) opens ``index`` without looking.
 
     ``cover_detection`` (#923, off by default) releases a camera that is covered -- a
     privacy shutter or switch the hardware reports, or, on a feature that reads the camera
@@ -782,7 +786,7 @@ class CameraConfig:
     (src/yazses/perception/cover.py).
     """
     device: str = ""                  # stable id of the chosen camera; "" = none chosen
-    index: int = -1                   # chosen camera index; -1 = not chosen (legacy keys apply)
+    index: int = -1                   # its index when chosen; -1 = not chosen (legacy keys apply)
     cover_detection: bool = False     # release a covered camera (privacy shutter), resume when uncovered
 
 

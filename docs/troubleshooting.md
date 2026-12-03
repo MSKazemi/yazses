@@ -299,9 +299,35 @@ Wrong camera? `yazses camera list` shows each camera's name and stable path, and
 `yazses camera use "Logitech C920"` (or the index, or the `/dev/v4l/by-id/...` path) moves every
 camera feature onto it without a restart. Add `--save` to keep the choice after a restart.
 
+If `camera status` says the saved camera was not found, YazSes is using the configured camera
+index. Reconnect the camera and run `yazses camera on` (or **Retry camera** in the tray), or save
+another one. On macOS, Windows and
+the BSDs the saved camera cannot be looked up without opening cameras, so only its index applies.
+A saved choice written as `/dev/videoN` (YazSes 2.53.0 did this for a camera without a by-id
+path) is also only an index: run `camera use ... --save` again.
+
+Look-to-pane stopped after changing cameras, or after a replug? The gaze calibration belongs to
+the camera it was made on, and while the camera at the open index is another one, or cannot be
+identified, dictation stays on the focused window and gaze releases its own camera when it checks
+(`camera on`, Retry or `use` opens it again only until the next gaze sample). Reconnect the
+calibrated camera and run `yazses camera on`. If `camera status` still says it cannot be opened,
+it came back under another index: unplug and plug it in again and run `camera on`, or run
+`yazses camera use <name>`. To change cameras for good, save the new one with `--save`, run
+`yazses gaze calibrate` and then `yazses restart`.
+
+`camera status` says the gaze calibration "was made before cameras were identified"? It names
+only a camera index, and it is used because the saved camera is at that index. If it was made on
+another camera, run `yazses gaze calibrate`. `camera use --save` while such a calibration exists
+stops it being used for a saved camera, since which camera made it cannot be known; a refinement
+or `gaze rollback` does not change that, only a new `gaze calibrate` does (one made afterwards by
+an older YazSes is not recognised as new). Calibrations made on macOS, Windows and the BSDs name
+only an index too, and there only the index is ever compared; `--save` does not disable them.
+
 The tray menu has the same switch: a **Camera** entry (checked while on) and, under it, a line
-saying whether YazSes holds the camera right now and which features do. It only appears while a
-camera feature is enabled.
+saying whether YazSes holds the camera right now and which features do, the camera's name, any
+note about it, and **Retry camera** when a feature could not reopen it. The Linux tray also has
+**Choose camera (until restart)**; that choice is not saved. The block only appears while a camera
+feature is enabled.
 
 ## Covered camera (privacy shutter)
 

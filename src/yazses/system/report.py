@@ -158,6 +158,14 @@ _FREE_TEXT_KEYS = frozenset({
 })
 
 
+#: Identifiers whose key name says nothing about it, keyed by ``(section, key)`` so the
+#: same name elsewhere is unaffected. ``[camera] device`` is the camera saved with
+#: ``camera use --save``: a ``/dev/v4l/by-id/usb-<vendor>_<model>_<serial>-...`` path,
+#: and the serial number is a hardware identifier (#924). ``[audio] device`` stays: a
+#: microphone has no such path there, and its name is the most useful line in an audio bug.
+_IDENTIFIER_KEYS = frozenset({("camera", "device")})
+
+
 #: Every *other* string-valued config field is kept verbatim, because that is what
 #: makes a bundle worth reading: a backend name, a language code, a log level.
 #:
@@ -255,6 +263,8 @@ def redact_config(raw: dict) -> dict:
                 clean[key] = value
             elif str(key) in _FREE_TEXT_KEYS:
                 clean[key] = _summarise(value)
+            elif (str(section), str(key)) in _IDENTIFIER_KEYS and value not in ("", None):
+                clean[key] = _REDACTED
             elif str(value) in _load_fixed_set_values().get((str(section), str(key)), ()):
                 clean[key] = value
             elif _REDACT_KEYS.search(str(key)) and value not in ("", None):

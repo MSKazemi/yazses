@@ -177,8 +177,12 @@ class ClickGazeCapture:
         history: GazeHistory | None = None,
         clock: Callable[[], float] | None = None,
         fingerprint: Callable[[], str | None] | None = None,
+        camera: Callable[[], int | None] | None = None,
     ) -> None:
-        """*clock* is the clock gaze samples are stamped with (``time.monotonic`` for the
+        """*camera* is ``CameraBinding.token``: None while the live camera is not the
+        calibrated one, and a new number after every switch (#924).
+
+        *clock* is the clock gaze samples are stamped with (``time.monotonic`` for the
         shared source). Given, a click stamped far from it is refused by name and the ring
         is aged against it even while no face arrives; omitted, that check is off,
         association trusts the timestamps it is handed, and the ring ages only as new
@@ -205,6 +209,8 @@ class ClickGazeCapture:
         self._clock = clock
         self._fingerprint = fingerprint
         self._seen_fingerprint: str | None = None
+        self._camera = camera
+        self._seen_camera: int | None = None if camera is None else camera()
         self._lock = threading.Lock()
         self._counts = {
             "clicks": 0, "accepted": 0, "no_gaze": 0, "stale": 0, "low_confidence": 0,
@@ -219,12 +225,34 @@ class ClickGazeCapture:
     def history(self) -> GazeHistory:
         return self._history
 
-    def record_gaze(self, gaze: GazeSignal | None) -> bool:
+    def camera_token(self) -> int | None:
+        """The calibrated camera's current token, or None while another camera is live.
+
+        On any change the ring is dropped, so gaze seen by one camera never pairs with a
+        click made under another. Without a *camera* reader it is always 0.
+        """
+        if self._camera is None:
+            return 0
+        token = self._camera()
+        with self._lock:
+            changed = token != self._seen_camera
+            self._seen_camera = token
+            if changed:
+                self._used.clear()
+        if changed:
+            self._history.clear()
+        return token
+
+    def record_gaze(self, gaze: GazeSignal | None, *, token: int | None = None) -> bool:
         """Offer one gaze observation (``None`` = no face this poll). ``True`` if kept.
 
         Also ages the ring: against the clock when there is one, otherwise against the
-        observation just offered.
+        observation just offered. *token* is :meth:`camera_token` as read before the
+        observation was taken; it is refused if the camera has been switched since.
         """
+        current = self.camera_token()
+        if current is None or (token is not None and token != current):
+            return False
         kept = self._history.record(gaze)
         if self._clock is not None:
             self._history.prune(self._clock())
@@ -283,7 +311,7 @@ class ClickGazeCapture:
 
     def _decide(self, click: ClickEvent) -> AssociationResult:
         """Accept or name the rejection. Order: layout, clock, association, then reuse."""
-        if self.observe_topology():
+        if self.camera_token() is None or self.observe_topology():
             return AssociationResult(reason=RejectReason.TOPOLOGY_CHANGED)
         if self._clock is not None and self._skewed(click):
             return AssociationResult(reason=RejectReason.CLOCK_MISMATCH)
@@ -419,10 +447,15 @@ class ImplicitCaptureService:
         Returns ``False`` when the lease is down, there is no face, or the observation is
         one already recorded.
         """
+        token = self._capture.camera_token()
+        if token is None:
+            return False
         sample = self._lease.latest()
         if sample is None:
             self._explain_if_failed()
-        return self._capture.record_gaze(None if sample is None else sample.gaze)
+        return self._capture.record_gaze(
+            None if sample is None else sample.gaze, token=token
+        )
 
     def _explain_if_failed(self) -> None:
         """Say once, with the real reason, why this service will never see gaze."""
