@@ -348,7 +348,7 @@ _TG_SPEC_HELP = "expected 'thinkgear:<port>[:baud=<n>,name=<channel>,uv_scale=<u
 
 
 def parse_thinkgear_spec(spec: str) -> dict[str, Any]:
-    """``thinkgear:<port>[:baud=57600,name=Fp1,uv_scale=0.2197]`` (scheme optional) ->
+    """``thinkgear:<port>[:baud=57600,name=Fp1,uv_scale=0.25]`` (scheme optional) ->
     constructor kwargs. ``uv_scale`` is µV per raw count, for a headset whose front end
     differs from NeuroSky's nominal formula (a positive, finite number).
 

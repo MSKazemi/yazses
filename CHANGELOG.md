@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — biosignal: switches that could never fire, unchecked pool files, and a calibration that ignored `uv_scale` ([#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- `yazses biosignal field-test` cued a double blink or jaw clench on a source whose channels that detector does not read (a muscle-only source such as a Myo, or a ThinkGear channel renamed to `name=Fp1L`), where no event can ever occur. Such a switch is now skipped with the reason, the test does not start if nothing could fire, and `monitor` says it too. Which channels the detectors read has not changed.
+- `field-test` now says that a zero stuck-microphone count is weak evidence when none of the cued gestures can open a microphone hold with your `mode_map` and `intent_map`, as with the default double blink to `undo`. The verdict is unchanged.
+- `field-test-pool` refuses a result file with more scored cues than cues, more usable than total signal, phantom totals that differ from the per-kind counts, or a repeated phase name. It warns when the files did not cue the same gestures or one is already a pooled result.
+- A calibration did not record `uv_scale` in a `thinkgear:` source, so changing it reused an old blink floor in microvolts. A non-default scale is now part of the board identity. Calibrations made without `uv_scale` keep matching; **one made with a non-default `uv_scale` has to be redone once.** Until then the blink and jaw clench detectors run on their built-in thresholds, which have no floor from your own calibration and can be looser than the calibrated ones.
+- `yazses biosignal doctor` no longer tells a ThinkGear user that the muscle-squeeze switch waits for a calibration.
+- Docs: the switch how-to describes `uv_scale`, and the ThinkGear bench runbook no longer says that `uv_scale` is refused, that `calibrate` bypasses the contact veto or that a short `--minutes` runs the standard test.
+
+Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
+
 ### Changed — dependency updates, with `typer` held below 0.29
 
 - Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
