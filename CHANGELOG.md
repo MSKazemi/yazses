@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Hugging Face demo: a file with no declared length is measured before the model runs (#718)
+
+- `huggingface/space-demo/` decodes an upload whose container declares no length (up to 512 KiB) only as far as the 60 s limit, and refuses it before `transcribe` is called once that limit is passed. Previously the limit was applied only after the model had decoded the whole file.
+
 ### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
 
 - `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects specific forms: such an address or host given to a listed call of `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object); `curl` or `wget` run on one through `os`, `subprocess` or `asyncio`, also behind common shell words, wrappers such as `sudo`, `env` or `timeout`, and a shell's `-c`; and `exec` or `eval` of content that a listed call fetches. A file that does not parse is rejected.

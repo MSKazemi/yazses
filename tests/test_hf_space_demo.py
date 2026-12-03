@@ -300,6 +300,38 @@ def test_an_unreadable_or_missing_file_has_no_declared_length(tmp_path: Path) ->
     assert V.container_duration_seconds(tmp_path / "missing.flac") is None
 
 
+def test_undeclared_length_is_measured_and_decoding_stops_past_the_limit(tmp_path: Path) -> None:
+    # The probe must stop once the limit is passed: a 65 s clip is read to about 61 s, not 65 s.
+    clip = _write_silent_flac(tmp_path / "long.flac", 65)
+    seconds = V.decoded_seconds_up_to_limit(clip)
+    assert seconds is not None and V.MAX_DURATION_SECONDS < seconds < V.MAX_DURATION_SECONDS + 2
+    assert V.check_duration(seconds)[0] is False
+
+
+def test_undeclared_length_short_audio_is_measured_and_accepted(tmp_path: Path) -> None:
+    clip = _write_silent_flac(tmp_path / "short.flac", 3)
+    assert V.decoded_seconds_up_to_limit(clip) == pytest.approx(3.0, abs=0.05)
+    assert V.check_undeclared_duration(clip) == (True, "")
+
+
+def test_undeclared_length_junk_file_is_refused_before_any_model_call(tmp_path: Path) -> None:
+    # PyAV may open junk bytes and decode nothing, so the measurement is 0.0 (refused as empty)
+    # or None (refused as unreadable). Either way the file is refused.
+    junk = tmp_path / "junk.flac"
+    junk.write_bytes(b"this is not audio" * 100)
+    assert V.decoded_seconds_up_to_limit(junk) in (None, 0.0)
+    assert V.check_undeclared_duration(junk)[0] is False
+
+
+def test_undeclared_length_unreadable_message_names_no_exception(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(V, "decoded_seconds_up_to_limit", lambda path: None)
+    ok, message = V.check_undeclared_duration(tmp_path / "x.flac")
+    assert ok is False
+    assert "could not be read as audio" in message and "FLAC" in message
+
+
 def test_without_pyav_the_length_is_unknown_not_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     import sys
 
@@ -328,9 +360,10 @@ def test_the_app_checks_the_header_before_it_loads_the_model_or_decodes() -> Non
     body = source[source.index("def transcribe(") :]
     probe = body.index("container_duration_seconds(")
     gate = body.index("check_declared_duration(")
+    measure = body.index("check_undeclared_duration(")
     load = body.index("_get_model()")
     decode = body.index("model.transcribe(")
-    assert probe < gate < load < decode
+    assert probe < gate < measure < load < decode
 
 
 # --- the decoder, on a synthetic clip, when the stack and the model are present ----------
@@ -722,3 +755,37 @@ def test_a_failed_decode_leaves_nothing_for_the_next_session(hosted: SimpleNames
     assert hosted.app.transcribe(second) == "bravo one bravo two"
     assert _module_state(hosted.app) == before
     assert _files(hosted.scratch) == {}
+
+
+# --- a file whose container declares no length -------------------------------------------
+
+
+@pytest.fixture
+def undeclared(monkeypatch: pytest.MonkeyPatch, hosted: SimpleNamespace) -> SimpleNamespace:
+    """Make `app.transcribe` see a container that declares no length, whatever the format."""
+    monkeypatch.setattr(hosted.app, "wav_duration_seconds", lambda path: None)
+    monkeypatch.setattr(hosted.app, "container_duration_seconds", lambda path: None)
+    return hosted
+
+
+def test_over_limit_audio_with_no_declared_length_is_refused_before_the_model_runs(
+    undeclared: SimpleNamespace,
+) -> None:
+    # About 65 s of silence in a FLAC is a few kilobytes, so it clears the size gate and reaches
+    # the measurement. The model must never be called with it.
+    clip = _write_silent_flac(undeclared.uploads / "long.flac", 65)
+    assert clip.stat().st_size <= V.MAX_UNKNOWN_DURATION_BYTES
+
+    result = undeclared.app.transcribe(str(clip))
+
+    assert "seconds long" in result and "up to 60 seconds" in result
+    assert undeclared.model.calls == []
+    assert undeclared.model.loads == []
+    assert undeclared.app._model is None
+
+
+def test_short_audio_with_no_declared_length_is_still_transcribed(undeclared: SimpleNamespace) -> None:
+    clip = _marked_wav(undeclared.uploads / "short.wav", "alpha")
+
+    assert undeclared.app.transcribe(clip) == "alpha one alpha two"
+    assert [path for path, _ in undeclared.model.calls] == [clip]

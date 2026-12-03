@@ -33,14 +33,15 @@ import gradio as gr
 import spaces
 from faster_whisper import WhisperModel
 from validation import (
-    ALLOWED_EXTENSIONS,
     MAX_DURATION_SECONDS,
     MAX_FILE_BYTES,
     check_declared_duration,
     check_duration,
+    check_undeclared_duration,
     check_upload,
     container_duration_seconds,
     format_transcript,
+    supported_types_text,
     wav_duration_seconds,
 )
 
@@ -91,13 +92,18 @@ def transcribe(audio_path):
     # The length is read from the file's header before anything is decoded: faster-whisper
     # decodes the whole file into memory before it returns `info.duration`, so a check on
     # that value alone would run after the cost it exists to prevent. A container that does
-    # not declare its length is accepted only if the file is small.
+    # not declare its length is accepted only if the file is small, and is then measured by
+    # decoding no further than the limit, still before the model is given the file.
     duration = wav_duration_seconds(audio_path)
     if duration is None:
         duration = container_duration_seconds(audio_path)
     ok, message = check_declared_duration(duration, os.path.getsize(audio_path))
     if not ok:
         return message
+    if duration is None:
+        ok, message = check_undeclared_duration(audio_path)
+        if not ok:
+            return message
     try:
         model = _get_model()
     except Exception:  # noqa: BLE001 - the cause is a server-side fault, not user data
@@ -116,8 +122,7 @@ def transcribe(audio_path):
         # carries nothing the visitor submitted.
         return (
             f"This file could not be read as audio ({type(exc).__name__}). Try one of: "
-            + ", ".join(sorted(ext.lstrip(".").upper() for ext in ALLOWED_EXTENSIONS))
-            + "."
+            f"{supported_types_text()}."
         )
     return format_transcript(texts)
 

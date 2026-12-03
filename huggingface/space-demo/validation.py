@@ -30,10 +30,10 @@ MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_DURATION_SECONDS = 60.0
 
 #: A file whose container does not declare its length (a browser-recorded WebM often does
-#: not) is accepted only if it is small. Compressed audio of silence can be tiny, so the size
-#: bounds the worst case only roughly: at the lowest bitrates this still allows a few hours,
-#: or a few hundred MB of decoded float samples, rather than the tens of GB that the 25 MB
-#: cap alone would allow.
+#: not) is accepted only if it is small, and is then measured by `decoded_seconds_up_to_limit`
+#: before the model sees it. Compressed audio of silence can be tiny, so the size bounds the
+#: decoding work only roughly: at the lowest bitrates this still allows a few hours of audio,
+#: which the measurement stops decoding at the duration limit.
 MAX_UNKNOWN_DURATION_BYTES = 512 * 1024
 
 #: Container/codec extensions the decoder (PyAV via faster-whisper) is expected to read.
@@ -42,6 +42,11 @@ ALLOWED_EXTENSIONS = frozenset({".wav", ".flac", ".mp3", ".ogg", ".m4a", ".webm"
 #: Returned verbatim for an empty, silent or punctuation-only decode. Never replaced by
 #: text the model did not produce.
 NO_SPEECH_MESSAGE = "(no speech detected)"
+
+
+def supported_types_text() -> str:
+    """The accepted extensions as a short, user-facing list, e.g. ``FLAC, M4A, MP3``."""
+    return ", ".join(sorted(ext.lstrip(".").upper() for ext in ALLOWED_EXTENSIONS))
 
 
 def check_upload(path: str | os.PathLike[str] | None) -> tuple[bool, str]:
@@ -57,8 +62,7 @@ def check_upload(path: str | os.PathLike[str] | None) -> tuple[bool, str]:
         return False, "The upload could not be found. Please try again."
     suffix = file_path.suffix.lower()
     if suffix not in ALLOWED_EXTENSIONS:
-        allowed = ", ".join(sorted(ext.lstrip(".").upper() for ext in ALLOWED_EXTENSIONS))
-        return False, f"That file type is not supported. Use one of: {allowed}."
+        return False, f"That file type is not supported. Use one of: {supported_types_text()}."
     size = file_path.stat().st_size
     if size == 0:
         return False, "The uploaded file is empty."
@@ -131,7 +135,8 @@ def check_declared_duration(seconds: float | None, size_bytes: int) -> tuple[boo
 
     A declared length goes through `check_duration`. An undeclared one is allowed only for a
     file no larger than `MAX_UNKNOWN_DURATION_BYTES`; anything bigger is refused because there
-    is no way to bound what decoding it would take.
+    is no way to bound what decoding it would take. An admitted undeclared file still has to
+    pass `check_undeclared_duration` before it is decoded by the model.
     """
     if seconds is not None:
         return check_duration(seconds)
@@ -141,6 +146,49 @@ def check_declared_duration(seconds: float | None, size_bytes: int) -> tuple[boo
             f"too large to try. Trim it to under {MAX_DURATION_SECONDS:.0f} seconds and try again."
         )
     return True, ""
+
+
+def decoded_seconds_up_to_limit(path: str | os.PathLike[str]) -> float | None:
+    """Decode *path* only as far as the duration limit and return how much audio that was.
+
+    For a file whose container declares no length. Packets are decoded one frame at a time
+    and decoding stops as soon as the running total is more than `MAX_DURATION_SECONDS`, so
+    the work and the memory are bounded by the limit, not by the file. A returned value above
+    the limit means "too long"; a value at or below it is the whole file's length.
+
+    Returns ``None`` when the file cannot be read to its end, or when PyAV is not installed.
+    A decode error after some audio is also ``None``: a file that goes bad later must not pass
+    just because its start was readable.
+    """
+    try:
+        import av
+    except ImportError:
+        return None
+    total = 0.0
+    try:
+        with av.open(str(path)) as container:
+            if not container.streams.audio:
+                return None
+            for frame in container.decode(audio=0):
+                if frame.sample_rate:
+                    total += frame.samples / frame.sample_rate
+                if total > MAX_DURATION_SECONDS:
+                    return total
+    except Exception:  # noqa: BLE001 - unreadable is "unknown", and the caller refuses it
+        return None
+    return total
+
+
+def check_undeclared_duration(path: str | os.PathLike[str]) -> tuple[bool, str]:
+    """Measure a file with no declared length, without decoding more than the limit, then judge it.
+
+    Call this before the model is given the file. An unreadable file is refused with the same
+    shape of message the app uses for decode failures, but without the exception name.
+    """
+    seconds = decoded_seconds_up_to_limit(path)
+    if seconds is None:
+        return False, f"This file could not be read as audio. Try one of: {supported_types_text()}."
+    return check_duration(seconds)
 
 
 def format_transcript(segment_texts: list[str]) -> str:
