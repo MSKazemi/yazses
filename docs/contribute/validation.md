@@ -113,13 +113,13 @@ ones that fit your device; each line is *do this, attach that*.
 | USE-4 | Documentation check: did the guide's troubleshooting section match what you saw? | the page and the mismatch |
 | USE-5 | First successful dictation: hold the key, say a short test sentence, release | which application the text landed in |
 | USE-6 | Troubleshooting, muted microphone: mute the input in the system sound settings, run `yazses mic-level`, then unmute and run it again | the level each time, and whether the guide's troubleshooting page tells you what to do (a page with no muted-microphone section is a mismatch; say so) |
-| USE-7 | Troubleshooting, cursor not in a text field: run `yazses inject -d 5 "testing one two three"` with focus on a window that has no text field (for example the desktop), then click into a text field during the wait | the exact message YazSes printed, and whether the guide's troubleshooting page covers it |
+| USE-7 | Troubleshooting, no text field focused: with a window that has no text field focused (for example the desktop), hold the dictation key, say "testing one two three", and release. With the default `[injection] target_guard = "clipboard"`, YazSes should copy the transcript to the clipboard and show the notification "No place to type" instead of typing. Then paste (Ctrl+V or Cmd+V) into a text field to confirm the clipboard holds the phrase | the notification title and body as shown, whether the clipboard held the test phrase, and whether the guide's troubleshooting page covers it |
 
 ### Microphone capture
 
 | # | Check | Attach |
 |---|---|---|
-| MIC-1 | Choose the input: `yazses audio devices` lists the inputs and `yazses audio status` shows the pinned one. Then `yazses mic-level` (speak one short phrase when asked) and `yazses doctor --mic`. Does the level change when you speak, and does the pinned device match the one you use? | the device name, the level from `mic-level`, and the `doctor --mic` microphone line (no audio) |
+| MIC-1 | Choose the input: `yazses audio devices` lists the inputs and `yazses audio status` shows the pinned one. Then `yazses mic-level` (speak one short phrase when asked) and `yazses doctor --mic`. Does the level change when you speak, and does the pinned device match the one you use? | the device name with your own name, username and any serial number removed, the level from `mic-level`, and the `doctor --mic` microphone line (no audio) |
 
 ### Everyday dictation
 
@@ -131,8 +131,8 @@ ones that fit your device; each line is *do this, attach that*.
 | DIC-4 | Overflow: a small text field and more speech than fits | what happened to the rest |
 | DIC-5 | Background noise and rapid speech, one short phrase each | whether text appeared; no transcript |
 | DIC-6 | Long session, a few minutes, still running at the end | `yazses status` at the end |
-| DIC-7 | Slang, tech, legal or medical jargon. For each word the recogniser gets wrong, add it with `yazses vocab add WORD`, then dictate it again | the words you added, and whether each now comes out spelled right (words only, no sentences) |
-| DIC-8 | Correcting errors: dictate a sentence that contains a known mistake, run `yazses punch-in --dry-run`, then `yazses punch-in` to re-speak only the wrong phrase | whether the wrong phrase was listed as a candidate, and the result |
+| DIC-7 | Slang, tech, legal or medical jargon. For each word the recogniser gets wrong, add it with `yazses vocab add WORD`, then dictate it again | how many words you added, and yes/no for each on whether it now comes out spelled right. Do not list personal, company or client names; use generic jargon only, and no sentences |
+| DIC-8 | Correcting errors (Punch-In is off by default). Turn it on with `yazses features enable punch-in`, then `yazses restart`. Dictate a sentence that contains a known mistake. Run `yazses punch-in --dry-run`: it also records a re-spoken phrase, then lists candidate spans without editing anything. Then run `yazses punch-in` and re-speak only the wrong phrase. The real run deletes the last dictated burst and retypes it, corrected, into the focused window, so return to the editor during the listening window | yes/no: was the wrong phrase listed as a candidate, and was the retyped text corrected. Do not paste the command output; it contains dictated text |
 
 ### Meeting mode
 
@@ -141,7 +141,7 @@ ones that fit your device; each line is *do this, attach that*.
 | MTG-1 | `yazses meeting start`, a short call from a source you control, then `yazses meeting stop` (needs `[meeting] enabled = true`; see [meeting notes](../meeting-notes-offline.md)). Does a transcript file result? | file exists and its size; **not its content** |
 | MTG-2 | Speaker change markers present when two voices alternate | yes/no |
 | MTG-3 | Delete the meeting files by the route the meeting guide describes, and confirm they are gone | what you ran, the result |
-| MTG-4 | Overlapping speech: two consenting speakers (or you and one consenting person) talk over each other for about 20 seconds during `yazses meeting start` | whether both speakers appear in the transcript, yes/no each |
+| MTG-4 | Overlapping speech: two consenting speakers (or you and one consenting person) talk over each other for about 20 seconds while `yazses meeting start` is running, then `yazses meeting stop` | whether both speakers appear in the transcript, yes/no each |
 | MTG-5 | Long meeting: keep `yazses meeting start` running for as long as a real meeting would, run `yazses meeting status` near the end, then `yazses meeting stop` and `yazses meeting list` | the length, and whether `meeting list` shows it. Attach the elapsed line of `yazses meeting status` only: that output can include the live transcript |
 
 Meeting-mode checks involve other people's speech. Use only your own voice or a consenting
@@ -183,7 +183,14 @@ fill it in.
 | USE-2 (each permission) | | |
 | USE-3 doctor / verify | | output below |
 | USE-5 first dictation | | application: |
+| USE-6 muted microphone | | level before/after unmute |
+| USE-7 no text field focused | | notification shown; clipboard yes/no |
+| MIC-1 input device | | device name, redacted |
 | DIC-3 start/restart/stop | | |
+| DIC-7 jargon words | | count of words added; yes/no each |
+| DIC-8 punch-in (if enabled) | | candidate listed yes/no; corrected yes/no |
+| MTG-4 overlapping speech | | both speakers present, yes/no each |
+| MTG-5 long meeting | | length; `meeting list` shows it yes/no |
 | UPG-1 upgrade | | from → to |
 
 <details><summary>yazses doctor (redacted)</summary>
