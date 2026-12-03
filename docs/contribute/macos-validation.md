@@ -15,8 +15,8 @@ Status as of **2026-10-16**, with every issue state read from GitHub that day. T
 is v2.42.0. This page changed nothing on GitHub: the recommendations below are for the maintainer.
 
 **Status refreshed 2026-12-03.** The audit below is kept as it was written. The
-[refresh section](#status-refreshed-2026-12-03) after the issue table records what has changed since,
-with the source for each change.
+[refresh section](#status-refreshed-2026-12-03), placed after the Findings at the end of the audit,
+records what has changed since, with the source for each change.
 
 ## What is known on Apple silicon
 
@@ -56,37 +56,7 @@ GitHub's Intel runners (see [platform support](../platform-support.md#macos)) is
 Housekeeping for the maintainer, not done here: refresh #182 and #216, close #264 with the ADR link,
 and keep #24 as the catch-all.
 
-## Status refreshed 2026-12-03
-
-Status refreshed 2026-12-03. The audit above is unchanged. This section gives the state of each item
-now, with the source read on that date. None of it is a new macOS test result: the last macOS
-hardware row on `main` is still E3, from 2026-10-05, on v2.40.0.
-
-| Item | Audit, 2026-10-16 | Now, 2026-12-03 | Source |
-|---|---|---|---|
-| Latest release | v2.42.0 | v2.53.0, dated 2026-11-28 | `gh release list` marks v2.53.0 as Latest; the tag exists; `CHANGELOG.md` heading `[2.53.0] - 2026-11-28` |
-| [#578](https://github.com/MSKazemi/yazses/issues/578) daemon survived Quit | Open, "active, undiagnosed"; the v2.43.1 fix not yet on a Mac | **Closed 2026-11-24.** #578 changes are in the CHANGELOG sections for 2.43.1 (Quit), 2.44.0 (permission prompt), 2.51.0 (two entries) and 2.52.0 (Quit gaps). The 2.44.0, 2.51.0 and 2.52.0 entries say the macOS behaviour is not confirmed on a Mac | `gh issue view 578` (closedAt 2026-11-24); CHANGELOG headings and entries as named |
-| [#579](https://github.com/MSKazemi/yazses/issues/579) `mic-level --set` | Closed 2026-10-21; "fixed on main" | Closed 2026-10-21 (unchanged). The Re-calibrate fix is released in 2.43.1, not only on main. The quiet-voice check still needs a Mac | `gh issue view 579`; CHANGELOG 2.43.1 heading "the tray's Re-calibrate wrote a threshold from one unlabelled clip (#579)" |
-| [#562](https://github.com/MSKazemi/yazses/issues/562) hotkey dead on 2.40.0 | Open, the blocker | Still open. No Mac has reported on a build after v2.40.0 | `gh issue view 562` (open); no macOS hardware row after E3 on `main` |
-| [#241](https://github.com/MSKazemi/yazses/issues/241) microphone guide | Open; the maintainer had offered to unassign | Still open. On 2026-11-12 @kdaanish866 asked to take the troubleshooting guide, and the maintainer replied "Please go ahead", saying the issue is open for them unless the first tester is still on it. The comments read on 2026-12-03 end there. The install guide now has an Input Monitoring section and a "YazSes is not in the Microphone list" note, but no tester walk-through | `gh issue view 241` (comments of 2026-11-12); `docs/macos-install.md` sections "Grant Input Monitoring access" and "Grant Microphone access" |
-| [#182](https://github.com/MSKazemi/yazses/issues/182), [#216](https://github.com/MSKazemi/yazses/issues/216), [#24](https://github.com/MSKazemi/yazses/issues/24) | Open | Still open | `gh issue view`, each read on 2026-12-03 |
-| [#264](https://github.com/MSKazemi/yazses/issues/264) Intel runner decision | Open; housekeeping said close | Still open | `gh issue view 264` |
-| Gatekeeper path in the install guide | Install page did not mention Open Anyway | The install guide now names System Settings, Privacy & Security, **Open Anyway** (2.44.0 CHANGELOG entry, "the Open Anyway route first"). This is documentation only; the step was last seen on hardware on v2.40.0 (E3) | `docs/macos-install.md` lines naming Open Anyway; CHANGELOG 2.44.0 |
-
-### Follow-up tasks, checked against the refresh
-
-Each task above is still open. Each note says what changed for it.
-
-1. **Hotkey retest.** The task's target, "the first release after v2.43.2", is v2.44.0 (CHANGELOG
-   2026-10-23), which carries the permission-prompt fix. The newest release is now v2.53.0, so
-   retest on that build. Still open: no Mac has reported since v2.40.0.
-2. **Intel `.dmg`.** Still open; #216 is open and no Intel report exists on `main`. The audit's
-   claims about the `.dmg` and the cask were not re-checked on 2026-12-03.
-3. **Homebrew cask.** Still open, with no report. The tap state was not re-checked on 2026-12-03.
-4. **#562 on a second Mac.** Still open, with #562 open. No second Mac has reported.
-5. **pipx on a Mac.** Still open, with no report. #182 and #216 are open.
-
-### Findings that should become permanent checks
+## Findings that should become permanent checks
 
 * **Two permission switches for one key.** Accessibility and Input Monitoring are separate, and
   `doctor` reports them in separate rows. This is check USE-2 for every Mac report.
@@ -97,8 +67,39 @@ Each task above is still open. Each note says what changed for it.
   not the app's. This is also a hypothesis from one report; the daemon log is the reliable witness.
 * **The Gatekeeper path changed in practice.** The documented route is right-click, Open. The
   report on macOS 26.6.2 had to use System Settings, Privacy & Security, Open Anyway
-  ([#562](https://github.com/MSKazemi/yazses/issues/562)). The [install page](../macos-install.md#first-launch--gatekeeper-bypass)
-  does not mention it yet. This is a documentation gap to confirm on a second Mac.
+  ([#562](https://github.com/MSKazemi/yazses/issues/562)). When this was audited on 2026-10-16 the
+  [install page](../macos-install.md#first-launch--gatekeeper-bypass) did not mention it; the
+  refresh below records that it now does. Confirming the path on a second Mac is still open.
+
+## Status refreshed 2026-12-03
+
+Status refreshed 2026-12-03. The audit above is unchanged. This section gives the state of each item
+now, with the source read on that date. None of it is a new macOS test result: the last macOS
+hardware row on `main` is still E3, from 2026-10-05, on v2.40.0.
+
+| Item | Audit, 2026-10-16 | Now, 2026-12-03 | Source |
+|---|---|---|---|
+| Latest release | v2.42.0 | v2.53.0, dated 2026-11-28 | `gh release list` marks v2.53.0 as Latest; the tag exists; `CHANGELOG.md` heading `[2.53.0] - 2026-11-28` |
+| [#578](https://github.com/MSKazemi/yazses/issues/578) daemon survived Quit | Open, "active, undiagnosed"; the v2.43.1 fix not yet on a Mac | **Closed 2026-11-24** by the merge of [PR #912](https://github.com/MSKazemi/yazses/pull/912) ("Fixes #578"), whose notes say "Needs a Mac to confirm." The #578 changes are in the CHANGELOG sections for 2.43.1 (Quit, and replacing an older daemon), 2.43.2 (the tray supervisor's log line, which cites #578), 2.44.0 (permission prompt), 2.51.0 (two entries) and 2.52.0 (Quit gaps). The 2.44.0, 2.51.0 and 2.52.0 entries say the macOS behaviour is not confirmed on a Mac | `gh issue view 578` (closedAt 2026-11-24); `gh api` timeline showing PR #912 cross-referenced; PR #912 merged 2026-11-24 with the notes; CHANGELOG headings and entries as named |
+| [#579](https://github.com/MSKazemi/yazses/issues/579) `mic-level --set` | Closed 2026-10-21; "fixed on main" | Closed 2026-10-21 (unchanged). The Re-calibrate fix (`5cfb6e46`) is in 2.43.1. The threshold rule that anchors the gate to the room (`d43e8849`, "Refs #579") is not in 2.43.1: it first shipped in 2.44.0 (`git tag --contains d43e8849` lists v2.44.0 first; CHANGELOG 2.44.0 entry "calibration no longer sets the gate from how loudly the sample was spoken"). The quiet-voice check still needs a Mac | `gh issue view 579`; `git tag --contains` on the two SHAs; CHANGELOG 2.43.1 and 2.44.0 headings |
+| [#562](https://github.com/MSKazemi/yazses/issues/562) hotkey dead on 2.40.0 | Open, the blocker | Still open. No Mac has reported on a build after v2.40.0 | `gh issue view 562` (open); no macOS hardware row after E3 on `main` |
+| [#241](https://github.com/MSKazemi/yazses/issues/241) microphone guide | Open; the maintainer had offered to unassign | Still open. On 2026-11-12 @kdaanish866 asked to take the troubleshooting guide, and the maintainer replied "Please go ahead", saying the issue is open for them unless the first tester is still on it. The comments read on 2026-12-03 end there. The install guide now has an Input Monitoring section and a note that an app which has not asked yet is not in the Microphone list, but no tester walk-through | `gh issue view 241` (comments of 2026-11-12); `docs/macos-install.md` sections "Grant Input Monitoring access" and "Grant Microphone access" |
+| [#182](https://github.com/MSKazemi/yazses/issues/182), [#216](https://github.com/MSKazemi/yazses/issues/216), [#24](https://github.com/MSKazemi/yazses/issues/24) | Open | Still open | `gh issue view`, each read on 2026-12-03 |
+| [#264](https://github.com/MSKazemi/yazses/issues/264) Intel runner decision | Open; housekeeping said close | Still open | `gh issue view 264` |
+| Gatekeeper path in the install guide | Install page did not mention Open Anyway | The install guide now names System Settings, Privacy & Security, **Open Anyway** (2.44.0 CHANGELOG entry, "the Open Anyway route first"). This is documentation only; the step was last seen on hardware on v2.40.0 (E3) | `docs/macos-install.md` lines naming Open Anyway; CHANGELOG 2.44.0 |
+
+### Follow-up tasks, checked against the refresh
+
+Each task in [the next five tests](#the-next-five-tests) is still open. Each note says what changed for it.
+
+1. **Hotkey retest.** The task's target, "the first release after v2.43.2", is v2.44.0 (CHANGELOG
+   2026-10-23), which carries the permission-prompt fix. The newest release is now v2.53.0, so
+   retest on that build. Still open: no Mac has reported since v2.40.0.
+2. **Intel `.dmg`.** Still open; #216 is open and no Intel report exists on `main`. The audit's
+   claims about the `.dmg` and the cask were not re-checked on 2026-12-03.
+3. **Homebrew cask.** Still open, with no report. The tap state was not re-checked on 2026-12-03.
+4. **#562 on a second Mac.** Still open, with #562 open. No second Mac has reported.
+5. **pipx on a Mac.** Still open, with no report. #182 and #216 are open.
 
 ## The permission checks every Mac tester runs
 
