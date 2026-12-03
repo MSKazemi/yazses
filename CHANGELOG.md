@@ -23,6 +23,10 @@ The installer test ran `--version` and `doctor`, which never reach the daemon. I
 
 When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
 
+### Fixed — models: `doctor` and the first-run check called an interrupted speech-model download cached
+
+`yazses doctor`, `yazses model download`, `yazses model recommend`, the daemon's "downloading the speech model" notice and the language-pack check treated a Hugging Face cache folder as a downloaded model as soon as it held a `snapshots` folder, which a download creates before it fetches the first byte. They now use the rule `yazses model list` already used: a Whisper model counts as downloaded only when a snapshot holds `model.bin` and a vocabulary file. A custom hub id counts when a snapshot holds a weights file (`.bin`, `.onnx`, `.safetensors` and similar), or else holds a file while the cache has no unfinished `*.incomplete` download; a stale `*.incomplete` file beside a snapshot with weights does not hide it. A path to a local folder still counts, and a name still matches only its own repo.
+
 ### Fixed — Windows: the daemon could reopen its pipe without checking that nobody else had taken the name
 
 The daemon counts the pipe connections it holds, and only claims the pipe name (and refuses to share one another program created) when that count is zero. A connection was closed before it was counted out, so for an instant after the last one closed the count still said the name was held. If the daemon opened its next connection in that instant it skipped the check. The close and the count now change together. This was found by reading the code and reproduced with test doubles; it has not been observed on a real Windows machine.
