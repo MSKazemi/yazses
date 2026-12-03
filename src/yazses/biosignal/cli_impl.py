@@ -347,8 +347,8 @@ def integrity_lines(status: dict[str, Any] | None, *, recover_s: float | None = 
     if not status.get("gate_closed"):
         if total == 0:
             return []
-        return [f"  Stream integrity: cleared ({total} violation(s) so far). Events are "
-                "accepted again."]
+        return [f"  Stream integrity: cleared ({total} violation(s) so far). This gate no "
+                "longer holds events."]
     if recover_s is None:
         from yazses.biosignal.integrity import RECOVER_S
 

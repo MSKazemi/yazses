@@ -96,7 +96,7 @@ def _required_packages(prepare: str, run: str) -> set[str]:
         for token in stripped.split("pip install", 1)[1].split():
             if token.startswith("-") or token == "." or "/" in token:
                 continue
-            packages.add(re.split(r"[<>=!\[]", token)[0].lower())
+            packages.add(re.split(r"[<>=!\[]", token.strip("\"'"))[0].lower())
 
     return packages
 

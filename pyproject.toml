@@ -84,7 +84,10 @@ dependencies = [
     "av>=18.1.1,<19",
     "sounddevice>=0.5.5",
     "numpy>=2.4.6",
-    "typer>=0.26.8",
+    # <0.29 on purpose: 0.29 makes pydantic (and the Rust-built pydantic-core) a
+    # hard dependency of every install, and FreeBSD has to compile it. Keep the
+    # FreeBSD `pip install` line in test.yml on the same cap.
+    "typer>=0.26.8,<0.29",
     "platformdirs>=4.10.0",
     # Linux
     # evdev stays Linux-only on purpose: it is a C extension compiled against
@@ -500,12 +503,11 @@ benchmark = [
 docs = [
     "mkdocs-material[imaging]>=9.6.14",
     "mkdocs-minify-plugin>=0.8.0",
-    # <1.6.0 on purpose: 1.6.0 logs "First revision timestamp is older than last
-    # revision timestamp" with logger.warning unconditionally (it ignores the plugin's
-    # own `strict: false`), and `mkdocs build --strict` turns that into a failed Docs
-    # job on two pages whose git history has non-monotonic author dates. 1.5.4 builds
-    # clean. Lift this when the warning respects `strict` or the pages' history is fixed.
-    "mkdocs-git-revision-date-localized-plugin>=1.4.5,<1.6.0",
+    # 1.6.0 logged "First revision timestamp is older than last revision timestamp"
+    # with logger.warning unconditionally, which `mkdocs build --strict` turned into a
+    # failed Docs job. The strict build passes on 1.7.2; the cap stays below the next
+    # minor so that a new one is built in CI before it is taken.
+    "mkdocs-git-revision-date-localized-plugin>=1.4.5,<1.8.0",
     "mkdocs-glightbox>=0.4.0",
     "mkdocs-rss-plugin>=1.19.0",
 ]
