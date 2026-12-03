@@ -100,4 +100,14 @@ Any setup is welcome — beginner or power user. 💛
   GitHub contributions, or entering longer text where typing everything out would slow me
   down and cause mistakes I don't notice while working.
 
-<!-- Add your entry above this line's section by appending a new ### block at the end. -->
+
+### @bhuvanvkunte-ux
+* OS / desktop: Windows 11 Pro (Build 26300), Samsung 750XGK, Intel Core 5 120U
+* Mic: Built-in Intel Microphone Array
+* Apps you dictate into: Notepad, Google Chrome, VS Code, PowerShell
+* How you use YazSes: I tested YazSes by holding the right control Key and speaking in my Indian English accent using my laptop's built in microphone
+  I tried it in notepad, Google Chrome, vs code and Powershell it worked well in all four applications and converted my speech into text correctly and
+  exactly so I noticed a few incorrect words during my testing but the repeat test worked properly.
+* YazSes version: 2.53.0
+* Installation: Windows x64 installer, installed for current user
+* Speech model: base.en
