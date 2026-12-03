@@ -14,9 +14,12 @@ Anything that later consumes these lines must treat them as untrusted too.
 
 Usage::
 
-    python host_reader.py /dev/ttyUSB0                 # real adapter; pyserial is used only on Windows, or for a baud rate termios lacks, and only if installed
+    python host_reader.py /dev/ttyUSB0                 # real adapter
     python host_reader.py --replay capture.bin         # a recorded byte stream
     python host_reader.py --selftest                   # simulator through the parser, exit 0/1
+
+A device is opened with the standard library. pyserial is used only on Windows, or for a
+baud rate termios lacks, and only if it is installed.
 
 Diagnostics (counters, dropped frames) go to stderr; stdout carries only the JSON lines.
 """
