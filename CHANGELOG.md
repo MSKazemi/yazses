@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
+
+- `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects such an address or host given to `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object), `curl` or `wget` run on one, and `exec` or `eval` of fetched content. A file that does not parse is rejected.
+- Not judged: model downloads through Hugging Face Hub library calls such as `WhisperModel(name)` or `hf_hub_download`, which is an open owner question. Not seen: an address built at run time or kept in a variable, other network libraries, and objects stored in attributes or containers. A pass does not replace reading the code.
+
 ### Changed — dependency updates, with `typer` held below 0.29
 
 - Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made

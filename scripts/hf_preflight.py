@@ -39,6 +39,10 @@ exit status is 1 if there is any):
   URL built at run time or held in a variable is not seen, and a pass does not replace
   reading the code. A Space's ``requirements.txt`` may name packages and versions only,
   never a URL, a repository, a local path or a pip option;
+* every uploaded Python file parses, and none gives a written-out remote address to a
+  recognised network call, runs curl or wget on one, or runs fetched content through exec or
+  eval. Model downloads through Hub library calls and addresses built at run time are not
+  judged (details in `check_external_code`);
 * the benchmark exporter's ``--check`` is current (a read-only subprocess);
 * with ``--require-approved``: every selected destination is ``owner_approved`` and
   ``status == "live"``.
@@ -50,12 +54,14 @@ command line was wrong.
 from __future__ import annotations
 
 import argparse
+import ast
 import html.parser
 import ipaddress
 import json
 import os
 import posixpath
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -1280,17 +1286,432 @@ def unsafe_requirement_lines(text: str) -> list[int]:
     return bad
 
 
+# --- external requests in Python --------------------------------------------------
+# The syntax tree of an uploaded .py file is read; the file is never imported or run. Each
+# table below names one specific call whose address argument can be checked.
+
+_VERBS = ("get", "head", "post", "put", "patch", "delete", "options")
+
+
+def _url_calls() -> dict[str, tuple[int, str]]:
+    """Qualified call name -> (position, keyword) of the argument that holds the URL."""
+    calls = {
+        "urllib.request.urlopen": (0, "url"),
+        "urllib.request.urlretrieve": (0, "url"),
+        "urllib.request.Request": (0, "url"),
+        "urllib.request.build_opener().open": (0, "fullurl"),
+        "requests.Request": (1, "url"),
+        "aiohttp.request": (1, "url"),
+        "aiohttp.ClientSession": (0, "base_url"),
+        "aiohttp.ClientSession().ws_connect": (0, "url"),
+        # Keyword only: no position can match -1.
+        "httpx.Client": (-1, "base_url"),
+        "httpx.AsyncClient": (-1, "base_url"),
+    }
+    for owner in ("requests", "requests.Session()", "httpx", "httpx.Client()", "aiohttp.ClientSession()"):
+        calls.update({f"{owner}.{verb}": (0, "url") for verb in _VERBS})
+        calls[f"{owner}.request"] = (1, "url")
+    calls.update({f"{owner}.stream": (1, "url") for owner in ("httpx", "httpx.Client()")})
+    return calls
+
+
+_URL_CALLS = _url_calls()
+#: Calls that only describe a request or a client: their result is not fetched content.
+_NOT_A_FETCH = frozenset(
+    {"urllib.request.urlretrieve", "urllib.request.Request", "requests.Request",
+     "aiohttp.ClientSession", "httpx.Client", "httpx.AsyncClient"}
+)  # fmt: skip
+#: Constructors whose result is followed, so that ``s = requests.Session(); s.get(...)`` is seen.
+_CLIENTS = {
+    "requests.Session": "requests.Session()",
+    "requests.session": "requests.Session()",
+    "httpx.Client": "httpx.Client()",
+    "httpx.AsyncClient": "httpx.Client()",
+    "aiohttp.ClientSession": "aiohttp.ClientSession()",
+    "urllib.request.build_opener": "urllib.request.build_opener()",
+    "socket.socket": "socket.socket()",
+}
+_HOST_CALLS = frozenset({"http.client.HTTPConnection", "http.client.HTTPSConnection"})
+#: These take an ``address`` tuple whose first item is the host.
+_ADDRESS_CALLS = frozenset({"socket.create_connection", "socket.socket().connect", "socket.socket().connect_ex"})
+#: Calls that take a shell command line -> the keyword that holds it.
+_SHELL_CALLS = {
+    "os.system": "command",
+    "os.popen": "cmd",
+    "subprocess.getoutput": "cmd",
+    "subprocess.getstatusoutput": "cmd",
+    "asyncio.create_subprocess_shell": "cmd",
+}
+_PROCESS_CALLS = frozenset(
+    {"subprocess.run", "subprocess.call", "subprocess.check_call", "subprocess.check_output", "subprocess.Popen"}
+)
+_RUN_CODE = frozenset({"exec", "eval", "builtins.exec", "builtins.eval"})
+_KNOWN_ROOTS = frozenset({"urllib", "requests", "httpx", "aiohttp", "http", "socket", "subprocess", "os", "asyncio"})
+_PY_REMOTE_PREFIXES = ("http://", "https://", "ws://", "wss://", "ftp://")
+#: Words that may stand in front of the program a command actually runs.
+_COMMAND_WRAPPERS = frozenset({"sudo", "env", "nohup", "time", "exec", "command", "then", "do", "else"})
+_SHELLS = frozenset({"sh", "bash", "zsh", "dash"})
+
+
+class _Scope:
+    def __init__(self, parent: _Scope | None, *, is_class: bool = False) -> None:
+        self.parent = parent
+        self.is_class = is_class
+        #: name -> list of ("import", dotted origin), ("value", expression) or ("other", None)
+        self.bindings: dict[str, list[tuple[str, object]]] = {}
+        self.globals: set[str] = set()
+
+    def bind(self, name: str, kind: str, value: object = None) -> None:
+        self.bindings.setdefault(name, []).append((kind, value))
+
+
+def _bind_node(node: ast.AST, scope: _Scope) -> None:
+    """Record the names `node` binds in `scope`."""
+    if isinstance(node, ast.Import):
+        for alias in node.names:
+            top = alias.name.split(".")[0]
+            scope.bind(alias.asname or top, "import", alias.name if alias.asname else top)
+    elif isinstance(node, ast.ImportFrom):
+        for alias in node.names:
+            if node.level or not node.module:
+                scope.bind(alias.asname or alias.name, "other")
+            else:
+                scope.bind(alias.asname or alias.name, "import", f"{node.module}.{alias.name}")
+    elif isinstance(node, (ast.Assign, ast.AnnAssign, ast.NamedExpr, ast.withitem)):
+        if isinstance(node, ast.Assign):
+            targets, value = node.targets, node.value
+        elif isinstance(node, ast.withitem):
+            targets, value = [node.optional_vars] if node.optional_vars else [], node.context_expr
+        else:
+            targets, value = [node.target], node.value
+        for target in targets:
+            if isinstance(target, ast.Name):
+                if value is not None:
+                    scope.bind(target.id, "value", value)
+            elif isinstance(target, (ast.Tuple, ast.List, ast.Starred)):
+                for inner in ast.walk(target):
+                    if isinstance(inner, ast.Name) and isinstance(inner.ctx, ast.Store):
+                        scope.bind(inner.id, "other")
+    elif isinstance(node, (ast.AugAssign, ast.For, ast.AsyncFor)):
+        for inner in ast.walk(node.target):
+            if isinstance(inner, ast.Name) and isinstance(inner.ctx, ast.Store):
+                scope.bind(inner.id, "other")
+    elif isinstance(node, ast.ExceptHandler) and node.name:
+        scope.bind(node.name, "other")
+    elif isinstance(node, ast.Global):
+        scope.globals.update(node.names)
+
+
+def _collect_calls(tree: ast.Module) -> list[tuple[ast.Call, _Scope]]:
+    """Every call with the scope it is written in. Iterative, so a deep tree cannot overflow."""
+    module = _Scope(None)
+    scopes = [module]
+    calls: list[tuple[ast.Call, _Scope]] = []
+    stack: list[tuple[ast.AST, _Scope]] = [(child, module) for child in ast.iter_child_nodes(tree)]
+    while stack:
+        node, scope = stack.pop()
+        _bind_node(node, scope)
+        if isinstance(node, ast.Call):
+            calls.append((node, scope))
+        if isinstance(node, (ast.FunctionDef, ast.AsyncFunctionDef, ast.Lambda, ast.ClassDef)):
+            if not isinstance(node, ast.Lambda):
+                scope.bind(node.name, "other")
+            parent: _Scope = scope
+            while parent.is_class and parent.parent is not None:
+                parent = parent.parent  # a class body's names are not visible in its methods
+            inner = _Scope(parent, is_class=isinstance(node, ast.ClassDef))
+            scopes.append(inner)
+            if not isinstance(node, ast.ClassDef):
+                args = node.args
+                for arg in (*args.posonlyargs, *args.args, *args.kwonlyargs, args.vararg, args.kwarg):
+                    if arg is not None:
+                        inner.bind(arg.arg, "other")
+            body = {id(n) for n in (node.body if isinstance(node.body, list) else [node.body])}
+            stack.extend((c, inner if id(c) in body else scope) for c in ast.iter_child_nodes(node))
+        else:
+            stack.extend((c, scope) for c in ast.iter_child_nodes(node))
+    for scope in scopes[1:]:
+        for name in scope.globals:
+            module.bindings.setdefault(name, []).extend(scope.bindings.pop(name, []))
+    return sorted(calls, key=lambda item: (item[0].lineno, item[0].col_offset))
+
+
+def _lookup(name: str, scope: _Scope) -> tuple[_Scope, list[tuple[str, object]]] | None:
+    current: _Scope | None = scope
+    while current is not None:
+        if name in current.bindings:
+            # ``x = None`` is the usual fallback beside an optional import; it says nothing.
+            real = [
+                (kind, value) for kind, value in current.bindings[name]
+                if not (kind == "value" and isinstance(value, ast.Constant) and value.value is None)
+            ]
+            return current, real
+        current = current.parent
+    return None
+
+
+def _qualified(node: ast.AST, scope: _Scope, seen: frozenset = frozenset()) -> str | None:
+    """The dotted name `node` stands for, following imports and plain assignments, or None."""
+    attributes: list[str] = []
+    while isinstance(node, ast.Attribute):
+        attributes.append(node.attr)
+        node = node.value
+    base: str | None = None
+    if isinstance(node, ast.Call):
+        base = _CLIENTS.get(_qualified(node.func, scope, seen) or "")
+    elif isinstance(node, ast.Name):
+        found = _lookup(node.id, scope)
+        if found is None:
+            base = node.id if node.id in ("exec", "eval") else None
+        else:
+            owner, bindings = found
+            key = (id(owner), node.id)
+            if key not in seen and len(seen) < 20:
+                origins = [
+                    value if kind == "import" else
+                    _qualified(value, owner, seen | {key}) if isinstance(value, ast.expr) else None
+                    for kind, value in bindings
+                ]
+                # One binding that cannot be followed makes the name unknown.
+                named = [o for o in origins if isinstance(o, str)]
+                if named and len(named) == len(origins):
+                    base = next((o for o in named if o.split(".")[0] in _KNOWN_ROOTS), named[0])
+    if base is None:
+        return None
+    return ".".join([base, *reversed(attributes)])
+
+
+def _argument(call: ast.Call, position: int, keyword: str) -> ast.expr | None:
+    for item in call.keywords:
+        if item.arg == keyword:
+            return item.value
+    if 0 <= position < len(call.args) and not any(isinstance(a, ast.Starred) for a in call.args[: position + 1]):
+        return call.args[position]
+    return None
+
+
+def _literal_str(node: ast.AST | None) -> str | None:
+    return node.value if isinstance(node, ast.Constant) and isinstance(node.value, str) else None
+
+
+def _is_this_machine(host: str) -> bool:
+    host = host.lower().rstrip(".")
+    if host == "localhost" or host.endswith(".localhost"):
+        return True
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    return address.is_loopback or address.is_unspecified
+
+
+def _remote_url(value: str | None) -> str | None:
+    """`value` if it is a written-out URL of another machine."""
+    value = (value or "").strip()
+    if not value.lower().startswith(_PY_REMOTE_PREFIXES):
+        return None
+    try:
+        host = urlsplit(value).hostname
+    except ValueError:
+        return value  # malformed, but plainly meant as a remote address
+    return value if host and not _is_this_machine(host) else None
+
+
+def _remote_host(value: str | None) -> str | None:
+    """`value` (``host``, ``host:port`` or ``[v6]:port``) if it names another machine."""
+    value = (value or "").strip()
+    if value.startswith("["):
+        host = value[1:].partition("]")[0]
+    else:
+        host = value.partition(":")[0] if value.count(":") == 1 else value
+    return value if host and not _is_this_machine(host) else None
+
+
+def _downloaded_url(words: list[str | None], depth: int = 0) -> str | None:
+    """The remote URL a command fetches, if its program is curl or wget. None marks a word
+    that is not written out."""
+    index = 0
+    while index < len(words):
+        word = words[index]
+        if word is None or not (word in _COMMAND_WRAPPERS or re.match(r"^[A-Za-z_]\w*=", word)):
+            break
+        index += 1
+    if index >= len(words):
+        return None
+    program = posixpath.basename((words[index] or "").replace("\\", "/")).lower().removesuffix(".exe")
+    rest = words[index + 1 :]
+    if program in _SHELLS and "-c" in rest[:-1] and depth < 3:
+        script = rest[rest.index("-c") + 1]
+        return _command_url(script, depth + 1) if script is not None else None
+    if program not in ("curl", "wget"):
+        return None
+    for word in rest:
+        if word is not None and word.startswith("-"):
+            word = word.partition("=")[2]
+        url = _remote_url(word)
+        if url:
+            return url
+    return None
+
+
+def _command_url(command: str, depth: int = 0) -> str | None:
+    """The same, for a shell command line: each simple command in it is judged by itself."""
+    for line in command.replace("\\\n", " ").splitlines():
+        lexer = shlex.shlex(line, posix=True, punctuation_chars=True)
+        lexer.whitespace_split = True
+        try:
+            tokens = list(lexer)
+        except ValueError:  # an unbalanced quote
+            tokens = line.split()
+        words: list[str | None] = []
+        for token in [*tokens, ";"]:
+            if set(token) <= set("();<>|&") and set(token) & set("();|&"):
+                url = _downloaded_url(words, depth)
+                if url:
+                    return url
+                words = []
+            else:
+                words.append(token)
+    return None
+
+
+def _fetches(node: ast.AST, scope: _Scope) -> bool:
+    return any(
+        isinstance(inner, ast.Call)
+        and (name := _qualified(inner.func, scope)) in _URL_CALLS
+        and name not in _NOT_A_FETCH
+        for inner in ast.walk(node)
+    )
+
+
+def _uses_fetched_content(node: ast.expr, scope: _Scope) -> bool:
+    """A fetch written inside `node`, or a name in it that is only ever bound to one."""
+    if _fetches(node, scope):
+        return True
+    for inner in ast.walk(node):
+        if isinstance(inner, ast.Name):
+            found = _lookup(inner.id, scope)
+            if found and found[1] and all(
+                kind == "value" and isinstance(value, ast.expr) and _fetches(value, found[0])
+                for kind, value in found[1]
+            ):
+                return True
+    return False
+
+
+def _shown_url(url: str) -> str:
+    """A URL as it may be printed: without the query string, which can carry a key."""
+    shown = re.split(r"[?#]", url.strip(), maxsplit=1)[0]
+    return "(URL not shown)" if "@" in shown else shown
+
+
+def _call_problem(call: ast.Call, name: str, scope: _Scope) -> str | None:
+    if name in _URL_CALLS:
+        url = _remote_url(_literal_str(_argument(call, *_URL_CALLS[name])))
+        if url:
+            return f"{name} is given the remote address {_shown_url(url)}"
+    elif name in _HOST_CALLS:
+        host = _remote_host(_literal_str(_argument(call, 0, "host")))
+        if host:
+            return f"{name} is given the remote host {_shown_url(host)}"
+    elif name in _ADDRESS_CALLS:
+        address = _argument(call, 0, "address")
+        if isinstance(address, ast.Tuple) and address.elts:
+            host = _remote_host(_literal_str(address.elts[0]))
+            if host:
+                return f"{name} is given the remote host {_shown_url(host)}"
+    elif name in _RUN_CODE and call.args and _uses_fetched_content(call.args[0], scope):
+        return f"{name} runs content fetched over the network"
+    else:
+        url = _command_download(call, name)
+        if url:
+            return f"{name} runs curl or wget on {_shown_url(url)}"
+    return None
+
+
+def _command_download(call: ast.Call, name: str) -> str | None:
+    """The remote URL that `call` has curl or wget fetch, if it is a recognised way to run one."""
+    if name == "asyncio.create_subprocess_exec":
+        return _downloaded_url([_literal_str(a) for a in call.args])
+    if name in _PROCESS_CALLS:
+        command = _argument(call, 0, "args")
+        if isinstance(command, (ast.List, ast.Tuple)):
+            return _downloaded_url([_literal_str(e) for e in command.elts])
+    elif name in _SHELL_CALLS:
+        command = _argument(call, 0, _SHELL_CALLS[name])
+    else:
+        return None
+    text = _literal_str(command)
+    return _command_url(text) if text is not None else None
+
+
+def python_remote_use(source: bytes) -> list[tuple[int, str]]:
+    """``(line, problem)`` for each recognised call in a Python file that fetches from, or
+    connects to, another machine. Raises ValueError if the file cannot be parsed."""
+    try:
+        # Bytes, so that a coding cookie is honoured as the interpreter would honour it.
+        tree = ast.parse(source)
+        found = []
+        for call, scope in _collect_calls(tree):
+            name = _qualified(call.func, scope)
+            problem = _call_problem(call, name, scope) if name else None
+            if problem:
+                found.append((call.lineno, problem))
+    except SyntaxError as exc:
+        # `exc.text` is never shown: the line can hold a key.
+        raise ValueError(f"line {exc.lineno or '?'}: {exc.msg}") from exc
+    except (ValueError, RecursionError, MemoryError) as exc:
+        raise ValueError(type(exc).__name__) from exc
+    return found
+
+
 def check_external_code(root: Path, name: str, dest: dict, files: list[str], report: Report) -> None:
+    """Reject published files that reach another server.
+
+    Pages and stylesheets are text-scanned (see the section comment above `remote_loads`),
+    and pip input files may name packages only. Python files are parsed with `ast` and never
+    run; these are reported:
+
+    * a written-out remote URL or host given to urllib.request, requests, httpx, aiohttp,
+      http.client or a socket connection, also through an import alias, an assigned name or
+      a client or session object bound to a name;
+    * a curl or wget command with a written-out remote URL, run through os, subprocess or
+      asyncio;
+    * exec or eval of an expression that fetches over the network, or of a name bound
+      directly to one.
+
+    A file that cannot be parsed is rejected. This machine (localhost, loopback addresses)
+    is not another server, and a URL that is only text is allowed.
+
+    Not judged: Hugging Face Hub model downloads through library calls (``WhisperModel(name)``,
+    ``hf_hub_download``, ``from_pretrained`` and the like). Whether those need a rule is an
+    open owner question. Not seen: an address built at run time or kept in a variable, other
+    network libraries, objects stored in attributes or containers, ``import *``, and dynamic
+    imports. A pass does not replace reading the code.
+    """
     where = f"destination {name}"
     source = root / dest["source_dir"]
     for rel in files:
         suffix = posixpath.splitext(rel)[1].lower()
         pip_input = posixpath.basename(rel) in _REQUIREMENT_FILES
-        if not pip_input and suffix not in (".html", ".htm", ".svg", ".css", ".js"):
+        if not pip_input and suffix not in (".html", ".htm", ".svg", ".css", ".js", ".py"):
+            continue
+        full = f"{dest['source_dir']}/{rel}"
+        if suffix == ".py":
+            try:
+                problems = python_remote_use((source / rel).read_bytes())
+            except ValueError as exc:
+                report.error(
+                    where,
+                    f"{full}: cannot be parsed as Python ({exc}), so it cannot be checked for "
+                    "remote requests",
+                )
+                continue
+            for line, problem in problems:
+                report.error(where, f"{full}:{line}: {problem}; a published file may not do this")
             continue
         # Invalid UTF-8 is reported by scan_for_leaks; keep going so every failure is listed.
         text = (source / rel).read_text(encoding="utf-8", errors="replace")
-        full = f"{dest['source_dir']}/{rel}"
         if pip_input:
             for line in unsafe_requirement_lines(text):
                 # The line is not echoed: an index URL can carry a password.
@@ -1301,13 +1722,9 @@ def check_external_code(root: Path, name: str, dest: dict, files: list[str], rep
                 )
             continue
         for ref, line in remote_loads(rel, text):
-            # Without the query string, which can carry a key.
-            shown = re.split(r"[?#]", ref.strip(), maxsplit=1)[0]
-            if "@" in shown:
-                shown = "(URL not shown)"
             report.error(
                 where,
-                f"{full}:{line}: loads {shown} from another server, or sends to it; "
+                f"{full}:{line}: loads {_shown_url(ref)} from another server, or sends to it; "
                 "ship the file in the upload set or remove the request",
             )
 
