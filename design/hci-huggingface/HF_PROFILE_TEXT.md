@@ -7,12 +7,12 @@ Drafted 2026-12-03 from repository files only (`huggingface/organization/README.
 
 Scope: issue #717 (HF-001). The account is the personal `mskazemi` account, as recorded in
 #715 on 2026-10-29. The draft does not mention a YazSes organization, because whether one
-should be named is an owner decision still open (`HF_LAUNCH_STATUS_MATRIX.md` section 1).
+should be named depends on what happens to the existing `yazses` card and Collection, which is still open (`HF_LAUNCH_STATUS_MATRIX.md` section 1).
 
 **Disputed organization.** Most of the wording below is taken from `huggingface/organization/README.md`.
-That is the card of the `yazses` organization, whose ownership is the open conflict recorded in
-`HF_LAUNCH_STATUS_MATRIX.md` section 1. The card's wording is repository text, but using it in a
-personal profile does not settle that conflict.
+That is the card of the `yazses` organization. #715 decided on the personal account; what happens to
+that organization is open (`HF_LAUNCH_STATUS_MATRIX.md` section 1). The card's wording is repository text, but using it in a
+personal profile does not settle that question.
 
 ## 1. Short bio (draft)
 
@@ -148,7 +148,7 @@ write; that is a requirement, not a check. Each item below is an owner action.
 
 - [ ] Confirm two-factor authentication is on for the personal account `mskazemi`. **NOT VERIFIED.**
 - [ ] List who holds write or admin roles on the `mskazemi` Spaces and dataset. **NOT VERIFIED.**
-- [ ] Confirm the owner of the `yazses` organization and its Collection. **NOT VERIFIED**, and under the open owner decision.
+- [ ] Confirm the owner of the `yazses` organization and its Collection. **NOT VERIFIED**; what happens to them is open.
 - [ ] Confirm who holds membership and roles in the `yazses` organization. **NOT VERIFIED.**
 - [ ] Record the date and the observed result of each item in `HF_LAUNCH_STATUS_MATRIX.md`.
 
