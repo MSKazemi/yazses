@@ -9,6 +9,9 @@ Static checks read the three Space files as text (or parse `app.py` with `ast`, 
 does not execute it). They pin the properties the public page promises: the mandatory
 privacy sentence renders above the audio input, the page does not claim to be offline,
 and the app keeps no state, writes nothing and reports nothing.
+
+The cross-session tests at the end do execute `app.py`, with gradio, `spaces` and the
+model class replaced by stubs, and check that one call leaves nothing for the next.
 """
 
 from __future__ import annotations
@@ -18,9 +21,13 @@ import importlib.util
 import math
 import os
 import re
+import sys
+import tempfile
+import threading
 import wave
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
-from types import ModuleType
+from types import ModuleType, SimpleNamespace
 
 import pytest
 
@@ -539,3 +546,179 @@ def test_the_docs_state_how_long_gradio_keeps_an_upload() -> None:
     assert f"every {frequency} minutes" in docs and f"older than {age} minutes" in docs
     assert f"up to about {frequency + age} minutes" in docs
     assert "stores no audio" not in docs
+
+
+# --- one session's call leaves nothing for another ---------------------------------------
+#
+# This covers what `app.py` and `validation.py` themselves keep. It does not cover Gradio's
+# queue and upload cache, the hosting platform, or state inside the real model.
+
+
+class _Widget:
+    """Stands in for any gradio object: accepts every call the page layout makes."""
+
+    def __init__(self, *args: object, **kwargs: object) -> None:
+        pass
+
+    def __enter__(self) -> _Widget:
+        return self
+
+    def __exit__(self, *exc: object) -> None:
+        return None
+
+    def __getattr__(self, name: str):
+        return lambda *args, **kwargs: self
+
+
+class _FakeModel:
+    """Replaces `WhisperModel`. The "transcript" is whatever text the input file holds, so a
+    result shows exactly which input produced it. Segments are lazy, as in faster-whisper."""
+
+    def __init__(self) -> None:
+        self.loads: list[tuple[tuple, dict]] = []
+        self.calls: list[tuple[str, dict]] = []
+        self.between_segments = lambda marker: None
+
+    def __call__(self, *args: object, **kwargs: object) -> _FakeModel:
+        self.loads.append((args, kwargs))
+        return self
+
+    def transcribe(self, path: str, **options: object):
+        self.calls.append((path, options))
+        with wave.open(path, "rb") as handle:
+            frames = handle.readframes(handle.getnframes())
+            duration = handle.getnframes() / handle.getframerate()
+        marker = frames.rstrip(b"\x00").decode("ascii")
+
+        def segments():
+            if not marker:
+                return
+            yield SimpleNamespace(text=f"{marker} one")
+            self.between_segments(marker)
+            yield SimpleNamespace(text=f"{marker} two")
+
+        return segments(), SimpleNamespace(duration=duration)
+
+
+def _marked_wav(path: Path, marker: str) -> str:
+    """A one-second WAV whose samples spell `marker`; an empty marker is plain silence."""
+    with wave.open(str(path), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(16000)
+        handle.writeframes(marker.encode("ascii").ljust(32000, b"\x00"))
+    return str(path)
+
+
+@pytest.fixture
+def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
+    """`app.py` executed with stubs, in an empty working, home and temp directory."""
+    model = _FakeModel()
+    gradio = ModuleType("gradio")
+    for name in ("Blocks", "Markdown", "Row", "Audio", "Textbox", "Button"):
+        setattr(gradio, name, _Widget)
+    spaces = ModuleType("spaces")
+    spaces.GPU = lambda **kwargs: lambda fn: fn  # type: ignore[attr-defined]
+    faster_whisper = ModuleType("faster_whisper")
+    faster_whisper.WhisperModel = model  # type: ignore[attr-defined]
+    monkeypatch.setattr(sys, "dont_write_bytecode", True)
+    validation = _load_validation()
+    for name, stub in (
+        ("gradio", gradio), ("spaces", spaces), ("faster_whisper", faster_whisper), ("validation", validation),
+    ):
+        monkeypatch.setitem(sys.modules, name, stub)
+
+    scratch = tmp_path / "scratch"
+    uploads = tmp_path / "uploads"
+    scratch.mkdir()
+    uploads.mkdir()
+    monkeypatch.chdir(scratch)
+    monkeypatch.setattr(tempfile, "tempdir", str(scratch))
+    for variable in ("HOME", "USERPROFILE", "TMPDIR", "TEMP", "TMP"):
+        monkeypatch.setenv(variable, str(scratch))
+
+    spec = importlib.util.spec_from_file_location("hf_space_app", SPACE / "app.py")
+    assert spec is not None and spec.loader is not None
+    app = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(app)
+    return SimpleNamespace(app=app, validation=validation, model=model, scratch=scratch, uploads=uploads)
+
+
+def _module_state(module: ModuleType) -> dict[str, tuple[int, str]]:
+    """Identity and printed value of every global, so rebinding and in-place growth both show."""
+    return {
+        name: (id(value), repr(value))
+        for name, value in vars(module).items()
+        if name not in ("__builtins__", "_model")
+    }
+
+
+def _files(folder: Path) -> dict[str, bytes | None]:
+    return {
+        path.relative_to(folder).as_posix(): path.read_bytes() if path.is_file() else None
+        for path in folder.rglob("*")
+    }
+
+
+def test_two_sessions_share_no_output_state_or_files(hosted: SimpleNamespace) -> None:
+    first = _marked_wav(hosted.uploads / "first.wav", "alpha")
+    second = _marked_wav(hosted.uploads / "second.wav", "bravo")
+    uploads = _files(hosted.uploads)
+    before = [_module_state(hosted.app), _module_state(hosted.validation)]
+    function_before = dict(vars(hosted.app.transcribe)), hosted.app.transcribe.__defaults__
+    assert hosted.app._model is None
+
+    assert hosted.app.transcribe(first) == "alpha one alpha two"
+    assert hosted.app.transcribe(second) == "bravo one bravo two"
+    assert hosted.app.transcribe(first) == "alpha one alpha two"
+
+    # The loaded model is the one thing that is shared, and each call gives it only its own
+    # input: no prompt, prefix or earlier text.
+    assert hosted.app._model is hosted.model
+    assert len(hosted.model.loads) == 1
+    options = {"beam_size": hosted.app.BEAM_SIZE, "vad_filter": hosted.app.VAD_FILTER}
+    assert hosted.model.calls == [(first, options), (second, options), (first, options)]
+    assert [_module_state(hosted.app), _module_state(hosted.validation)] == before
+    assert (dict(vars(hosted.app.transcribe)), hosted.app.transcribe.__defaults__) == function_before
+    assert _files(hosted.uploads) == uploads
+    assert _files(hosted.scratch) == {}
+
+
+def test_a_reused_path_with_new_audio_is_not_answered_from_the_earlier_call(hosted: SimpleNamespace) -> None:
+    path = hosted.uploads / "audio.wav"
+    assert hosted.app.transcribe(_marked_wav(path, "alpha")) == "alpha one alpha two"
+    assert hosted.app.transcribe(_marked_wav(path, "bravo")) == "bravo one bravo two"
+    assert hosted.app.transcribe(_marked_wav(path, "")) == hosted.validation.NO_SPEECH_MESSAGE
+
+
+def test_overlapping_sessions_each_get_only_their_own_text(hosted: SimpleNamespace) -> None:
+    # The upload button and the end of a recording are separate events, so calls can overlap.
+    first = _marked_wav(hosted.uploads / "first.wav", "alpha")
+    second = _marked_wav(hosted.uploads / "second.wav", "bravo")
+    both_half_done = threading.Barrier(2, timeout=30)
+    hosted.model.between_segments = lambda marker: both_half_done.wait()
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(hosted.app.transcribe, (first, second)))
+
+    assert results == ["alpha one alpha two", "bravo one bravo two"]
+    assert _files(hosted.scratch) == {}
+
+
+def test_a_failed_decode_leaves_nothing_for_the_next_session(hosted: SimpleNamespace) -> None:
+    first = _marked_wav(hosted.uploads / "first.wav", "alpha")
+    second = _marked_wav(hosted.uploads / "second.wav", "bravo")
+    before = _module_state(hosted.app)
+
+    def fail_on_alpha(marker: str) -> None:
+        if marker == "alpha":
+            raise RuntimeError(f"decoder broke on {marker}")
+
+    hosted.model.between_segments = fail_on_alpha
+    failed = hosted.app.transcribe(first)
+    assert "could not be read as audio (RuntimeError)" in failed
+    assert "alpha" not in failed and "first.wav" not in failed
+
+    assert hosted.app.transcribe(second) == "bravo one bravo two"
+    assert _module_state(hosted.app) == before
+    assert _files(hosted.scratch) == {}
