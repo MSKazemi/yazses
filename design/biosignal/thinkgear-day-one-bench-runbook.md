@@ -236,8 +236,9 @@ summary line and every clause that is not `PASS`, especially `no_stall` (the lon
 `rate_arrival` (samples per second arriving against the declared 512 Hz). A failing clause stops the
 day per protocol precondition 2: record it as the result.
 
-`check-source` passing proves the stream keeps the block contract for 30 s. It does **not** prove
-contact or a usable gesture: at `2c5480d0` it still passes while the headset reports no contact
+`check-source` passing shows the stream kept the block contract for the samples it read. It does
+**not** show that the stream lasted to the end: a `PASS` with `TRANSPORT LOST` underneath is possible,
+when the serial port failed during the run. It does **not** prove contact or a usable gesture: at `2c5480d0` it still passes while the headset reports no contact
 (section 1, #831).
 
 ## 6. Stage D: watch it, then provoke it (observation only)
