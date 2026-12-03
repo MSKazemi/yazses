@@ -84,8 +84,10 @@ Monitoring or microphone prompt; that is the same symptom, and it does not by it
 | **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No install guide covers this route. The clone and `uv sync` steps are in [contributing](contributing.md). No report in the log covers it. |
 
 Not shown as rows: FreeBSD and the other BSDs (see [platform support](platform-support.md#bsd--experimental)),
-and the snap, Flatpak, apt and Nix routes on any desktop. The log has no report or CI run for them,
-so they would be UNVERIFIED throughout, and they get no row. The source-install rows above are also
+and the snap, Flatpak, apt and Nix routes on any desktop. The log has no hardware report for them.
+The E20 run includes an advisory FreeBSD VM test job, which is at most CI only for FreeBSD and says
+nothing about the other BSDs, and the log lists no run for snap, Flatpak, apt or Nix. None of these
+gets a row. The source-install rows above are also
 UNVERIFIED throughout; they stay so the clone-and-sync route is visible. Being published is a statement
 about availability and not about validation.
 
@@ -120,7 +122,7 @@ Dates are the date of the report. Handles are public GitHub handles from the lin
 | E11 | [PR #328](https://github.com/MSKazemi/yazses/pull/328) (merged 2026-09-03) | @fall-water-zxc | 2026-09-03 | Windows 11 Home, built-in microphone, v2.36.0 |
 | E12 | [#330](https://github.com/MSKazemi/yazses/issues/330) | @fall-water-zxc | 2026-09-08 | Windows 11 Home, Scoop and pipx, v2.36.0 |
 | E13 | [#330 comment 09-15](https://github.com/MSKazemi/yazses/issues/330#issuecomment-5680958582), [09-22](https://github.com/MSKazemi/yazses/issues/330#issuecomment-5772475462), [09-30](https://github.com/MSKazemi/yazses/issues/330#issuecomment-5903377369) | @fall-water-zxc | 2026-09-15 to 2026-09-30 | Windows 11 Home, pipx environment at commit `ece081f` |
-| E20 | [test.yml run 38796431889](https://github.com/MSKazemi/yazses/actions/runs/38796431889) | CI | 2026-10-15 | Commit `6edac14c`: ubuntu, macos-latest, windows-latest, ubuntu-24.04-arm |
+| E20 | [test.yml run 38796431889](https://github.com/MSKazemi/yazses/actions/runs/38796431889) | CI | 2026-10-15 | Commit `6edac14c`: ubuntu, macos-latest, windows-latest, ubuntu-24.04-arm, freebsd (advisory VM) |
 | E21 | [build-macos.yml run 37237196913](https://github.com/MSKazemi/yazses/actions/runs/37237196913) | CI | 2026-10-04 | Tag v2.42.0, `macos-arm64` and `macos-x86_64` legs |
 | E22 | [build-windows.yml run 37237196915](https://github.com/MSKazemi/yazses/actions/runs/37237196915) | CI | 2026-10-04 | Tag v2.42.0, `windows-x64` and `windows-arm64` legs |
 | E23 | [v2.43.1 release notes](https://github.com/MSKazemi/yazses/releases/tag/v2.43.1) | maintainer | 2026-10-17 | Windows arm64 installer dropped: the asset had been an x64 build (added 2026-10-20) |
