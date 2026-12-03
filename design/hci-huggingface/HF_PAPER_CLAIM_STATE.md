@@ -34,10 +34,10 @@ the manifest author's observation. It is not a rule about how the Hub behaves.
 Status: **COMPLETE VERIFIED** as a dated repository record (indexed, 2026-10-28). **Not re-checked on
 2026-12-03.**
 
-Not recorded anywhere in the repository: whether the Hub page is currently reachable, what it lists
-under authors or linked items, and whether any Space or dataset is shown as citing the paper.
-`docs/hugging-face.md` says the paper page is "linked to the dataset and the Spaces that cite it".
-That is a statement about Hub behaviour and is **NOT VERIFIED**.
+The repository has no dated check of what the Hub page itself shows: its authors, its linked items, or
+which Spaces or datasets it lists as citing the paper. `docs/hugging-face.md` says the paper page is
+"linked to the dataset and the Spaces that cite it", without a date or a method. That is **NOT VERIFIED**
+here.
 
 ## 3. Author-claim state
 
@@ -92,30 +92,43 @@ Other surfaces, read on 2026-12-03:
 | `docs/hi/index.md` (about lines 659-668) | `seyedkazemi2026yazses` | not given | Prose citation and BibTeX block |
 | `docs/ru/index.md` (about lines 684-693) | `seyedkazemi2026yazses` | not given | Prose citation and BibTeX block |
 | `docs/zh-CN/index.md` (about line 312) | none | none | Prose citation only, no BibTeX block |
-| `huggingface/organization/README.md` (about line 85) | none | none | Plain-text citation, no key |
-| `huggingface/showcase/index.html` (about line 173) | none | none | Plain-text citation and link, no key |
+| `huggingface/organization/README.md` (about line 85) | none | none | Text citation with a bare URL, no key |
+| `huggingface/showcase/index.html` (about line 173) | none | none | Text citation with an `<a href>` link, no key |
 
-Every BibTeX entry found under `docs/`, `huggingface/` and `README.md` uses one of the two keys above.
+Every BibTeX entry for this paper found by `git grep 2607.28878` uses one of the two keys above.
 
-Surfaces that link the paper's arXiv page: `README.md`; `docs/index.md` (JSON-LD `citation` and
-`identifier`); `docs/llms.txt`; `docs/benchmarks.md`; `docs/hugging-face.md`; `docs/research/index.md`;
-`docs/research/get-involved.md`; `overrides/home.html` (a "Read the paper" button); the Space card
-`huggingface/space-demo/README.md`; the benchmark card `huggingface/benchmarks/README.md`; the
-organization card; the showcase page; and `CITATION.cff`. The organization card and the showcase
-link the paper as plain text.
+Where the paper's arXiv URL appears, from `git grep 2607.28878` on 2026-12-03:
+
+| Kind | Files |
+|---|---|
+| A link or autolink in page text or HTML | `README.md`; `docs/benchmarks.md`; `docs/hugging-face.md`; `docs/hi/index.md`; `docs/ru/index.md`; `docs/zh-CN/index.md`; `huggingface/space-demo/README.md`; `huggingface/space-demo/app.py` (the page footer, line 143); `huggingface/showcase/index.html`; `overrides/home.html` (a "Read the paper" button); `design/research/watch/2026-08-15-digest.md` (the `v1` abstract URL) |
+| A bare URL, with no link markup in the source | `huggingface/organization/README.md`; `docs/llms.txt` |
+| Structured data or a BibTeX `url` field only | `docs/index.md` (JSON-LD `sameAs`, `citation`, and the `ScholarlyArticle` `@id` and `url`); `docs/research/index.md` (BibTeX block); `huggingface/benchmarks/README.md` (BibTeX block); `CITATION.cff` (`preferred-citation` `url`) |
+
+`docs/research/get-involved.md` gives the bare identifier `arXiv:2607.28878` and no arXiv URL; its link
+goes to `index.md#how-to-cite`. `huggingface/manifest.json` records the Hub Papers URL, and the arXiv
+address inside an evidence string. `design/research/watch/seen.json`, `CHANGELOG.md` and several tests
+also contain the identifier or URL as data, history or fixtures. How any page renders on the Hub or the
+documentation site was not checked.
 
 Tests that touch the citation:
 
-- `tests/test_hf_space_demo.py` checks that the Space card links the arXiv URL, that this URL matches
-  the `url:` in `CITATION.cff`, that the card has an `@article{` block containing `arXiv:2607.28878`,
-  and that the card does not link a `.pdf`. It does not check the key, the month, or any other file.
-- `tests/test_citation_hygiene.py` applies the landing-page rule to `.md` and `.bib` citations, including
-  BibTeX blocks in the docs. It does not compare keys or fields across files.
-- `tests/test_hf_collection.py` uses the arXiv ID only as a planned-scenario identifier.
-- `tests/test_check_outbound_links.py` uses the README citation string as a fixture only.
+- `tests/test_hf_space_demo.py` checks that the Space card contains the arXiv URL, that this URL is
+  among the `url:` values in `CITATION.cff`, that the card has an `@article{` block and contains
+  `arXiv:2607.28878`, and that the card names no `.pdf`. It does not check the key or the month.
+- `tests/test_citation_metadata.py` checks that the top-level `version` in `CITATION.cff` matches
+  `pyproject.toml`, that its top-level `doi` is the software concept DOI and no other Zenodo DOI appears
+  outside comments, that `README.md` carries that DOI and no other, that no `docs/*/index.md` page names
+  a different Zenodo DOI, and that `date-released` has the ISO date form. It checks nothing about the
+  paper's identifier, title, authors, BibTeX key or month.
+- `tests/test_citation_hygiene.py` checks that no PDF is tracked, that `.md` and `.html` files under
+  `docs/` and `design/` carry no Markdown or HTML link to a third-party PDF (apart from listed
+  exceptions), and that `.tex` and `.bib` files there cite no third-party PDF URL. It does not parse
+  BibTeX blocks inside Markdown, and it does not compare keys or fields.
+- `tests/test_hf_collection.py`, `tests/test_hf_preflight.py` and `tests/test_check_outbound_links.py`
+  use the identifier or an arXiv URL in fixtures for other behaviour.
 
-No test compares the BibTeX keys or the month field across the surfaces above. The README and
-`docs/research/index.md` citations are not checked by any test for their key or field values.
+None of the tests listed here compares the BibTeX keys or the month field across the surfaces above.
 
 The benchmark card also names the corpora it draws on (LibriSpeech, Google FLEURS, Mozilla Common
 Voice and the AMI Meeting Corpus) and asks readers to cite them. This record does not check those
