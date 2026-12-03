@@ -112,6 +112,14 @@ ones that fit your device; each line is *do this, attach that*.
 | USE-3 | `yazses doctor`, then `yazses verify` | both outputs, redacted |
 | USE-4 | Documentation check: did the guide's troubleshooting section match what you saw? | the page and the mismatch |
 | USE-5 | First successful dictation: hold the key, say a short test sentence, release | which application the text landed in |
+| USE-6 | Troubleshooting, muted microphone: mute the input in the system sound settings, run `yazses mic-level`, then unmute and run it again | the level each time, and whether the guide's troubleshooting page tells you what to do (a page with no muted-microphone section is a mismatch; say so) |
+| USE-7 | Troubleshooting, cursor not in a text field: run `yazses inject -d 5 "testing one two three"` with focus on a window that has no text field (for example the desktop), then click into a text field during the wait | the exact message YazSes printed, and whether the guide's troubleshooting page covers it |
+
+### Microphone capture
+
+| # | Check | Attach |
+|---|---|---|
+| MIC-1 | Choose the input: `yazses audio devices` lists the inputs and `yazses audio status` shows the pinned one. Then `yazses mic-level` (speak one short phrase when asked) and `yazses doctor --mic`. Does the level change when you speak, and does the pinned device match the one you use? | the device name, the level from `mic-level`, and the `doctor --mic` microphone line (no audio) |
 
 ### Everyday dictation
 
@@ -123,6 +131,8 @@ ones that fit your device; each line is *do this, attach that*.
 | DIC-4 | Overflow: a small text field and more speech than fits | what happened to the rest |
 | DIC-5 | Background noise and rapid speech, one short phrase each | whether text appeared; no transcript |
 | DIC-6 | Long session, a few minutes, still running at the end | `yazses status` at the end |
+| DIC-7 | Slang, tech, legal or medical jargon. For each word the recogniser gets wrong, add it with `yazses vocab add WORD`, then dictate it again | the words you added, and whether each now comes out spelled right (words only, no sentences) |
+| DIC-8 | Correcting errors: dictate a sentence that contains a known mistake, run `yazses punch-in --dry-run`, then `yazses punch-in` to re-speak only the wrong phrase | whether the wrong phrase was listed as a candidate, and the result |
 
 ### Meeting mode
 
@@ -131,6 +141,8 @@ ones that fit your device; each line is *do this, attach that*.
 | MTG-1 | `yazses meeting start`, a short call from a source you control, then `yazses meeting stop` (needs `[meeting] enabled = true`; see [meeting notes](../meeting-notes-offline.md)). Does a transcript file result? | file exists and its size; **not its content** |
 | MTG-2 | Speaker change markers present when two voices alternate | yes/no |
 | MTG-3 | Delete the meeting files by the route the meeting guide describes, and confirm they are gone | what you ran, the result |
+| MTG-4 | Overlapping speech: two consenting speakers (or you and one consenting person) talk over each other for about 20 seconds during `yazses meeting start` | whether both speakers appear in the transcript, yes/no each |
+| MTG-5 | Long meeting: keep `yazses meeting start` running for as long as a real meeting would, run `yazses meeting status` near the end, then `yazses meeting stop` and `yazses meeting list` | the length, and whether `meeting list` shows it. Attach the elapsed line of `yazses meeting status` only: that output can include the live transcript |
 
 Meeting-mode checks involve other people's speech. Use only your own voice or a consenting
 participant, and never attach the output.
@@ -185,6 +197,44 @@ fill it in.
 
 A maintainer then adds the result to the [validation matrix](../validation-matrix.md) with a link to
 your comment. You do not have to edit the matrix yourself.
+
+## Last positive and last negative, per check
+
+Each check keeps the two records described in
+[the evidence vocabulary](#the-evidence-vocabulary): the date, YazSes version and tester of the last
+time it worked, and of the last time it failed. A maintainer fills these from reports. Every cell
+starts as UNVERIFIED because no report has been recorded here yet.
+
+| Check | Last positive | Last negative |
+|---|---|---|
+| INS-1 | UNVERIFIED | UNVERIFIED |
+| INS-2 | UNVERIFIED | UNVERIFIED |
+| INS-3 | UNVERIFIED | UNVERIFIED |
+| USE-1 | UNVERIFIED | UNVERIFIED |
+| USE-2 | UNVERIFIED | UNVERIFIED |
+| USE-3 | UNVERIFIED | UNVERIFIED |
+| USE-4 | UNVERIFIED | UNVERIFIED |
+| USE-5 | UNVERIFIED | UNVERIFIED |
+| USE-6 | UNVERIFIED | UNVERIFIED |
+| USE-7 | UNVERIFIED | UNVERIFIED |
+| MIC-1 | UNVERIFIED | UNVERIFIED |
+| DIC-1 | UNVERIFIED | UNVERIFIED |
+| DIC-2 | UNVERIFIED | UNVERIFIED |
+| DIC-3 | UNVERIFIED | UNVERIFIED |
+| DIC-4 | UNVERIFIED | UNVERIFIED |
+| DIC-5 | UNVERIFIED | UNVERIFIED |
+| DIC-6 | UNVERIFIED | UNVERIFIED |
+| DIC-7 | UNVERIFIED | UNVERIFIED |
+| DIC-8 | UNVERIFIED | UNVERIFIED |
+| MTG-1 | UNVERIFIED | UNVERIFIED |
+| MTG-2 | UNVERIFIED | UNVERIFIED |
+| MTG-3 | UNVERIFIED | UNVERIFIED |
+| MTG-4 | UNVERIFIED | UNVERIFIED |
+| MTG-5 | UNVERIFIED | UNVERIFIED |
+| UPG-1 | UNVERIFIED | UNVERIFIED |
+| UPG-2 | UNVERIFIED | UNVERIFIED |
+| UPG-3 | UNVERIFIED | UNVERIFIED |
+| REG-1 | UNVERIFIED | UNVERIFIED |
 
 ## Open questions
 
