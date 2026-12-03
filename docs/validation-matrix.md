@@ -16,8 +16,9 @@ machine**, with the evidence, and where nobody has.
   [#241](https://github.com/MSKazemi/yazses/issues/241); the source-install rows added the same day
   with no evidence, so every cell in them is UNVERIFIED). Nothing here is inferred from how the code
   looks. If a cell has no entry in the log, it says **UNVERIFIED**.
-* The latest release at that date is v2.42.0. Hardware evidence is for the version named in each
-  entry, and **a later release does not inherit it**.
+* The latest release when the evidence was read on 2026-10-16 was v2.42.0. The latest release at
+  the 2026-12-03 update is v2.53.0. Hardware evidence is for the version named in each entry, and
+  **a later release does not inherit it**.
 * The words and the rules for what counts are in the
   [evidence standard](contribute/validation.md). The Mac-specific plan is the
   [macOS validation campaign](contribute/macos-validation.md).
@@ -50,13 +51,17 @@ Apple silicon and Intel are separate rows: they ship separate `.dmg` files.
 | **Apple silicon, pipx** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | The permission goes to the terminal app, not to a bundle. [#182](https://github.com/MSKazemi/yazses/issues/182) and [#216](https://github.com/MSKazemi/yazses/issues/216) both ask; nobody has walked it. |
 | **Intel, `.dmg`** | **CI only** E21. The x86_64 `.dmg` builds and its contents are verified on an Intel runner (v2.42.0). | **CI only** E21. The bundle's `--cli --version` and `doctor` run on that runner; a GUI launch is not exercised. | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | An Intel Mac with the x86_64 `.dmg`. [#216](https://github.com/MSKazemi/yazses/issues/216) still tells testers the `.dmg` will not work; that text is out of date. |
 | **Intel, pipx** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | An Intel Mac. This route outlives GitHub's Intel runners (see [platform support](platform-support.md#macos)). |
-| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No user guide documents this route. The contributor setup is in [AGENTS.md](https://github.com/MSKazemi/yazses/blob/main/AGENTS.md). Nobody has run it on a Mac. |
+| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No install guide covers this route. The clone and `uv sync` steps are in [contributing](contributing.md). No report in the log covers it. |
 
 The Mac report in [#241](https://github.com/MSKazemi/yazses/issues/241) (E44) is a failed first-run
-microphone prompt. It is **Reported**, so it sits in the log and not in a cell: the tester did not
-state the chip, the macOS build or the YazSes version. The maintainer's later comment on that thread
-(2026-08-22) gives a cause, a missing Input Monitoring check, and says it is fixed on `main`. No
-hardware run in the log confirms that fix.
+microphone prompt. It is logged as **Reported** and changes no cell, because no row can be chosen
+from that comment: a cell needs the chip (Apple silicon or Intel) and the YazSes version, and the
+comment gives neither. The same tester said on [#182](https://github.com/MSKazemi/yazses/issues/182)
+on 2026-08-19, "this is an M2 running Tahoe (26.6.1)", which settles the chip and macOS build but
+still gives no YazSes version, so it does not decide a cell either. The maintainer's later comment on
+#241 (2026-08-22) gives a cause, a missing Input Monitoring check, and says it is fixed on `main`. No
+hardware run in the log confirms that fix. The later E2 run (2.37.2, 2026-09-23) also saw no Input
+Monitoring or microphone prompt; that is the same symptom, and it does not by itself change a cell.
 
 ## Windows
 
@@ -67,7 +72,7 @@ hardware run in the log confirms that fix.
 | **Windows 11 x64, `.exe` installer** | **CI only** E22. Silent install, payload present, `yazses-cli --version` and `doctor` run, `PATH` entry added and removed (v2.42.0). **Reported** E41: 2.43.2 from the release `.exe` (SHA-256 checked) and winget's 2.42.0, both installed and uninstalled. | **CI only** E22. The CLI runs; the windowed app is not launched. **Reported** E41: 2.43.2 `YazSesApp.exe --tray` starts the tray and the daemon; `doctor` all OK. | **Reported** E41. 2.43.2: `doctor` Microphone, Keyboard capture and Elevated windows OK. | UNVERIFIED | UNVERIFIED | **Reported** E41. 2.43.2 and 2.42.0: `start`, `restart` and `stop` exit 0 with no console window. With the tray running, `stop` was undone by the running tray ([#616](https://github.com/MSKazemi/yazses/pull/616)). | UNVERIFIED | none | E41 was run by an AI agent, not a person: a human repeating it upgrades it to Verified (HW). Not tried on this route: capture, transcription and injection. |
 | **Windows 11 arm64, `.exe` installer** | **CI only** E22 E23. The `windows-arm64` leg passed the same install, run and uninstall checks on v2.42.0, but that file was an x64 build; from v2.43.1 there is no arm64 installer and ARM PCs run the x64 one (E23). | **CI only** E22 | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | A Windows-on-ARM device running the x64 installer. A runner has no microphone and no hold-to-talk key. |
 | **Windows 10 x64, any route** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | [#217](https://github.com/MSKazemi/yazses/issues/217). The one volunteer asked has no Windows 10 machine (E40). |
-| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No user guide documents this route. The contributor setup is in [AGENTS.md](https://github.com/MSKazemi/yazses/blob/main/AGENTS.md). Nobody has run it on Windows. |
+| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No install guide covers this route. The clone and `uv sync` steps are in [contributing](contributing.md). No report in the log covers it. |
 
 ## Linux
 
@@ -76,12 +81,13 @@ hardware run in the log confirms that fix.
 | **Ubuntu 24.04, GNOME Wayland** | UNVERIFIED | UNVERIFIED | UNVERIFIED | **Reported** E30. Dell Inspiron built-in microphone with PipeWire 1.0.5: clean capture at the default `vad_threshold`. Version and install route not stated. | UNVERIFIED | UNVERIFIED | UNVERIFIED | 2026-09-10 (E30, merge date) | [#206](https://github.com/MSKazemi/yazses/issues/206) has no report. Wayland injection is the open question. |
 | **Ubuntu 24.04, GNOME X11** | UNVERIFIED | UNVERIFIED | UNVERIFIED | **Reported** E31 E32. Built-in and external microphones. No version stated. | **Reported** E31 E32. VS Code, Bash, gedit (E31); terminal, VS Code, commit messages (E32). | UNVERIFIED | UNVERIFIED | 2026-09-30 (E31) | E32 is the maintainer's own machine, so treat it as the least independent entry here. [#207](https://github.com/MSKazemi/yazses/issues/207) is still open. |
 | **Any other distro or desktop** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | The open slots: [#171](https://github.com/MSKazemi/yazses/issues/171), [#172](https://github.com/MSKazemi/yazses/issues/172), [#180](https://github.com/MSKazemi/yazses/issues/180), [#181](https://github.com/MSKazemi/yazses/issues/181), [#208](https://github.com/MSKazemi/yazses/issues/208) to [#215](https://github.com/MSKazemi/yazses/issues/215). None has a comment. |
-| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No user guide documents this route. The contributor setup is in [AGENTS.md](https://github.com/MSKazemi/yazses/blob/main/AGENTS.md). Nobody has run it on Linux. |
+| **Source, clone and `uv sync`** | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | UNVERIFIED | none | No install guide covers this route. The clone and `uv sync` steps are in [contributing](contributing.md). No report in the log covers it. |
 
-Not shown because there is no hardware evidence to put in a row: FreeBSD and the other BSDs
-(see [platform support](platform-support.md#bsd--experimental)), and the snap, Flatpak, apt and
-Nix routes on any desktop. Those are published, which is a statement about availability and not
-about validation.
+Not shown as rows: FreeBSD and the other BSDs (see [platform support](platform-support.md#bsd--experimental)),
+and the snap, Flatpak, apt and Nix routes on any desktop. The log has no report or CI run for them,
+so they would be UNVERIFIED throughout, and they get no row. The source-install rows above are also
+UNVERIFIED throughout; they stay so the clone-and-sync route is visible. Being published is a statement
+about availability and not about validation.
 
 ## What CI covers
 
