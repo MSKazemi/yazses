@@ -1013,10 +1013,12 @@ waveform gates through one constructor that the daemon, `monitor` and `field-tes
 are untested engineering values, and acceptance of that record is not a claim that any headset works.
 
 **The vendor-health seam.** A device's own health metadata adds a *veto*, never a detector, and nothing to
-the `BlockSource` Protocol. A source may offer two optional methods, both looked up by capability:
+the `BlockSource` Protocol. A source may offer three optional members, all looked up by capability:
 `health_for(block)` (the verdict for the read that produced that block, carried by `IntegrityGuard` and
-gated by `SourceHealthGate`) and `protocol_health()` (counts, reason codes and one duration, printed by
-`check-source` through `as_dict()` / `lines()`; informational, never the exit code). Diagnostics keep five
+gated by `SourceHealthGate`), `protocol_health()` (counts, reason codes and one duration, printed by
+`check-source` through `as_dict()` / `lines()`; informational, never the exit code), and the `last_health`
+attribute (the verdict now standing, `None` before anything has been judged, which `monitor` prints for
+reads that produce no block; the gate never reads it). Diagnostics keep five
 claims apart: parser valid, local transport accessible, waveform usable, gesture validated, general
 support. `doctor` opens no source at all.
 

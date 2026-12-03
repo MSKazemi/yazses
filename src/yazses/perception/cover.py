@@ -111,7 +111,7 @@ def frame_stats(frame: object) -> FrameStats | None:
             sample[..., 0] * np.float32(0.114)
             + sample[..., 1] * np.float32(0.587)
             + sample[..., 2] * np.float32(0.299)
-        )
+        ).astype(np.float32)
     else:
         luma = sample[..., 0].astype(np.float32)
     return FrameStats(float(luma.mean()), float(luma.std()))

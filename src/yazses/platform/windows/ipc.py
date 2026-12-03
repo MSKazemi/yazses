@@ -74,8 +74,8 @@ def _pipe_sddl(owner_sid: str) -> str:
 
 def _pipe_security_attributes():  # noqa: ANN202 - a pywin32 SECURITY_ATTRIBUTES
     """Security attributes for the server's pipe. Raises if they cannot be built."""
-    import win32api  # type: ignore[import-not-found]
-    import win32security  # type: ignore[import-not-found]
+    import win32api  # type: ignore[import-not-found,import-untyped]
+    import win32security  # type: ignore[import-not-found,import-untyped]
 
     token = win32security.OpenProcessToken(
         win32api.GetCurrentProcess(), win32security.TOKEN_QUERY
@@ -103,8 +103,8 @@ def _server_is_trusted(handle) -> bool:  # noqa: ANN001 - a pywin32 handle
     The handle needs read access. Not knowing counts as no.
     """
     try:
-        import win32api  # type: ignore[import-not-found]
-        import win32security  # type: ignore[import-not-found]
+        import win32api  # type: ignore[import-not-found,import-untyped]
+        import win32security  # type: ignore[import-not-found,import-untyped]
 
         as_text = win32security.ConvertSidToStringSid
         descriptor = win32security.GetKernelObjectSecurity(
@@ -223,34 +223,46 @@ class NamedPipeIpcServer:
         if self._security is None:
             # Raises rather than fall back to the default permissions.
             self._security = _pipe_security_attributes()
+        # The count and the pipe change together under one lock, so nobody ever sees the
+        # count disagree with the handles we hold. Read apart from the create, a count
+        # that was stale by one could pass for "we hold the name" after the last instance
+        # had gone, and the next instance would skip FILE_FLAG_FIRST_PIPE_INSTANCE and
+        # join a pipe that another process had created in between.
         with self._instances_lock:
-            first = self._open_instances == 0
-        open_mode = win32pipe.PIPE_ACCESS_DUPLEX
-        if first:
-            # Fails if the name already exists, rather than adding an instance to a pipe
-            # that another process created and controls.
-            open_mode |= _FILE_FLAG_FIRST_PIPE_INSTANCE
-        handle = win32pipe.CreateNamedPipe(
-            self._pipe_name,
-            open_mode,
-            win32pipe.PIPE_TYPE_BYTE
-            | win32pipe.PIPE_READMODE_BYTE
-            | win32pipe.PIPE_WAIT
-            | _PIPE_REJECT_REMOTE_CLIENTS,
-            self._MAX_INSTANCES,
-            self._PIPE_BUFFER,
-            self._PIPE_BUFFER,
-            0,
-            self._security,
-        )
-        with self._instances_lock:
+            open_mode = win32pipe.PIPE_ACCESS_DUPLEX
+            if self._open_instances == 0:
+                # Fails if the name already exists, rather than adding an instance to a
+                # pipe that another process created and controls.
+                open_mode |= _FILE_FLAG_FIRST_PIPE_INSTANCE
+            handle = win32pipe.CreateNamedPipe(
+                self._pipe_name,
+                open_mode,
+                win32pipe.PIPE_TYPE_BYTE
+                | win32pipe.PIPE_READMODE_BYTE
+                | win32pipe.PIPE_WAIT
+                | _PIPE_REJECT_REMOTE_CLIENTS,
+                self._MAX_INSTANCES,
+                self._PIPE_BUFFER,
+                self._PIPE_BUFFER,
+                0,
+                self._security,
+            )
             self._open_instances += 1
         return handle
 
-    def _close_instance(self, win32file, handle) -> None:  # noqa: ANN001
-        _close_quietly(win32file, handle)
+    def _instances_held(self) -> int:
+        """How many instances of ours are open, never mid-way through a close or create."""
         with self._instances_lock:
-            self._open_instances -= 1
+            return self._open_instances
+
+    def _close_instance(self, win32file, handle) -> None:  # noqa: ANN001
+        # Closed and counted under one lock (see _create_instance). Whatever CloseHandle
+        # does, the instance is no longer ours to count, so the count drops regardless.
+        with self._instances_lock:
+            try:
+                _close_quietly(win32file, handle)
+            finally:
+                self._open_instances -= 1
 
     def _accept_loop(self) -> None:
         import pywintypes  # type: ignore[import-not-found]
@@ -264,7 +276,7 @@ class NamedPipeIpcServer:
         while not self._stop.is_set():
             if pending is None:
                 # Read before the attempt: connections may close while it runs.
-                held = self._open_instances
+                held = self._instances_held()
                 try:
                     pending = self._create_instance()
                 except Exception as exc:  # noqa: BLE001 - returning would kill IPC for good
@@ -340,7 +352,7 @@ class NamedPipeIpcServer:
                 "being opened: `yazses` commands and the tray cannot reach this daemon. "
                 "Reinstall YazSes."
             )
-        elif self._open_instances == 0 and getattr(exc, "winerror", None) == _ERROR_ACCESS_DENIED:
+        elif self._instances_held() == 0 and getattr(exc, "winerror", None) == _ERROR_ACCESS_DENIED:
             level = logging.ERROR
             message = (
                 "IPC pipe %s is already held by another process (%s): a YazSes daemon "
