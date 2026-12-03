@@ -115,8 +115,9 @@ Opening paragraphs must say, in this order: what is simulated; that no camera, m
 is used and nothing leaves the browser; that every number is illustrative; that it is not a YazSes
 product feature; the maintainer; and the GitHub source link.
 
-Card fields for the Space, in the same order as the dataset card in 4.2. Every value stays a
-placeholder until the owner decides it or the exporter measures it.
+Card fields for the Space use the field names of the dataset card in 4.2, without its Contents row.
+The order is not the same. Each `<TBD>` stays a placeholder until the owner decides it or the
+exporter measures it; the other values are drafted text to check against the artifact before use.
 
 | Field | Content |
 |---|---|
@@ -145,6 +146,7 @@ placeholder until the owner decides it or the exporter measures it.
 | Limitations | Illustrative confidences and ages; no hardware measurement; coverage is what the schema lists |
 | Exact hashes | File checksums, produced by the exporter, not typed by hand |
 | Maintenance owner | `<TBD: named maintainer>` and the issue tracker link |
+| Links to GitHub | `<TBD: canonical GitHub source link>` and `<TBD: governing issue or PR link>` |
 
 ### 4.3 Model card (only if an audited redistribution is ever approved)
 
@@ -167,9 +169,11 @@ the owner has audited the source; none is a licence grant or a statement that a 
 | Maintenance owner | `<TBD: named maintainer>` and `<TBD: issue tracker link>` |
 | Links to GitHub | `<TBD: GitHub source or provenance entry>` and `<TBD: governing issue or PR link>` |
 
-The provenance inventory (#694) records the upstream and conversion licences for the models YazSes
-uses today. Its records are a starting point for this table, not a licence grant, and they show that
-a conversion's declared licence can differ from the upstream card.
+The provenance inventory (#694) records a licence for most of the models YazSes uses today, and
+records "unknown" or "not read" for the rest: the sherpa-hosted segmentation conversion, the
+3D-Speaker weights, both Silero VAD entries, MediaPipe FaceLandmarker and L2CS-Net. Its records are a
+starting point for this table, not a licence grant, and they show that a conversion's declared
+licence can differ from the upstream card.
 
 ## 5. Manual creation, change control and review
 
