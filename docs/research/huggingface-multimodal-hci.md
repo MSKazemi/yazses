@@ -116,6 +116,35 @@ First review actual license, model-format compatibility, hash and source. For an
 | EEG/EOG feasibility | Hardware protocol, ethics/consent, held-out sessions, artifacts vs neurological signal, unintended activations/hour | No product claims until validated |
 | Product promotion | External daily-user request, maintainer, OS matrix, privacy threat model, accessibility co-design, reliability tests, ADR-030 re-review | Separate product decision |
 
+## Model provenance catalog (read-only)
+
+This is a summary of the provenance inventory dated 2026-10-28, limited to the models YazSes uses. It is not a download source: the daemon never reads it, nothing downloads from it, and the application's own download flow and the Android checksums from [#683](https://github.com/MSKazemi/yazses/issues/683) are unchanged. The full record is [model-provenance.md](https://github.com/MSKazemi/yazses/blob/main/design/hci-huggingface/model-provenance.md) and its machine-readable form [model-manifest.json](https://github.com/MSKazemi/yazses/blob/main/design/hci-huggingface/model-manifest.json), shaped by [model-manifest.schema.json](https://github.com/MSKazemi/yazses/blob/main/design/hci-huggingface/model-manifest.schema.json). The offline check is `uv run python scripts/check_model_manifest.py`; it makes no network request and loads no model ([script](https://github.com/MSKazemi/yazses/blob/main/scripts/check_model_manifest.py)).
+
+| Entry | Role | Use in YazSes | Licence (as stated) | Revision recorded 2026-10-28 |
+|---|---|---|---|---|
+| `Systran/faster-whisper-base.en` | speech-to-text | default (`[stt] model`) | mit (front matter) | `3d3d5dee26484f91867d81cb899cfcf72b96be6c` |
+| NVIDIA Parakeet TDT 0.6B v2 | speech-to-text | opt-in engine | cc-by-4.0 | `ae9ad07059c7c739ffaf932226a8fe64ae2620b0` (upstream NeMo repository; the files `onnx-asr` downloads are not verified) |
+| `moonshine-ai/moonshine` (requested as `UsefulSensors/moonshine`) | speech-to-text | opt-in engine | mit (front matter, redirect target) | `48b4e427b587bcf67797a5be706d6ddc4a298149` |
+| `speechbrain/spkrec-ecapa-voxceleb` | speaker embedding (voiceprint extra) | opt-in | apache-2.0 | `0f99f2d0ebe89ac095bcc5903c4dd8f72b367286` |
+| `pyannote/speaker-diarization-3.1` | diarization | opt-in, gated | mit (Hub metadata); model card not read | `84fd25912480287da0247647c3d2b4853cb3ee5d` |
+| `pyannote/segmentation-3.0` | diarization | opt-in, gated | mit (Hub metadata); model card not read | `e66f3d3b9eb0873085418a7b813d3b369bf160bb` |
+| sherpa-onnx pyannote segmentation 3.0 (ONNX) | diarization | default diarizer | unknown for the conversion | release tag `speaker-segmentation-models` (mutable, not a commit) |
+| 3D-Speaker ERes2Net base, zh-cn (ONNX) | speaker embedding | default diarizer | unknown for the weights | release tag `speaker-recongition-models` (spelling as served) |
+| Silero VAD v6, bundled in faster-whisper 1.2.1 | voice activity | default, no download | unknown (not verified) | package version 1.2.1; sha256 `4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2` (computed locally) |
+| `silero-vad` package | voice activity | opt-in | unknown | not recorded |
+| MediaPipe FaceLandmarker, `face_landmarker.task` (float16) | face landmarks | opt-in, off by default | unknown; terms not read | versioned path `float16/1`; no commit; HTTP ETag (MD5) only |
+| L2CS-Net | gaze | opt-in, manual install | unknown | not recorded |
+
+What the inventory does **not** establish:
+
+- **No revision is pinned.** The Hub loaders pass no revision, so a fresh download follows the default branch; the release-tag URLs are mutable too. The manifest marks each entry `pinned_by_yazses: false`.
+- **Hashes are almost absent.** Only the bundled Silero file has a recorded sha256, and only for faster-whisper 1.2.1. The MediaPipe file was not downloaded, so no sha256 was computed.
+- **Six of the twelve licences are unknown.** These are the sherpa-hosted conversions, the 3D-Speaker weights, both Silero entries, MediaPipe and L2CS-Net.
+- **Two redirects are unverified.** `UsefulSensors/moonshine` and `mobiuslabsgmbh/faster-whisper-large-v3-turbo` redirect to other owners. Whether the redirects are permanent, and whether the content is identical, is not verified.
+- **Licence fields can disagree.** The Systran conversions declare `mit`, while the upstream `openai/whisper-*` cards declare `apache-2.0`. The inventory records both and does not decide which governs.
+- **Benchmarks cannot be tied to a revision.** Result files name models, not Hub repositories or commits; one Persian result file records a revision.
+- **Candidates are not endorsed.** Six further Hub models are listed as candidates only. Each needs a licence review and an independent benchmark, and a model card's own accuracy figure is not evidence for promotion.
+
 ## References and related planning
 
 - [Hugging Face Hub: models](https://huggingface.co/docs/hub/models), [datasets](https://huggingface.co/docs/hub/datasets), [Spaces](https://huggingface.co/docs/hub/spaces-overview), [Hub client](https://huggingface.co/docs/huggingface_hub/index).
