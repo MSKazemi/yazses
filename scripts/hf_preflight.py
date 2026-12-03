@@ -1853,13 +1853,18 @@ def check_external_code(root: Path, name: str, dest: dict, files: list[str], rep
     * other network libraries and other calls; objects stored in attributes or containers,
       ``import *``, dynamic imports, a name that also has a binding that cannot be followed,
       and a long chain of assignments;
+    * keyword arguments to os exec*, spawn* and posix_spawn* calls: only positional
+      arguments are read;
     * fetched content passed on through a second name, unpacked into several names, or saved
       to a file that is later named by its path and run;
+    * content read through http.client or a socket and then given to exec or eval: only the
+      listed URL-opening calls count as fetching;
     * in commands: other wrappers and launchers (xargs, find -exec, ssh, busybox,
       ``env -S``), other shells and other programs that download (pip, git, ``python -c``),
       a string given to the shell's ``eval`` or piped into a shell, a substitution in
-      backticks or inside quotes, a redirection written before the program, and a command
-      line passed as a list together with ``shell=True``.
+      backticks or inside quotes, a redirection written before the program, a command
+      line passed as a list together with ``shell=True``, and a command that follows a
+      comment line ending in a backslash (continuations are joined before comments are cut).
 
     A pass does not replace reading the code.
     """
