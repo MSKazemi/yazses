@@ -27,6 +27,7 @@ from tests.thinkgear_gate_trace import (
     blink_counts,
     build_trace,
     quality,
+    trace_source,
 )
 from yazses.biosignal import cli_impl, fieldtest, source_gates
 from yazses.biosignal.calibration import CalibrationProfile, default_profile_path, save_profile
@@ -36,6 +37,7 @@ from yazses.biosignal.cli_impl import (
     run_check_source,
     run_doctor,
     run_field_test,
+    run_field_test_pool,
     run_monitor,
 )
 from yazses.biosignal.integrity import IntegrityGuard
@@ -47,7 +49,7 @@ from yazses.biosignal.thinkgear_health import (
     ProtocolHealth,
     ThinkGearHealth,
 )
-from yazses.biosignal.types import ChannelInfo, SampleBlock, SignalKind
+from yazses.biosignal.types import ChannelInfo, EventKind, SampleBlock, SignalKind
 from yazses.config import BiosignalConfig, Config
 
 #: A port name that must never reach a health summary or a shareable result.
@@ -172,12 +174,110 @@ def test_stop_keeps_the_tally_and_a_new_session_clears_it() -> None:
 
 
 def test_the_summary_has_a_fixed_schema_of_counts_and_codes() -> None:
-    assert set(ProtocolHealth(ThinkGearHealth().tally).as_dict()) == {
+    out = ProtocolHealth(ThinkGearHealth().tally).as_dict()
+    assert set(out) == {
         "reads", "trusted_reads", "raw_samples", "zero_reports", "contaminated_reports",
         "no_contact_reports", "rejected_packets", "skipped_bytes", "longest_report_gap_s",
-        "held_reads", "trust_breaks", "last_trusted", "last_reason", "packets_ok",
-        "bad_checksum", "bad_length", "malformed", "lost_samples", "result",
+        "held_reads", "trust_breaks", "last_trusted", "last_reason", "transport_lost",
+        "packets_ok", "bad_checksum", "bad_length", "malformed", "lost_samples",
+        "rate_t0_note", "result",
     }
+    # The same caveat the text output ends with: fixed words, nothing from the run.
+    assert "not a measurement of throughput" in out["rate_t0_note"]
+    assert "rate_arrival" in out["rate_t0_note"]
+
+
+# ------------------------------------------------- which reason a clean read is held for
+
+
+@pytest.mark.parametrize(("rejected", "skipped", "now"), [
+    (1, 0, 0.0),              # a rejected packet
+    (0, 7, 0.0),              # skipped framing bytes
+    (0, 0, float("nan")),     # an unusable clock
+])
+def test_a_clean_read_with_no_contact_report_ever_says_contact_is_unknown(
+        rejected: int, skipped: int, now: float) -> None:
+    machine = ThinkGearHealth()
+    early = machine.observe_batch(now, [PacketReport(10, None)], rejected, skipped)
+    later = machine.observe_batch(1.0, [PacketReport(10, None)], 0, 0)
+    assert early.reason is not HealthReason.UNKNOWN_CONTACT
+    assert later.reason is HealthReason.UNKNOWN_CONTACT
+    # Only the reason moves: still the same fault epoch, still held.
+    assert (later.state, later.trusted, later.epoch) == (early.state, False, early.epoch)
+    assert machine.tally.last_reason == "unknown_contact"
+    assert machine.tally.trust_breaks == {early.reason.value: 1}
+
+
+@pytest.mark.parametrize(("early", "expected"), [
+    (([PacketReport(0, 200)], 0), HealthReason.NO_CONTACT),
+    (([PacketReport(0, 26)], 0), HealthReason.CONTACT_CONTAMINATED),
+    (([PacketReport(0, 0)], 1), HealthReason.CORRUPT_PACKET),       # a report was seen
+])
+def test_once_a_contact_report_was_seen_the_fault_keeps_its_reason(
+        early: tuple[list[PacketReport], int], expected: HealthReason) -> None:
+    machine = ThinkGearHealth()
+    machine.observe_batch(0.0, early[0], early[1], 0)
+    later = machine.observe_batch(0.1, [PacketReport(10, None)], 0, 0)
+    assert later.reason is expected and not later.trusted
+
+
+# ------------------------------------------------------------ a port lost mid-run
+
+
+def test_a_normal_stop_is_not_a_lost_transport_and_a_failed_read_is() -> None:
+    clock = FakeClock()
+    trace = build_trace(blink_counts((), 3.0))
+    fake = TraceSerial(trace, clock)
+    src = ThinkGearSource(PORT, serial_factory=lambda: fake, clock=clock)
+    src.start()
+    for _ in range(25):
+        src.read()
+    src.stop()
+    stopped = src.protocol_health()
+    assert stopped.result == "trusted_reads_seen"
+    assert stopped.as_dict()["transport_lost"] is False
+    src.start()
+    fake.fail_read = True
+    src.read()
+    lost = src.protocol_health()                       # lost before the first byte
+    assert lost.result == "transport_lost" and lost.tally.reads == 0
+    assert "TRANSPORT LOST" in "\n".join(lost.lines())
+    fake.fail_read = False
+    src.start()                                        # a new session starts clean
+    assert src.protocol_health().result == "not_observed"
+
+
+def test_a_port_that_never_opened_was_not_lost_during_the_run() -> None:
+    src = _gone()
+    src.start()
+    assert src.protocol_health().as_dict()["transport_lost"] is False
+    assert src.protocol_health().result == "not_observed"
+
+
+@pytest.mark.parametrize("as_json", [False, True])
+def test_check_source_says_the_port_was_lost_during_the_run(
+        as_json: bool, monkeypatch: pytest.MonkeyPatch,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    # 1.9 s of trace, long enough to be trusted; then the port fails inside a 2 s run.
+    source = _port_source(build_trace(blink_counts((), 1.9)))
+    code = _check(monkeypatch, source, seconds=2.0, as_json=as_json)
+    out = capsys.readouterr().out
+    # Unchanged on purpose: the exit code is the conformance verdict, and no clause judges
+    # the silence after the last block.
+    assert code == OK
+    if as_json:
+        health = json.loads(out)["source_health"]
+        assert health["trusted_reads"] > 0
+        assert health["transport_lost"] is True and health["result"] == "transport_lost"
+        assert health["last_trusted"] is False and health["last_reason"] == "transport_lost"
+        assert "private7" not in json.dumps(health)
+    else:
+        block = out[out.index("ThinkGear protocol health"):]
+        assert "latest verdict: not trusted (transport_lost" in block
+        assert "latest verdict: trusted" not in block
+        assert "Result: TRANSPORT LOST" in block
+        assert "trusted reads were seen" not in block
+        assert "private7" not in block
 
 
 def test_a_sources_summary_is_a_snapshot_without_its_port() -> None:
@@ -214,6 +314,8 @@ def test_check_source_json_adds_the_health_summary_and_keeps_the_verdict(
     assert health["trust_breaks"] == {"no_contact": 1}
     assert 0 < health["trusted_reads"] < health["reads"]
     assert health["packets_ok"] > health["raw_samples"] > 0
+    assert health["transport_lost"] is False           # the run ended and stopped the port
+    assert "rate_arrival" in health["rate_t0_note"]
     assert "private7" not in json.dumps(health)
 
 
@@ -432,6 +534,49 @@ def test_monitor_says_nothing_about_source_health_before_any_byte(
     assert "stream has stalled" in out
 
 
+@pytest.mark.parametrize(("seconds", "reason", "category"), [
+    (5.0, "contact_stale", "contact stale"),                 # trusted, then silent past 3 s
+    (0.8, "transport_stalled", "stream integrity failure"),  # rearming, then silent
+])
+def test_monitor_shows_the_current_verdict_while_the_link_is_silent(
+        seconds: float, reason: str, category: str, monkeypatch: pytest.MonkeyPatch,
+        tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    head = build_trace(blink_counts((), seconds))
+    out = _monitor_on_one_clock(monkeypatch, tmp_path, head.reads + [b""] * 40, capsys)
+    health = [line for line in out.splitlines() if "Source health:" in line]
+    if reason == "contact_stale":
+        assert "Source health: trusted" in health[-2]
+    assert f"events HELD ({reason}: " in health[-1]
+    assert health[-1].endswith(f"[{category}]")
+    assert sum(reason in line for line in health) == 1       # once, not once per empty read
+
+
+def test_silence_moves_the_current_verdict_but_not_a_blocks_own() -> None:
+    clock = FakeClock()
+    fake = TraceSerial(build_trace(blink_counts((), 5.0)), clock)
+    src = ThinkGearSource(PORT, serial_factory=lambda: fake, clock=clock)
+    src.start()
+    block = None
+    while fake.chunks:
+        block = src.read()
+    assert block is not None
+    own = src.health_for(block)
+    assert own is not None and own.trusted and src.last_health is own
+    fake.fail_read = False
+    fake.chunks.append(b"")                                  # nothing to read, TTL not up
+    clock.t += 1.0
+    src.read()
+    assert src.last_health is own
+    fake.chunks.append(b"")
+    clock.t += 3.0
+    assert src.read() is None
+    now = src.last_health
+    assert now is not None and not now.trusted
+    assert (now.reason, now.epoch) == (HealthReason.CONTACT_STALE, own.epoch + 1)
+    assert (now.raw_samples, now.zero_quality_reports, now.continuous_good_samples) == (0, 0, 0)
+    assert src.health_for(block) is own                      # gating reads this, unchanged
+
+
 def test_doctor_says_it_does_not_open_the_source_and_does_not(
         monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
         capsys: pytest.CaptureFixture[str]) -> None:
@@ -491,6 +636,105 @@ def test_tg17_the_shareable_result_is_exactly_counts_and_durations(
         assert stat.S_IMODE(out_file.stat().st_mode) == 0o600
 
 
+# The trace above is too short to reach a gesture phase. Here a shortened protocol is run to
+# the end, so hits, latencies and phantom counts exist and can be looked at.
+
+#: A port path carrying a made-up participant name and a made-up MAC address.
+_ID_PORT = "/dev/serial/by-id/janedoe-AA:BB:CC:DD:EE:FF"
+_CUE_WINDOW_S = 3.0
+#: Blink pairs: one while sitting still (a phantom), then one just after each of the three
+#: cues of the gesture phase, which starts about 33.1 s into the stream.
+_PAIRS = (15.0, 38.6, 46.9, 55.3)
+_IDENTIFYING = ("janedoe", "AA:BB", "EE:FF", "/dev/", "by-id", "thinkgear:", "Fp1",
+                "poor_signal", "source_health", "calibration_file", "baseline_rms",
+                "43.21987", "2026-01-02T03:04:05")
+
+
+def _short_protocol(*_a: Any, **_k: Any) -> tuple[fieldtest.Phase, ...]:
+    return (
+        fieldtest.Phase("rest", "Sit still", "Sit still.", 30.0, False, workday_weight=1.0),
+        fieldtest.Phase("gesture_double_blink", "Blink twice", "Blink twice.", 30.0, True,
+                        expected=(EventKind.DOUBLE_BLINK,), cues=3,
+                        response_window_s=_CUE_WINDOW_S, lead_in_s=5.0),
+    )
+
+
+def _populated_result(monkeypatch: pytest.MonkeyPatch, data_dir: Path, out_file: Path,
+                      capsys: pytest.CaptureFixture[str]) -> dict[str, Any]:
+    """One finished field test on a fake ThinkGear port, with identifying things around it."""
+    blinks = [t for pair in _PAIRS for t in (pair, pair + 0.4)]
+    trace = build_trace(blink_counts(blinks, 70.0))
+    clock = FakeClock()
+    source = ThinkGearSource(_ID_PORT, serial_factory=lambda: TraceSerial(trace, clock),
+                             clock=clock)
+    profile = data_dir / "janedoe-profile.json"
+    data_dir.mkdir()
+    save_profile(CalibrationProfile(
+        created_at="2026-01-02T03:04:05+00:00", board_id="thinkgear", channels=("Fp1",),
+        channel_kinds=("eeg",), fs=512.0, baseline_rms=43.21987, noise_floor=5.0,
+        phases=("relax",)), profile)
+    with monkeypatch.context() as m:
+        m.setattr(cli_impl, "_open", lambda spec, realtime=False: source)
+        # The stream guard's arrival-rate check has to run on the trace's own clock.
+        m.setattr(source_gates, "guard_source",
+                  lambda src, _spec: IntegrityGuard(src, clock=clock, check_arrival_rate=True))
+        m.setattr(fieldtest, "default_protocol", _short_protocol)
+        cfg = _cfg(f"thinkgear:{_ID_PORT}", calibration_file=str(profile))
+        assert run_field_test(cfg, data_dir, as_json=True, out=str(out_file)) == OK
+    printed = json.loads(capsys.readouterr().out)
+    assert json.loads(out_file.read_text(encoding="utf-8")) == printed
+    return printed
+
+
+def _lists(value: Any) -> list[list[Any]]:
+    if isinstance(value, dict):
+        return [found for item in value.values() for found in _lists(item)]
+    if isinstance(value, list):
+        return [value, *(found for item in value for found in _lists(item))]
+    return []
+
+
+def _assert_aggregate_only(result: dict[str, Any], text: str, sessions: int) -> None:
+    assert set(result) == _TOP and set(result["workday"]) == _WORKDAY
+    for phase in result["phases"]:
+        assert set(phase) == _PHASE, phase["name"]
+    rest, gesture = result["phases"]
+    # Populated, so the assertions below are about something.
+    assert rest["phantom_activations"] == sessions and rest["counts"]
+    assert gesture["hits"] == 3 * sessions
+    assert len(gesture["latencies_s"]) == gesture["hits"]
+    assert gesture["median_latency_s"] is not None
+    # A latency is measured from its cue, so it stays inside the response window; a time
+    # per event in the stream (15 s to 56 s here) would not.
+    for latency in [*gesture["latencies_s"], gesture["median_latency_s"]]:
+        assert 0.0 <= latency <= _CUE_WINDOW_S
+    # No list is long enough to be signal: 70 s of it is 35 840 samples.
+    assert max(len(found) for found in _lists(result)) <= 3 * sessions + 5
+    for forbidden in _IDENTIFYING:
+        assert forbidden not in text, forbidden
+
+
+@pytest.mark.timeout(120)
+def test_tg17_a_populated_result_and_its_pool_hold_aggregates_only(
+        monkeypatch: pytest.MonkeyPatch, tmp_path: Path,
+        capsys: pytest.CaptureFixture[str]) -> None:
+    first = tmp_path / "janedoe-monday.json"
+    result = _populated_result(monkeypatch, tmp_path / "janedoe-data", first, capsys)
+    _assert_aggregate_only(result, first.read_text(encoding="utf-8"), sessions=1)
+
+    second = tmp_path / "janedoe-tuesday.json"
+    second.write_bytes(first.read_bytes())
+    files = [str(first), str(second)]
+    assert run_field_test_pool(files, as_json=True) == OK
+    pooled = capsys.readouterr().out              # stderr is local: it names the files given
+    assert json.loads(pooled)["sessions"] == 2
+    _assert_aggregate_only(json.loads(pooled), pooled, sessions=2)
+    assert run_field_test_pool(files) == OK
+    shown = capsys.readouterr().out
+    for forbidden in _IDENTIFYING:
+        assert forbidden not in shown, forbidden
+
+
 # ---------------------------------------------------------------- --source and calibration
 
 
@@ -548,3 +792,72 @@ def test_source_override_is_judged_against_its_own_calibration(
     else:
         run_field_test(cfg, tmp_path, source=override, as_json=True)   # narration on stderr
         assert ("not cued" not in capsys.readouterr().err) is usable
+
+
+# ---------------------------------------------- how a refused block is filed (#831)
+
+
+class _StreamIntegrityClosed:
+    """An inner gate whose stream-integrity verdict is closed for every block."""
+
+    overall = "BAD"
+    suppress_events = True
+    bad_during_update = True
+    integrity_reason = "stream integrity: gap (synthetic)"
+
+    def update(self, block: Any) -> "_StreamIntegrityClosed":
+        return self
+
+
+def _vetoed(trace: Any, inner: Any = None) -> list[tuple[str, str]]:
+    """(health reason, integrity reason) for every block the source-health gate vetoed,
+    in order, read through the gate the pipeline uses. ``inner`` replaces the stream
+    integrity gate when a test needs it closed."""
+    guard = source_gates.guard_source(trace_source(trace), SPEC)
+    guard.start()
+    if inner is None:
+        gate = source_gates.compose_quality_gate(guard, None, SPEC)
+    else:
+        gate = source_gates.SourceHealthGate(guard, inner)
+    out: list[tuple[str, str]] = []
+    while True:
+        block = guard.read()
+        if block is None:
+            if not guard.available:
+                break
+            continue
+        report = gate.update(block)
+        if report.source_vetoed:
+            code = report.source_health.reason.value if report.source_health else "none"
+            out.append((code, report.integrity_reason))
+    return out
+
+
+def _no_contact_then_corrupt() -> Any:
+    """No contact report all session; one corrupt packet at 1 s, then clean reads."""
+    return build_trace(blink_counts((), 6.0), contact=lambda second: None,
+                       inject=((1.0, bad_checksum_raw()),))
+
+
+def test_a_refusal_after_a_corrupt_read_with_no_contact_report_is_filed_as_quality() -> None:
+    """The integrity gate is open, so the held clean reads are contact refusals."""
+    from yazses.biosignal import pipeline as pipeline_mod
+
+    vetoes = _vetoed(_no_contact_then_corrupt())
+    corrupt = [i for i, (code, _) in enumerate(vetoes) if code == "corrupt_packet"]
+    assert corrupt, "the corrupt read was never held"
+    later = vetoes[corrupt[0] + 1:]
+    assert later and all(code == "unknown_contact" for code, _ in later)
+    assert not any(why.startswith(pipeline_mod._STREAM_REASON) for _, why in later)
+    assert vetoes[corrupt[0]][1].startswith(pipeline_mod._STREAM_REASON)   # the read itself
+
+
+def test_the_same_refusal_is_filed_as_stream_when_the_integrity_gate_is_also_closed() -> None:
+    from yazses.biosignal import pipeline as pipeline_mod
+
+    vetoes = _vetoed(_no_contact_then_corrupt(), inner=_StreamIntegrityClosed())
+    corrupt = [i for i, (code, _) in enumerate(vetoes) if code == "corrupt_packet"]
+    assert corrupt, "the corrupt read was never held"
+    later = vetoes[corrupt[0] + 1:]
+    assert later and all(code == "unknown_contact" for code, _ in later)
+    assert all(why.startswith(pipeline_mod._STREAM_REASON) for _, why in later)

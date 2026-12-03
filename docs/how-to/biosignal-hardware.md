@@ -56,7 +56,10 @@ and says the port will be tried when YazSes starts. A POSIX path such as `/dev/t
 existence. This path is
 documented in [the configuration reference](../configuration.md) under `[emg]`. On Linux your user may
 need to be in the `dialout` group to open a serial port. The `yazses biosignal` commands do not read this
-path; they work on the BrainFlow, file and synthetic sources.
+path; they take a `[biosignal]` source instead. `monitor`, `check-source`, `record` and `field-test` read
+any of them (BrainFlow, [the device and file sources below](#other-devices-and-recordings), or synthetic),
+and so does `calibrate`, except for synthetic. `replay` reads a recording, and `evaluate` a synthetic
+source or a labelled recording.
 
 ### The BrainFlow path
 
@@ -93,9 +96,11 @@ keeps its library optional.
 
 `yazses biosignal record --out session.edf` (or `.bdf`) writes a file that EDFbrowser, MNE and most
 vendor tools open. Before you rely on a new device, run `yazses biosignal check-source <source>`: it
-opens the device for a few seconds and checks that the stream is well-formed (no dropped packets, a
-steady sample rate, consistent channels). While the switch runs, a stream that breaks those rules
-closes the switch the same way a bad electrode does.
+opens the device for a few seconds and checks that the stream is well-formed (no long gap between blocks,
+contiguous timestamps, a sample rate that matches the declared one, consistent channels). A pass does not
+prove that nothing was lost (ThinkGear packets, for one, carry no sequence number), or that the stream
+lasted to the end: silence after the last block is not judged. While the switch runs,
+a stream that breaks those rules closes the switch the same way a bad electrode does.
 
 `yazses biosignal doctor` describes these four device specs without opening them. Use `check-source` to test
 the stream, and the system-wide `yazses doctor` "Biosignal switch" row for what is missing (the extra to
@@ -154,7 +159,7 @@ Stop at the first step that fails. On a ThinkGear headset, which has no muscle c
 |---|---|---|
 | **Parser valid**: the packet format is decoded correctly | The project's tests on hand-built bytes; on your unit, accepted packets in `check-source` | That your unit behaves like those bytes in other respects |
 | **Local transport accessible**: your computer opens the device and bytes arrive | `check-source` on your machine | That the data are the right data, or stay that way |
-| **Waveform usable**: contact, stream and signal-quality gates all allow events | `check-source` and `monitor`, for the minutes you watched | That any gesture is detected, or tomorrow's seating |
+| **Waveform usable**: contact, stream and signal-quality gates all allow events | `monitor`, for the minutes you watched (`check-source` runs no signal-quality monitor) | That any gesture is detected, or tomorrow's seating |
 | **Gesture validated**: your cued gestures are caught and false ones are rare enough | `field-test` and `report`, with their bounds, for **you**, that unit and that configuration | Anything about another person, unit or day |
 | **General support**: the device is known to work for users | Nothing yet. It needs the wider [validation protocol](https://github.com/MSKazemi/yazses/blob/main/design/specs/biosignal-validation-protocol.md) on physical hardware | |
 
@@ -162,9 +167,10 @@ For a ThinkGear source, `check-source` ends with a **ThinkGear protocol health**
 bytes and how many were trusted, contact reports (zero, contaminated, no skin contact), the longest
 stretch without one, accepted and rejected packets, why reads were held, and a result line. It holds
 counts and reason codes only. A conformance `PASS` with `UNQUALIFIED` underneath is possible and means the
-stream is well-formed but every event would be held. Lost samples are reported as unknown, because the
-packets carry no sequence number, and `rate_t0` is not a throughput measurement for this source (its
-timestamps count samples at the nominal 512 Hz); read `rate_arrival`.
+stream is well-formed but every event would be held. A `PASS` with `TRANSPORT LOST` underneath is possible
+too: the serial port failed during the run, and the clauses judged what had arrived before. Lost samples
+are reported as unknown, because the packets carry no sequence number, and `rate_t0` is not a throughput
+measurement for this source (its timestamps count samples at the nominal 512 Hz); read `rate_arrival`.
 
 ## Which channels are read
 

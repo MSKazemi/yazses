@@ -490,10 +490,15 @@ class ThinkGearSource:
             size = min(max(waiting, self._read_chunk), max(self._read_chunk, _MAX_READ))
             data = self._ser.read(size)
         except Exception as exc:
+            self.health.record_transport_loss()
             self._fail(f"ThinkGear headset on {self.port!r} stopped streaming ({exc})")
             return None
         if not data:
-            self.health.observe_idle(self._now())
+            silent = self.health.observe_idle(self._now())
+            if silent is not None and self.last_health is not None:
+                # Silence changed the verdict: show the one now standing. It belongs to no
+                # block; each block keeps the verdict of its own read.
+                self.last_health = silent
             return None
         stats = self.parser.stats
         rejected0, skipped0 = stats.rejected_packets, stats.skipped_bytes

@@ -10678,9 +10678,10 @@ class Daemon:
                 self._gaze_refinement.stop()  # click hook off, camera lease back
             except Exception:
                 log.exception("Gaze refinement stop raised")
-        if getattr(self, "_cover_watch", None) is not None:
+        cover_watch: CoverWatch | None = getattr(self, "_cover_watch", None)
+        if cover_watch is not None:
             try:
-                self._cover_watch.stop()  # no probe or resume while cameras are closing
+                cover_watch.stop()  # no probe or resume while cameras are closing
             except Exception:
                 log.exception("Covered-camera watch stop raised")
         # ADR-v2-148 shutdown order: suppress actions first, release backends afterwards,
