@@ -24,6 +24,11 @@ What is guaranteed: on Linux with `/sys/class/video4linux`, a calibration made w
 
 Tested with simulated cameras only. The Linux menu was built offscreen, not on a real desktop; the macOS and Windows menu lines have not been run on those systems.
 
+### Changed — dependency updates, with `typer` held below 0.29
+
+- Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
+  `pydantic` and the compiled `pydantic-core` part of every base install.
+
 ### Added — CI: the Windows installer test starts the daemon and asks for its status
 
 The installer test ran `--version` and `doctor`, which never reach the daemon. It now starts the installed daemon, requires an answer to `yazses status` over the named pipe, and stops it before uninstalling, so a bundle missing what the pipe's permissions need fails the build.
@@ -31,6 +36,10 @@ The installer test ran `--version` and `doctor`, which never reach the daemon. I
 ### Fixed — Windows: requests that arrive together could fail with "daemon not reachable"
 
 When two clients (the tray, the window, a `yazses` command) reached the daemon at the same moment, the one that lost the race failed at once instead of waiting, and with 8 connections open the daemon stopped listening for half a second. The client now waits for a free connection within its usual time limit, the daemon allows 64 connections, as on Linux and macOS, and it starts listening again within milliseconds.
+
+### Fixed — Windows: the daemon could reopen its pipe without checking that nobody else had taken the name
+
+The daemon counts the pipe connections it holds, and only claims the pipe name (and refuses to share one another program created) when that count is zero. A connection was closed before it was counted out, so for an instant after the last one closed the count still said the name was held. If the daemon opened its next connection in that instant it skipped the check. The close and the count now change together. This was found by reading the code and reproduced with test doubles; it has not been observed on a real Windows machine.
 
 ### Fixed — models: `model remove` could delete files you had pointed the config at ([#929](https://github.com/MSKazemi/yazses/issues/929))
 
@@ -57,6 +66,17 @@ When two clients (the tray, the window, a `yazses` command) reached the daemon a
 - When no packet from a ThinkGear headset could be used (for example at a wrong baud rate), `monitor` never printed a `Source health:` line. It now does (`corrupt framing`), and the stall message says that no usable samples are arriving, not that no data is.
 - A ThinkGear source that kept rejecting packets logged a warning on almost every read. It now logs the first at once, then at most one summary every 30 seconds, and what is left when the session ends. The counters are unchanged.
 - `yazses biosignal field-test --minutes` refused a length that fits once the muscle squeeze is left out, when the saved calibration already ruled the squeeze out (none usable, no maximum contraction, another board, or too old). A length that is too short is still refused before the source is opened.
+
+Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
+
+### Fixed — biosignal: ThinkGear diagnostics that said more than the run showed ([#831](https://github.com/MSKazemi/yazses/issues/831))
+
+- `monitor` kept showing `Source health: trusted` while a ThinkGear link was silent and the source had already judged it stale. A stall, which the source judges only while rearming, kept showing `rearming`. It now shows the verdict standing.
+- `check-source` could report trusted reads, with a latest verdict of trusted, after the serial port failed during the run. Its ThinkGear summary now says `TRANSPORT LOST` (`transport_lost` with `--json`). The exit code is still the conformance verdict, which can be a pass.
+- `check-source --json` now carries, as `source_health.rate_t0_note`, the caveat the text output already had: for ThinkGear, `rate_t0` is not a measurement of throughput.
+- When the stream-integrity hold clears, `monitor` says that this gate no longer holds events instead of `Events are accepted again`, which another gate could contradict.
+- On a stream that has sent no contact report, a clean read after a corrupt one now says the contact is unknown instead of repeating `corrupt_packet`. A refusal in that state is counted under `quality`, no longer under `stream`, unless the stream-integrity gate is also closed; then it is still counted under `stream`.
+- Docs: `check-source` runs no waveform quality monitor and cannot show that no packet was lost; the list of sources the `biosignal` commands read is corrected; contributors are told to redact ports and addresses.
 
 Which events are accepted or held has not changed. Tested with a fake serial port and generated signals only, not on a headset.
 

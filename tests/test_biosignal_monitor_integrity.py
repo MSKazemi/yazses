@@ -63,6 +63,9 @@ def test_cleared_gate_after_a_violation_says_so_once():
     assert "cleared" in lines[0]
     assert "1 violation(s) so far" in lines[0]
     assert "HELD" not in lines[0]
+    # Only this gate: source health or waveform quality may still be holding events.
+    assert "This gate no longer holds events." in lines[0]
+    assert "accepted" not in lines[0]
 
 
 def test_clean_stream_renders_nothing():
