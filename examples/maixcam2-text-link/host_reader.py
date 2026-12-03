@@ -217,11 +217,15 @@ def _configure_tty(fd: int, baud: int) -> list[Any] | None:
         return None
     try:
         tty.setraw(fd, termios.TCSANOW)  # TCSAFLUSH (the default) would drop bytes already queued
+        attrs = termios.tcgetattr(fd)
         speed = getattr(termios, f"B{baud}", None)
         if speed is not None:
-            attrs = termios.tcgetattr(fd)
             attrs[4] = attrs[5] = speed  # ispeed, ospeed
-            termios.tcsetattr(fd, termios.TCSANOW, attrs)
+        # 8N1 with the receiver on and modem control ignored, as pyserial set it up.
+        attrs[2] = (attrs[2] | termios.CLOCAL | termios.CREAD) & ~termios.CSTOPB
+        if hasattr(termios, "CRTSCTS"):
+            attrs[2] &= ~termios.CRTSCTS
+        termios.tcsetattr(fd, termios.TCSANOW, attrs)
     except (termios.error, OSError):
         pass
     return saved

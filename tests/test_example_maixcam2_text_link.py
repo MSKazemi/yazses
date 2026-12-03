@@ -1049,6 +1049,39 @@ def test_iter_device_restores_the_terminal_it_put_in_raw_mode():
         os.close(slave)
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX only")
+@pytest.mark.timeout(30)
+@pytest.mark.parametrize("baud", [reader.DEFAULT_BAUD, 123457])  # with and without a termios speed
+def test_iter_device_sets_pyserial_line_flags_and_restores_them(baud):
+    import pty
+    import termios
+
+    master, slave = pty.openpty()
+    try:
+        # Start from a line with the flags the reader sets cleared, so the test shows the
+        # reader setting them rather than finding them already on.
+        start = termios.tcgetattr(slave)
+        start[2] = (start[2] & ~(termios.CLOCAL | termios.CREAD)) | termios.CSTOPB
+        if hasattr(termios, "CRTSCTS"):
+            start[2] |= termios.CRTSCTS
+        termios.tcsetattr(slave, termios.TCSANOW, start)
+        prepared = termios.tcgetattr(slave)
+        gen = reader.iter_device(os.ttyname(slave), baud=baud, idle_s=0.1)
+        assert next(gen) is None
+        during = termios.tcgetattr(slave)
+        assert during[2] & termios.CLOCAL
+        assert during[2] & termios.CREAD
+        assert not during[2] & termios.CSTOPB
+        if hasattr(termios, "CRTSCTS"):
+            assert not during[2] & termios.CRTSCTS
+        gen.close()
+        after = termios.tcgetattr(slave)
+        assert after[2] == prepared[2]  # the caller's line settings come back as they were
+    finally:
+        os.close(master)
+        os.close(slave)
+
+
 @pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs named pipes")
 def test_a_fifo_with_no_writer_does_not_block_idle_exit(tmp_path):
     fifo = tmp_path / "link"
@@ -1137,7 +1170,9 @@ def test_a_fifo_never_reaches_pyserial_even_when_installed(tmp_path, fake_pyseri
     os.mkfifo(fifo)
     gen = reader.iter_device(str(fifo), idle_s=0.05)
     try:
-        assert next(gen) is None  # no writer: an idle tick, not a blocked open
+        # No writer: an idle tick, not a blocked open. macOS select can report end-of-file
+        # at once instead, which is also fine; the pyserial fake above still fails if used.
+        assert next(gen, "ended") in (None, "ended")
     finally:
         gen.close()
 
