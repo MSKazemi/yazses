@@ -9,6 +9,11 @@ is the repository's own record with the date that record gives. Nothing here cha
 creates an account, organization, Space, Collection or repository, uploads a file, or approves
 a publication. Hub facts can change; re-check a page before relying on it.
 
+Updated 2026-12-04: added the personal Collection row in section 3 from records already in the
+repository; edited the #717 and #721 rows in section 4 to refer to that Collection; added a pointer
+to the revocation draft in section 6 and narrowed the repository-side stop there. No live check of
+the Hub was made then either.
+
 ## 1. Ownership: decided, existing organization assets open
 
 Ownership is decided (#715). **OWNER DECISION OPEN:** what happens to the existing `yazses` card and Collection.
@@ -54,17 +59,18 @@ record is not a check made today.
 | Paper arXiv:2607.28878 on Hugging Face Papers | None (external) | Collection item, live | arXiv abstract page HTTP 200 on 2026-10-27. Hub papers API HTTP 200 on 2026-10-28 | COMPLETE VERIFIED (indexed, 2026-10-28). Author claim: NOT VERIFIED | See the companion file `HF_PAPER_CLAIM_STATE.md`. |
 | Upstream models `Systran/faster-whisper-tiny.en`, `base.en`, `small.en` | None (upstream, not uploaded by YazSes) | Collection items, live | Hub API HTTP 200 on 2026-10-27 | COMPLETE VERIFIED (existence, 2026-10-27) | These are upstream repositories. Their licence declarations differ from the upstream cards; see `HF_PREPUBLISH_INVENTORY.md`. |
 | Research Collection (`yazses` owner) | `manifest.json` `collection` block | Owner `yazses`, `owner_approved: true` | Both the `yazses` Collection and a personal one appeared in the public API on 2026-11-05 (`HF_PUBLICATION.md` section 2). No record of a personal YazSes Collection | OWNER APPROVAL (OWNER DECISION OPEN) | The personal Collection of #721 is not recorded as created. |
+| Personal Collection "Agentic AI, HPC & Speech" (`mskazemi`; broader, not specific to YazSes) | None (external) | Not in the manifest | Seen in the Hub's public API under `mskazemi` on 2026-11-05 (`HF_PUBLICATION.md` section 2; `HF_PROFILE_TEXT.md` section 6). Its URL and items are not recorded | COMPLETE VERIFIED (existence, 2026-11-05). Any YazSes use: OWNER APPROVAL (OWNER DECISION OPEN) | Not the personal YazSes Collection of #721. Which Collection is canonical is an owner decision, and `HF_PUBLICATION.md` section 2 says no HCI Space or dataset may be added to either until then. Not re-checked since 2026-11-05. |
 | Static HCI lab Space (synthetic, #693) | `examples/hci-hf-lab/` | Not in the manifest | PR #703 merged 2026-10-30. The publication gate is BLOCKED (`HF_PRIVACY_PREPUBLISH.md`) | OWNER APPROVAL (publication BLOCKED) | Belongs to the separate HCI epic #692, not to #717 to #726. Listed so that no one reads it as launched. |
 
 ## 4. Child tasks #717 to #727
 
 | Issue | Task | Repository state | Status | Evidence or blocker |
 |---|---|---|---|---|
-| #717 | HF-001 Personal account, profile and ownership audit | Profile draft is the companion file `HF_PROFILE_TEXT.md` | OWNER APPROVAL | The ownership audit depends on section 1. No edit of the personal profile is recorded. |
+| #717 | HF-001 Personal account, profile and ownership audit | Profile draft is the companion file `HF_PROFILE_TEXT.md` | OWNER APPROVAL | The ownership audit depends on section 1. No edit of the personal profile is recorded. The personal Collection in section 3 is also listed in `HF_PROFILE_TEXT.md` section 6, without a URL. |
 | #718 | HF-002 Existing hosted demo audit | `huggingface/space-demo/app.py` shows the hosted-processing notice above the recorder and uploader. `validation.py` enforces the 60 s and 25 MB limits and the extension list. `tests/test_hf_space_demo.py` has tests for valid, wrong-type, empty and oversize files. Its cleanup tests (about lines 204 to 255) exercise `safe_cleanup`, which `app.py` never calls. Its silence test (about lines 340 to 346) calls `WhisperModel` directly and skips if `base.en` is not in the local cache | LOCAL READY (live smoke test DEFERRED) | The live Space's logs, runtime, hardware and permissions were not inspected. Tests in the same file check that calls share no output or state (#971); they run offline, not against the live Space. `test_module_level_state_is_only_the_lazy_model_and_constants` is a static check of the module-level assignments in `app.py`. |
 | #719 | HF-003 Static showcase | Page, styles and logo are in `huggingface/showcase/`. `styles.css` has a reduced-motion query | COMPLETE VERIFIED for existence (2026-10-29), LOCAL READY for content | Keyboard use, mobile layout and alt text are not recorded as checked. |
 | #720 | HF-004 Paper indexing and author claim | Record in the companion file `HF_PAPER_CLAIM_STATE.md` | LOCAL READY (record). Author claim: OWNER APPROVAL | The claim itself is an owner action. Nothing was claimed. |
-| #721 | HF-005 Personal research Collection | `scripts/hf_collection.py` has an offline plan mode. Its apply mode refuses unless `collection.owner_approved` is true and the user is logged in (`huggingface/README.md`) | OWNER APPROVAL | The owner decision on the canonical Collection is open (section 1). No personal Collection is recorded. The repository gate does not stop a logged-in apply against the disputed `yazses` Collection: `huggingface/manifest.json` records `collection.owner_approved: true` with owner `yazses`, so `scripts/hf_collection.py --apply` passes its check (lines 408 to 413). What remains is the local credential check (lines 414 to 418) and two Hub-side checks: that the `yazses` namespace exists (line 424) and that the credential is a member of it (line 430). |
+| #721 | HF-005 Personal research Collection | `scripts/hf_collection.py` has an offline plan mode. Its apply mode refuses unless `collection.owner_approved` is true and the user is logged in (`huggingface/README.md`) | OWNER APPROVAL | The owner decision on the canonical Collection is open (section 1). No personal YazSes Collection is recorded (the broader personal one is in section 3). The repository gate does not stop a logged-in apply against the disputed `yazses` Collection: `huggingface/manifest.json` records `collection.owner_approved: true` with owner `yazses`, so `scripts/hf_collection.py --apply` passes its check (lines 408 to 413). What remains is the local credential check (lines 414 to 418) and two Hub-side checks: that the `yazses` namespace exists (line 424) and that the credential is a member of it (line 430). |
 | #722 | HF-006 Benchmark dataset and card | Dataset files, card and metadata are in `huggingface/benchmarks/` | LOCAL READY (files). The exporter is a gap | No exporter with a name matching #722 exists in `scripts/`. The manifest's `benchmarks` entry declares no `export_check`, so the preflight does not run any exporter `--check`. `CHANGELOG.md` (2.47.0, dated 2026-10-31) records that the generator moved to the private research repository and that the manifest no longer runs an export check. `huggingface/benchmarks/data/export-metadata.json` (line 817) names the generator `export_hf_benchmarks.py (private research repository)`, and `huggingface/benchmarks/README.md` says in section 5 (line 143) and section 9 (lines 241 to 243) that it is kept in the author's private research repository. The exporter itself was not checked from this clone. |
 | #723 | HF-007 Publish manifest and offline preflight | `scripts/hf_preflight.py`, `huggingface/manifest.json`, `tests/test_hf_preflight.py` | LOCAL READY | The preflight result is in section 7. |
 | #724 | HF-008 Owner-gated publishing workflow | `.github/workflows/huggingface-publish.yml`: `workflow_dispatch` only, `dry_run` defaults to true, the publish job runs only when `dry_run` is false, the ref is `main` and the repository is `MSKazemi/yazses`. Environment `huggingface-publish`. Publish job permissions are `contents: read` and `id-token: write` | LOCAL READY (offline tests in `tests/test_hf_publish_workflow.py`). Remote run SERVICE BLOCKED | The Trusted Publisher is an owner step. A read-only GitHub API check on 2026-12-03 showed that environment `huggingface-publish` already has a required reviewer and a `main`-only deployment policy. The workflow header (lines 41 to 46) records the Trusted Publisher claims as set on `mskazemi/yazses-showcase` and `mskazemi/yazses-benchmark-results`, without a date; they were not checked. No repository file records them as set on `yazses/README` or `mskazemi/yazses-offline-transcription-demo`, and no repository file records the required reviewer. So the missing record is the publisher and the reviewer for those two destinations, and the reviewer alone for the showcase and the dataset. |
@@ -115,10 +121,18 @@ yet reviewed.
 Warning from the same section: copies fetched, mirrored or indexed elsewhere can persist after a
 change on the Hub. Treat publication as effectively irreversible.
 
+Credential revocation: drafted on 2026-12-04 in `HF_PREPUBLISH_INVENTORY.md` section 4.1. It is not
+approved, and its Hub-side steps are NOT VERIFIED.
+
 Repository-side stop (added in this matrix, drafted, not reviewed): setting `owner_approved` to
 `false` for a destination in `huggingface/manifest.json` makes `scripts/hf_preflight.py
---require-approved` refuse that destination, so once the change is on `main` the publish workflow
-does not upload to it. It does not affect `scripts/hf_collection.py --apply`, which reads
+--require-approved` refuse that destination. As the workflow file reads, a new publish run on a
+`main` commit that contains the change is therefore refused for that destination; no run was made
+to show it. This is not a complete stop. It does not cover a run started earlier, or a re-run of an
+earlier run, which uses that run's original commit where the flag may still be `true` (GitHub
+behaviour, NOT VERIFIED here). If `main` or the workflow file is in doubt, the flag cannot be
+trusted and removing the Trusted Publisher comes first (`HF_PREPUBLISH_INVENTORY.md` section 4.1).
+The flag does not affect `scripts/hf_collection.py --apply`, which reads
 `collection.owner_approved`, and it does not change anything already on the Hub.
 
 ## 7. Checks for this matrix

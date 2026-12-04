@@ -2,7 +2,8 @@
 
 **Status: BLOCKED until the owner approves in writing.** This is an inventory and a review aid.
 It is not an approval, and it changes no flag in `huggingface/manifest.json`.
-Drafted 2026-12-03. Scope: issue #726 (HF-010).
+Drafted 2026-12-03; the revocation draft in section 4.1 was added on 2026-12-04. Scope: issue #726
+(HF-010).
 
 Scope: the four live destinations in `huggingface/manifest.json` (organization card, showcase,
 benchmark dataset, demo Space), the Collection, and the personal `mskazemi` profile text (#726
@@ -10,8 +11,8 @@ names it; section 1.7). The synthetic static HCI Space (#693) is not live and is
 own gate in section 2.1.
 
 Evidence: a static reading of repository files, the offline preflight, and offline searches,
-all done on 2026-12-03. No Hub page was fetched and no Space was run. Anything about the Hub's
-own behaviour is **NOT VERIFIED**.
+all done on 2026-12-03 (section 4.1 carries its own date). No Hub page was fetched and no Space was
+run. Anything about the Hub's own behaviour is **NOT VERIFIED**.
 
 ## 0. Sign-off (open)
 
@@ -23,6 +24,7 @@ own behaviour is **NOT VERIFIED**.
 | Owner approval, hosted demo Space (hosted-audio policy, section 2.2) | OPEN |
 | Owner approval, Collection | OPEN (which Collection is canonical) |
 | Owner approval, personal `mskazemi` profile text (section 1.7) | OPEN (draft only; not a manifest destination) |
+| Owner approval and live check, revocation and rollback draft (section 4.1) | OPEN (drafted 2026-12-04; not tried on the Hub) |
 | Reviewer name and date | OPEN. Not filled in by this document |
 | Overall release | **BLOCKED** until the owner approves each artifact in writing |
 
@@ -279,9 +281,113 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 - **Credentials:** the publish workflow uses GitHub OIDC and Hugging Face Trusted Publishers, with no
   stored token (`huggingface/README.md`; the workflow's header). The preflight's secret scan covers the
   files in the upload set, not the whole repository.
-- **If a token were ever exposed:** no revocation procedure is recorded in the repository. NOT DRAFTED.
-  Any revocation would happen in the Hub's token settings, whose address is not recorded in the
-  repository.
+- **Revocation:** drafted in section 4.1 on 2026-12-04. It needs owner approval and a live check.
+
+### 4.1 Revocation and rollback procedure (DRAFT, not approved, not tried on the Hub)
+
+**Status: DRAFT. OWNER APPROVAL OPEN. LIVE CHECK OPEN.** Drafted 2026-12-04 from repository files
+at `d7e59bef` and revised the same day, with read-only GitHub API reads of the environment (table
+below). Nothing was revoked, removed or changed on the Hub or on GitHub, and no Hub page was read.
+Every Hub-side step is **NOT VERIFIED**.
+
+**Credentials the repository records**
+
+| Credential or trust | What the repository says | Source |
+|---|---|---|
+| Publish workflow token | No stored Hub token. Only the `publish` job has `id-token: write`. `hf auth token` exchanges the GitHub OIDC identity for a token that the workflow header describes as valid for one hour and scoped to one Hub repository, one upload step per destination. The command's standard output is discarded | `.github/workflows/huggingface-publish.yml` (header and `publish` job); `tests/test_hf_publish_workflow.py` (`test_no_secret_or_static_token_is_used`, `test_the_exchanged_token_is_never_printed`) |
+| Trusted Publisher on each Hub repository | Added on the repository's Settings, Trusted Publishers, with the claims repository `MSKazemi/yazses`, ref `refs/heads/main` and a `workflow_ref` starting `MSKazemi/yazses/.github/workflows/huggingface-publish.yml@`. Recorded as set (undated) on `mskazemi/yazses-showcase` and `mskazemi/yazses-benchmark-results`; not recorded for `yazses/README` or the demo Space | Workflow header; `huggingface/README.md` step 2; `manifest.json` `oidc_publisher` |
+| GitHub environment `huggingface-publish` | A read-only GitHub API check on 2026-12-03 showed a required reviewer and a `main`-only deployment policy. A read on 2026-12-04 showed one listed reviewer, `can_admins_bypass: true` and `prevent_self_review: false`: administrators can bypass the required reviewer, and the setting that prevents a reviewer from approving their own run is off. **The approval is therefore not absolute.** The branch policies read the same day listed one branch, `main`. Neither a bypass nor a self-approval was tried | `HF_LAUNCH_STATUS_MATRIX.md` section 4, row #724 (2026-12-03); `gh api repos/MSKazemi/yazses/environments/huggingface-publish` and the same path with `/deployment-branch-policies` (both read only, 2026-12-04) |
+| Local credential for the Collection | `scripts/hf_collection.py --apply` uses a credential `huggingface_hub` can find: `HF_TOKEN` or `hf auth login`. This path is separate from the publish workflow. Whether such a credential exists, where, and with what scope: NOT VERIFIED | `scripts/hf_collection.py` (docstring) |
+| Secrets in a Space's own settings | NOT VERIFIED | Section 1.4 records this for the demo Space; there is no record for the other Spaces |
+
+**Steps (proposed order; the owner decides)**
+
+1. **If `main`, the workflow file or the GitHub side is in doubt, remove the publishing trust before
+   anything else.** The manifest flags of step 4 cannot be trusted then: they live in the
+   repository, whoever can change `main` can set them back, and the preflight that reads them runs
+   only because the workflow file calls it. The owner removes the GitHub Actions publisher from each
+   affected Hub repository, or from all of them if the scope is unknown. The repository records where
+   a publisher is added (step 2 of `huggingface/README.md`), not how one is removed: NOT VERIFIED.
+   Whether removal ends a token that was already exchanged is also NOT VERIFIED; do not assume it
+   does before the stated one hour has passed. Disabling the publish workflow in GitHub Actions is a
+   further stop: NOT VERIFIED, because no repository file records how to do it or what it does to a
+   waiting run, a run in flight or a re-run. It is a GitHub-side control, so it does not replace
+   removing the publisher.
+2. **Revoke an exposed token.** If a token that a person holds may have leaked (`HF_TOKEN`, or one
+   saved by `hf auth login`), the account owner revokes it on the Hub before any cleanup. When step
+   1 does not apply, this comes first; when both apply, do both before any repository work.
+   `campaign/incident-response.md` gives the reason for a leaked credential: removing it from git
+   does not un-leak it, and forks and caches persist. The repository records neither the address nor
+   the steps of the Hub's token settings: NOT VERIFIED. Never quote the value in an issue, a pull
+   request, a chat or a log.
+3. **Hold publishing.** Start no new run of the publish workflow and do not approve one that waits
+   on the `huggingface-publish` environment; reject it. **Do not use "Re-run jobs" on any earlier
+   run of the publish workflow.** A re-run uses that run's original commit, where the approval flags
+   may still be `true` (GitHub behaviour, NOT VERIFIED here; no repository record states it). Do not
+   count on the environment approval alone: administrators can bypass it (table above). The
+   workflow's concurrency setting (`cancel-in-progress: false`) does not cancel a run in flight, so
+   cancelling one that is already uploading is a separate manual owner action, and the state it
+   leaves on the Hub is NOT VERIFIED.
+4. **Stop in the repository.** In a reviewed commit on `main`, set `owner_approved` to `false` for
+   each affected destination in `huggingface/manifest.json`, and `collection.owner_approved` to
+   `false` if the Collection or the local credential is involved. If the scope is unknown, set all
+   of them. `scripts/hf_preflight.py --require-approved` then refuses the destination, and
+   `scripts/hf_collection.py --apply` refuses the Collection. **These flags revoke nothing.** They
+   act only on a checkout that contains the commit, and they do not stop the holder of a token from
+   calling the Hub directly. Do not rely on them for a run that was started before the commit, or for
+   a re-run of an earlier run (step 3).
+5. **Check what changed.** Compare the files of each affected destination with the last reviewed
+   commit. The workflow header says its pushes show on the Hub as an `[OIDC]` system user, and each
+   upload step writes the commit message `Publish <destination> from MSKazemi/yazses@<short commit>`.
+   How the Hub shows this: NOT VERIFIED. Whoever uploads can choose a message, so a matching message
+   alone proves nothing. After a leaked token, files are not the only thing to check: see the list
+   below the steps.
+6. **Contain the content.** Follow `HF_LAUNCH_STATUS_MATRIX.md` section 6: set the artifact private
+   first, or delete it if it should not exist, and treat anything already published as possibly
+   copied. The publish workflow never deletes remote files, so uploading again does not remove a
+   file that someone else added. Such a file has to be removed separately.
+7. **Restore only on the owner's decision.** Create a new local credential only if
+   `hf_collection.py --apply` is still needed; add the Trusted Publisher back with the claims above;
+   set the flags back in a reviewed commit; run the workflow with `dry_run` at its default (`true`)
+   before any real publish. **A dry run tests neither the restored publisher nor the flags.** It runs
+   only the `validate` job, which has no `id-token` permission and exchanges no OIDC token; the
+   `publish` job is skipped; and the preflight is called without `--require-approved`
+   (`.github/workflows/huggingface-publish.yml`). Check a destination's flag offline with
+   `scripts/hf_preflight.py --select <destination> --require-approved` on the restoring commit. That
+   does not enforce `collection.owner_approved`, so read that flag in the manifest. In this workflow
+   only a real publish exchanges a token with the restored publisher.
+8. **Record it** in an issue: the date, what was exposed (never the value), what was revoked or
+   removed, and what was compared.
+
+**Checked locally on 2026-12-04** (base `d7e59bef`, offline; the manifest edit was reverted and not
+committed): with all five `owner_approved` flags set to `false`,
+`scripts/hf_preflight.py --select demo-space --require-approved` exited 1 ("owner_approved=false;
+refusing"), `--select all-approved --require-approved` exited 1 ("no destination is both
+owner_approved and live"), and `tests/test_hf_collection.py`, `tests/test_hf_preflight.py`,
+`tests/test_hf_publish_workflow.py` and `tests/test_hf_space_demo.py` passed (552 tests).
+`hf_collection.py --apply` was not run; its refusal is covered by
+`test_apply_with_an_unapproved_collection_is_refused`.
+
+**Live check still needed before this draft is relied on** (owner only, none done): the steps and
+address for revoking a token; how to remove a Trusted Publisher; whether removal or revocation ends
+an exchanged token early; how pushes and their author appear in a Hub repository's history; which
+stored credentials exist; whether any Space holds a secret in its settings; which commit a re-run of
+the publish workflow uses; and how to disable that workflow and what disabling stops.
+
+**After a leaked token, also check on the Hub** (owner only, none done; how far a given token
+reaches, and where the Hub shows each item, are NOT VERIFIED):
+
+- **Collection contents.** Look for items, notes or description text that should not be there.
+  `scripts/hf_collection.py` never removes an item: it reports an item the manifest does not mention
+  and leaves it. Its default dry run reads the public Hub anonymously.
+- **Visibility** of each repository and Collection.
+- **Space secrets:** what each Space's settings hold, including anything added or changed.
+- **Trusted Publisher list** of each repository, including unexpected additions.
+- **Collaborators:** who can write to each repository and to the `yazses` organization.
+- **New repositories** that should not exist, wherever the token could create them.
+
+**Not addressed by this draft:** a compromise of a whole Hugging Face or GitHub account, as opposed
+to one token. OPEN.
 
 ## 5. Open items and blockers
 
@@ -308,6 +414,11 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 17. Personal profile `mskazemi` (section 1.7): wording approval OPEN; not in the manifest, so the
     preflight does not check it.
 18. Demo: the Space README does not name SYSTRAN (section 1.4). Owner decision OPEN.
+19. Revocation and rollback procedure: drafted (section 4.1). Owner approval OPEN. The Hub-side steps
+    are NOT VERIFIED and need a live check. A compromise of a whole account is not addressed.
+20. GitHub environment `huggingface-publish`: administrators can bypass the required reviewer and
+    `prevent_self_review` is off (read 2026-12-04, section 4.1). Owner decision OPEN: accept, or
+    change the setting.
 
 ## 6. Checks behind this inventory (2026-12-03, offline)
 
