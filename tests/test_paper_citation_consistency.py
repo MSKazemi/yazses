@@ -36,6 +36,7 @@ import subprocess
 from collections import Counter
 from collections.abc import Iterator
 from dataclasses import dataclass, replace
+from html.parser import HTMLParser
 from pathlib import Path
 
 import pytest
@@ -88,15 +89,13 @@ _PAPER_PDF = re.compile(r"arxiv\.org/pdf/" + re.escape(ARXIV_ID), re.I)
 _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>{}()\[\]]+")
 #: The target of an HTML `href` or of a Markdown inline link.
 _LINK_TARGET = re.compile(r"""\bhref\s*=\s*["']?([^"'\s>]+)|\]\(\s*<?([^)\s>]+)""", re.I)
-_JSON_LD = re.compile(
-    r'<script type="application/ld\+json">(.*?)</script\s*>', re.S | re.I
-)
 _BIBTEX_HEAD = re.compile(r"@\w+\s*\{")
 _BIBTEX_FIELD = re.compile(r",\s*([A-Za-z]+)\s*=\s*")
 _BLOCK_BREAK = re.compile(
     r"\n[ \t>]*\n"  # blank line, also inside a blockquote
     r"|\n(?=[ \t>]*(?:[-*+]|\d{1,3}\.)[ \t])"  # next list item
-    r"|</?(?:blockquote|div|li|ol|script|section|ul)\b[^<>]*>"
+    r"|</?(?:blockquote|div|li|ol|script|section|ul)\b[^<>]*>",
+    re.I,
 )
 _LIST_MARKER = re.compile(r"^[ \t>]*(?:[-*+]|\d{1,3}\.)[ \t]+")
 _INLINE_TAG = re.compile(r"</?(?:a|b|cite|em|i|span|strong)\b[^<>]*>")
@@ -229,6 +228,58 @@ def _bibtex_problems(ref: Reference, text: str) -> Iterator[list[str]]:
 # --- JSON-LD ---------------------------------------------------------------------
 
 
+class _StopReading(Exception):
+    """Raised by `_JsonLdReader` once it needs no more input."""
+
+
+class _JsonLdReader(HTMLParser):
+    """Reads the JSON-LD script element that the input starts with, if it is one."""
+
+    def __init__(self) -> None:
+        super().__init__()
+        self.content: str | None = None  # set only when the element is closed
+        self._chunks: list[str] | None = None  # a list while inside the element
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        mime = (dict(attrs).get("type") or "").strip().lower()
+        if tag != "script" or mime != "application/ld+json":
+            raise _StopReading
+        self._chunks = []
+
+    def handle_startendtag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        raise _StopReading  # no content
+
+    def handle_data(self, data: str) -> None:
+        if self._chunks is not None:
+            self._chunks.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        if self._chunks is not None and tag == "script":
+            self.content = "".join(self._chunks)
+        raise _StopReading
+
+
+def _jsonld_blocks(text: str) -> Iterator[str]:
+    """The content of each closed JSON-LD script element in `text`.
+
+    The parser is started at each `<script`, not at the top of the file, so that a
+    `<script>` or `<!--` that Markdown only mentions cannot hide a later block.
+    """
+    start = text.find("<")
+    while start >= 0:
+        resume = start + 1
+        if text[resume : resume + len("script")].lower() == "script":
+            reader = _JsonLdReader()
+            try:
+                reader.feed(text[start:])
+            except _StopReading:
+                pass
+            if reader.content is not None:
+                yield reader.content
+                resume = start + len(reader.get_starttag_text() or "") + len(reader.content)
+        start = text.find("<", resume)
+
+
 def _dicts(value: object) -> Iterator[dict]:
     if isinstance(value, dict):
         yield value
@@ -240,8 +291,8 @@ def _dicts(value: object) -> Iterator[dict]:
 
 def _jsonld_problems(ref: Reference, text: str) -> Iterator[list[str]]:
     """One list of problems for each JSON-LD article node of the paper."""
-    for block in _JSON_LD.finditer(text):
-        nodes = list(_dicts(json.loads(block.group(1))))
+    for block in _jsonld_blocks(text):
+        nodes = list(_dicts(json.loads(block)))
         by_id = {n["@id"]: n for n in nodes if "@id" in n and len(n) > 1}
         for node in nodes:
             if "ScholarlyArticle" not in str(node.get("@type")):
@@ -560,6 +611,24 @@ def test_an_upper_case_jsonld_block_with_a_wrong_title_is_rejected():
     }
     text = f'<SCRIPT TYPE="application/ld+json">{json.dumps(article)}</SCRIPT >\n'
     assert any("title is" in p for p in _unit_problems(text))
+
+
+def test_every_jsonld_block_is_found_in_markdown():
+    text = (
+        "A `<script>` tag, a `<!--` marker and a `<scripts>` word are only mentioned.\n\n"
+        "```html\n"
+        '<script type="application/ld+json">{"n": "<b>&amp;</b>"}</script>\n'
+        "```\n\n"
+        "<script>let other = 1;</script>\n"
+        '<script id="second" type=\'Application/LD+JSON\'\n>{"n": 2}</script\n>\n'
+        '<script type="application/ld+json">{"n": "never closed"}\n'
+    )
+    assert list(_jsonld_blocks(text)) == ['{"n": "<b>&amp;</b>"}', '{"n": 2}']
+
+
+def test_an_upper_case_script_element_ends_a_prose_block():
+    text = f"<SCRIPT>let other = 1;</SCRIPT >\n{GOOD_PROSE}"
+    assert [style for style, _ in _prose_problems(REF, text)] == ["apa"]
 
 
 def test_a_doi_matching_the_reference_is_accepted():
