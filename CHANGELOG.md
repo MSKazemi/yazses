@@ -6,11 +6,6 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added — the Hugging Face preflight checks the proposed personal profile text (#723)
-
-- `scripts/hf_preflight.py` now checks, offline on every run, the text proposed for the personal Hugging Face profile in `design/hci-huggingface/HF_PROFILE_TEXT.md`: the quoted text under its "Short bio" and "About text" sections, including the unmarked lines that continue a quote. It gets the same secret and private-path rules as the uploads; a Markdown link there must be absolute and pass the external-link rule, and nothing from the draft is printed. A missing or repeated section, and constructs the check cannot parse (such as a fenced block, or a quote outside those sections), are errors. It matches source text only, so a pass does not replace reading it. The draft is in no destination and is never uploaded; its tables and notes are not scanned.
-- An upload link that cannot be parsed as a URL is now reported as an error instead of stopping the preflight with a traceback.
-
 ### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
 
 - `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects specific forms: such an address or host given to a listed call of `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object); `curl` or `wget` run on one through `os`, `subprocess` or `asyncio`, also behind common shell words, wrappers such as `sudo`, `env` or `timeout`, and a shell's `-c`; and `exec` or `eval` of content that a listed call fetches. A file that does not parse is rejected.
@@ -98,6 +93,11 @@ The daemon counts the pipe connections it holds, and only claims the pipe name (
 - With the L2CS gaze backend on its own camera, covered-camera detection could never release the camera. It now can, under the same limits as the other gaze backend: `[camera] cover_detection = true` is needed (off by default), and gaze's own frames are judged too (see the #923 entry near the top for the release rules), so it is released after a run of its own blank frames, when a hardware privacy signal reports closed (Linux only; most machines have none), or when another feature on the same camera index sees blank frames.
 - Gaze and the face-gesture switch, on their own capture rather than the shared camera source, kept holding an unplugged or dead camera and reported no problem. They now release it and `yazses camera status` says why. The face switch does so after 5 seconds of nothing but failed reads, and `yazses camera on` opens it again; one pause between two reads, such as a suspend, counts for at most a second, so a camera that answers each read slowly takes longer. Gaze reads one frame per hold, so it does so after five failed reads in a row spanning at least 5 seconds, tries again on a later hold or on `yazses camera on`, and keeps showing the reason until a picture arrives. Either releases at once a capture that reports itself closed. Tested with simulated cameras only.
 - A `yazses camera off` and `on`, or a `yazses camera use`, given while a read by the face-gesture switch was blocked for more than 2 seconds now takes effect when that read returns; before, the switch could go on using the old camera.
+
+### Added — the Hugging Face preflight checks the proposed personal profile text (#723)
+
+- `scripts/hf_preflight.py` now checks, offline on every run, the text proposed for the personal Hugging Face profile in `design/hci-huggingface/HF_PROFILE_TEXT.md`: the quoted text under its "Short bio" and "About text" sections, including the unmarked lines that continue a quote. It gets the same secret and private-path rules as the uploads; a Markdown link there must be absolute and pass the external-link rule, and nothing from the draft is printed. A missing or repeated section, and constructs the check cannot parse (such as a fenced block, or a quote outside those sections), are errors. It matches source text only, so a pass does not replace reading it. The draft is in no destination and is never uploaded; its tables and notes are not scanned.
+- An upload link that cannot be parsed as a URL is now reported as an error instead of stopping the preflight with a traceback.
 
 ### Fixed — the Hugging Face preflight let some remote requests through (#723)
 
