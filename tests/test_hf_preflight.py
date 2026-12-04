@@ -1382,8 +1382,8 @@ def test_the_real_profile_text_passes_the_check() -> None:
     assert not report.errors, report.errors
     lines = (pf.REPO_ROOT / pf.PROFILE_DOC).read_text(encoding="utf-8").split("\n")
     for title in pf.PROFILE_SECTIONS:
-        found = pf.profile_section(lines, title)
-        assert found is not None and found[1], title
+        found = pf.profile_sections(lines, title)
+        assert len(found) == 1 and pf.quoted_text(lines, *found[0]), title
 
 
 def test_a_secret_in_the_proposed_profile_text_is_rejected_without_echoing_it(tmp_path, capsys) -> None:
@@ -1437,7 +1437,7 @@ def test_the_notes_and_tables_of_the_draft_are_not_scanned(tmp_path, capsys) -> 
     [
         ("http://example.org/x", "uses http; use https"),
         ("https://localhost:8000/x", "points at a local host"),
-        ("file:///etc/hosts", "scheme file"),
+        ("file:///etc/hosts", "uses a scheme that is not allowed"),
     ],
 )
 def test_an_external_link_in_the_proposed_text_follows_the_upload_rule(url, needle, tmp_path, capsys) -> None:
@@ -1446,6 +1446,208 @@ def test_an_external_link_in_the_proposed_text_follows_the_upload_rule(url, need
     assert code == 1, err
     line = _line_of(profile, "It is free")
     assert f"{pf.PROFILE_DOC}:{line}: " in _failures(err) and needle in _failures(err), err
+
+
+# Obviously fake, and built here so that no secret-shaped string is written in this file.
+FAKE_BODY = "Qz7Kv" * 7
+FAKE_TOKEN = "hf_" + FAKE_BODY
+FAKE_KEY = "sk-" + FAKE_BODY
+FAKE_PASSWORD = "Wj4Xp" * 3
+
+
+def _with_proposed(addition: str) -> str:
+    """GOOD_PROFILE with `addition` on its own quoted line at the end of the About text."""
+    return GOOD_PROFILE.replace("> It is free.\n", "> It is free.\n> ADDED " + addition + "\n")
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        "http://example.org/?t=" + FAKE_TOKEN,
+        "http://bob:" + FAKE_PASSWORD + "@example.org/x",
+        "https://localhost/" + FAKE_TOKEN,
+        "https://localhost/" + FAKE_PASSWORD,
+        "https://10.0.0.1/" + FAKE_PASSWORD,
+        "[x](http://example.org/" + FAKE_PASSWORD + ")",
+        "[x](docs/" + FAKE_PASSWORD + ")",
+        "[x](//example.org/" + FAKE_PASSWORD + ")",
+        "[x](" + FAKE_KEY + ":y)",
+        FAKE_KEY + "://example.org/x",
+        "<javascript:" + FAKE_PASSWORD + ">",
+        "file:/" + FAKE_PASSWORD,
+        "https://a\u2100b/" + FAKE_PASSWORD,
+        "https://" + FAKE_PASSWORD + "%41/x",
+        '<a href="//example.org/' + FAKE_PASSWORD + '">x</a>',
+    ],
+)
+def test_no_part_of_a_rejected_proposed_text_is_printed(addition, tmp_path, capsys) -> None:
+    profile = _with_proposed(addition)
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write_tree(root, _good_files())
+    _write_tree(root, {pf.PROFILE_DOC: profile}, base="")
+    mpath = root / "manifest.json"
+    mpath.write_text(json.dumps(_manifest()), encoding="utf-8")
+    code = pf.main(["--manifest", str(mpath), "--root", str(root), "--skip-export-check", "--print-plan"])
+    captured = capsys.readouterr()
+    assert code == 1, captured.err
+    assert f"{pf.PROFILE_DOC}:{_line_of(profile, 'ADDED')}: " in _failures(captured.err), captured.err
+    printed = (captured.out + captured.err).lower()
+    for secret in (FAKE_BODY, FAKE_PASSWORD):
+        for start in range(len(secret) - 4):
+            assert secret[start:start + 5].lower() not in printed, captured.err
+    assert "example.org" not in printed and "10.0.0.1" not in printed
+
+
+@pytest.mark.parametrize(
+    "tail",
+    [
+        "{secret}",  # a lazy continuation line: no marker, still inside the quote
+        "      {secret}",
+        " > {secret}",
+        "   > {secret}",
+        ">> {secret}",
+        "\u00a0\n{secret}",  # a no-break space is not a blank line, so the quote goes on
+        "still quoted\nand still {secret}",
+    ],
+)
+@pytest.mark.parametrize("quoted", ["> Maintainer of YazSes, a free voice-dictation program.\n", "> It is free.\n"])
+def test_every_line_that_renders_inside_a_proposed_quote_is_scanned(tail, quoted, tmp_path, capsys) -> None:
+    profile = GOOD_PROFILE.replace(quoted, quoted + tail.format(secret=FAKE_TOKEN) + "\n")
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    assert f"{pf.PROFILE_DOC}:{_line_of(profile, FAKE_TOKEN)}: Hugging Face token (value not shown)" in err, err
+    assert FAKE_BODY not in err
+
+
+def test_a_quote_after_a_blank_line_in_a_proposed_section_is_scanned(tmp_path, capsys) -> None:
+    profile = GOOD_PROFILE.replace("- Internal note, never scanned.\n", "- A note.\n\n  > " + FAKE_TOKEN + "\n")
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    assert f"{pf.PROFILE_DOC}:{_line_of(profile, FAKE_TOKEN)}: Hugging Face token" in err, err
+
+
+_ABOUT = "## 2. About text (draft, first person)\n"
+_TABLE = "## 3. Table\n"
+
+
+@pytest.mark.parametrize(
+    ("before", "inserted", "needle"),
+    [
+        (_TABLE, "## 1. Short bio (again)\n\n> MARK\n\n", "appears 2 times"),
+        (_TABLE, "## 2. About text\n\nMARK\n\n", "appears 2 times"),
+        (_TABLE, "<!--\n## 2. About text\n-->\n\n", "appears 2 times"),
+        ("## 1. Short bio", "> MARK\n\n", "a quote outside the proposed sections"),
+        ("| a | b |", "> MARK\n\n", "a quote outside the proposed sections"),
+        ("| a | b |", "   > MARK\n\n", "a quote outside the proposed sections"),
+        ("| a | b |", "    > MARK\n\n", "a quote outside the proposed sections"),
+        ("| a | b |", "- > MARK\n\n", "a quote outside the proposed sections"),
+        ("| a | b |", "1. > MARK\n\n", "a quote outside the proposed sections"),
+        (_ABOUT, "## Interlude\n\n> MARK\n\n", "a quote outside the proposed sections"),
+        (_ABOUT, "- > MARK\n\n", "a quote the check cannot parse"),
+        (_ABOUT, "* 2) > MARK\n\n", "a quote the check cannot parse"),
+        (_ABOUT, "-    item\n\n     > MARK\n\n", "a quote the check cannot parse"),
+        (_ABOUT, "\t> MARK\n\n", "a quote the check cannot parse"),
+        (_TABLE, "```\nMARK\n```\n\n", "a fenced block"),
+        (_TABLE, "  ~~~\nMARK\n  ~~~\n\n", "a fenced block"),
+        (_TABLE, "> ```\n> ## x\n> MARK\n> ```\n\n", "a fenced block"),
+        (_TABLE, "- ```text\n  MARK\n  ```\n\n", "a fenced block"),
+        ("Notes for the owner:", "```\n## x\n```\nMARK\n\n", "a fenced block"),
+        (_TABLE, "<BlockQuote>MARK</blockquote>\n\n", "an HTML blockquote"),
+        (_TABLE, "[home]: //host/MARK\n\n", "a link reference definition"),
+        (_TABLE, "- [a\nlabel]: //host/MARK\n\n", "a link reference definition"),
+    ],
+)
+def test_a_draft_the_check_cannot_parse_is_rejected(before, inserted, needle, tmp_path, capsys) -> None:
+    assert before in GOOD_PROFILE
+    profile = GOOD_PROFILE.replace(before, inserted.replace("MARK", FAKE_PASSWORD) + before, 1)
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    assert needle in _failures(err), err
+    assert FAKE_PASSWORD not in err
+
+
+def test_a_proposed_section_with_only_empty_quote_lines_has_no_text(tmp_path, capsys) -> None:
+    profile = GOOD_PROFILE.replace("> Maintainer of YazSes, a free voice-dictation program.", ">\n>   ")
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    assert "has no proposed text" in _failures(err), err
+
+
+@pytest.mark.parametrize(
+    ("addition", "needle"),
+    [
+        ("http://[::1]/x", "uses http"),
+        ("https://[::1]/x", "points at a local host"),
+        ("https://[::1]:8000/x", "points at a local host"),
+        ("`https://localhost`", "points at a local host"),
+        ("**https://localhost**", "points at a local host"),
+        ("_https://localhost_", "points at a local host"),
+        ("(https://localhost).", "points at a local host"),
+        ("https://127.0.0.1.", "points at"),
+        ("https://localhost./x", "has a host the check cannot parse"),
+        ("https://127.1/x", "has a host the check cannot parse"),
+        ("https://%6cocalhost/x", "has a host the check cannot parse"),
+        ("**https://localhost**/x", "has a host the check cannot parse"),
+        ("https://localhost\\@example.org/", "contains a backslash"),
+        ("https://a\u2100b/x", "cannot be parsed as a URL"),
+        ("https://[::1/x", "points at a local host"),
+        ("[x](https://[::1)", "cannot be parsed as a URL"),
+        ("[x](//host/x)", "is protocol-relative"),
+        ("![x](//host/x.png)", "is protocol-relative"),
+        ("[a [nested] label](//host/x)", "is protocol-relative"),
+        ("[x]( <//host/x> )", "is protocol-relative"),
+        ("[x](\n> //host/x)", "is protocol-relative"),
+        ("[x]: //host/x", "is protocol-relative"),
+        ("[x](javascript:alert(1))", "uses a scheme that is not allowed"),
+        ("[x](JavaScript&#58;alert)", "is not an absolute https link"),
+        ("<javascript:alert>", "uses a scheme that is not allowed"),
+        ("javascript:alert(1)", "uses a scheme that is not allowed"),
+        ("file:/etc/hosts", "uses a scheme that is not allowed"),
+        ("**FILE:/etc/hosts**", "uses a scheme that is not allowed"),
+        ("[x](docs/page.md)", "is not an absolute https link"),
+        ("[x](../README.md)", "is not an absolute https link"),
+        ("[x](/etc/hosts)", "is not an absolute https link"),
+        ("[x](#section)", "is not an absolute https link"),
+        ("[x]()", "is not an absolute https link"),
+        ("[x]: page.md", "is not an absolute https link"),
+        ('<a href="https://example.org">x</a>', "raw HTML with attributes"),
+        ("<img src=//host/x>", "raw HTML with attributes"),
+        ("<a\n> href=//host/x>", "raw HTML with attributes"),
+    ],
+)
+def test_a_bad_link_in_the_proposed_text_is_rejected(addition, needle, tmp_path, capsys) -> None:
+    profile = _with_proposed(addition)
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    failures = _failures(err)
+    assert needle in failures and f"{pf.PROFILE_DOC}:" in failures, err
+    assert "Traceback" not in err
+
+
+@pytest.mark.parametrize(
+    "addition",
+    [
+        "(https://github.com/example/yazses).",
+        "**https://example.org**",
+        "`https://example.org/x`",
+        "https://en.wikipedia.org/wiki/Speech_(recognition),",
+        "[https://example.org](https://example.org/a)",
+        "[x](https://example.org/a \"title\")",
+        "[x](mailto:someone@example.org)",
+        "<https://example.org/?a=b>",
+        "https://[2606:4700::1111]/x",
+        "`yazses remote <host>` sends usage data: none, from a profile: here",
+    ],
+)
+def test_an_ordinary_link_in_the_proposed_text_passes(addition, tmp_path, capsys) -> None:
+    code, err = _run(tmp_path, _manifest(), profile=_with_proposed(addition), capsys=capsys)
+    assert code == 0, err
+
+
+def test_an_upload_link_that_cannot_be_parsed_is_an_error_not_a_crash() -> None:
+    kind, _, error = pf.resolve_reference("https://a\u2100b/x", "README.md", set())
+    assert kind == "external" and error is not None and "cannot be parsed as a URL" in error
 
 
 def test_the_dry_run_plan_never_lists_the_profile(tmp_path, capsys) -> None:

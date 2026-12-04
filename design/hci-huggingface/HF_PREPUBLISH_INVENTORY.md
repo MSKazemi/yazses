@@ -201,8 +201,9 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 ### 1.7 Personal profile `mskazemi` (issue #726 names it; not a manifest destination)
 
 - **Source:** the draft `HF_PROFILE_TEXT.md` (#717). It is not in `huggingface/manifest.json`, so
-  `scripts/hf_preflight.py` does not plan, scan or check it. Nothing in this section was checked
-  against the Hub profile page.
+  `scripts/hf_preflight.py` does not plan or upload it. The preflight does check its proposed text
+  offline (#723; the rules and their limits are in `huggingface/README.md`). Nothing in this section
+  was checked against the Hub profile page.
 - **Data handled:** none. Static text: a short bio and an About text. It names no personal contact
   detail; the contact email in `CITATION.cff` is not copied.
 - **Network and egress:** the About text contains the URLs of GitHub, the paper and the demo Space.
@@ -278,7 +279,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   `HF_PUBLICATION.md` section 6 and is not reviewed.
 - **Credentials:** the publish workflow uses GitHub OIDC and Hugging Face Trusted Publishers, with no
   stored token (`huggingface/README.md`; the workflow's header). The preflight's secret scan covers the
-  files in the upload set, not the whole repository.
+  files in the upload set and the proposed profile text (section 1.7), not the whole repository.
 - **If a token were ever exposed:** no revocation procedure is recorded in the repository. NOT DRAFTED.
   Any revocation would happen in the Hub's token settings, whose address is not recorded in the
   repository.
@@ -306,7 +307,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 16. Demo: a recording can stay in the Gradio cache for up to about 20 minutes (section 1.4). OWNER
     DECISION OPEN, together with item 2 of section 2.2.
 17. Personal profile `mskazemi` (section 1.7): wording approval OPEN; not in the manifest, so the
-    preflight does not check it.
+    preflight does not upload it. Its check of the proposed text (#723) is not an approval.
 18. Demo: the Space README does not name SYSTRAN (section 1.4). Owner decision OPEN.
 
 ## 6. Checks behind this inventory (2026-12-03, offline)
