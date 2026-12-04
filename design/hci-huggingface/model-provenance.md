@@ -119,7 +119,7 @@ Notes on A1:
 | 3D-Speaker ERes2Net base, zh-cn ONNX (`3dspeaker-eres2net-base.onnx`) | 3D-Speaker project (repository `modelscope/3D-Speaker`). Variant name in URL: `zh-cn` | Release asset: https://github.com/k2-fsa/sherpa-onnx/releases/download/speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx (not a Hub repository; tag spelled `recongition` in the URL) | **Not verified** for the weights. 3D-Speaker repository code licence: Apache-2.0 (`LICENSE` fetched, `raw.githubusercontent.com/modelscope/3D-Speaker/main/LICENSE`) | Not a commit. Tag-based URL; no checksum in code. HEAD returned HTTP 200 on 2026-10-28 | sherpa-onnx | not stated | not stated | **Default** diarizer embedding model: `src/yazses/recimport/download.py:26-28`; `src/yazses/recimport/diarizer.py:19` | Yes: `diarization-ami16_corpus-der.json`, `centroid-merge-ami16_corpus-*.json`, `probes/embmodel-test.json` (compares ERes2Net, CAM++ and WeSpeaker variants) |
 | Silero VAD, faster-whisper bundled (`silero_vad_v6.onnx`) | Silero Team (`snakers4/silero-vad`, named in `faster_whisper/vad.py:13` comment) | Bundled in the faster-whisper package; no Hub repo fetched | **Not verified** in this pass (licence of the Silero model was not read; faster-whisper package metadata says MIT) | Not a Hub commit. File in the worktree environment: SHA-256 `4cbf549b8326f60f80f2536d9eefeb450a9abe83365a098031c89719f1be17d2`, 1,245,151 bytes (faster-whisper 1.2.1) | ONNX Runtime via faster-whisper | not stated | not stated | **Yes, used**: speech detector for file import (`src/yazses/recimport/audio_io.py:152-160`, `faster_whisper.vad`), and also for the dictation speech check, on by default (see "Consent and fallback"). No download: the file ships in the package | No measurement file names this VAD model. `results/platform-resolution.json` mentions silero in a resolution context only |
 | Silero VAD, `silero-vad` package (optional) | Silero Team | Package `silero-vad` (PyPI); not fetched | **Not verified** | Not fetched | `load_silero_vad(onnx=True)` | Per the project's own docstring (`src/yazses/meeting/silero_vad.py:5-8`, measured by the project 2026-08-23): pulls torch and torchaudio, about 3 GB. Not re-measured here | not stated | **Opt-in** (`[meeting] vad_backend = "silero"`, default `calibrated`): `src/yazses/meeting/silero_vad.py:41-46`; `src/yazses/config.py:1834`; `pyproject.toml:321-322` | No |
-| MediaPipe FaceLandmarker, float16 bundle (`face_landmarker.task`) | Google (MediaPipe) | https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task (`src/yazses/gaze/download.py:27-29`) | **Not verified.** No licence or terms page was read | Not a Hub commit. Versioned path `float16/1`; no checksum in code. HEAD on 2026-10-28: HTTP 200, `Content-Length: 3758596`, `ETag` (MD5, hex) `b0e7274907a1644404fef66b28dd6d85`, `Last-Modified: Wed, 03 May 2023`. File not downloaded, so the hash was not recomputed | MediaPipe Tasks (Python), CPU path | not stated in code or read docs | not read | **Opt-in** (gaze/perception features, both off by default: `src/yazses/config.py:585-586` and `:653`; other camera features reach it too, see "Consent and fallback"): `src/yazses/gaze/download.py:121-130` (fetch once to the user cache, `MIN_MODEL_BYTES`), used by `src/yazses/gaze/mediapipe_backend.py:27-37` and `src/yazses/perception/mediapipe_backend.py:110-120` | No (no result file names `face_landmarker`) |
+| MediaPipe FaceLandmarker, float16 bundle (`face_landmarker.task`) | Google (MediaPipe) | https://storage.googleapis.com/mediapipe-models/face_landmarker/face_landmarker/float16/1/face_landmarker.task (`src/yazses/gaze/download.py:27-29`) | **Not verified.** No licence or terms page was read | Not a Hub commit. Versioned path `float16/1`; no checksum in code. HEAD on 2026-10-28: HTTP 200, `Content-Length: 3758596`, `ETag` (MD5, hex) `b0e7274907a1644404fef66b28dd6d85`, `Last-Modified: Wed, 03 May 2023`. File not downloaded, so the hash was not recomputed | MediaPipe Tasks (Python), CPU path | not stated in code or read docs | not read | **Opt-in** (gaze/perception features, both off by default: `src/yazses/config.py:585-586` and `:653`; other camera features reach it too, see "Consent and fallback"): `src/yazses/gaze/download.py:121-130` (fetch once to the user cache, `MIN_MODEL_BYTES`), used by `src/yazses/gaze/mediapipe_backend.py:27-37` and `src/yazses/perception/mediapipe_backend.py:110-120`. At `2d92613d`, `yazses facegesture calibrate` also fetches it, with `[facegesture]` off (`src/yazses/cli.py:6705-6741`) | No (no result file names `face_landmarker`) |
 | L2CS-Net (gaze backend `l2cs`, manual install) | Ahmednull/L2CS-Net (named as base model of the LiteRT conversion in Table B); upstream authors not verified here | Not fetched | **Not verified** | Not fetched | PyTorch, via the `l2cs` package | not stated | not stated | **Opt-in**, manual install only: `src/yazses/gaze/l2cs.py:18` (`from l2cs import Pipeline`), `:25` (`weights=None`, comment says the package resolves its bundled ResNet). `src/yazses/gaze/factory.py:12-14` | No |
 
 Notes on A2:
@@ -236,7 +236,8 @@ Line numbers in this section are for `2d92613d`.
   one attempt only (lines 166-167). The flag is process-global during the load (module
   docstring, `hfcache.py:33-36`). A caller that also names its model (ECAPA, pyannote) has
   the retry decided by `models/registry.ensure_model` (ADR-035; `hfcache.py:162-165`,
-  `:186-218`), at policy `auto`, which downloads.
+  `:186-218`), at policy `auto`, which downloads; for these two the single attempt in
+  offline mode is at `hfcache.py:192-208`.
 - **Gated pyannote.** `src/yazses/recimport/pyannote_backend.py:85-88` (token env names),
   `:115-119` (`token=True` uses the stored login), `:167-173` (the user must accept the
   conditions on both repositories), `:287-295` (load through `load_cache_first`).
@@ -282,7 +283,7 @@ For all families:
 
 - **No download-policy setting.** The inventoried fetches that go through
   `models/registry.ensure_model` (ECAPA, pyannote, MediaPipe) pass `auto`
-  (`src/yazses/system/hfcache.py:44-47`, `src/yazses/gaze/download.py:133-141`). The
+  (`src/yazses/system/hfcache.py:44-47`, `src/yazses/gaze/download.py:133-140`). The
   Whisper, Parakeet, Moonshine and sherpa paths do not call it.
 - **Enabling a feature is not a question.** `yazses features enable <name>` writes the
   config and installs missing packages without asking for confirmation
@@ -291,30 +292,93 @@ For all families:
   packages are missing (`cli.py:2802-2814`). The command does not fetch model weights
   itself.
 - **Offline switch.** With `HF_HUB_OFFLINE=1`, `load_cache_first` makes one attempt
-  (`hfcache.py:166-167`). It cannot govern the MediaPipe or sherpa fetches (`urllib`).
+  (`hfcache.py:166-167`; for ECAPA and pyannote, which name their model,
+  `hfcache.py:192-208`). It cannot govern the MediaPipe or sherpa fetches (`urllib`).
+- **"Off by default" is a statement about configuration, not about every command.** Some
+  commands reach a model while the feature that owns it is off (next list).
+
+### Commands that fetch a model while the owning feature is off
+
+Each fetches only when the model is not already on disk.
+
+| Command | Switch that is off or not read | What it can fetch |
+|---|---|---|
+| `yazses facegesture calibrate` | `[facegesture] enabled`: no check (`cli.py:6705-6741`) | MediaPipe FaceLandmarker |
+| `yazses meeting recover <id>` | `[meeting] enabled`: no check (`cli.py:1056-1073`) | faster-whisper; pyannote when `[meeting] backend = "pyannote"` and `diarize` (default true) |
+| `yazses transcribe` | `[recimport] enabled`: no check (`cli.py:9761-9810`) | faster-whisper; pyannote when diarization is on and `[recimport] backend = "pyannote"`; `--diarize` overrides `diarize = false` |
+| MCP `transcribe` tool (`yazses mcp-server`) | Always offered, with no `[mcp]` switch (`mcp/server.py:242`); `[recimport] enabled`: no check (`:45-48`) | faster-whisper; pyannote as above, and the caller can pass `diarize` |
+| `yazses tune` (`--retranscribe` is the default) | `[learning] enabled`: no check; the command needs an existing corpus file (`cli.py:9553-9585`) | faster-whisper `[learning] tune_model` (default `small.en`, `config.py:579`) |
+
+`yazses transcribe --download-models` also runs with `[recimport]` off, but the download is
+what was asked for. These refuse or build nothing while their feature is off:
+`yazses gaze calibrate` and `yazses gaze measure` (`[gaze] enabled`;
+`cli.py:7379-7387`, `:7873-7880`, `src/yazses/gaze/calibrate.py:33-38`), meeting start
+(`core/daemon.py:9125-9127`), the ECAPA builder behind `yazses meeting enroll`,
+`yazses enroll-voice` and transcript naming (`src/yazses/voiceprint/factory.py:54-55`),
+and the daemon's gaze and face-switch builders (`gaze/factory.py:75-76`,
+`core/daemon.py:2923-2924`).
+
+### How the download routes were searched
+
+A text search of `src/yazses` (and `scripts/`) at `2d92613d` for the download and load
+calls (`ensure_model`, `ensure_face_landmarker`, `download_stt_model`, `download_model`,
+`download_models`, `load_cache_first`, `WhisperModel(`, `from_pretrained`, `from_hparams`,
+`hf_hub_download`, `snapshot_download`, `load_model(`, `load_silero_vad`, `urlopen`,
+`urlretrieve`), for the factories (`build_engine`, `build_diarizer`, `build_embedder`,
+`build_gaze`, `build_perception_source`, `build_tts`) and for direct construction of the
+engine, diarizer, speaker-encoder and camera backend classes, followed by reading each
+caller up to a command, a daemon builder, the MCP tool or the settings window. The
+"Downloads when" lists below are what that search found. They are not proven exhaustive:
+a text search can miss an indirect call, and what third-party libraries fetch on their own
+was not inspected. Not included: developer scripts under `scripts/` that load models
+(for example `bench-stt.py`, `bench-decode-latency.py`, `bench-pyannote-pipelines.py`),
+the Android app, and the download routes of the models without a row (see "Not
+verified").
 
 ### faster-whisper (default engine)
 
-- **Downloads when** the daemon starts and `[stt] model` is not cached
-  (`src/yazses/core/daemon.py:2072-2073`). Other commands do the same on a cache miss:
-  `yazses transcribe` (`src/yazses/cli.py:9849-9851`), `yazses verify`
-  (`cli.py:4272-4283`), `yazses tune --retranscribe`, which loads
-  `[learning] tune_model` (`cli.py:9569-9585`), and the MCP `transcribe` tool
-  (`src/yazses/mcp/server.py:34-48`). With `[latency] enabled` (off by default,
-  `config.py:1855`), high load builds the light model in the background
-  (`core/daemon.py:7924-7927`, `src/yazses/latency/pool.py:88-116`).
-- **Asked?** No, neither at daemon start nor in the commands above: the first use
-  downloads without a prompt. At daemon start a desktop notification announces it
-  (`core/daemon.py:1279-1320`) unless offline mode is set or `[stt] model` is already
-  cached. The user is asked by `yazses language set` (unless `--yes`; `--no-download`
-  refuses instead; `cli.py:469-475`, `:505`) and by the settings window when a language
-  profile needs a model (default answer No; `src/yazses/settingsui/app.py:1904-1923`,
-  `settingsui/language_view.py:73-84`). `yazses model download <name>` is the explicit
-  route (`cli.py:8458-8500`).
+- **Downloads when** the model is not cached and one of these runs:
+  - daemon start, for `[stt] model` (`src/yazses/core/daemon.py:2072-2073`); the same
+    build runs again on a reload after `[stt] idle_unload_s` (default 0, `config.py:164`;
+    `core/daemon.py:1756-1766`);
+  - with `[latency] enabled` (off by default, `config.py:1855`), high load builds the
+    light model in the background (`core/daemon.py:7924-7927`,
+    `src/yazses/latency/pool.py:88-116`);
+  - `yazses verify` (`src/yazses/cli.py:4272-4283`);
+  - `yazses transcribe` (`cli.py:9849-9851`), which the settings window also runs for a
+    file (`src/yazses/settingsui/files.py:36-51`);
+  - `yazses meeting recover` (`cli.py:1073` to `src/yazses/meeting/recover.py:110`,
+    `src/yazses/meeting/finalize.py:66` and `src/yazses/recimport/pipeline.py:140-141`);
+  - the MCP `transcribe` tool (`src/yazses/mcp/server.py:34-48`, then
+    `recimport/pipeline.py:140-141`);
+  - `yazses tune --retranscribe`, which loads `[learning] tune_model`
+    (`cli.py:9569-9585`);
+  - a fallback from Parakeet, Moonshine or an unknown engine name
+    (`src/yazses/stt/factory.py:81-131`);
+  - on request: `yazses model download <name>` (`cli.py:8458-8500`), `yazses language set`
+    (`cli.py:507-514`, `src/yazses/language/service.py:464-467`) and a language change in
+    the settings window.
+
+  `transcribe`, `meeting recover` and the MCP tool always use faster-whisper, whatever
+  `[stt] engine` says: the model is the section's `model`, else `[stt] model`, with
+  `base.en` in place of a Parakeet or Moonshine name
+  (`src/yazses/stt/decoder_settings.py:120-132`). A meeting recorded by the daemon uses
+  the daemon's already built engine (`core/daemon.py:9161`).
+- **Asked?** Not at daemon start, and not by `verify`, `transcribe` (from a terminal or
+  the settings window), `meeting recover`, `tune`, the MCP tool, a fallback or the latency
+  governor: the first use downloads without a prompt. At daemon start a desktop
+  notification announces it (`core/daemon.py:1279-1320`) unless offline mode is set or
+  `[stt] model` is already cached. The user is asked by `yazses language set` (a question
+  about the whole plan; `--yes` skips it, and `--no-download` refuses a missing model;
+  `cli.py:469-475`, `:498-505`) and by the settings window when a language profile needs a
+  model (default answer No; `src/yazses/settingsui/app.py:1904-1923`,
+  `settingsui/language_view.py:73-84`). `yazses model download <name>` is itself the
+  request.
 - **Offline or failed.** `ModelUnavailableError` (`stt/faster_whisper.py:68-90`), with no
   further retry (`src/yazses/stt/errors.py:278-282`) and no substitute model. The daemon
   stays up in the ERROR state and reports why (`core/daemon.py:1037-1046`, `:1105-1131`);
-  `transcribe` exits 1 (`cli.py:9858-9865`); the latency governor keeps the loaded model
+  `transcribe` exits 1 (`cli.py:9858-9865`); `meeting recover` exits 1 and keeps the
+  recording (`cli.py:1072-1081`); the latency governor keeps the loaded model
   (`latency/pool.py:123-131`). With offline mode set, the second `WhisperModel` call is
   still made; YazSes relies on `huggingface_hub` to refuse the network (not tested here).
 - **Upstream edge case.** If a model directory has no `tokenizer.json`, faster-whisper
@@ -325,11 +389,16 @@ For all families:
 
 - **Downloads when** `[stt] engine = "parakeet"`
   (`yazses features enable stt-parakeet`, `src/yazses/system/features.py:175-176`) and the
-  engine is built with no cached weights (`stt/parakeet.py:84-85`).
+  engine is built with no cached weights (`stt/parakeet.py:84-85`). It is built only
+  through `build_engine` (`stt/factory.py:76-80`): at daemon start, on an idle-unload
+  reload, by the latency governor and by `yazses verify` (cites as for faster-whisper).
+  `transcribe`, `meeting recover` and the MCP tool do not use it.
 - **Asked?** No prompt. The feature text, echoed on enable, says it "Downloads the model
   (~600 MB) on first use" (`system/features.py:472-479`); someone who edits the config by
-  hand does not see it. The daemon's download notification looks at `[stt] model`, not at
-  the Parakeet weights (`core/daemon.py:1297-1305`).
+  hand does not see it. The daemon's download notification looks at `[stt] model` with the
+  Hub-cache rule for speech models, not at the files `onnx-asr` loads
+  (`core/daemon.py:1297-1305`, `stt/download.py:260-282`), so it does not reliably report
+  this download. Which cache folder `onnx-asr` creates was not verified.
 - **Offline or failed.** Cache attempt, then one online attempt (`hfcache.py:166-175`). If
   loading fails, or `onnx-asr` is missing, YazSes **falls back to faster-whisper** with a
   logged warning (`src/yazses/stt/factory.py:81-97`, `:135-158`), replacing a Parakeet
@@ -341,10 +410,23 @@ For all families:
 
 - **Downloads when** `[stt] engine = "moonshine"`
   (`yazses features enable stt-moonshine`, `system/features.py:179-180`) and the **first
-  audio is decoded** (`stt/moonshine.py:131-152`, `:175`).
+  audio is decoded** (`stt/moonshine.py:131-152`, `:175`) by an engine from `build_engine`
+  (`stt/factory.py:98-102`): the daemon's (including after an idle-unload reload or in the
+  latency governor) or the one `yazses verify` builds (`cli.py:4281-4283`). `transcribe`,
+  `meeting recover` and the MCP tool do not use it.
 - **Asked?** No prompt. The feature text does not mention a download
-  (`system/features.py:480-486`), and no YazSes notification announces the Moonshine
-  weights.
+  (`system/features.py:480-486`), and no desktop notification is tied to the Moonshine
+  weights. Two messages can still appear. The daemon's start-up notice checks
+  `[stt] model` whatever the engine (`core/daemon.py:2072`, `:1297-1318`). With
+  `[stt] model = "moonshine/..."` it treats the name as a Hub id
+  (`stt/download.py:139-141`) and looks for that repository's cache folder (`:271-281`),
+  while the installed package downloads `UsefulSensors/moonshine`. So, by reading the
+  code, unless offline mode is set or that folder (or a local path of that name) exists,
+  "YazSes is downloading its speech model" is sent at daemon start even when the weights
+  are cached, and nothing is downloaded at that moment. With another `[stt] model`
+  value, the notice is about that name, not the Moonshine checkpoint in use. Separately,
+  when the cache-only attempt at the first decode fails, `load_cache_first` writes an INFO
+  log line ending "downloading it once" (`hfcache.py:171-183`).
 - **Offline or failed.** A missing package is caught at construction and falls back to
   faster-whisper (`stt/factory.py:98-118`). A failed **weight download is not covered by
   that fallback**, because it happens at the first decode: the burst fails and is reported
@@ -355,27 +437,36 @@ For all families:
 - **Downloads when** `[voiceprint] enabled = true` (off by default, `config.py:872`;
   backend `ecapa`, `:873`; `src/yazses/voiceprint/factory.py:52-75`) and the encoder is
   built with no cached weights: at daemon start (`core/daemon.py:2318-2324`),
-  `yazses meeting enroll` (`cli.py:1304`), `yazses enroll-voice` (`cli.py:6600`), or
-  `yazses transcribe --diarize` with voiceprint naming (`cli.py:9874-9876`,
-  `:10001-10022`).
+  `yazses meeting enroll` (`cli.py:1304`), `yazses enroll-voice` (`cli.py:6600`), or a
+  diarized `yazses transcribe` with `name_from_voiceprints` (default true), including one
+  the settings window runs (`cli.py:9874-9876`, `:10001-10022`; the encoder is built
+  before the stored voiceprint is read). `meeting recover` and the MCP tool build no
+  encoder (`meeting/recover.py:110-114`, `mcp/server.py:48`).
 - **Asked?** No prompt once the feature is on (`voiceprint/ecapa.py:19-37`).
-- **Offline or failed.** The builder logs a warning and returns nothing
+- **Offline or failed.** In offline mode there is one cache attempt
+  (`hfcache.py:192-208`). The builder logs a warning and returns nothing
   (`voiceprint/factory.py:69-75`); voiceprint-dependent features stay dormant
   (`core/daemon.py:2325-2333`).
 
 ### pyannote (gated, optional diarizer)
 
-- **Downloads when** `backend = "pyannote"` is set and diarization is requested:
-  `yazses transcribe --diarize` or the MCP tool (`src/yazses/recimport/pipeline.py:163-164`),
-  or at meeting start (`core/daemon.py:9157-9166`). Defaults: `[recimport] diarize` false
-  and backend `sherpa` (`config.py:1959`, `:1962`); `[meeting] enabled` false, `diarize`
-  true, backend `sherpa` (`:2007`, `:2017`, `:2020`).
+- **Downloads when** `backend = "pyannote"` is set, diarization is on and one of these
+  runs: `yazses transcribe` (with `--diarize` or `[recimport] diarize`; also from the
+  settings window) or the MCP tool (`src/yazses/recimport/pipeline.py:163-164`);
+  `yazses meeting recover`, which reads `[meeting]` and does not require
+  `[meeting] enabled` (`cli.py:1073`, `meeting/recover.py:110`, `meeting/finalize.py:66`,
+  `recimport/pipeline.py:163-164`); or meeting start, which does require it
+  (`core/daemon.py:9125-9127`, `:9157-9166`; the stop pass builds the diarizer again if
+  that build returned nothing). Defaults: `[recimport] diarize` false and backend `sherpa`
+  (`config.py:1959`, `:1962`); `[meeting] enabled` false, `diarize` true, backend `sherpa`
+  (`:2007`, `:2017`, `:2020`).
 - **Asked?** The user must first install the extra by hand (`pyproject.toml:345-347`),
   accept the conditions on both repositories and supply a token
   (`recimport/pyannote_backend.py:167-173`). After that the download has no prompt
   (`pyannote_backend.py:287-295`). YazSes disables the library's telemetry
   (`pyannote_backend.py:96-106`, `:268`).
-- **Offline or failed.** An access failure is turned into instructions
+- **Offline or failed.** In offline mode there is one cache attempt
+  (`hfcache.py:192-208`). An access failure is turned into instructions
   (`pyannote_backend.py:157-174`). The diarizer builder logs a warning and returns nothing,
   so the result is a transcript without speaker labels
   (`src/yazses/recimport/factory.py:199-223`). No switch to sherpa.
@@ -395,32 +486,46 @@ For all families:
 ### MediaPipe FaceLandmarker
 
 - **Downloads when** a camera backend is built, `face_landmarker.task` is absent and no
-  `model_path` override is set. Routes: the daemon with gaze routing configured and
-  calibrated (`core/daemon.py:3787-3873`), the shared perception source used by
-  perception, head pointer or camera gestures, which builds its model when the first
-  consumer takes the camera rather than at start (`core/daemon.py:3994-4041`), the face
-  switch (`facegesture/backend.py:789-799`), `yazses gaze calibrate` (which also installs
-  missing gaze packages unasked, `cli.py:7392-7399`), `yazses gaze measure`
-  (`cli.py:7899`) and `yazses facegesture calibrate` (`cli.py:6740-6741`). The features
-  are off by default (`config.py:628`, `:709`, `:770`, `:1607`, `:2438`).
+  `model_path` override is set. The camera features are off by default (`config.py:628`,
+  `:709`, `:770`, `:1607`, `:2438`), but that does **not** cover
+  `yazses facegesture calibrate`:
+  - **`yazses facegesture calibrate`, with the feature off.** It has no `enabled` check
+    (`cli.py:6705-6741`; `_camera_guard`, `cli.py:7079-7112`, only stops the command when
+    a running daemon holds the camera). With `mediapipe` installed, the model absent and
+    `[facegesture] model_path` empty, it downloads from Google without asking
+    (`src/yazses/facegesture/backend.py:785-799`), before the camera is opened or any
+    Enter prompt (`cli.py:6740-6749`, `:6773-6776`).
+  - `yazses gaze calibrate`, which requires `[gaze] enabled` (`cli.py:7379-7387`) and also
+    installs missing gaze packages unasked (`cli.py:7392-7399`).
+  - `yazses gaze measure`, which requires `[gaze] enabled` and a saved calibration
+    (`cli.py:7873-7899`).
+  - The daemon with gaze routing configured and calibrated (`core/daemon.py:3787-3873`).
+  - The daemon's face switch, when `[facegesture] enabled` and it keeps its own camera
+    (`core/daemon.py:2923-2924`, `facegesture/backend.py:371-376`).
+  - The shared perception source used by perception, head pointer or camera gestures,
+    which builds its model when the first consumer takes the camera rather than at start
+    (`core/daemon.py:3994-4041`).
 - **Asked?** **No, and nothing says it is happening.** The fetch has no log line or
   notification, and its optional `echo` message is passed by none of the three callers
   (`gaze/download.py:121-141`). The gaze and face-switch feature texts do not mention a
   download (`system/features.py:1146-1155`).
-- **Offline or failed.** The fetch raises (`gaze/download.py:141`). Gaze is not built
+- **Offline or failed.** The fetch raises (`gaze/download.py:135-140`). Gaze is not built
   (`src/yazses/gaze/factory.py:113-123`), the perception source reports failure and its
-  features stay dormant (`src/yazses/perception/source.py:637-685`), and the face switch
-  continues without a model (`facegesture/backend.py:807-810`). No setting forbids the
-  fetch. For an air-gapped machine, place the file in the model directory
-  (`gaze/download.py:42-45`) or set `[gaze] model_path` (`config.py:630`; the face switch
-  reads its own `model_path`, `facegesture/backend.py:797`).
+  features stay dormant (`src/yazses/perception/source.py:637-685`), the face switch
+  continues without a model (`facegesture/backend.py:807-810`), and
+  `facegesture calibrate` exits 1 (`cli.py:6742-6748`). No setting forbids the fetch. For
+  an air-gapped machine, place the file in the model directory (`gaze/download.py:42-45`)
+  or set `[gaze] model_path` (`config.py:630`; the face switch and its calibration read
+  `[facegesture] model_path`, `facegesture/backend.py:797`).
 
 ### L2CS-Net
 
 - **Downloads when:** not established. It needs a manual package install
-  (`pyproject.toml:378-384`) and `[gaze] backend = "l2cs"`. YazSes fetches nothing itself
-  and passes `weights=None` (`src/yazses/gaze/l2cs.py:53-57`); what the `l2cs` package then
-  does was not verified (not installed).
+  (`pyproject.toml:378-384`), `[gaze] enabled` and `[gaze] backend = "l2cs"`; it is built
+  only by `build_gaze` (`gaze/factory.py:75-76`, `:110-112`: the daemon, `gaze calibrate`
+  and `gaze measure`). YazSes fetches nothing itself and passes `weights=None`
+  (`src/yazses/gaze/l2cs.py:53-57`); what the `l2cs` package then does was not verified
+  (not installed).
 - **Offline or failed.** If the backend cannot be built, gaze stays off
   (`gaze/factory.py:113-123`).
 
@@ -429,7 +534,8 @@ For all families:
 - **Bundled copy (faster-whisper).** No download and nothing to ask. It is used by the
   dictation speech check, **on by default** (`config.py:480`,
   `core/daemon.py:5227-5236`, `src/yazses/audio/speech_presence.py:55-57`), by file import
-  (`recimport/pipeline.py:148-157`) and by `yazses verify` (`cli.py:4285-4296`). If the
+  and the meeting post-pass, including `meeting recover` (`recimport/pipeline.py:148-157`),
+  and by `yazses verify` (`cli.py:4285-4296`). If the
   detector cannot run it answers "unknown" and processing continues
   (`recimport/audio_io.py:182-183`).
 - **`silero-vad` package.** Used only with the `silero` extra (`pyproject.toml:358`) and
@@ -510,7 +616,7 @@ Local (no network) checks in the worktree:
 - **Parakeet, Moonshine, ECAPA hardware figures for CPU.** Not stated in the cards read; no CPU figure is given here.
 - **Consent and failure behaviour at run time.** Read from the code at `2d92613d`, not exercised. `onnx-asr`, `speechbrain`, `pyannote.audio`, `silero-vad`, `l2cs`, `mediapipe` and `sherpa-onnx` were not installed, so what those libraries fetch or send on their own was not inspected.
 - **Redistribution of the bundled Silero file.** The manifest records `redistributed_by_yazses: false` for it; that has not been confirmed. `NOTICE:23-30` says the Windows and macOS bundles redistribute faster-whisper, and the snap (`snap/snapcraft.yaml:160`, a Python part) and the container image (`packaging/docker/Dockerfile:59-65`) install YazSes with its dependencies, which include the faster-whisper package that carries `silero_vad_v6.onnx` in the worktree environment. No built artifact was inspected for the file, and the Silero model licence has not been read. This needs a licence reading before "licence verified for redistributed weights" can be claimed. The Windows spec also collects the `onnx_asr` data files (`packaging/windows/yazses.spec:68-69`); their contents were not inspected.
-- **Models without a row.** The Kokoro read-back voice (`src/yazses/tts/download.py:21`), the GGUF language models (`src/yazses/commands/model_manager.py:56`, `:66`) and the Resemblyzer weights of the alternative voiceprint backend (`src/yazses/voiceprint/factory.py:63-66`) are not inventoried.
+- **Models without a row.** The Kokoro read-back voice (`src/yazses/tts/download.py:21`), the GGUF language models (`src/yazses/commands/model_manager.py:56`, `:66`) and the Resemblyzer weights of the alternative voiceprint backend (`src/yazses/voiceprint/factory.py:63-66`) are not inventoried, and their download routes were not swept.
 - **Benchmark-to-revision link.** Result files record model names, not Hub repositories or revisions, except the Persian `cvfa-small` file (see Table A1). Benchmarked numbers cannot be tied to a sha.
 - **Candidate fitness.** None of the Table B candidates was run, benchmarked or validated; their card figures are self-reported.
 - **EEG and EMG search coverage.** Keyword searches only; not a survey.
