@@ -212,3 +212,27 @@ only what would be acceptable to leave out there.
 
 Cross-references: epic #692; #693 (PR #703, merged 2026-10-30); #694 (PR #704, merged 2026-10-30);
 #699; #701; #683; ADR-019; ADR-030; `AGENTS.md`; the research roadmap (PR #697, merged 2026-10-30).
+
+## 8. Link and strict build check (2026-12-04)
+
+For the last acceptance item of #698. Base commit: `d7e59bef5e1d468c48f6551411123e76d4d287c3`.
+This check is not a review of the playbook and approves nothing.
+
+- **Relative links, checked offline:** this file has two relative Markdown links, to
+  `HF_PRIVACY_PREPUBLISH.md` and `model-provenance.md`. Both targets exist. No link in the file
+  carries a `#` anchor. The result was the same before and after this section was added.
+- **External URLs:** the file contains none, so none was fetched. The note near the top asks the
+  reader to re-check the cited Hugging Face documentation page, but the file records no address for
+  it. Those Hub facts were **not re-checked**.
+- **Is this page in the site?** Yes. `hooks/design_tier.py` adds the tracked, non-private files
+  under `design/` to the MkDocs build, and `mkdocs.yml` links the `design/hci-huggingface/` index in
+  its navigation.
+- **Strict build at the base commit:** the `Docs` workflow run `47215821763` (push, 2026-12-03,
+  commit `d7e59bef`, read with `gh run list` and `gh run view` on 2026-12-04) succeeded, including
+  the step that runs `uv run --group docs mkdocs build --strict`. Its log shows the
+  `hci-huggingface` section index being published, and lists
+  `design/hci-huggingface/HF_PUBLICATION.html` in the built site.
+- **Limits:** that run built the base commit, not any later edit, including this section. No local
+  MkDocs build was run. The design-tier hook turns links that leave the published `docs/` and
+  `design/` pages into GitHub addresses, which a strict build does not fetch; this file has no such
+  link.
