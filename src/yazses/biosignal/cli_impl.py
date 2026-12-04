@@ -820,6 +820,19 @@ def _only_settling(report: Any) -> bool:
         Reason.TOO_FEW_CHANNELS, Reason.ABSOLUTE_SKIPPED}
 
 
+def double_blink_rate_line(ledger: Any) -> str:
+    """The monitor's double-blink rate, from the ``double_blink`` kind alone.
+
+    ``Measured:`` counts every activation, single blinks included, so the false-trigger rate
+    of the double-blink switch is read here instead. Active time is the ledger's, as above.
+    """
+    from yazses.biosignal.fprate import kind_rate_line
+    from yazses.biosignal.types import EventKind
+
+    activations = ledger.counts_by_kind().get(EventKind.DOUBLE_BLINK, (0, 0))[0]
+    return kind_rate_line("Double-blink rate", activations, ledger.total_stats().active_seconds)
+
+
 def run_monitor(
     cfg: Any, data_dir: Path, *, source: str = "", seconds: float = 0.0,
     interval: float = DEFAULT_MONITOR_INTERVAL_S, emg: bool | None = None,
@@ -1000,6 +1013,7 @@ def run_monitor(
         for line in tail[:_RECENT_N]:
             _say(f"  {line}")
     _say("Measured: " + summary(ledger, with_note=True))
+    _say(double_blink_rate_line(ledger))
     return FAILED if why not in ("stopped", "time limit reached", "end of recording") else OK
 
 
