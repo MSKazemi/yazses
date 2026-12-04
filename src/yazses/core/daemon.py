@@ -3490,6 +3490,12 @@ class Daemon:
         elif not was:
             log.info("Look-to-pane resumed: back on the calibrated camera.")
 
+    def _camera_identity(self, index: int) -> str | None:
+        """Who is listed at camera *index* now, opening nothing; None where not told (#924)."""
+        from yazses.gaze.camera_binding import listed_camera
+
+        return listed_camera(index, self._camera_listing).key
+
     def _start_cover_watch(
         self, switch: CameraSwitch, perception: Any, shared_index: list[int]
     ) -> None:
@@ -3505,6 +3511,7 @@ class Daemon:
             factory = getattr(self._platform, "camera_cover_factory", None)
             if factory is not None:
                 privacy_signal = factory().covered
+            switch.set_identity(self._camera_identity)  # a cover stays with its camera
             watch = CoverWatch(switch, probe=probe_camera_cover, signal=privacy_signal)
             if perception is not None:
                 perception.set_frame_observer(
