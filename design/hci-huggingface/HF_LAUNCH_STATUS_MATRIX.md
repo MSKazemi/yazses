@@ -10,8 +10,9 @@ creates an account, organization, Space, Collection or repository, uploads a fil
 a publication. Hub facts can change; re-check a page before relying on it.
 
 Updated 2026-12-04: added the personal Collection row in section 3 from records already in the
-repository, and a pointer to the revocation draft in section 6. No live check was made then
-either.
+repository; edited the #717 and #721 rows in section 4 to refer to that Collection; added a pointer
+to the revocation draft in section 6 and narrowed the repository-side stop there. No live check of
+the Hub was made then either.
 
 ## 1. Ownership: decided, existing organization assets open
 
@@ -125,8 +126,13 @@ approved, and its Hub-side steps are NOT VERIFIED.
 
 Repository-side stop (added in this matrix, drafted, not reviewed): setting `owner_approved` to
 `false` for a destination in `huggingface/manifest.json` makes `scripts/hf_preflight.py
---require-approved` refuse that destination, so once the change is on `main` the publish workflow
-does not upload to it. It does not affect `scripts/hf_collection.py --apply`, which reads
+--require-approved` refuse that destination. As the workflow file reads, a new publish run on a
+`main` commit that contains the change is therefore refused for that destination; no run was made
+to show it. This is not a complete stop. It does not cover a run started earlier, or a re-run of an
+earlier run, which uses that run's original commit where the flag may still be `true` (GitHub
+behaviour, NOT VERIFIED here). If `main` or the workflow file is in doubt, the flag cannot be
+trusted and removing the Trusted Publisher comes first (`HF_PREPUBLISH_INVENTORY.md` section 4.1).
+The flag does not affect `scripts/hf_collection.py --apply`, which reads
 `collection.owner_approved`, and it does not change anything already on the Hub.
 
 ## 7. Checks for this matrix
