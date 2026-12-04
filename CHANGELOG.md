@@ -58,6 +58,10 @@ With `release_when_idle = true` the face switch releases its own camera after `i
 Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
 
 
+### Docs — validation matrix records how PR #327 counts ([#388](https://github.com/MSKazemi/yazses/issues/388))
+
+- `docs/validation-matrix.md` now says that the Windows 11 showcase entry of [#327](https://github.com/MSKazemi/yazses/pull/327) states no version or OS build and adds nothing gradeable beyond the same tester's report on [#183](https://github.com/MSKazemi/yazses/issues/183) (E10). It also notes that the report's `install.sh` step is a script that targets Linux. No cell changed grade.
+
 ### Changed — dependency updates, with `typer` held below 0.29
 
 - Refreshed the locked Python dependencies. `typer` stays below 0.29, which would have made
