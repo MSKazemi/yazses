@@ -40,6 +40,19 @@ INDEX = '<!doctype html><html><head><link rel="stylesheet" href="styles.css"></h
         '<body><a href="#top">t</a><h1 id="top">x</h1><img src="assets/a.svg"></body></html>'
 
 
+# A stand-in for design/hci-huggingface/HF_PROFILE_TEXT.md: the two proposed blocks, then notes.
+GOOD_PROFILE = (
+    "# Profile\n\n**Status: DRAFT.**\n\n"
+    "## 1. Short bio (draft)\n\n"
+    "> Maintainer of YazSes, a free voice-dictation program.\n\n"
+    "Notes for the owner:\n\n- Internal note, never scanned.\n\n"
+    "## 2. About text (draft, first person)\n\n"
+    "> I maintain YazSes (https://github.com/example/yazses).\n>\n"
+    "> It is free.\n\n"
+    "## 3. Table\n\n| a | b |\n|---|---|\n| x | y |\n"
+)
+
+
 def _dest(**over) -> dict:
     base = {
         "repo_id": "acme/showcase",
@@ -97,10 +110,14 @@ def _good_files() -> dict[str, str | bytes]:
 
 
 def _run(tmp_path: Path, manifest: dict, files: dict[str, str | bytes] | None = None,
-         *argv: str, base: str = "huggingface/showcase", capsys=None):
+         *argv: str, base: str = "huggingface/showcase", capsys=None,
+         profile: str | bytes | None = GOOD_PROFILE):
+    """Run main() on a sandbox repo. `profile` is the draft written at PROFILE_DOC; None omits it."""
     root = tmp_path / "repo"
     root.mkdir(parents=True, exist_ok=True)
     _write_tree(root, _good_files() if files is None else files, base)
+    if profile is not None:
+        _write_tree(root, {pf.PROFILE_DOC: profile}, base="")
     mpath = root / "manifest.json"
     mpath.write_text(json.dumps(manifest), encoding="utf-8")
     code = pf.main(["--manifest", str(mpath), "--root", str(root), "--skip-export-check", *argv])
@@ -1202,6 +1219,7 @@ def test_an_approved_live_destination_passes_and_is_staged(tmp_path, capsys) -> 
     root = tmp_path / "repo"
     root.mkdir()
     _write_tree(root, _good_files())
+    _write_tree(root, {pf.PROFILE_DOC: GOOD_PROFILE}, base="")
     mpath = root / "manifest.json"
     mpath.write_text(json.dumps(_approved(_manifest())), encoding="utf-8")
     import os
@@ -1226,6 +1244,7 @@ def test_print_plan_lists_exactly_what_goes_where(tmp_path, capsys) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     _write_tree(root, _good_files())
+    _write_tree(root, {pf.PROFILE_DOC: GOOD_PROFILE}, base="")
     mpath = root / "manifest.json"
     mpath.write_text(json.dumps(_manifest()), encoding="utf-8")
     code = pf.main(["--manifest", str(mpath), "--root", str(root), "--skip-export-check", "--print-plan"])
@@ -1250,6 +1269,7 @@ def _with_export(tmp_path: Path, exit_code: int) -> tuple[dict, Path]:
 def test_the_export_check_gates_the_destination(exit_code, expected, tmp_path, capsys) -> None:
     manifest, root = _with_export(tmp_path, exit_code)
     _write_tree(root, _good_files())
+    _write_tree(root, {pf.PROFILE_DOC: GOOD_PROFILE}, base="")
     mpath = root / "manifest.json"
     mpath.write_text(json.dumps(manifest), encoding="utf-8")
     code = pf.main(["--manifest", str(mpath), "--root", str(root)])
@@ -1264,6 +1284,7 @@ def test_a_missing_export_script_fails(tmp_path, capsys) -> None:
     root = tmp_path / "repo"
     root.mkdir()
     _write_tree(root, _good_files())
+    _write_tree(root, {pf.PROFILE_DOC: GOOD_PROFILE}, base="")
     mpath = root / "manifest.json"
     mpath.write_text(json.dumps(manifest), encoding="utf-8")
     assert pf.main(["--manifest", str(mpath), "--root", str(root)]) == 1
@@ -1346,3 +1367,105 @@ def test_a_short_description_over_the_hubs_limit_is_rejected(tmp_path) -> None:
         assert (not messages) is ok, messages
         if not ok:
             assert any("short_description" in m for m in messages), messages
+
+
+# --- the personal profile draft ------------------------------------------------------
+
+
+def _line_of(text: str, needle: str) -> int:
+    return next(i for i, line in enumerate(text.split("\n"), 1) if needle in line)
+
+
+def test_the_real_profile_text_passes_the_check() -> None:
+    report = pf.Report()
+    pf.check_profile_text(pf.REPO_ROOT, report)
+    assert not report.errors, report.errors
+    lines = (pf.REPO_ROOT / pf.PROFILE_DOC).read_text(encoding="utf-8").split("\n")
+    for title in pf.PROFILE_SECTIONS:
+        found = pf.profile_section(lines, title)
+        assert found is not None and found[1], title
+
+
+def test_a_secret_in_the_proposed_profile_text_is_rejected_without_echoing_it(tmp_path, capsys) -> None:
+    secret = "hf_" + "a" * 34
+    profile = GOOD_PROFILE.replace("a free voice-dictation program.", "a free voice-dictation program. " + secret)
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    line = _line_of(profile, "Maintainer")
+    assert f"{pf.PROFILE_DOC}:{line}: Hugging Face token (value not shown)" in _failures(err), err
+    assert secret not in err
+
+
+def test_a_private_local_path_in_the_proposed_profile_text_is_rejected(tmp_path, capsys) -> None:
+    path = "/home/" + "jdoe" + "/yazses"
+    profile = GOOD_PROFILE.replace("It is free.", "It is free. Built in " + path + ".")
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    line = _line_of(profile, "It is free.")
+    assert f"{pf.PROFILE_DOC}:{line}: home-directory path" in _failures(err), err
+    assert "jdoe" not in err
+
+
+@pytest.mark.parametrize(
+    ("profile", "needle"),
+    [
+        (None, f"{pf.PROFILE_DOC} is missing"),
+        (GOOD_PROFILE.replace("## 1. Short bio (draft)\n", ""), "section '## 1. Short bio' is missing"),
+        (GOOD_PROFILE.replace("## 2. About text (draft, first person)\n", ""), "section '## 2. About text' is missing"),
+        (GOOD_PROFILE.replace("> Maintainer of YazSes, a free voice-dictation program.", "Maintainer of YazSes."),
+         "has no proposed text"),
+        (b"## 1. Short bio (draft)\n\n> \xff\n\n## 2. About text\n\n> ok\n", "is not valid UTF-8"),
+    ],
+)
+def test_a_missing_or_unparseable_profile_section_is_an_error(profile, needle, tmp_path, capsys) -> None:
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    assert needle in _failures(err), err
+
+
+def test_the_notes_and_tables_of_the_draft_are_not_scanned(tmp_path, capsys) -> None:
+    notes = GOOD_PROFILE.replace(
+        "Internal note, never scanned.",
+        "Internal note at /home/" + "jdoe" + "/x and " + "hf_" + "a" * 34 + ".",
+    ).replace("| x | y |", "| x | https://example.org/not-proposed |")
+    code, err = _run(tmp_path, _manifest(), profile=notes, capsys=capsys)
+    assert code == 0, err
+
+
+@pytest.mark.parametrize(
+    ("url", "needle"),
+    [
+        ("http://example.org/x", "uses http; use https"),
+        ("https://localhost:8000/x", "points at a local host"),
+        ("file:///etc/hosts", "scheme file"),
+    ],
+)
+def test_an_external_link_in_the_proposed_text_follows_the_upload_rule(url, needle, tmp_path, capsys) -> None:
+    profile = GOOD_PROFILE.replace("It is free.", "It is free: " + url)
+    code, err = _run(tmp_path, _manifest(), profile=profile, capsys=capsys)
+    assert code == 1, err
+    line = _line_of(profile, "It is free")
+    assert f"{pf.PROFILE_DOC}:{line}: " in _failures(err) and needle in _failures(err), err
+
+
+def test_the_dry_run_plan_never_lists_the_profile(tmp_path, capsys) -> None:
+    root = tmp_path / "repo"
+    root.mkdir()
+    _write_tree(root, _good_files())
+    _write_tree(root, {pf.PROFILE_DOC: GOOD_PROFILE}, base="")
+    mpath = root / "manifest.json"
+    mpath.write_text(json.dumps(_manifest()), encoding="utf-8")
+    code = pf.main(["--manifest", str(mpath), "--root", str(root), "--skip-export-check", "--print-plan"])
+    out = capsys.readouterr().out
+    assert code == 0
+    assert "HF_PROFILE_TEXT" not in out and "hci-huggingface" not in out
+
+
+def test_the_real_manifest_and_dry_run_never_name_the_profile(capsys) -> None:
+    manifest = pf.load_manifest(pf.DEFAULT_MANIFEST)
+    text = json.dumps(manifest)
+    assert "HF_PROFILE_TEXT" not in text and "hci-huggingface" not in text
+    for dest in manifest["destinations"].values():
+        assert not dest["source_dir"].startswith("design"), dest["source_dir"]
+    assert pf.main(["--skip-export-check", "--print-plan"]) == 0
+    assert "HF_PROFILE_TEXT" not in capsys.readouterr().out

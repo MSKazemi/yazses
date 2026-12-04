@@ -41,6 +41,13 @@ counted). A file that does not parse is rejected. Model downloads through Huggin
 not complete; the docstring of `check_external_code` lists forms it does not see. A pass does
 not replace reading the code.
 
+The personal profile draft, `design/hci-huggingface/HF_PROFILE_TEXT.md`, is in no manifest
+destination and is never uploaded. The preflight still checks its proposed text offline on
+every run: the blockquoted text under its "Short bio" and "About text" sections gets the same
+secret, private-path and external-link rules as the uploads. Its tables, sources and owner
+notes are not scanned. A missing file, a missing section or a section with no proposed text
+is an error.
+
 ## Everyday commands (all offline, nothing is uploaded)
 
 ```sh

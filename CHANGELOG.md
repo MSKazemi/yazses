@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — the Hugging Face preflight checks the proposed personal profile text (#723)
+
+- `scripts/hf_preflight.py` now checks, offline on every run, the text proposed for the personal Hugging Face profile in `design/hci-huggingface/HF_PROFILE_TEXT.md`: the blockquoted text under its "Short bio" and "About text" sections gets the same secret, private-path and external-link rules as the uploads. The draft is in no destination and is never uploaded; a missing file or section is an error. Its tables and notes are not scanned.
+
 ### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
 
 - `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects specific forms: such an address or host given to a listed call of `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object); `curl` or `wget` run on one through `os`, `subprocess` or `asyncio`, also behind common shell words, wrappers such as `sudo`, `env` or `timeout`, and a shell's `-c`; and `exec` or `eval` of content that a listed call fetches. A file that does not parse is rejected.

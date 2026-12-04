@@ -43,6 +43,10 @@ exit status is 1 if there is any):
   written-out remote address to a network call, runs curl or wget on one, or runs fetched
   content through exec or eval. This too is NOT complete, and model downloads through Hub
   library calls are not judged (the forms seen and not seen are in `check_external_code`);
+* the proposed text of the personal profile draft (the blockquotes under its "Short bio"
+  and "About text" sections; its tables and notes are not scanned) has the same secret,
+  private-path and external-link rules, and a missing file or section is an error. The
+  draft is in no destination and is never uploaded;
 * the benchmark exporter's ``--check`` is current (a read-only subprocess);
 * with ``--require-approved``: every selected destination is ``owner_approved`` and
   ``status == "live"``.
@@ -81,6 +85,10 @@ DEFAULT_MANIFEST = REPO_ROOT / "huggingface" / "manifest.json"
 UPLOAD_ROOT = "huggingface"
 #: Under UPLOAD_ROOT, these are reference copy and are never uploaded.
 NEVER_UPLOAD = ("huggingface/profile",)
+#: The personal profile draft. It is in no manifest destination and is never uploaded. Only
+#: the blockquoted text under PROFILE_SECTIONS is proposed profile text and is checked.
+PROFILE_DOC = "design/hci-huggingface/HF_PROFILE_TEXT.md"
+PROFILE_SECTIONS = ("1. Short bio", "2. About text")
 #: A file whose name (without its suffix) says it holds credentials is never uploaded, whatever is in it.
 FORBIDDEN_NAME_STEMS = frozenset(
     {"credential", "credentials", "secret", "secrets", "token", "tokens", "password", "passwords", "passwd",
@@ -1994,6 +2002,79 @@ def stage(root: Path, stage_dir: Path, name: str, dest: dict, files: list[str]) 
     return target
 
 
+# --- personal profile draft ------------------------------------------------------
+# Not an upload: the draft is read in place, and only its proposed text is judged. The
+# same LEAK_PATTERNS and external-link rule as the uploads apply. The tables, the sources
+# and the owner's notes in the draft are internal and are never scanned.
+
+_H2 = re.compile(r"^##[ \t]+(.+?)[ \t]*$")
+_URL_IN_TEXT = re.compile(r"[A-Za-z][A-Za-z0-9+.-]*://[^\s<>()\"'\[\]]+")
+
+
+def profile_section(lines: list[str], title: str) -> tuple[int, list[tuple[int, str]]] | None:
+    """The 1-based heading line of the '## <title>' section, and its blockquote lines as
+    (1-based file line, text). None when the section is missing."""
+    for index, line in enumerate(lines):
+        heading = _H2.match(line)
+        if heading is None or not heading.group(1).startswith(title):
+            continue
+        block: list[tuple[int, str]] = []
+        for later in range(index + 1, len(lines)):
+            if _H2.match(lines[later]):
+                break
+            if lines[later].startswith(">"):
+                text = lines[later][2:] if lines[later].startswith("> ") else lines[later][1:]
+                block.append((later + 1, text))
+        return index + 1, block
+    return None
+
+
+def check_profile_text(root: Path, report: Report) -> None:
+    """Every rule the uploads get, applied to the proposed profile text only: a missing file,
+    a missing section, or a section with no blockquote is an error, never a silent pass."""
+    where = "profile text"
+    path = root / PROFILE_DOC
+    if not path.is_file():
+        report.error(where, f"{PROFILE_DOC} is missing, so the proposed profile text cannot be checked")
+        return
+    try:
+        lines = path.read_text(encoding="utf-8").split("\n")
+    except UnicodeDecodeError:
+        report.error(where, f"{PROFILE_DOC} is not valid UTF-8")
+        return
+
+    proposed: list[tuple[int, str]] = []
+    for title in PROFILE_SECTIONS:
+        found = profile_section(lines, title)
+        if found is None:
+            report.error(where, f"{PROFILE_DOC}: section '## {title}' is missing; its text cannot be checked")
+            continue
+        heading, block = found
+        if not block:
+            report.error(
+                where,
+                f"{PROFILE_DOC}:{heading}: section '## {title}' has no proposed text (no blockquote under it)",
+            )
+        proposed.extend(block)
+
+    # Blank every line that is not proposed text, so a match reports its real file line.
+    masked = [""] * len(lines)
+    for number, text in proposed:
+        masked[number - 1] = text
+    data = "\n".join(masked).encode("utf-8")
+    for label, pattern in LEAK_PATTERNS:
+        match = pattern.search(data)
+        if match:
+            line = data.count(b"\n", 0, match.start()) + 1
+            report.error(where, f"{PROFILE_DOC}:{line}: {label} (value not shown)")
+
+    for number, text in proposed:
+        for url in _URL_IN_TEXT.finditer(text):
+            problem = _classify_external(url.group(0).rstrip(".,;:"))
+            if problem:
+                report.error(where, f"{PROFILE_DOC}:{number}: {problem}")
+
+
 # --- driver ----------------------------------------------------------------------
 
 
@@ -2051,6 +2132,7 @@ def main(argv: list[str] | None = None) -> int:
     validate_schema(manifest, report)
     if report.errors:
         return _finish(report, 0)
+    check_profile_text(root, report)
 
     try:
         names = select_destinations(manifest, args.select, require_approved=args.require_approved)
