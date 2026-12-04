@@ -70,6 +70,7 @@ class _Gaze:
         platform = replace(get_platform(), camera_cover_factory=None)
         self.daemon = Daemon(config=config, platform=platform)
         binding = None
+        self.daemon._camera_listing_fn = lambda: None  # never this machine's own cameras
         if cameras is not None:  # a calibration bound to the camera listed now (#924)
             def listing():
                 return list(cameras)  # read on every call: tests swap the cameras

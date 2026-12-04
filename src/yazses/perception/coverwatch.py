@@ -15,8 +15,9 @@ counts as covered, and anything else gives the camera straight back and makes th
 check need a longer run, until a picture arrives or the user switches. A covered camera whose
 probes stop getting any frame (unplugged, or taken by another application) stays released
 and probed, and is reported as one that cannot be checked. So is one whose index now holds
-another camera (``CameraSwitch.same_camera``, #924): that one is not opened, its hardware
-signal is ignored, and a probe it was swapped under does not count.
+another camera (``CameraSwitch.same_camera``, #924): that one is not opened, neither to
+probe it nor to read its hardware signal, and a probe or reading it was swapped under does
+not count.
 
 Frames arrive on capture threads (:meth:`CoverWatch.observe`), which only count them. The
 switch is driven from this object's own thread (:meth:`CoverWatch.tick`), because
@@ -178,10 +179,7 @@ class CoverWatch:
         released = set(self._switch.released)
         closed: set[int] = set()
         for index in sorted(released | set(self._switch.held_indices())):
-            reading = self._read_signal(index)
-            if (reading is not None and index in released
-                    and not self._switch.same_camera(index)):
-                continue  # whatever is there now cannot speak for the covered camera
+            reading = self._read_signal(index, released=index in released)
             if reading is True:
                 if index in released or self._cover(
                     index, generation, "its privacy shutter or switch reports closed"
@@ -268,14 +266,23 @@ class CoverWatch:
         self._forget_sparse_locked(index)
         self._unconfirmed.pop(index, None)
 
-    def _read_signal(self, index: int) -> bool | None:
-        if self._signal is None:
+    def _read_signal(self, index: int, *, released: bool) -> bool | None:
+        """The hardware's word on camera *index*; ``None`` when there is none to be had.
+
+        Reading it may open the device node, so for a *released* camera it is not read at
+        all unless the index still holds that camera, and an answer it was swapped under
+        is dropped (#924).
+        """
+        if self._signal is None or (released and not self._switch.same_camera(index)):
             return None
         try:
-            return self._signal(index)
+            reading = self._signal(index)
         except Exception:
             log.debug("camera cover: the privacy signal could not be read", exc_info=True)
             return None
+        if released and reading is not None and not self._switch.same_camera(index):
+            return None
+        return reading
 
     def _cover(self, index: int, generation: int, why: str) -> bool:
         if not self._switch.cover(index, generation):
@@ -312,10 +319,7 @@ class CoverWatch:
             return
         if verdict in (PROBE_BLANK, _ELSEWHERE):
             # Elsewhere: nothing can say the camera is not covered, so it is kept as covered.
-            with self._lock:
-                self._unconfirmed.pop(index, None)
-            self._next_probe[index] = self._clock() + probe_delay(0)
-            if self._switch.confirm(index, generation) and verdict == PROBE_BLANK:
+            if self._keep_covered(index, generation) and verdict == PROBE_BLANK:
                 log.info(
                     "Camera %d looks covered. It stays released and resumes when it is "
                     "uncovered; `yazses camera on` checks now.", index,
@@ -328,6 +332,23 @@ class CoverWatch:
         if self._switch.uncover(index, generation):
             log.info("Camera %d: the check did not confirm a cover (%s); camera features "
                      "resume.", index, verdict)
+            return
+        # Refused: the index changed between the probe's last look and this one. Left in
+        # the check it would stay released and never be probed again. (After a user switch
+        # there is nothing left to keep, and this does nothing.)
+        self._keep_covered(index, generation)
+
+    def _keep_covered(self, index: int, generation: int) -> bool:
+        """Call a camera released for a check covered and schedule its next probe.
+
+        False when it is not being checked any more.
+        """
+        if not self._switch.confirm(index, generation):
+            return False
+        with self._lock:
+            self._unconfirmed.pop(index, None)
+        self._next_probe[index] = self._clock() + probe_delay(0)
+        return True
 
     def _run_probe(self, index: int, generation: int) -> str | None:
         """Probe camera *index*; ``None`` when a stop or a user switch overtook it.

@@ -187,6 +187,52 @@ def test_another_cameras_hardware_signal_says_nothing(monkeypatch, rig, reading)
     assert cover.switch.unreadable == (0,), "another camera's signal counted as an answer"
 
 
+@pytest.mark.parametrize("now", [
+    [cam_b(0), cam_a(2)],   # swapped
+    [cam_b(2)],             # nothing listed at the covered index
+])
+def test_the_signal_of_a_covered_index_holding_another_camera_is_not_read(
+    monkeypatch, rig, now  # noqa: F811
+):
+    asked: list[int] = []
+    says = [True]
+
+    def signal(index):  # the Linux reader opens /dev/video<index> to answer
+        asked.append(index)
+        return says[0]
+
+    cover = _Cover(monkeypatch, rig, [cam_a(0), cam_b(2)], signal=signal)
+    owner = _Owner(cover.switch)
+    cover.watch.tick()
+    assert asked == [0] and not owner.held
+    cover.listing[:] = now
+    asked.clear()
+    cover.later(ticks=UNREADABLE_AFTER + 2)
+    assert asked == [], "reading the signal opens whatever is at the index now"
+    assert cover.probes == [] and not owner.held
+    cover.listing[:] = [cam_a(0), cam_b(2)]  # back where it was
+    says[0] = False
+    cover.watch.tick()
+    assert asked == [0] and owner.held and cover.switch.covered == ()
+
+
+def test_a_signal_reading_the_camera_was_swapped_under_is_dropped(monkeypatch, rig):  # noqa: F811
+    swap = [False]
+
+    def signal(_index):
+        if swap[0]:
+            cover.listing[:] = [cam_b(0), cam_a(2)]
+        return True
+
+    cover = _Cover(monkeypatch, rig, [cam_a(0), cam_b(2)], signal=signal)
+    _Owner(cover.switch)
+    cover.watch.tick()
+    assert cover.switch.set_unreadable(0, True)
+    swap[0] = True
+    cover.watch.tick()
+    assert cover.switch.unreadable == (0,), "another camera's answer counted"
+
+
 def test_the_signal_of_the_same_camera_still_uncovers_at_once(monkeypatch, rig):  # noqa: F811
     says = [True]
     cover = _Cover(monkeypatch, rig, [cam_a(0), cam_b(2)], signal=lambda _index: says[0])
@@ -212,6 +258,43 @@ def test_a_sparse_check_overtaken_by_a_replug_gives_nothing_back(
     assert cover.probes == [0]
     assert not owner.held and cover.switch.covered == (0,)
     assert "camera index 0" in cover.notes().lower()
+
+
+@pytest.mark.parametrize("answer", ["other", None])  # a replug, one failed listing
+@pytest.mark.parametrize("verdict", [PROBE_CLEAR, PROBE_UNCLEAR, PROBE_UNKNOWN])
+def test_a_sparse_check_refused_at_the_uncover_is_kept_covered_and_probed_again(
+    verdict, answer
+):
+    np = pytest.importorskip("numpy")
+    # Lookups after the probe: its own last one agrees, the one inside `uncover` does not.
+    queued: list[str | None] = []
+    probes: list[int] = []
+
+    def who(_index):
+        return queued.pop(0) if queued else "covered one"
+
+    def probe(index, _cancelled):
+        probes.append(index)
+        if len(probes) == 1:
+            queued.extend(["covered one", answer])
+            return verdict
+        return PROBE_CLEAR
+
+    switch, clock = CameraSwitch(), _Clock()
+    switch.set_identity(who)
+    owner = _Owner(switch)
+    watch = CoverWatch(switch, probe=probe, clock=clock)
+    for _ in range(6):
+        watch.observe_sparse(0, np.zeros(DARK_SHAPE, dtype=np.uint8))
+        clock.now += 2.0
+    watch.tick()
+    assert probes == [0] and queued == [], "the refusal was not at the uncover"
+    assert not owner.held
+    assert switch.covered == (0,), "released, not covered: nothing would look again"
+    clock.now += PROBE_MAX_DELAY_S
+    watch.tick()
+    assert probes == [0, 0]
+    assert owner.held and switch.released == ()
 
 
 def test_the_covered_camera_moved_elsewhere_is_not_followed_until_camera_on(

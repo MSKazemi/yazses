@@ -395,8 +395,9 @@ index, run `yazses camera on`.
 Replugging cameras while one is covered can put a different camera on its index. On Linux,
 YazSes notes which camera is listed there when it detects the cover (from sysfs, opening
 nothing). While that index holds another camera, or none that can be identified, YazSes does not
-open it, ignores its privacy signal and resumes nothing on it. The same applies to the face
-switch's idle look (`release_when_idle`) at another index while some camera is covered.
+open it, neither to look nor to read its privacy signal, and resumes nothing on it. The face
+switch's idle look (`release_when_idle`) at another index is skipped in the same way while some
+camera is covered.
 `yazses camera status` and the tray say so, and a covered camera is reported as one that cannot
 be checked after three skipped looks. Put the camera back where it was and the checks go on, or
 run `yazses camera on`, which forgets the cover and opens the cameras as they are now (following
@@ -412,9 +413,10 @@ Limits:
   without a by-id path are told apart only by index, so swapping them is not noticed; plugging in
   or unplugging one of them during a cover keeps the covered index released until it is as it was
   or you run `yazses camera on`.
-- The camera is looked up when the cover is detected, before and after each look, and before it
-  comes back, not continuously. A replug in the instant between a check and the reopen, or a swap
-  and swap back during one look, is not seen.
+- The camera is looked up when the cover is detected, before and after each look and each read
+  of its privacy signal, and before it comes back, not continuously. A replug in the instant
+  between a check and the open that follows it, or a swap and swap back during one look, is not
+  seen.
 - The black-picture thresholds have **not been measured across webcams**. If your covered camera
   is never detected, its picture is brighter or noisier than they allow. The daemon log shows
   the two figures (`mean`, `spread`) whenever it decides from frames.
