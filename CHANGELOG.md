@@ -6,10 +6,6 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Added — `biosignal monitor` prints a double-blink rate (#889)
-
-- `yazses biosignal monitor` prints a `Double-blink rate:` line after `Measured:`, with the `double_blink` count, the active time and the rate per active hour. `Measured:` counts single blinks too, so it is not the double-blink false-trigger rate. Display only: no default, config key, command or flag changed.
-
 ### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
 
 - `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects specific forms: such an address or host given to a listed call of `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object); `curl` or `wget` run on one through `os`, `subprocess` or `asyncio`, also behind common shell words, wrappers such as `sudo`, `env` or `timeout`, and a shell's `-c`; and `exec` or `eval` of content that a listed call fetches. A file that does not parse is rejected.
