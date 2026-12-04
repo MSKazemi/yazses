@@ -1,23 +1,28 @@
 """Every public citation of the YazSes paper must agree with `CITATION.cff`.
 
 `CITATION.cff` (`preferred-citation`) is the reference for the title, the first
-author, the year, the arXiv identifier and, where a surface gives one, the DOI.
-Each public surface under README.md, docs/ and huggingface/ that quotes the paper
-with a citation is parsed and compared against it. A citation here is one of:
+author, the year, the arXiv identifier, the landing page and, where a surface gives
+one, the DOI.
 
-- a BibTeX entry that carries the arXiv identifier;
-- a JSON-LD `ScholarlyArticle` node that carries it (its author is resolved);
-- a prose paragraph that carries it and names the first author.
+`EXPECTED` lists, for each public surface that cites the paper today, which citations
+it holds and how many. A citation that is altered so far that it is no longer
+recognised changes a count and fails. Adding, removing or restyling a citation on a
+listed surface means changing `EXPECTED` (or `PROSE`) deliberately.
 
-A pointer that only names the paper (a link, or a bare `arXiv:` identifier with no
-author) is not a citation and is not compared.
+- BibTeX entries and JSON-LD `ScholarlyArticle` nodes are checked in every scanned
+  file. One is the paper's if it carries the arXiv identifier or the paper's title.
+  Entries and nodes for other works, the software included, are ignored.
+- Prose citations are matched exactly against the forms in `PROSE`. A prose citation
+  must start its own block (paragraph, list item or HTML container), which is how its
+  first author is checked. Prose in a new form, or on an unlisted surface, is not
+  recognised until it is added here.
+- Anywhere in a scanned file, the paper's title must be complete once it is started,
+  and the paper's arXiv PDF must not be linked.
 
-Deliberately not compared, because they are owner decisions:
+A pointer that only names the paper (a link, or a bare `arXiv:` identifier) is not a
+citation. BibTeX keys and `month` fields are owner decisions and are not compared.
 
-- BibTeX keys. Two keys may coexist until the owner chooses one.
-- BibTeX `month` fields. A surface may add one or leave it out.
-
-The check reads tracked files and `CITATION.cff` only. It makes no network call.
+The check reads tracked text files and `CITATION.cff` only. It makes no network call.
 """
 
 from __future__ import annotations
@@ -25,9 +30,12 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from dataclasses import dataclass
+from collections import Counter
+from collections.abc import Iterator
+from dataclasses import dataclass, replace
 from pathlib import Path
 
+import pytest
 import yaml
 
 from tests.gitprobe import require_git
@@ -38,42 +46,54 @@ CFF = ROOT / "CITATION.cff"
 #: The paper's arXiv identifier, the value every citation must carry.
 ARXIV_ID = "2607.28878"
 
-#: Public trees and files whose citations are checked.
+#: Public trees and files that are scanned, and the suffixes read from them.
 SCOPE = ("README.md", "docs", "huggingface")
+TEXT_SUFFIXES = (
+    ".bib", ".cff", ".html", ".json", ".md", ".py", ".tex", ".txt", ".yaml", ".yml",
+)
 
-#: Surfaces that must yield at least one citation. If one stops quoting the paper
-#: with a citation, change this list deliberately. Do not let the scan read nothing.
-KNOWN_CITATION_SURFACES = frozenset({
-    "README.md",
-    "docs/hi/index.md",
-    "docs/index.md",
-    "docs/research/index.md",
-    "docs/ru/index.md",
-    "docs/zh-CN/index.md",
-    "docs/llms.txt",
-    "huggingface/benchmarks/README.md",
-    "huggingface/organization/README.md",
-    "huggingface/showcase/index.html",
-    "huggingface/space-demo/README.md",
-})
+#: The citations each surface must hold: kind -> exact number.
+EXPECTED: dict[str, dict[str, int]] = {
+    "README.md": {"apa": 1, "bibtex": 1},
+    "docs/hi/index.md": {"apa": 1, "bibtex": 1},
+    "docs/index.md": {"jsonld": 1},
+    "docs/llms.txt": {"quoted": 1},
+    "docs/research/index.md": {"bibtex": 1},
+    "docs/ru/index.md": {"apa": 1, "bibtex": 1},
+    "docs/zh-CN/index.md": {"apa": 1},
+    "huggingface/benchmarks/README.md": {"bibtex": 1},
+    "huggingface/organization/README.md": {"labelled": 1},
+    "huggingface/showcase/index.html": {"card": 1},
+    "huggingface/space-demo/README.md": {"bibtex": 1},
+}
+
+#: The prose forms in use, after markup is removed. Every value comes from CITATION.cff.
+PROSE = {
+    "apa": "{family}, {initial}. ({year}). {title}. arXiv:{arxiv_id}. <{url}>",
+    "quoted": '{given} {family}. "{title}." arXiv:{arxiv_id} ({year}). {url}',
+    "labelled": "Paper: {title}, by {given} {family}. arXiv:{arxiv_id}. {url}",
+    "card": "The paper {title}, by {given} {family}. arXiv:{arxiv_id}. {url}",
+}
+
+#: Text that can only be the start of the paper's title.
+_TITLE_ANCHOR = "YazSes: An Offline, Privacy-First"
 
 _ARXIV = re.compile(
-    r"arXiv[:\s]\s*(\d{4}\.\d{4,5})|arxiv\.org/(?:abs|pdf|html)/(\d{4}\.\d{4,5})", re.I
+    r"(?:arXiv[:\s]\s*|arxiv\.org/(?:abs|pdf|html)/)(\d{4}\.\d{4,5})(?!\d)", re.I
 )
-_ARXIV_PDF = re.compile(r"arxiv\.org/pdf/", re.I)
+_PAPER_PDF = re.compile(r"arxiv\.org/pdf/" + re.escape(ARXIV_ID), re.I)
 _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>{}()\[\]]+")
 _JSON_LD = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 _BIBTEX_HEAD = re.compile(r"@\w+\s*\{")
-_BIBTEX_TITLE = re.compile(r"\btitle\s*=\s*\{((?:[^{}]|\{[^{}]*\})*)\}")
-_BIBTEX_YEAR = re.compile(r"\byear\s*=\s*\{?\s*(\d{4})")
-_PROSE_YEAR = re.compile(r"\((\d{4})\)")
-_BLOCK_TAG = re.compile(r"</?(?:div|section|script)\b[^>]*>", re.I)
-#: A prose citation names the author in citation form ("Ardebili, M." or "Ardebili. ")
-#: and also carries the paper's arXiv ID or its title opening. A byline ("Author: Mohsen
-#: Seyedkazemi Ardebili, <url>") or a bullet naming the maintainer has neither, so it is
-#: not a citation. A citation that dropped its ID but kept the title is still caught.
-_CITES_AUTHOR = re.compile(r"Ardebili\s*[,.]")
-_TITLE_OPENING = re.compile(r"YazSes: An Offline", re.I)
+_BIBTEX_FIELD = re.compile(r",\s*([A-Za-z]+)\s*=\s*")
+_BLOCK_BREAK = re.compile(
+    r"\n[ \t>]*\n"  # blank line, also inside a blockquote
+    r"|\n(?=[ \t>]*(?:[-*+]|\d{1,3}\.)[ \t])"  # next list item
+    r"|</?(?:blockquote|div|li|ol|script|section|ul)\b[^<>]*>"
+)
+_LIST_MARKER = re.compile(r"^[ \t>]*(?:[-*+]|\d{1,3}\.)[ \t]+")
+_INLINE_TAG = re.compile(r"</?(?:a|b|cite|em|i|span|strong)\b[^<>]*>")
+_OTHER_TAG = re.compile(r"<(?!https?://)/?[A-Za-z!][^<>]*>")  # not autolinks
 
 
 @dataclass(frozen=True)
@@ -83,21 +103,8 @@ class Reference:
     given: str
     year: str
     arxiv_id: str
+    url: str
     doi: str | None
-
-
-@dataclass(frozen=True)
-class Unit:
-    """One citation as written on a surface.
-
-    `title` is set only when the format has an exact title field (BibTeX, JSON-LD);
-    prose is checked by containment instead.
-    """
-
-    kind: str
-    raw: str
-    title: str | None
-    year: str | None
 
 
 def load_reference() -> Reference:
@@ -113,184 +120,276 @@ def load_reference() -> Reference:
         given=str(author["given-names"]),
         year=str(pc["year"]),
         arxiv_id=arxiv.split(":", 1)[1].strip(),
+        url=str(pc["url"]),
         doi=str(doi) if doi else None,
     )
 
 
 def _norm(text: str) -> str:
-    """Strip markup and whitespace so that a wrapped title compares equal."""
-    text = re.sub(r"<(?!https?://)[^>]+>", " ", text)  # HTML tags, but not autolinks
-    text = re.sub(r"(?m)^\s*>[ \t]?", " ", text)  # Markdown blockquote markers
+    """Remove markup and collapse whitespace, so that wrapped text compares equal."""
+    text = _OTHER_TAG.sub(" ", _INLINE_TAG.sub("", text))
+    text = re.sub(r"(?m)^[ \t]*>[ \t]?", " ", text)  # Markdown blockquote markers
     text = re.sub(r"[*_{}\\]", "", text)  # emphasis and BibTeX braces
-    text = text.replace("&amp;", "&")
-    return re.sub(r"\s+", " ", text).strip()
+    return " ".join(text.split())
 
 
 def _ids(raw: str) -> set[str]:
-    return {a or b for a, b in _ARXIV.findall(raw)}
+    return set(_ARXIV.findall(raw))
 
 
-def _dois(raw: str) -> set[str]:
-    return {d.rstrip(".,;:") for d in _DOI.findall(raw)}
-
-
-def _names_author(text: str, family: str, given: str) -> bool:
-    """Family name plus the given name or its initial, in either name order."""
-    return family in text and (given in text or f"{given[:1]}." in text)
-
-
-def _json_units(text: str) -> list[Unit]:
-    units: list[Unit] = []
-    for block in _JSON_LD.finditer(text):
-        data = json.loads(block.group(1))
-        nodes = data.get("@graph", [data]) if isinstance(data, dict) else data
-        by_id = {n["@id"]: n for n in nodes if isinstance(n, dict) and "@id" in n}
-        for node in nodes:
-            if not isinstance(node, dict) or node.get("@type") != "ScholarlyArticle":
-                continue
-            names: list[str] = []
-            author = node.get("author")
-            if isinstance(author, dict):
-                names.append(str(by_id.get(author.get("@id"), author).get("name", "")))
-            raw = json.dumps(node, ensure_ascii=False) + " " + " ".join(names)
-            date = node.get("datePublished")
-            units.append(
-                Unit("jsonld", raw, str(node.get("name", "")) or None, str(date)[:4] if date else None)
-            )
-    return units
-
-
-def _split_bibtex(text: str) -> tuple[list[str], str]:
-    """Return the BibTeX entries in `text`, and the text with them removed."""
-    entries: list[str] = []
-    rest: list[str] = []
-    pos = 0
-    for head in _BIBTEX_HEAD.finditer(text):
-        if head.start() < pos:
-            continue
-        depth = 0
-        for j in range(head.end() - 1, len(text)):
-            if text[j] == "{":
-                depth += 1
-            elif text[j] == "}":
-                depth -= 1
-                if depth == 0:
-                    entries.append(text[head.start() : j + 1])
-                    rest.append(text[pos : head.start()])
-                    pos = j + 1
-                    break
-    rest.append(text[pos:])
-    return entries, "\n\n".join(rest)
-
-
-def _bibtex_units(entries: list[str]) -> list[Unit]:
-    units: list[Unit] = []
-    for entry in entries:
-        if ARXIV_ID not in entry and "Ardebili" not in entry:
-            continue
-        title = _BIBTEX_TITLE.search(entry)
-        year = _BIBTEX_YEAR.search(entry)
-        units.append(
-            Unit(
-                "bibtex",
-                entry,
-                " ".join(title.group(1).split()) if title else None,
-                year.group(1) if year else None,
-            )
-        )
-    return units
-
-
-def _prose_units(text: str) -> list[Unit]:
-    text = _BLOCK_TAG.sub("\n\n", text)
-    units: list[Unit] = []
-    for para in re.split(r"\n\s*\n", text):
-        if _CITES_AUTHOR.search(para) and (
-            ARXIV_ID in para or _TITLE_OPENING.search(_norm(para))
-        ):
-            year = _PROSE_YEAR.search(para)
-            units.append(Unit("prose", para, None, year.group(1) if year else None))
-    return units
-
-
-def extract_units(text: str) -> list[Unit]:
-    """Every citation of the paper in one file's text."""
-    units = _json_units(text)
-    text = _JSON_LD.sub("\n\n", text)
-    entries, rest = _split_bibtex(text)
-    units += _bibtex_units(entries)
-    units += _prose_units(rest)
-    return units
-
-
-def citation_problems(ref: Reference, unit: Unit) -> list[str]:
-    """Disagreements between one citation and the reference. Empty means it agrees."""
+def _identifier_problems(ref: Reference, raw: str, ids: set[str]) -> list[str]:
     problems: list[str] = []
-    text = _norm(unit.raw)
-    if unit.title is not None:
-        if unit.title != _norm(ref.title):
-            problems.append(f"title is {unit.title!r}")
-    elif _norm(ref.title) not in text:
-        problems.append("title is not quoted as in CITATION.cff")
-    if not _names_author(text, ref.family, ref.given):
-        problems.append(f"first author {ref.family}, {ref.given} is not named")
-    if unit.year is not None and unit.year != ref.year:
-        problems.append(f"year is {unit.year}, CITATION.cff says {ref.year}")
-    ids = _ids(unit.raw)
     if ids != {ref.arxiv_id}:
         problems.append(f"arXiv IDs are {sorted(ids) or 'absent'}, expected {ref.arxiv_id}")
-    if _ARXIV_PDF.search(unit.raw):
-        problems.append("links to an arXiv PDF; cite the abs page")
-    extra = _dois(unit.raw) - ({ref.doi} if ref.doi else set())
+    dois = {d.rstrip(".,;:") for d in _DOI.findall(raw)}
+    extra = dois - ({ref.doi} if ref.doi else set())
     if extra:
         problems.append(f"DOI {sorted(extra)} is not in CITATION.cff for this paper")
     return problems
 
 
-def scan_text(ref: Reference, text: str) -> list[str]:
-    """Problems across every citation in one file's text."""
-    return [p for unit in extract_units(text) for p in citation_problems(ref, unit)]
+# --- BibTeX ----------------------------------------------------------------------
+
+
+def _closing_brace(text: str, start: int) -> int | None:
+    """Index of the brace that closes the one at `start`."""
+    depth = 0
+    for i in range(start, len(text)):
+        if text[i] == "{":
+            depth += 1
+        elif text[i] == "}":
+            depth -= 1
+            if depth == 0:
+                return i
+    return None
+
+
+def _bibtex_entries(text: str) -> Iterator[str]:
+    for head in _BIBTEX_HEAD.finditer(text):
+        end = _closing_brace(text, head.end() - 1)
+        if end is not None:
+            yield text[head.start() : end + 1]
+
+
+def _bibtex_fields(entry: str) -> dict[str, str]:
+    body = entry[entry.index("{") + 1 : -1]
+    fields: dict[str, str] = {}
+    pos = 0
+    for match in _BIBTEX_FIELD.finditer(body):
+        start = match.end()
+        if match.start() < pos or start >= len(body):
+            continue  # inside the previous value, or no value
+        if body[start] == "{":
+            end = _closing_brace(body, start)
+            if end is None:
+                continue
+            value, pos = body[start + 1 : end], end + 1
+        elif body[start] == '"':
+            end = body.find('"', start + 1)
+            if end < 0:
+                continue
+            value, pos = body[start + 1 : end], end + 1
+        else:
+            value = re.split(r"[,\n]", body[start:], maxsplit=1)[0]
+            pos = start + len(value)
+        fields[match.group(1).lower()] = " ".join(value.split())
+    return fields
+
+
+def _bibtex_problems(ref: Reference, text: str) -> Iterator[list[str]]:
+    """One list of problems for each BibTeX entry of the paper."""
+    for entry in _bibtex_entries(text):
+        fields = _bibtex_fields(entry)
+        title = _norm(fields.get("title", ""))
+        eprint = re.search(r"\d{4}\.\d{4,5}", fields.get("eprint", ""))
+        ids = _ids(entry) | ({eprint.group()} if eprint else set())
+        if ref.arxiv_id not in ids and not title.startswith(_TITLE_ANCHOR):
+            continue
+        problems = _identifier_problems(ref, entry, ids)
+        if title != ref.title:
+            problems.append(f"title is {title!r}")
+        first = re.split(r"\s+and\s+", fields.get("author", ""))[0]
+        accepted = (f"{ref.family}, {ref.given}", f"{ref.family}, {ref.given[0]}.")
+        if _norm(first) not in accepted and first != f"{ref.given} {{{ref.family}}}":
+            problems.append(f"first author is {first!r}, expected {accepted[0]!r}")
+        if fields.get("year") != ref.year:
+            problems.append(f"year is {fields.get('year')!r}, CITATION.cff says {ref.year}")
+        yield problems
+
+
+# --- JSON-LD ---------------------------------------------------------------------
+
+
+def _dicts(value: object) -> Iterator[dict]:
+    if isinstance(value, dict):
+        yield value
+        value = list(value.values())
+    if isinstance(value, list):
+        for item in value:
+            yield from _dicts(item)
+
+
+def _jsonld_problems(ref: Reference, text: str) -> Iterator[list[str]]:
+    """One list of problems for each JSON-LD article node of the paper."""
+    for block in _JSON_LD.finditer(text):
+        nodes = list(_dicts(json.loads(block.group(1))))
+        by_id = {n["@id"]: n for n in nodes if "@id" in n and len(n) > 1}
+        for node in nodes:
+            if "ScholarlyArticle" not in str(node.get("@type")):
+                continue
+            identity = json.dumps(
+                [node.get(k) for k in ("@id", "url", "identifier", "sameAs", "doi")]
+            )
+            name = " ".join(str(node.get("name") or node.get("headline", "")).split())
+            if ref.arxiv_id not in identity and not name.startswith(_TITLE_ANCHOR):
+                continue
+            problems = _identifier_problems(ref, identity, _ids(identity))
+            if name != ref.title or node.get("headline", ref.title) != ref.title:
+                problems.append(f"title is {name!r}, headline {node.get('headline')!r}")
+            author = node.get("author")
+            if isinstance(author, list):
+                author = author[0] if author else None
+            if isinstance(author, dict):
+                author = by_id.get(author.get("@id"), author)
+            else:
+                author = {}
+            if author.get("name") != f"{ref.given} {ref.family}" and (
+                author.get("familyName"),
+                author.get("givenName"),
+            ) != (ref.family, ref.given):
+                problems.append(f"first author is {author.get('name')!r}")
+            year = str(node.get("datePublished", ""))[:4]
+            if year != ref.year:
+                problems.append(f"year is {year!r}, CITATION.cff says {ref.year}")
+            yield problems
+
+
+# --- Prose -----------------------------------------------------------------------
+
+
+def _prose_problems(ref: Reference, text: str) -> Iterator[tuple[str, list[str]]]:
+    """(style, problems) for each block that opens with one of the `PROSE` forms."""
+    forms = {
+        style: re.compile(
+            re.escape(
+                form.format(
+                    family=ref.family,
+                    given=ref.given,
+                    initial=ref.given[0],
+                    year=ref.year,
+                    title=ref.title,
+                    arxiv_id=ref.arxiv_id,
+                    url=ref.url,
+                )
+            )
+            + r"(?![\w/])"
+        )
+        for style, form in PROSE.items()
+    }
+    for block in _BLOCK_BREAK.split(text):
+        plain = _norm(_LIST_MARKER.sub("", block.strip("\n")))
+        for style, pattern in forms.items():
+            if pattern.match(plain):
+                # The raw block is checked too: a link target is not part of the text.
+                yield style, _identifier_problems(ref, block, _ids(block))
+
+
+# --- One surface -----------------------------------------------------------------
+
+
+def surface_problems(ref: Reference, rel: str, text: str) -> list[str]:
+    """Everything wrong with the citations in the text of the file `rel`."""
+    units = [("bibtex", p) for p in _bibtex_problems(ref, text)]
+    units += [("jsonld", p) for p in _jsonld_problems(ref, text)]
+    units += _prose_problems(ref, text)
+    problems = [f"{kind}: {p}" for kind, found in units for p in found]
+
+    plain = _norm(text)
+    for match in re.finditer(re.escape(_TITLE_ANCHOR), plain):
+        if not plain.startswith(ref.title, match.start()):
+            quoted = plain[match.start() : match.start() + len(ref.title)]
+            problems.append(f"title is not as in CITATION.cff: {quoted!r}")
+    if _PAPER_PDF.search(text):
+        problems.append("links to the arXiv PDF; cite the abs page")
+
+    if rel in EXPECTED:
+        found = Counter(kind for kind, _ in units)
+        expected = Counter(EXPECTED[rel])
+        if found != expected:
+            problems.append(
+                f"recognised citations are {dict(found)}, expected {dict(expected)}. A "
+                f"citation was altered, or EXPECTED/PROSE needs a deliberate update"
+            )
+    return problems
 
 
 def _scope_files() -> list[str]:
     require_git()
     out = subprocess.run(
-        ["git", "ls-files", "--", *SCOPE], cwd=ROOT, capture_output=True, text=True, check=True
-    ).stdout
-    return [line for line in out.splitlines() if line]
+        ["git", "ls-files", "-z", "--", *SCOPE], cwd=ROOT, capture_output=True, check=True
+    ).stdout.decode("utf-8", errors="surrogateescape")
+    return [name for name in out.split("\0") if name.lower().endswith(TEXT_SUFFIXES)]
+
+
+def _read(rel: str) -> str:
+    return (ROOT / rel).read_text(encoding="utf-8", errors="ignore")
 
 
 def test_reference_is_read_from_citation_cff():
     """Guard the reference: an empty or wrong reference would make the check vacuous."""
-    ref = load_reference()
-    assert ref.arxiv_id == ARXIV_ID
-    assert ref.title == (
-        "YazSes: An Offline, Privacy-First, Cross-Platform Hold-to-Talk Voice-Dictation System"
-    )
-    assert (ref.family, ref.given, ref.year) == ("Seyedkazemi Ardebili", "Mohsen", "2026")
+    assert load_reference() == REF
 
 
 def test_every_public_citation_agrees_with_citation_cff():
     ref = load_reference()
-    failures: dict[str, list[str]] = {}
-    found: set[str] = set()
-    for rel in _scope_files():
-        text = (ROOT / rel).read_bytes().decode("utf-8", errors="ignore")
-        units = extract_units(text)
-        if units:
-            found.add(rel)
-        problems = [p for unit in units for p in citation_problems(ref, unit)]
-        if problems:
-            failures[rel] = problems
+    files = _scope_files()
+    unscanned = set(EXPECTED) - set(files)
+    assert not unscanned, f"surfaces in EXPECTED are not scanned: {sorted(unscanned)}"
+    failures = {rel: found for rel in files if (found := surface_problems(ref, rel, _read(rel)))}
     assert not failures, (
         f"public citations disagree with CITATION.cff (the reference): {failures}\n\n"
         "Fix the surface to match CITATION.cff. Do not change CITATION.cff to match a surface."
     )
-    missing = KNOWN_CITATION_SURFACES - found
-    assert not missing, (
-        f"these surfaces no longer yield a citation, so the check cannot see them: "
-        f"{sorted(missing)}. Update KNOWN_CITATION_SURFACES if they were deliberately changed."
-    )
+
+
+# --- Mutations of the real surfaces, in memory -----------------------------------
+
+_APA_SURFACES = ("README.md", "docs/hi/index.md", "docs/ru/index.md", "docs/zh-CN/index.md")
+
+_MUTATIONS = [
+    *(
+        (rel, "Seyedkazemi Ardebili, M. (2026)", new)
+        for rel in _APA_SURFACES
+        for new in (
+            "Smith, J. (2019)",
+            "Seyedkazemi Ardebli, M. (2026)",
+            "Smith, J., & Seyedkazemi Ardebili, M. (2026)",
+            "Seyedkazemi Ardebili, M. (2025)",
+        )
+    ),
+    ("docs/llms.txt", "> Mohsen Seyedkazemi Ardebili.", "> Jane Smith."),
+    ("docs/llms.txt", "> Mohsen Seyedkazemi Ardebili.", "> Jane Smith, Mohsen Seyedkazemi Ardebili."),
+    ("huggingface/organization/README.md", "by Mohsen Seyedkazemi Ardebili", "by Jane Smith"),
+    ("huggingface/showcase/index.html", "by Mohsen Seyedkazemi Ardebili", "by Jane Smith"),
+    ("huggingface/showcase/index.html", 'href="https://arxiv.org/abs/2607.28878"',
+     'href="https://arxiv.org/abs/2607.28871"'),
+    *(
+        (rel, "author  = {Seyedkazemi Ardebili, Mohsen}", f"author  = {{{new}}}")
+        for rel, kinds in EXPECTED.items()
+        if "bibtex" in kinds
+        for new in ("Smith, Jane", "Smith, Jane and Seyedkazemi Ardebili, Mohsen")
+    ),
+    ("docs/index.md", '"author": { "@id": "https://orcid.org/0000-0002-1166-6559" },\n      "about"',
+     '"author": [{ "name": "Jane Smith" }, { "@id": "https://orcid.org/0000-0002-1166-6559" }],'
+     '\n      "about"'),
+]
+
+
+@pytest.mark.parametrize(("rel", "old", "new"), _MUTATIONS)
+def test_an_altered_citation_on_a_real_surface_is_rejected(rel: str, old: str, new: str):
+    text = _read(rel)
+    assert old in text, "the mutation no longer applies, so it would prove nothing"
+    assert surface_problems(load_reference(), rel, text.replace(old, new))
 
 
 # --- The comparison itself, on in-memory strings ---------------------------------
@@ -301,12 +400,13 @@ REF = Reference(
     given="Mohsen",
     year="2026",
     arxiv_id=ARXIV_ID,
+    url=f"https://arxiv.org/abs/{ARXIV_ID}",
     doi=None,
 )
 
 GOOD_PROSE = (
-    "> Seyedkazemi Ardebili, M. (2026). *YazSes: An Offline, Privacy-First, Cross-Platform\n"
-    "> Hold-to-Talk Voice-Dictation System.* arXiv:2607.28878. <https://arxiv.org/abs/2607.28878>\n"
+    "Seyedkazemi Ardebili, M. (2026). *YazSes: An Offline, Privacy-First, Cross-Platform\n"
+    "Hold-to-Talk Voice-Dictation System.* arXiv:2607.28878. <https://arxiv.org/abs/2607.28878>\n"
 )
 
 GOOD_BIBTEX = """@article{seyedkazemiardebili2026yazses,
@@ -315,99 +415,96 @@ GOOD_BIBTEX = """@article{seyedkazemiardebili2026yazses,
   author  = {Seyedkazemi Ardebili, Mohsen},
   journal = {arXiv preprint arXiv:2607.28878},
   year    = {2026},
-  month   = jul,
   url     = {https://arxiv.org/abs/2607.28878}
 }
 """
 
-
-def test_a_correct_prose_citation_passes():
-    assert scan_text(REF, GOOD_PROSE) == []
-
-
-def test_a_correct_bibtex_passes_with_another_key_and_a_month():
-    """The key and the month are owner decisions, so they are not compared."""
-    other_key = GOOD_BIBTEX.replace("seyedkazemiardebili2026yazses", "seyedkazemi2026yazses")
-    assert scan_text(REF, other_key) == []
-    assert "month" in GOOD_BIBTEX
-    assert scan_text(REF, GOOD_BIBTEX) == []
+SOFTWARE_BIBTEX = """@software{yazses,
+  title  = {YazSes},
+  author = {Seyedkazemi Ardebili, Mohsen},
+  year   = {2027},
+  doi    = {10.5281/zenodo.21856271}
+}
+"""
 
 
-def test_a_correct_jsonld_node_passes():
-    node = {
-        "@graph": [
-            {"@type": "Person", "@id": "https://orcid.org/x", "name": "Mohsen Seyedkazemi Ardebili"},
-            {
-                "@type": "ScholarlyArticle",
-                "name": REF.title,
-                "identifier": "arXiv:2607.28878",
-                "url": "https://arxiv.org/abs/2607.28878",
-                "datePublished": "2026-07-30",
-                "author": {"@id": "https://orcid.org/x"},
-            },
-        ]
+def _unit_problems(text: str, ref: Reference = REF) -> list[str]:
+    return surface_problems(ref, "unlisted.md", text)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        GOOD_BIBTEX,
+        GOOD_BIBTEX.replace("seyedkazemiardebili2026yazses", "another-key"),
+        GOOD_BIBTEX.replace("  url", "  month   = jul,\n  url"),
+        GOOD_BIBTEX.replace("{YazSes: An", "{{YazSes}: An"),
+        GOOD_BIBTEX.replace("journal = {arXiv preprint arXiv:2607.28878},", "")
+        .replace("url     = {https://arxiv.org/abs/2607.28878}", "eprint = {2607.28878}"),
+        GOOD_BIBTEX.replace("Mohsen}", "Mohsen and Smith, Jane}"),
+    ],
+    ids=["plain", "other-key", "month", "braced-title", "eprint-only", "co-author"],
+)
+def test_legitimate_bibtex_passes(text: str):
+    assert len(list(_bibtex_problems(REF, text))) == 1
+    assert _unit_problems(text) == []
+
+
+def test_other_works_are_not_taken_for_the_paper():
+    other_article = {
+        "@type": "ScholarlyArticle",
+        "name": "Another Paper",
+        "url": "https://arxiv.org/abs/2101.00001",
+        "author": {"name": "Jane Smith"},
+        "citation": REF.url,
     }
-    text = '<script type="application/ld+json">' + json.dumps(node) + "</script>"
-    assert scan_text(REF, text) == []
+    text = (
+        SOFTWARE_BIBTEX
+        + '<script type="application/ld+json">'
+        + json.dumps(other_article)
+        + "</script>\n"
+    )
+    assert _unit_problems(text) == []
 
 
-def test_a_wrong_title_is_rejected_in_bibtex_and_prose():
-    bad_bib = GOOD_BIBTEX.replace("Hold-to-Talk", "Push-to-Talk")
-    bad_prose = GOOD_PROSE.replace("Hold-to-Talk", "Push-to-Talk")
-    assert any("title" in p for p in scan_text(REF, bad_bib))
-    assert any("title" in p for p in scan_text(REF, bad_prose))
+@pytest.mark.parametrize("marker", ["- ", "1. "])
+def test_a_reference_list_without_blank_lines_passes(marker: str):
+    text = (
+        f"{marker}Smith, J. (2019). Another paper. arXiv:2101.00001.\n"
+        f"{marker}{GOOD_PROSE}"
+        f"{marker}Jones, A. (2020). A third paper. arXiv:2001.00002.\n"
+    )
+    assert [style for style, _ in _prose_problems(REF, text)] == ["apa"]
+    assert _unit_problems(text) == []
 
 
-def test_a_wrong_author_is_rejected():
-    assert scan_text(REF, GOOD_BIBTEX.replace("Seyedkazemi Ardebili, Mohsen", "Smith, Jane"))
-    assert scan_text(REF, GOOD_BIBTEX.replace("Mohsen", "Hamid"))
-    assert scan_text(REF, GOOD_PROSE.replace("Seyedkazemi Ardebili", "Ardebili"))
-
-
-def test_a_wrong_year_is_rejected():
-    assert any("year" in p for p in scan_text(REF, GOOD_BIBTEX.replace("{2026}", "{2025}")))
-    assert any("year" in p for p in scan_text(REF, GOOD_PROSE.replace("(2026)", "(2025)")))
-
-
-def test_a_wrong_or_missing_arxiv_id_is_rejected():
-    assert any("arXiv" in p for p in scan_text(REF, GOOD_BIBTEX.replace("2607.28878", "2607.28871")))
-    assert any("arXiv" in p for p in scan_text(REF, GOOD_PROSE.replace("2607.28878", "2607.11111")))
-    no_id = GOOD_PROSE.replace("arXiv:2607.28878", "").replace("https://arxiv.org/abs/2607.28878", "")
-    assert any("arXiv" in p for p in scan_text(REF, no_id))
-
-
-def test_a_pdf_link_is_rejected():
-    text = GOOD_BIBTEX.replace("https://arxiv.org/abs/", "https://arxiv.org/pdf/")
-    assert any("PDF" in p for p in scan_text(REF, text))
-
-
-def test_a_doi_is_rejected_when_the_reference_has_none():
-    text = GOOD_BIBTEX.replace("  url     =", "  doi     = {10.5281/zenodo.21856271},\n  url     =")
-    assert any("DOI" in p for p in scan_text(REF, text))
+@pytest.mark.parametrize(
+    ("old", "new", "expected"),
+    [
+        ("Hold-to-Talk", "Push-to-Talk", "title"),
+        ("Seyedkazemi Ardebili, Mohsen", "Seyedkazemi Ardebili, Hamid", "first author"),
+        ("{2026}", "{2025}", "year"),
+        ("abs/2607.28878", "abs/2607.28871", "arXiv IDs"),
+        ("abs/2607.28878", "pdf/2607.28878", "PDF"),
+        ("  url     =", "  doi     = {10.5281/zenodo.21856271},\n  url     =", "DOI"),
+    ],
+)
+def test_a_wrong_bibtex_field_is_rejected(old: str, new: str, expected: str):
+    assert old in GOOD_BIBTEX
+    assert any(expected in p for p in _unit_problems(GOOD_BIBTEX.replace(old, new)))
 
 
 def test_a_doi_matching_the_reference_is_accepted():
-    ref = Reference(REF.title, REF.family, REF.given, REF.year, REF.arxiv_id, "10.1000/xyz123")
+    ref = replace(REF, doi="10.1000/xyz123")
     text = GOOD_BIBTEX.replace("  url     =", "  doi     = {10.1000/xyz123},\n  url     =")
-    assert scan_text(ref, text) == []
+    assert _unit_problems(text, ref) == []
 
 
 def test_a_pointer_without_a_citation_is_not_a_citation():
-    """A link, or a bullet that names the maintainer, is a pointer and is not compared."""
-    assert extract_units("See the paper, arXiv:2607.28878, for details.\n") == []
-    pointer = (
+    text = (
+        "See the paper, arXiv:2607.28878, for details.\n\n"
         "- Paper (arXiv): https://arxiv.org/abs/2607.28878\n"
-        "- Maintainer: Mohsen Seyedkazemi Ardebili (someone@example.org)\n"
+        "- Maintainer: Mohsen Seyedkazemi Ardebili\n"
     )
-    assert extract_units(pointer) == []
-
-
-def test_an_altered_copy_of_a_real_surface_is_rejected(tmp_path):
-    """Use the real README as the base, then change its title in a temporary copy."""
-    ref = load_reference()
-    src = (ROOT / "README.md").read_text(encoding="utf-8")
-    assert scan_text(ref, src) == []
-    altered = src.replace("Hold-to-Talk Voice-Dictation System", "Push-to-Talk Voice-Dictation System")
-    copy = tmp_path / "README.md"
-    copy.write_text(altered, encoding="utf-8")
-    assert scan_text(ref, copy.read_text(encoding="utf-8")), "an altered title was accepted"
+    assert list(_prose_problems(REF, text)) == []
+    assert _unit_problems(text) == []
