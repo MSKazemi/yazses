@@ -88,7 +88,9 @@ _PAPER_PDF = re.compile(r"arxiv\.org/pdf/" + re.escape(ARXIV_ID), re.I)
 _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>{}()\[\]]+")
 #: The target of an HTML `href` or of a Markdown inline link.
 _LINK_TARGET = re.compile(r"""\bhref\s*=\s*["']?([^"'\s>]+)|\]\(\s*<?([^)\s>]+)""", re.I)
-_JSON_LD = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
+_JSON_LD = re.compile(
+    r'<script type="application/ld\+json">(.*?)</script\s*>', re.S | re.I
+)
 _BIBTEX_HEAD = re.compile(r"@\w+\s*\{")
 _BIBTEX_FIELD = re.compile(r",\s*([A-Za-z]+)\s*=\s*")
 _BLOCK_BREAK = re.compile(
@@ -545,6 +547,19 @@ def test_a_jsonld_article_needs_only_one_of_url_and_id(key: str):
     text = f'<script type="application/ld+json">{json.dumps(article)}</script>\n'
     assert len(list(_jsonld_problems(REF, text))) == 1
     assert _unit_problems(text) == []
+
+
+def test_an_upper_case_jsonld_block_with_a_wrong_title_is_rejected():
+    article = {
+        "@type": "ScholarlyArticle",
+        "name": "YazSes: A Wrong Title",
+        "url": REF.url,
+        "identifier": f"arXiv:{REF.arxiv_id}",
+        "datePublished": REF.year,
+        "author": {"name": f"{REF.given} {REF.family}"},
+    }
+    text = f'<SCRIPT TYPE="application/ld+json">{json.dumps(article)}</SCRIPT >\n'
+    assert any("title is" in p for p in _unit_problems(text))
 
 
 def test_a_doi_matching_the_reference_is_accepted():
