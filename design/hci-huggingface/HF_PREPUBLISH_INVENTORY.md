@@ -109,16 +109,20 @@ checks.
 
 The hosted-audio policy for this Space is in section 2.2. This section reviews the code.
 
-- **Files (preflight plan):** `README.md` (4464 B), `app.py` (6947 B), `requirements.txt` (807 B),
-  `validation.py` (7843 B), all in `huggingface/space-demo/`.
+- **Updated 2026-12-04:** the files, data-handled, limits and hardware-note bullets describe the code
+  on the branch that tightens the length check (#718). The live Space has not been compared with it:
+  NOT VERIFIED.
+- **Files (preflight plan, 2026-12-04):** `README.md` (4464 B), `app.py` (7191 B),
+  `requirements.txt` (807 B), `validation.py` (11285 B), all in `huggingface/space-demo/`.
 - **Data handled:** the visitor's recording or upload (audio). The transcript goes back to the
   visitor. The code writes no audio or transcript to disk, a database or a log. It does read the
-  uploaded file: `validation.py` checks that it exists, its extension and size, and reads its header
-  for a declared length (`wave`, or PyAV); `app.py` also calls `os.path.getsize` on it and passes
-  `audio_path` to `model.transcribe`, which decodes the whole file (the comment at `app.py` lines
-  91-94 says faster-whisper decodes it all into memory).
+  uploaded file: `validation.py` checks that it exists, its extension and size, reads its header
+  for a declared length (`wave`, or PyAV), and decodes it with PyAV up to the 60 s limit to measure
+  it, counting samples and keeping no audio; `app.py` also calls `os.path.getsize` on it and passes
+  `audio_path` to `model.transcribe`, which decodes the whole file again (the comment at `app.py`
+  lines 92-93 says faster-whisper decodes it all into memory).
 - **Network and egress from the code:**
-  1. On the first request that passes the upload checks, the Space loads the `base.en` model through
+  1. On the first request that passes the upload and length checks, the Space loads the `base.en` model through
      faster-whisper (`WhisperModel(MODEL_NAME, ...)` in `app.py`). The repository maps `base.en` to
      `Systran/faster-whisper-base.en` in `src/yazses/stt/download.py` (line 49). If the model is not
      already cached on the server, the library fetches it from the Hub at run time. That download is
@@ -146,16 +150,27 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 - **Dependencies:** `requirements.txt` lists `faster-whisper>=1.2.1`, `av>=15,<19` and `gradio>=6.22.0`,
   with no URL, path or pip option. `app.py` imports `spaces`, which `requirements.txt` does not list,
   and the repository does not say where it comes from (NOT VERIFIED).
-- **Limits (enforced in code):** 60 seconds, 25 MB, six extensions (WAV, FLAC, MP3, OGG, M4A, WebM).
-  The size and extension checks run before decoding. The length check before decoding runs only
-  when the header declares a length (WAV, or a container PyAV reads a duration from). A file whose
-  container does not declare its length is passed to the decoder if it is 512 KiB or less
-  (`MAX_UNKNOWN_DURATION_BYTES` in `validation.py`, `check_declared_duration`). The 60 s check then
-  runs only after `model.transcribe` has returned `info.duration`, and `app.py` notes that
-  faster-whisper decodes the whole file into memory before it returns that value. So for such a file
-  the decoder reads the whole file before any length limit is applied. The queue holds at most 20
-  requests (`app.py`).
-- **Hardware note (`app.py` lines 74-78):** the model runs on CPU int8, not CUDA. The Space runs on
+- **Limits (enforced in code, 2026-12-04):** 60 seconds, 25 MB, six extensions (WAV, FLAC, MP3, OGG,
+  M4A, WebM). `transcribe` in `app.py` applies them in this order, all before the model is loaded or
+  given the file:
+  1. `check_upload`: the file exists, has an accepted extension, is not empty and is at most 25 MB.
+     Nothing is decoded.
+  2. Header gate (`wav_duration_seconds`, else `container_duration_seconds`, then
+     `check_declared_duration`): a declared length over 60 s is refused, and so is a file with no
+     declared length that is over 512 KiB (`MAX_UNKNOWN_DURATION_BYTES`). Nothing is decoded. A
+     declared length is the file's own claim and does not admit a file by itself.
+  3. Bounded decode (`check_decoded_duration`, `decoded_seconds_up_to_limit`), on every upload that
+     passed step 2: PyAV decodes frame by frame, integer samples are counted, and decoding stops at
+     the first frame that takes the total over 60 s. As `faster_whisper.audio.decode_audio` does, it
+     ignores metadata that is not valid UTF-8 and passes over the decoder's invalid-data errors. It
+     refuses a file that is over the limit, has no audio, cannot be read, changes sample rate part
+     way, or cannot be measured because PyAV is missing.
+
+  After `model.transcribe` returns, `info.duration` is checked against the limit once more. An
+  accepted file is therefore decoded twice. Step 3 sets no time or memory limit of its own: its work
+  is bounded by the audio limit and the 25 MB cap. It was tested with synthetic files only, and not
+  on the Space. The queue holds at most 20 requests (`app.py`).
+- **Hardware note (`app.py` lines 75-79):** the model runs on CPU int8, not CUDA. The Space runs on
   ZeroGPU, and the `@spaces.GPU(duration=60)` decorator exists because ZeroGPU refuses to start a
   Space without one.
 - **Licence:** `apache-2.0` in the README front matter for the Space's code. faster-whisper (MIT) and
@@ -236,9 +251,10 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 - **What the code does (fact):**
   - shows the hosted-processing notice above the recorder and uploader (`PRIVACY_NOTICE` in
     `app.py`, rendered before the audio input; test `test_privacy_notice_renders_above_the_audio_input`);
-  - enforces the 25 MB and extension limits before decoding, and the 60 s limit before decoding only
-    where the header declares a length; a file with no declared length of 512 KiB or less is decoded
-    and its 60 s check runs after decoding (section 1.4);
+  - (2026-12-04, code on the #718 branch; live Space NOT VERIFIED) enforces the 25 MB and extension
+    limits before decoding; refuses from the header, without decoding, a declared length over 60 s or
+    an undeclared length in a file over 512 KiB; then decodes every remaining upload up to the 60 s
+    limit and refuses it, before the model, if it is longer or cannot be measured (section 1.4);
   - sets analytics off, and writes no audio or transcript itself;
   - sets a Gradio cache sweep with `delete_cache=(600, 600)`.
 - **What the code does not do (fact):**
@@ -301,8 +317,11 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
 12. Hub-side logging and retention for Space and dataset traffic. NOT VERIFIED.
 13. Screenshot metadata (`settings-window.png`). NOT CHECKED.
 14. No browser network test of the live pages (row A11 in `HF_PRIVACY_PREPUBLISH.md`). OPEN.
-15. Demo: undeclared-length files up to 512 KiB are decoded before the 60 s limit is applied (section
-    1.4). Owner decision OPEN: accept, or tighten the pre-decode check.
+15. Demo: on 2026-12-03, undeclared-length files up to 512 KiB reached the model's decoder before the
+    60 s limit was applied; the owner decision was "accept, or tighten the pre-decode check". As of
+    2026-12-04 the #718 branch proposes to answer it by tightening: every upload, including one that
+    declares a short length, is measured by a bounded decode before the model (section 1.4). Owner
+    decision OPEN until the owner merges it. Live Space: NOT VERIFIED.
 16. Demo: a recording can stay in the Gradio cache for up to about 20 minutes (section 1.4). OWNER
     DECISION OPEN, together with item 2 of section 2.2.
 17. Personal profile `mskazemi` (section 1.7): wording approval OPEN; not in the manifest, so the

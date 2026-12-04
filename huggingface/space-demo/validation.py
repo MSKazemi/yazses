@@ -2,9 +2,10 @@
 transcript formatting and temp-file cleanup.
 
 Standard library only at import time, so the Space's logic can be unit-tested on any
-machine without gradio, faster-whisper or a GPU. The one exception is the header probe,
-which imports PyAV (it ships with faster-whisper) lazily and treats its absence as "length
-unknown". `app.py` owns the model and the UI.
+machine without gradio, faster-whisper or a GPU. The header probe and the bounded decode
+measurement import PyAV (it ships with faster-whisper) lazily: without it the header probe
+reports "length unknown" and the measurement refuses the file. `app.py` owns the model and
+the UI.
 """
 
 from __future__ import annotations
@@ -30,10 +31,9 @@ MAX_FILE_BYTES = 25 * 1024 * 1024
 MAX_DURATION_SECONDS = 60.0
 
 #: A file whose container does not declare its length (a browser-recorded WebM often does
-#: not) is accepted only if it is small, and is then measured by `decoded_seconds_up_to_limit`
-#: before the model sees it. Compressed audio of silence can be tiny, so the size bounds the
-#: decoding work only roughly: at the lowest bitrates this still allows a few hours of audio,
-#: which the measurement stops decoding at the duration limit.
+#: not) is accepted only if it is small. Like every upload, it is then measured by
+#: `decoded_seconds_up_to_limit` before the model sees it, and that measurement, not this
+#: size, is what holds the duration limit.
 MAX_UNKNOWN_DURATION_BYTES = 512 * 1024
 
 #: Container/codec extensions the decoder (PyAV via faster-whisper) is expected to read.
@@ -112,16 +112,18 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float | None:
 def container_duration_seconds(path: str | os.PathLike[str]) -> float | None:
     """The length a container *declares*, read from its header without decoding, or ``None``.
 
-    This is what lets `app.py` refuse an over-long FLAC, MP3, OGG, M4A or WebM before
-    `faster-whisper` decodes the whole file into memory (it does that before it returns
-    any duration). ``None`` means the container does not say, or PyAV is not installed.
+    This is the cheap first gate: it lets `app.py` refuse a FLAC, MP3, OGG, M4A or WebM
+    that says it is too long without decoding any of it. The value is the file's own claim
+    and may be false, so it never admits a file by itself; `check_decoded_duration` does
+    that. ``None`` means the container does not say, or PyAV is not installed.
     """
     try:
         import av
     except ImportError:
         return None
     try:
-        with av.open(str(path)) as container:
+        # As faster-whisper opens it: a tag that is not valid UTF-8 is not a bad recording.
+        with av.open(str(path), metadata_errors="ignore") as container:
             microseconds = container.duration
     except Exception:  # noqa: BLE001 - an unreadable file is "unknown", decided by the caller
         return None
@@ -134,9 +136,9 @@ def check_declared_duration(seconds: float | None, size_bytes: int) -> tuple[boo
     """Decide from the header alone, before any decode, whether a recording may be decoded.
 
     A declared length goes through `check_duration`. An undeclared one is allowed only for a
-    file no larger than `MAX_UNKNOWN_DURATION_BYTES`; anything bigger is refused because there
-    is no way to bound what decoding it would take. An admitted undeclared file still has to
-    pass `check_undeclared_duration` before it is decoded by the model.
+    file no larger than `MAX_UNKNOWN_DURATION_BYTES`; anything bigger is refused. Passing
+    here is not enough: every file still has to pass `check_decoded_duration` before the
+    model is given it.
     """
     if seconds is not None:
         return check_duration(seconds)
@@ -151,43 +153,71 @@ def check_declared_duration(seconds: float | None, size_bytes: int) -> tuple[boo
 def decoded_seconds_up_to_limit(path: str | os.PathLike[str]) -> float | None:
     """Decode *path* only as far as the duration limit and return how much audio that was.
 
-    For a file whose container declares no length. Packets are decoded one frame at a time
-    and decoding stops as soon as the running total is more than `MAX_DURATION_SECONDS`, so
-    the work and the memory are bounded by the limit, not by the file. A returned value above
-    the limit means "too long"; a value at or below it is the whole file's length.
+    Frames are decoded one at a time and counted, not kept, and decoding stops as soon as
+    there is more than `MAX_DURATION_SECONDS` of audio. A returned value above the limit
+    means "too long"; a value at or below it is all the audio the model would be given.
 
-    Returns ``None`` when the file cannot be read to its end, or when PyAV is not installed.
-    A decode error after some audio is also ``None``: a file that goes bad later must not pass
-    just because its start was readable.
+    The file is opened and read the way `faster_whisper.audio.decode_audio` does it:
+    metadata that is not valid UTF-8 is ignored, and an invalid-data error from the decoder
+    is passed over, so a damaged recording that faster-whisper accepts is not refused here.
+    Samples are counted as integers, so a clip of exactly the limit is not pushed past it
+    by rounding.
+
+    Returns ``None`` when the file cannot be read, when nothing but invalid data was found,
+    when the sample rate changes part way (faster-whisper cannot decode that either), or
+    when PyAV is not installed.
     """
     try:
         import av
     except ImportError:
         return None
-    total = 0.0
+    rate = 0
+    samples = 0
+    invalid = False
     try:
-        with av.open(str(path)) as container:
+        with av.open(str(path), metadata_errors="ignore") as container:
             if not container.streams.audio:
                 return None
-            for frame in container.decode(audio=0):
-                if frame.sample_rate:
-                    total += frame.samples / frame.sample_rate
-                if total > MAX_DURATION_SECONDS:
-                    return total
+            frames = iter(container.decode(audio=0))
+            while True:
+                try:
+                    frame = next(frames)
+                except StopIteration:
+                    break
+                except av.error.InvalidDataError:
+                    invalid = True
+                    continue
+                if not frame.sample_rate:
+                    continue
+                if rate and frame.sample_rate != rate:
+                    return None
+                rate = frame.sample_rate
+                samples += frame.samples
+                if samples > MAX_DURATION_SECONDS * rate:
+                    break
     except Exception:  # noqa: BLE001 - unreadable is "unknown", and the caller refuses it
         return None
-    return total
+    if samples:
+        return samples / rate
+    return None if invalid else 0.0
 
 
-def check_undeclared_duration(path: str | os.PathLike[str]) -> tuple[bool, str]:
-    """Measure a file with no declared length, without decoding more than the limit, then judge it.
+def check_decoded_duration(path: str | os.PathLike[str]) -> tuple[bool, str]:
+    """Measure the audio in a file, without decoding past the limit, then judge it.
 
-    Call this before the model is given the file. An unreadable file is refused with the same
-    shape of message the app uses for decode failures, but without the exception name.
+    Call this on every upload before the model is given the file, whatever length the header
+    declares. An unreadable file is refused with the same shape of message the app uses for
+    decode failures, but without the exception name.
     """
     seconds = decoded_seconds_up_to_limit(path)
     if seconds is None:
         return False, f"This file could not be read as audio. Try one of: {supported_types_text()}."
+    if seconds > MAX_DURATION_SECONDS:
+        # Decoding stopped here, so this is not the recording's length and is not quoted.
+        return False, (
+            f"That recording is longer than {MAX_DURATION_SECONDS:.0f} seconds, which is the "
+            "most this demo accepts; trim it and try again."
+        )
     return check_duration(seconds)
 
 

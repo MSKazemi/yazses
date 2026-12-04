@@ -36,8 +36,8 @@ from validation import (
     MAX_DURATION_SECONDS,
     MAX_FILE_BYTES,
     check_declared_duration,
+    check_decoded_duration,
     check_duration,
-    check_undeclared_duration,
     check_upload,
     container_duration_seconds,
     format_transcript,
@@ -89,21 +89,21 @@ def transcribe(audio_path):
     ok, message = check_upload(audio_path)
     if not ok:
         return message
-    # The length is read from the file's header before anything is decoded: faster-whisper
-    # decodes the whole file into memory before it returns `info.duration`, so a check on
-    # that value alone would run after the cost it exists to prevent. A container that does
-    # not declare its length is accepted only if the file is small, and is then measured by
-    # decoding no further than the limit, still before the model is given the file.
+    # faster-whisper decodes the whole file into memory before it returns `info.duration`,
+    # so a check on that value alone would run after the cost it exists to prevent. First
+    # the length is read from the file's header, which costs no decoding: a file that says
+    # it is too long, or that does not say and is not small, is refused here.
     duration = wav_duration_seconds(audio_path)
     if duration is None:
         duration = container_duration_seconds(audio_path)
     ok, message = check_declared_duration(duration, os.path.getsize(audio_path))
     if not ok:
         return message
-    if duration is None:
-        ok, message = check_undeclared_duration(audio_path)
-        if not ok:
-            return message
+    # The header is only the file's own claim and can be false, so every upload is then
+    # measured by decoding no further than the limit, still before the model is given it.
+    ok, message = check_decoded_duration(audio_path)
+    if not ok:
+        return message
     try:
         model = _get_model()
     except Exception:  # noqa: BLE001 - the cause is a server-side fault, not user data
