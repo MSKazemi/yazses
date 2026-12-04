@@ -372,25 +372,18 @@ def test_a_camera_swapped_during_a_check_is_released_once_and_not_reopened(monke
     def probe(index, cancelled):
         gaze.probes.append((index, gaze.backend.camera_held, []))
         cameras[:] = [cam_b(0)]
-        return PROBE_CLEAR if len(gaze.probes) > 1 else verdict
+        return verdict
 
     gaze.watch._probe = probe
     for _ in range(5):
         gaze.hold(BLACK)
-    if verdict == PROBE_BLANK:  # confirmed: a later look at it finds a picture
-        assert gaze.status()["covered"] == [0]
-        gaze.clock.now += PROBE_DELAY_S
-        gaze.watch.tick()
-    assert gaze.status()["covered"] == []
-    probes = len(gaze.probes)
-    gaze.hold(BLACK)  # the uncover reopened the index; this hold lets it go
-    assert not gaze.backend.camera_held
-    opened = len(gaze.caps)
+    # Whatever the look said, it may have been the other camera's: nothing is given back.
+    assert gaze.status()["covered"] == [0]
     for _ in range(40):
         gaze.hold(BLACK)
-    assert len(gaze.caps) == opened and len(gaze.probes) == probes
+    assert len(gaze.caps) == 1 and len(gaze.probes) == 1
     assert not gaze.backend.camera_held and _released_once(gaze)
-    assert "released" in gaze.status()["failures"]["gaze"]
+    assert "cover was detected" in " ".join(gaze.status()["notes"])
 
 
 # ---------------------------------------------------------------- the switch and the judge

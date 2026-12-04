@@ -299,8 +299,9 @@ finds your saved or chosen camera again, as `yazses camera on` does, so a replug
 the cameras is followed (Linux only; elsewhere the index decides). If that camera is not
 connected, `yazses camera status` says so, and camera features set to different indexes are put
 on one, as `camera on` does, so a look may open another index than `[facegesture] camera_index`.
-After a replug while the camera was covered, the switch may reopen at its old index when
-uncovered, possibly on another camera (a known limitation). The switch cannot
+While some camera is released as covered, a look moves nothing, and on Linux it is skipped if
+the switch's index now holds another camera than when the cover was detected (see
+[Covered camera](#covered-camera-privacy-shutter)). The switch cannot
 see a gesture while the camera is released, so the first moments after you sit down can be
 missed. The camera light blinks at each probe. Worse, each probe holds the camera for about 3
 seconds out of every 13, roughly a quarter of the time it is released, and a call app that opens
@@ -391,8 +392,29 @@ it released and keeps looking at the same camera index, and resumes by itself on
 picture there. It does not go looking for another camera. If the camera came back under another
 index, run `yazses camera on`.
 
+Replugging cameras while one is covered can put a different camera on its index. On Linux,
+YazSes notes which camera is listed there when it detects the cover (from sysfs, opening
+nothing). While that index holds another camera, or none that can be identified, YazSes does not
+open it, ignores its privacy signal and resumes nothing on it. The same applies to the face
+switch's idle look (`release_when_idle`) at another index while some camera is covered.
+`yazses camera status` and the tray say so, and a covered camera is reported as one that cannot
+be checked after three skipped looks. Put the camera back where it was and the checks go on, or
+run `yazses camera on`, which forgets the cover and opens the cameras as they are now (following
+a saved or chosen camera). The covered camera is not followed to a new index by itself.
+
 Limits:
 
+- On macOS, Windows and the BSDs cameras cannot be listed without opening them, so only the
+  index is compared: a different camera on the covered index is not noticed, and can resume the
+  camera features there. The same holds for a camera that was not listed when the cover was
+  detected.
+- Cameras are told apart by their `/dev/v4l/by-id` name, else their name. Two identical cameras
+  without a by-id path are told apart only by index, so swapping them is not noticed; plugging in
+  or unplugging one of them during a cover keeps the covered index released until it is as it was
+  or you run `yazses camera on`.
+- The camera is looked up when the cover is detected, before and after each look, and before it
+  comes back, not continuously. A replug in the instant between a check and the reopen, or a swap
+  and swap back during one look, is not seen.
 - The black-picture thresholds have **not been measured across webcams**. If your covered camera
   is never detected, its picture is brighter or noisier than they allow. The daemon log shows
   the two figures (`mean`, `spread`) whenever it decides from frames.

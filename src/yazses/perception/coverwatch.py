@@ -14,7 +14,9 @@ only get the camera released and probed; the probe has to see a blank picture to
 counts as covered, and anything else gives the camera straight back and makes the next
 check need a longer run, until a picture arrives or the user switches. A covered camera whose
 probes stop getting any frame (unplugged, or taken by another application) stays released
-and probed, and is reported as one that cannot be checked.
+and probed, and is reported as one that cannot be checked. So is one whose index now holds
+another camera (``CameraSwitch.same_camera``, #924): that one is not opened, its hardware
+signal is ignored, and a probe it was swapped under does not count.
 
 Frames arrive on capture threads (:meth:`CoverWatch.observe`), which only count them. The
 switch is driven from this object's own thread (:meth:`CoverWatch.tick`), because
@@ -53,6 +55,8 @@ SAMPLE_INTERVAL_S = 0.25
 TICK_S = 1.0
 #: Longest ``camera off`` waits for a probe in progress to let the camera go.
 _PROBE_YIELD_S = 5.0
+#: A probe that was not made, or does not count: the index does not hold the covered camera.
+_ELSEWHERE = "elsewhere"
 
 #: ``(camera index, cancelled)`` -> one of the ``PROBE_*`` verdicts.
 Probe = Callable[[int, Callable[[], bool]], str]
@@ -175,6 +179,9 @@ class CoverWatch:
         closed: set[int] = set()
         for index in sorted(released | set(self._switch.held_indices())):
             reading = self._read_signal(index)
+            if (reading is not None and index in released
+                    and not self._switch.same_camera(index)):
+                continue  # whatever is there now cannot speak for the covered camera
             if reading is True:
                 if index in released or self._cover(
                     index, generation, "its privacy shutter or switch reports closed"
@@ -303,11 +310,12 @@ class CoverWatch:
         verdict = self._run_probe(index, generation)
         if verdict is None:
             return
-        if verdict == PROBE_BLANK:
+        if verdict in (PROBE_BLANK, _ELSEWHERE):
+            # Elsewhere: nothing can say the camera is not covered, so it is kept as covered.
             with self._lock:
                 self._unconfirmed.pop(index, None)
             self._next_probe[index] = self._clock() + probe_delay(0)
-            if self._switch.confirm(index, generation):
+            if self._switch.confirm(index, generation) and verdict == PROBE_BLANK:
                 log.info(
                     "Camera %d looks covered. It stays released and resumes when it is "
                     "uncovered; `yazses camera on` checks now.", index,
@@ -322,11 +330,18 @@ class CoverWatch:
                      "resume.", index, verdict)
 
     def _run_probe(self, index: int, generation: int) -> str | None:
-        """Probe camera *index*; ``None`` when a stop or a user switch overtook it."""
+        """Probe camera *index*; ``None`` when a stop or a user switch overtook it.
+
+        :data:`_ELSEWHERE` when the index does not hold the covered camera before the
+        probe, which then opens nothing, or after it.
+        """
 
         def cancelled() -> bool:
             return self._stop.is_set() or self._switch.generation != generation
 
+        # Looked up outside the probe lock: `camera off` waits on that one.
+        if not self._switch.same_camera(index):
+            return None if cancelled() else _ELSEWHERE
         with self._probe_lock:
             if cancelled():
                 return None
@@ -335,6 +350,10 @@ class CoverWatch:
             except Exception:
                 log.debug("camera cover: probing camera %d failed", index, exc_info=True)
                 verdict = PROBE_UNKNOWN
+        if cancelled():
+            return None
+        if not self._switch.same_camera(index):  # swapped while it was being looked at
+            verdict = _ELSEWHERE
         return None if cancelled() else verdict
 
     def _probe_if_due(self, index: int, generation: int) -> None:
@@ -350,7 +369,7 @@ class CoverWatch:
         attempts = self._attempts.get(index, 0) + 1
         self._attempts[index] = attempts
         self._next_probe[index] = self._clock() + probe_delay(attempts)
-        if verdict != PROBE_UNKNOWN:
+        if verdict not in (PROBE_UNKNOWN, _ELSEWHERE):
             self._answered(index, generation)
             return
         self._unknown[index] = self._unknown.get(index, 0) + 1

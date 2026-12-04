@@ -19,6 +19,13 @@ camera can also be released only to *check* it (``cover(..., confirmed=False)``)
 is not reported as covered until :meth:`CameraSwitch.confirm`; and a covered camera that
 can no longer be read is marked with :meth:`CameraSwitch.set_unreadable`.
 
+A cover is a verdict about a camera, while owners open an index, and a replug moves cameras
+between indexes. Given :meth:`CameraSwitch.set_identity`, each cover remembers who was listed
+at the owners' indexes, and while :meth:`CameraSwitch.same_camera` says that changed,
+:meth:`CameraSwitch.uncover` and :meth:`CameraSwitch.prepare_probe` refuse (#924). The camera
+is not followed to another index: that is left to ``camera on``. An index nobody could be
+named at when the cover began is judged by the index alone.
+
 Pure: no OpenCV, no threads, no I/O. Each camera owner registers a
 :class:`CameraConsumer` -- how to let go of the device, how to take it back, and
 who holds it right now -- and the switch drives them. A consumer that raises is
@@ -32,13 +39,23 @@ import threading
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-__all__ = ["BeforeOpen", "CameraConsumer", "CameraStatus", "CameraSwitch"]
+__all__ = ["BeforeOpen", "CameraConsumer", "CameraStatus", "CameraSwitch", "Identify"]
 
 log = logging.getLogger(__name__)
 
 #: ``hook(index, may_move)`` -> None, or ``(index, active)`` to point the owners at.
 #: See :meth:`CameraSwitch.set_before_open`.
 BeforeOpen = Callable[[int | None, bool], "tuple[int, dict[str, object] | None] | None"]
+
+#: Camera index -> who is listed there now, or None where that cannot be told.
+Identify = Callable[[int], "str | None"]
+
+#: Shown, and logged once, while an index no longer holds the camera a cover knew there.
+_ELSEWHERE_NOTE = (
+    "Camera index {index} no longer holds the camera listed there when a cover was detected "
+    "(it is another one, or none can be identified). YazSes does not open it until that camera "
+    "is back; `yazses camera on` opens the cameras as they are now."
+)
 
 #: Longest failure reason kept; a camera error is a sentence, not a payload.
 _MAX_REASON = 200
@@ -142,6 +159,11 @@ class CameraSwitch:
         self._covered: set[int] = set()
         self._checking: set[int] = set()
         self._unreadable: set[int] = set()
+        self._identify: Identify | None = None
+        #: Who was listed at an owner's index when a cover began; empty without covers.
+        self._seen: dict[int, str] = {}
+        #: Indexes of :attr:`_seen` where the last look found something else.
+        self._elsewhere: set[int] = set()
         self._generation = 0
         self._guards: list[Callable[[], None]] = []
         self._start_note = ""
@@ -227,6 +249,73 @@ class CameraSwitch:
             self._before_open = hook
             self._before_probe = probe or hook
 
+    def set_identity(self, identify: Identify | None) -> None:
+        """Tell cameras apart with *identify*, so a cover stays with its camera (#924).
+
+        It is asked when a cover begins and again before anything is reopened on it. It
+        must open no camera. One that raises counts as "cannot be told".
+        """
+        with self._lock:
+            self._identify = identify
+
+    def _who(self, index: int) -> str | None:
+        identify = self._identify
+        if identify is None:
+            return None
+        try:
+            return identify(index) or None
+        except Exception:
+            log.debug("camera identity lookup raised", exc_info=True)
+            return None
+
+    def _look_at_owners(self, index: int) -> dict[int, str | None]:
+        """Who is listed at *index* and at every owner's index. Call with no lock held."""
+        if self._identify is None:
+            return {}
+        with self._lock:
+            consumers = list(self._consumers)
+        indexes = {i for i in (_index_of(c) for c in consumers) if i is not None}
+        return {i: self._who(i) for i in sorted(indexes | {index})}
+
+    def _remember(self, covered: int, seen: dict[int, str | None]) -> None:
+        """Keep what :meth:`_look_at_owners` saw as *covered* was covered. ``_lock`` held.
+
+        The covered index takes the new answer. Any other keeps the one from the first
+        cover still standing.
+        """
+        self._seen.pop(covered, None)
+        self._elsewhere.discard(covered)
+        for index, who in seen.items():
+            if who is not None:
+                self._seen.setdefault(index, who)
+
+    def _forget_seen(self) -> None:
+        """Drop every remembered camera. ``_lock`` held."""
+        self._seen.clear()
+        self._elsewhere.clear()
+
+    def same_camera(self, index: int) -> bool:
+        """Whether *index* may be opened: it holds the camera a standing cover knew there.
+
+        True, without looking, when nothing is remembered about *index* (no cover, no
+        lookup, or nobody could be named then). Otherwise looks again; no answer is not
+        that camera. Moves no owner. Call without ``_lock``.
+        """
+        with self._lock:
+            known = self._seen.get(index)
+        if known is None:
+            return True
+        same = self._who(index) == known
+        with self._lock:
+            if self._seen.get(index) != known or same != (index in self._elsewhere):
+                return same  # forgotten during the look, or nothing new to say
+            self._elsewhere ^= {index}
+        if same:
+            log.info("Camera index %d holds the same camera again.", index)
+        else:
+            log.warning("%s", _ELSEWHERE_NOTE.format(index=index))
+        return same
+
     def prepare_probe(self, prober: CameraConsumer) -> bool:
         """The before-open check for an owner about to reopen by itself, on its own thread.
 
@@ -237,9 +326,10 @@ class CameraSwitch:
         thread itself.
 
         False means do not open: the switch is OFF, the prober's camera is released for a
-        cover, :meth:`end_probes` was called (before or during the check), or a transition
-        is in progress. It never waits for one, because that transition may be waiting for
-        the calling thread.
+        cover, another camera is released for a cover and the prober's index no longer
+        holds the camera it did (:meth:`same_camera`), :meth:`end_probes` was called
+        (before or during the check), or a transition is in progress. It never waits for
+        one, because that transition may be waiting for the calling thread.
         """
         if not self._transition.acquire(blocking=False):
             return False
@@ -249,6 +339,10 @@ class CameraSwitch:
                     return False
                 may_move = not self._covered
             self._reestablish(may_move=may_move, prober=prober)
+            if not may_move:  # nothing is moved beside a cover, so the index must still do
+                index = _index_of(prober)
+                if index is not None and not self.same_camera(index):
+                    return False
             return not self._probes_ended
         finally:
             self._transition.release()
@@ -336,7 +430,9 @@ class CameraSwitch:
     def _current_notes(self) -> tuple[str, ...]:
         with self._lock:
             start, providers = self._start_note, list(self._notes)
+            elsewhere = sorted(self._elsewhere)
         notes = [start] if start else []
+        notes.extend(_ELSEWHERE_NOTE.format(index=i) for i in elsewhere)
         for provider in providers:
             try:
                 text = str(provider() or "")
@@ -392,6 +488,7 @@ class CameraSwitch:
             covered, self._covered = self._covered, set()
             self._checking.clear()
             self._unreadable.clear()
+            self._forget_seen()
             if on == self._on:
                 retry = [
                     c for c in self._consumers
@@ -509,6 +606,8 @@ class CameraSwitch:
         user has switched since *generation* was read. With ``confirmed=False`` the camera
         is released to be checked and is not in :attr:`covered` until :meth:`confirm`.
         """
+        # Looked up before the transition, so a slow lookup cannot hold up `camera off`.
+        seen = self._look_at_owners(index) if self._on and index not in self._covered else {}
         with self._transition:
             with self._lock:
                 if not self._on or index in self._covered:
@@ -518,6 +617,7 @@ class CameraSwitch:
                 owners = [c for c in self._consumers if _index_of(c) == index]
                 if not owners:
                     return False
+                self._remember(index, seen)
                 self._covered.add(index)
                 if not confirmed:
                     self._checking.add(index)
@@ -551,7 +651,13 @@ class CameraSwitch:
         return True
 
     def uncover(self, index: int, generation: int | None = None) -> bool:
-        """Give camera *index* back to its owners. True when it was covered."""
+        """Give camera *index* back to its owners. True when it was covered and given back.
+
+        Refused while the index holds another camera than the covered one
+        (:meth:`same_camera`).
+        """
+        if not self.same_camera(index):
+            return False
         with self._transition:
             with self._lock:
                 if not self._on or index not in self._covered:
@@ -561,6 +667,8 @@ class CameraSwitch:
                 self._covered.discard(index)
                 self._checking.discard(index)
                 self._unreadable.discard(index)
+                if not self._covered:
+                    self._forget_seen()
                 owners = [c for c in self._consumers if _index_of(c) == index]
             self._reestablish(may_move=False)
             for consumer in owners:
