@@ -43,6 +43,17 @@ exit status is 1 if there is any):
   written-out remote address to a network call, runs curl or wget on one, or runs fetched
   content through exec or eval. This too is NOT complete, and model downloads through Hub
   library calls are not judged (the forms seen and not seen are in `check_external_code`);
+* the proposed text of the personal profile draft (the quoted lines under its "Short bio"
+  and "About text" sections, with the unmarked lines that continue them; its tables and
+  notes are not scanned) has the same secret and private-path rules. A Markdown link there
+  must be absolute and pass the external-link rule; bare URLs are judged by the same rule,
+  bare ``file:``, ``javascript:`` and ``vbscript:`` addresses and HTML tags with attributes
+  are refused, and nothing from the draft is printed. A missing or repeated section, a
+  fenced block anywhere in the draft, an HTML blockquote, a link reference or footnote
+  definition outside the proposed text, or a quote outside those sections or one the check
+  cannot parse is an error. This matches source text: it does not decode character
+  references or Markdown escapes, see bare ``www.`` addresses, or resolve a host name. The
+  draft is in no destination and is never uploaded;
 * the benchmark exporter's ``--check`` is current (a read-only subprocess);
 * with ``--require-approved``: every selected destination is ``owner_approved`` and
   ``status == "live"``.
@@ -81,6 +92,10 @@ DEFAULT_MANIFEST = REPO_ROOT / "huggingface" / "manifest.json"
 UPLOAD_ROOT = "huggingface"
 #: Under UPLOAD_ROOT, these are reference copy and are never uploaded.
 NEVER_UPLOAD = ("huggingface/profile",)
+#: The personal profile draft. It is in no manifest destination and is never uploaded. Only
+#: the quoted text under PROFILE_SECTIONS is proposed profile text and is checked.
+PROFILE_DOC = "design/hci-huggingface/HF_PROFILE_TEXT.md"
+PROFILE_SECTIONS = ("1. Short bio", "2. About text")
 #: A file whose name (without its suffix) says it holds credentials is never uploaded, whatever is in it.
 FORBIDDEN_NAME_STEMS = frozenset(
     {"credential", "credentials", "secret", "secrets", "token", "tokens", "password", "passwords", "passwd",
@@ -954,28 +969,43 @@ class _HtmlRefs(html.parser.HTMLParser):
             self.refs.extend((m.group("ref"), line) for m in _CSS_URL.finditer(data))
 
 
-def _classify_external(ref: str) -> str | None:
-    """Return an error message for a bad absolute URL, or None if it is fine."""
-    parts = urlsplit(ref)
+_BAD_SCHEME = "uses a scheme that is not allowed"
+_BAD_URL = "cannot be parsed as a URL"
+
+
+def _external_problem(ref: str) -> str | None:
+    """What is wrong with an absolute URL, in words that repeat no part of it. None if fine."""
+    try:
+        parts = urlsplit(ref)
+        host = (parts.hostname or "").lower()
+    except ValueError:
+        return _BAD_URL
     scheme = parts.scheme.lower()
-    if scheme in ("mailto", "tel"):
-        return None
-    if scheme == "data":
+    if scheme in ("mailto", "tel", "data"):
         return None
     if scheme not in ("http", "https"):
-        return f"scheme {scheme}: is not allowed in a published page"
+        return _BAD_SCHEME
     if scheme == "http":
-        return f"{ref} uses http; use https"
-    host = (parts.hostname or "").lower()
+        return "uses http; use https"
     if not host or host in _LOCAL_HOSTS or host.endswith(".local") or host.endswith(".localhost"):
-        return f"{ref} points at a local host"
+        return "points at a local host"
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
         return None
     if address.is_private or address.is_loopback or address.is_link_local:
-        return f"{ref} points at a private address"
+        return "points at a private address"
     return None
+
+
+def _classify_external(ref: str) -> str | None:
+    """Return an error message for a bad absolute URL in an upload, or None if it is fine."""
+    problem = _external_problem(ref)
+    if problem is None:
+        return None
+    if problem == _BAD_SCHEME:
+        return f"scheme {urlsplit(ref).scheme.lower()}: is not allowed in a published page"
+    return f"{ref} {problem}"
 
 
 def resolve_reference(
@@ -1994,6 +2024,198 @@ def stage(root: Path, stage_dir: Path, name: str, dest: dict, files: list[str]) 
     return target
 
 
+# --- personal profile draft ------------------------------------------------------
+# Not an upload: the draft is read in place, and only its proposed text is judged. That text
+# is every quoted line of the two proposed sections, plus the unmarked lines that follow one
+# without a blank line (Markdown keeps them in the quote). The check does not parse Markdown:
+# a construct that could put proposed text anywhere else is an error instead. The tables,
+# the sources and the owner's notes in the draft are internal and are not scanned.
+# No message repeats anything from the draft: a secret can sit in any part of a link.
+
+_H2 = re.compile(r"^##[ \t]+(.+?)[ \t]*$")
+#: A quote marker the check reads: at most three spaces before it.
+_QUOTE_LINE = re.compile(r"^ {0,3}>")
+#: A quote marker anywhere Markdown might see one: any indent, also behind list markers.
+_ANY_QUOTE_LINE = re.compile(r"^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*>")
+_QUOTE_MARKS = re.compile(r"^ {0,3}(?:>[ \t]*)+")
+_FENCE_LINE = re.compile(r"^[ \t]*(?:(?:>|[-+*](?=[ \t])|\d{1,9}[.)](?=[ \t]))[ \t]*)*(?:```|~~~)")
+_HTML_QUOTE = re.compile(r"<[ \t]*blockquote\b", re.IGNORECASE)
+#: The start of a link reference definition (a footnote definition looks the same).
+_REF_DEF_LINE = re.compile(
+    r"^[ \t]*(?:(?:[-+*]|\d{1,9}[.)])[ \t]+)*\[(?:\\.|[^\[\]\\])+\]:", re.MULTILINE
+)
+#: A bare URL. Square brackets belong to it only around an IPv6 host.
+_PROFILE_URL = re.compile(
+    r"""[A-Za-z][A-Za-z0-9+.-]*://(?:[^\s<>"'`\[\]/?#]*\[[^\s\[\]/]*\])?[^\s<>"'`\[\]]*"""
+)
+#: Schemes that are refused even without "//" and outside Markdown link syntax.
+_BARE_SCHEME = re.compile(r"(?<![A-Za-z0-9])(?:file|javascript|vbscript):(?=\S)", re.IGNORECASE)
+#: The destination of a Markdown link, wherever it is written (also inside a code span).
+_LINK_TARGETS = (
+    re.compile(r"\]\(\s*<?([^)\s>]*)"),  # inline link or image
+    re.compile(r"\[(?:\\.|[^\]\\])+\]:\s*<?([^\s>]*)"),  # reference definition
+    re.compile(r"<([A-Za-z][A-Za-z0-9+.-]{1,31}:[^\s<>]*)>"),  # autolink
+)
+_HTML_WITH_ATTRIBUTE = re.compile(r"<[A-Za-z][A-Za-z0-9-]*[\s/][^<>]*=")
+_PLAIN_HOST = re.compile(r"[a-z0-9_-]+(?:\.[a-z0-9_-]+)*")
+_NUMERIC_LABEL = re.compile(r"\d+|0x[0-9a-f]*")
+_UNKNOWN_HOST = "has a host the check cannot parse"
+
+
+def profile_sections(lines: list[str], title: str) -> list[tuple[int, int]]:
+    """(heading index, end index) of every '## <title>...' section: 0-based, end excluded."""
+    headings = [(index, match.group(1)) for index, line in enumerate(lines) if (match := _H2.match(line))]
+    ends = [index for index, _ in headings[1:]] + [len(lines)]
+    return [(index, end) for (index, text), end in zip(headings, ends) if text.startswith(title)]
+
+
+def quoted_text(lines: list[str], heading: int, end: int) -> list[tuple[int, str]]:
+    """The proposed text of one section as (1-based file line, text without quote markers)."""
+    block: list[tuple[int, str]] = []
+    quoted = False
+    for index in range(heading + 1, end):
+        line = lines[index]
+        if _QUOTE_LINE.match(line):
+            quoted = True
+            block.append((index + 1, _QUOTE_MARKS.sub("", line)))
+        elif not line.strip(" \t"):  # Markdown's blank line; other whitespace does not end a quote
+            quoted = False
+        elif quoted:
+            block.append((index + 1, line))
+    return block
+
+
+def _unreadable_lines(lines: list[str], proposed: set[int]) -> list[tuple[int, str]]:
+    """(1-based line, reason) for constructs that could hide proposed text from `quoted_text`.
+    `proposed` holds the 0-based indexes of the lines inside the proposed sections."""
+    found: list[tuple[int, str]] = []
+    for index, line in enumerate(lines):
+        if _FENCE_LINE.match(line):
+            found.append((index + 1, "a fenced block; the check cannot parse one, so remove it"))
+        if _HTML_QUOTE.search(line):
+            found.append((index + 1, "an HTML blockquote; write proposed text as a Markdown quote"))
+        if not _ANY_QUOTE_LINE.match(line):
+            continue
+        if index not in proposed:
+            found.append((index + 1, "a quote outside the proposed sections; it would not be checked"))
+        elif not _QUOTE_LINE.match(line):
+            found.append(
+                (index + 1, "a quote the check cannot parse (indented four or more, a tab, or in a list item)")
+            )
+    return found
+
+
+def _trim_url(url: str) -> str:
+    """Drop the sentence punctuation and Markdown marks that follow a bare URL."""
+    while url and (url[-1] in ".,;:!?*_~|" or (url[-1] == ")" and url.count(")") > url.count("("))):
+        url = url[:-1]
+    return url
+
+
+def _profile_link_problem(ref: str) -> str | None:
+    """The upload rule for an external link, made stricter where there is no upload set to
+    resolve against or where a host is spelled in a way the rule cannot judge."""
+    if "\\" in ref:
+        return "contains a backslash"
+    if ref.startswith("//"):
+        return "is protocol-relative; use https://"
+    if not _SCHEME.match(ref):
+        return "is not an absolute https link (a relative link or #anchor does not work on a profile)"
+    problem = _external_problem(ref)
+    if problem or not ref.lower().startswith("https:"):
+        return problem
+    host = urlsplit(ref).hostname or ""
+    try:
+        ipaddress.ip_address(host)
+    except ValueError:
+        if not _PLAIN_HOST.fullmatch(host) or _NUMERIC_LABEL.fullmatch(host.rsplit(".", 1)[-1]):
+            return _UNKNOWN_HOST
+    return None
+
+
+def _profile_link_errors(text: str) -> list[tuple[int, str]]:
+    """(1-based line, reason) for every refused link or HTML form. No reason quotes the text."""
+    found: list[tuple[int, str]] = []
+
+    def add(offset: int, reason: str) -> None:
+        found.append((text.count("\n", 0, offset) + 1, reason))
+
+    for pattern in _LINK_TARGETS:
+        for match in pattern.finditer(text):
+            problem = _profile_link_problem(match.group(1))
+            if problem:
+                add(match.start(1), f"a link {problem} (link not shown)")
+    for match in _PROFILE_URL.finditer(text):
+        problem = _profile_link_problem(_trim_url(match.group(0)))
+        if problem:
+            add(match.start(), f"a link {problem} (link not shown)")
+    for match in _BARE_SCHEME.finditer(text):
+        add(match.start(), f"a link {_BAD_SCHEME} (link not shown)")
+    for match in _HTML_WITH_ATTRIBUTE.finditer(text):
+        add(match.start(), "raw HTML with attributes is not allowed in proposed text")
+    return sorted(set(found))
+
+
+def check_profile_text(root: Path, report: Report) -> None:
+    """The secret and private-path rules of the uploads, and stricter link rules, applied to
+    the proposed profile text. A missing file, a missing or repeated section, a section with
+    no quoted text and a construct the check cannot parse are errors, never a silent pass."""
+    where = "profile text"
+    path = root / PROFILE_DOC
+    if not path.is_file():
+        report.error(where, f"{PROFILE_DOC} is missing, so the proposed profile text cannot be checked")
+        return
+    try:
+        lines = path.read_text(encoding="utf-8-sig").split("\n")
+    except UnicodeDecodeError:
+        report.error(where, f"{PROFILE_DOC} is not valid UTF-8")
+        return
+
+    proposed: list[tuple[int, str]] = []
+    inside: set[int] = set()
+    for title in PROFILE_SECTIONS:
+        sections = profile_sections(lines, title)
+        if not sections:
+            report.error(where, f"{PROFILE_DOC}: section '## {title}' is missing; its text cannot be checked")
+        elif len(sections) > 1:
+            numbers = ", ".join(str(heading + 1) for heading, _ in sections)
+            report.error(where, f"{PROFILE_DOC}: section '## {title}' appears {len(sections)} times (lines {numbers})")
+        for heading, end in sections:
+            inside.update(range(heading + 1, end))
+            block = quoted_text(lines, heading, end)
+            if not any(text.strip() for _, text in block):
+                report.error(
+                    where,
+                    f"{PROFILE_DOC}:{heading + 1}: section '## {title}' has no proposed text (no blockquote under it)",
+                )
+            proposed.extend(block)
+
+    for number, reason in _unreadable_lines(lines, inside):
+        report.error(where, f"{PROFILE_DOC}:{number}: {reason}")
+
+    # Blank every line that is not proposed text, so a match reports its real file line.
+    masked = [""] * len(lines)
+    outside = list(lines)
+    for number, text in proposed:
+        masked[number - 1] = text
+        outside[number - 1] = ""
+    # A definition elsewhere in the draft would give a reference-style link in the proposed
+    # text a target that is not checked. (Definitions inside it are checked as links.)
+    rest = "\n".join(outside)
+    for match in _REF_DEF_LINE.finditer(rest):
+        number = rest.count("\n", 0, match.start()) + 1
+        report.error(where, f"{PROFILE_DOC}:{number}: a link reference definition; write links inline instead")
+    joined = "\n".join(masked)
+    data = joined.encode("utf-8")
+    for label, pattern in LEAK_PATTERNS:
+        match = pattern.search(data)
+        if match:
+            line = data.count(b"\n", 0, match.start()) + 1
+            report.error(where, f"{PROFILE_DOC}:{line}: {label} (value not shown)")
+    for number, reason in _profile_link_errors(joined):
+        report.error(where, f"{PROFILE_DOC}:{number}: {reason}")
+
+
 # --- driver ----------------------------------------------------------------------
 
 
@@ -2051,6 +2273,7 @@ def main(argv: list[str] | None = None) -> int:
     validate_schema(manifest, report)
     if report.errors:
         return _finish(report, 0)
+    check_profile_text(root, report)
 
     try:
         names = select_destinations(manifest, args.select, require_approved=args.require_approved)

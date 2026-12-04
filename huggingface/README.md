@@ -41,6 +41,27 @@ counted). A file that does not parse is rejected. Model downloads through Huggin
 not complete; the docstring of `check_external_code` lists forms it does not see. A pass does
 not replace reading the code.
 
+The personal profile draft, `design/hci-huggingface/HF_PROFILE_TEXT.md`, is in no manifest
+destination and is never uploaded. The preflight still checks its proposed text offline on
+every run: the quoted lines under its "Short bio" and "About text" sections, with the unmarked
+lines that continue a quote. Its tables, sources and owner notes are not scanned.
+
+- The proposed text gets the same secret and private-path rules as the uploads.
+- A Markdown link there must be absolute. `https:`, `mailto:`, `tel:` and `data:` can pass;
+  relative links, `#anchors`, `//host` links, `http:` and other schemes fail, as does an
+  `https:` address whose written host is local, a private address or spelled in a way the
+  check cannot judge. Bare `scheme://` addresses are judged by the same rule; bare `file:`,
+  `javascript:` and `vbscript:` addresses and HTML tags with attributes also fail.
+- No message prints any part of the draft's text.
+- These are errors too: a missing file; a missing or repeated section; a section with no quoted
+  text; a fenced block anywhere in the draft; an HTML `blockquote`; a link reference or footnote
+  definition outside the proposed text; a quote outside the two sections; and a quote indented
+  four or more spaces, behind a tab or in a list item.
+
+This matches the source text. It does not decode character references or Markdown backslash
+escapes, does not see bare `www.` addresses, and does not look up a host name. A pass does not
+replace reading the text before pasting it.
+
 ## Everyday commands (all offline, nothing is uploaded)
 
 ```sh
