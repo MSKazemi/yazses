@@ -32,10 +32,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -73,10 +73,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
-      "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
+      "hardware": "Minimum requirement: unknown. Project-measured footprint, int8 CPU, no model revision recorded: 165 MB after load and 272 MB peak on an AMD Ryzen 5 PRO 4650U (docs/models.md:23-31); 285 MB peak on an Intel Core i7-1370P (docs/how-to/low-ram-models.md:12-26)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -118,10 +118,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -159,10 +159,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
-      "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
+      "hardware": "Minimum requirement: unknown. Project-measured footprint, int8 CPU, no model revision recorded: 202 MB after load and 344 MB peak on an AMD Ryzen 5 PRO 4650U (docs/models.md:23-31); 370 MB peak on an Intel Core i7-1370P (docs/how-to/low-ram-models.md:12-26)",
+      "consent_and_fallback": "The default [stt] model, and the substitute when [stt] model names a Parakeet or Moonshine checkpoint in a faster-whisper fallback or a file decode (src/yazses/stt/factory.py:281-298, src/yazses/stt/decoder_settings.py:120-132). A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -208,10 +208,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -249,10 +249,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
-      "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
+      "hardware": "Minimum requirement: unknown. Project-measured footprint, int8 CPU, no model revision recorded: 384 MB after load and 618 MB peak on an AMD Ryzen 5 PRO 4650U (docs/models.md:23-31); 712 MB peak on an Intel Core i7-1370P (docs/how-to/low-ram-models.md:12-26)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -294,10 +294,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -335,10 +335,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -376,10 +376,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -417,10 +417,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -458,10 +458,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -499,10 +499,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -540,10 +540,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -581,10 +581,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -622,10 +622,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -663,10 +663,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -705,10 +705,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "faster-whisper / CTranslate2",
-      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:201-214, called without a revision argument, so it resolves to the repository's default branch at download time",
-      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:40-44); if that raises, one online download (lines 63-66). The loaders pin no revision",
+      "download_method": "faster_whisper.utils.download_model(name) via src/yazses/stt/download.py:285-298 (at 2d92613d), called without a revision argument, so it resolves to the repository's default branch at download time",
+      "offline_behavior": "Cache first: WhisperModel(..., local_files_only=True) (src/yazses/stt/faster_whisper.py:41-45 at 2d92613d); if that raises, one online download (lines 64-67). The loaders pin no revision",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the inventory records no consent step; fallback is the one online download described under offline_behavior, then ModelUnavailableError (faster_whisper.py:67-83)",
+      "consent_and_fallback": "Loaded when selected in [stt] model or another model setting. A cache miss downloads without a prompt at daemon start (with a notification) and in `yazses transcribe`, `yazses meeting recover` (no [meeting] enabled check), `yazses verify`, `yazses tune --retranscribe` and the MCP transcribe tool. `yazses language set` asks before applying its plan unless --yes skips the question (--no-download refuses a missing model), and the settings window asks first for a language profile. No substitute model: ModelUnavailableError (src/yazses/stt/faster_whisper.py:68-90). Other routes: model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -747,9 +747,9 @@
       "artifacts": [],
       "runtime_format": "Upstream is NeMo (.nemo). YazSes loads it through onnx-asr (ONNX)",
       "download_method": "onnx_asr.load_model(alias) in src/yazses/stt/parakeet.py:164 and :173, no revision argument; which repository onnx-asr fetches for the alias was not verified",
-      "offline_behavior": "onnx_asr.load_model has no offline switch (parakeet.py:188-190), so the whole load is wrapped in load_cache_first (src/yazses/system/hfcache.py:135-157): offline attempt first, online retry on failure unless the user set offline mode",
+      "offline_behavior": "onnx_asr.load_model has no offline switch (src/yazses/stt/parakeet.py:188-193 at 2d92613d), so the whole load is wrapped in load_cache_first (src/yazses/system/hfcache.py:140-175): offline attempt first, online retry on failure unless the user set offline mode",
       "hardware": "Card: \"designed to run on NVIDIA GPU-accelerated systems\" (line 229); \"At least 2GB RAM for model to load\" (line 350). No CPU-only figure stated",
-      "consent_and_fallback": "unknown: opt-in engine (the user must select it); no download-consent step recorded in the inventory; fallback is the online retry in load_cache_first",
+      "consent_and_fallback": "Opt-in ([stt] engine = \"parakeet\"); no download prompt, including in `yazses verify`. The feature text says it downloads about 600 MB on first use; the daemon's download notification checks [stt] model under the speech-model cache rule, not the files onnx-asr loads, so it does not reliably report this download. Fallback: faster-whisper if loading fails (src/yazses/stt/factory.py:81-97). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -882,10 +882,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "useful-moonshine-onnx (ONNX Runtime)",
-      "download_method": "The installed package fetches id UsefulSensors/moonshine with hf_hub_download and no revision (moonshine_onnx/model.py:5-9, package version 20251121)",
-      "offline_behavior": "Load wrapped in load_cache_first (src/yazses/system/hfcache.py:135-157): offline attempt first, online retry on failure unless the user set offline mode (src/yazses/stt/moonshine.py:131-147)",
+      "download_method": "The installed package fetches id UsefulSensors/moonshine with hf_hub_download and no revision (moonshine_onnx/model.py:2-11, package version 20251121)",
+      "offline_behavior": "Load wrapped in load_cache_first (src/yazses/system/hfcache.py:140-175 at 2d92613d): offline attempt first, online retry on failure unless the user set offline mode. It runs at the first decode (src/yazses/stt/moonshine.py:131-152, :175)",
       "hardware": "Not stated numerically. Card says intended for platforms severely constrained in memory capacity and computational resources (intent, not a figure)",
-      "consent_and_fallback": "unknown: opt-in engine; no download-consent step recorded in the inventory; fallback is the online retry in load_cache_first",
+      "consent_and_fallback": "Opt-in ([stt] engine = \"moonshine\"); no download prompt, and no notification tied to these weights. With [stt] model = \"moonshine/...\" the daemon's start-up download notice is nevertheless sent, by reading the code, even when the weights are cached and without downloading then (src/yazses/core/daemon.py:1297-1318, src/yazses/stt/download.py:139-141, :271-281); a cache miss at first decode writes an INFO log line ending 'downloading it once' (src/yazses/system/hfcache.py:171-183). Fallback to faster-whisper only if the package is missing; a failed weight download fails the burst and the next decode tries again (src/yazses/core/daemon.py:6317-6339). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -927,10 +927,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "SpeechBrain (PyTorch)",
-      "download_method": "unknown: loaded through load_cache_first (src/yazses/voiceprint/ecapa.py:27-31); the fetch call itself was not inventoried",
-      "offline_behavior": "Load wrapped in load_cache_first (src/yazses/system/hfcache.py:135-157): offline attempt first, online retry on failure unless the user set offline mode",
+      "download_method": "unknown: loaded through load_cache_first (src/yazses/voiceprint/ecapa.py:27-37 at 2d92613d); the fetch call itself was not inventoried",
+      "offline_behavior": "Load wrapped in load_cache_first (src/yazses/system/hfcache.py:140-175 at 2d92613d): offline attempt first, then ensure_model at policy auto retries online; with offline mode set there is one attempt only (src/yazses/system/hfcache.py:192-208)",
       "hardware": "Not stated in the card (the card gives a GPU option, run_opts={\"device\":\"cuda\"}, line 80)",
-      "consent_and_fallback": "unknown: optional (voiceprint extra); no consent step recorded in the inventory; fallback is the online retry in load_cache_first",
+      "consent_and_fallback": "Needs [voiceprint] enabled = true (off by default); then no download prompt. Fallback: a warning, and voiceprint-dependent features stay dormant (src/yazses/voiceprint/factory.py:69-75). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -972,10 +972,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "pyannote.audio (PyTorch)",
-      "download_method": "Pipeline.from_pretrained(..., token=...) in src/yazses/recimport/pyannote_backend.py:196; requires the user to accept the conditions on both pyannote repositories (pyannote_backend.py:162-163)",
-      "offline_behavior": "Load wrapped in load_cache_first (src/yazses/system/hfcache.py:135-157): offline attempt first, online retry on failure unless the user set offline mode (pyannote_backend.py:196)",
+      "download_method": "Pipeline.from_pretrained(..., token=...) in src/yazses/recimport/pyannote_backend.py:287-295 (at 2d92613d); requires the user to accept the conditions on both pyannote repositories (pyannote_backend.py:167-173)",
+      "offline_behavior": "Load wrapped in load_cache_first (src/yazses/system/hfcache.py:140-175 at 2d92613d; pyannote_backend.py:287-295): offline attempt first, then ensure_model at policy auto retries online; with offline mode set there is one attempt only (src/yazses/system/hfcache.py:192-208)",
       "hardware": "unknown: model card not read (HTTP 401)",
-      "consent_and_fallback": "Opt-in ([recimport] backend = \"pyannote\"); the user must accept the gated conditions and supply a token. Fallback: online retry in load_cache_first",
+      "consent_and_fallback": "Opt-in ([recimport] or [meeting] backend = \"pyannote\"); manual extra install, accepted gated conditions and a token; after that no download prompt. Reached by diarized `yazses transcribe` and the MCP transcribe tool (no [recimport] enabled check), `yazses meeting recover` (no [meeting] enabled check) and meeting start. Fallback: a transcript without speaker labels, with a warning (src/yazses/recimport/factory.py:199-223). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -1020,7 +1020,7 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "pyannote.audio (PyTorch)",
-      "download_method": "Loaded by the pyannote pipeline (src/yazses/recimport/pyannote_backend.py:76: the pipeline loads both repositories)",
+      "download_method": "Loaded by the pyannote pipeline (src/yazses/recimport/pyannote_backend.py:79-83 at 2d92613d: the pipeline loads it and it is gated separately)",
       "offline_behavior": "Same as pyannote--speaker-diarization-3.1",
       "hardware": "unknown: model card not read (HTTP 401)",
       "consent_and_fallback": "Same as pyannote--speaker-diarization-3.1: opt-in, gated conditions, token",
@@ -1065,10 +1065,10 @@
         }
       ],
       "runtime_format": "sherpa-onnx (ONNX Runtime, no torch)",
-      "download_method": "One-shot urllib download in src/yazses/recimport/download.py:30-45 (URL at :22-24), no checksum; run via yazses transcribe --download-models",
-      "offline_behavior": "Models are not fetched at run time. SherpaDiarizer raises FileNotFoundError when the files are missing (src/yazses/recimport/diarizer.py:~88-95) and points at yazses transcribe --download-models",
+      "download_method": "One-shot urllib download in src/yazses/recimport/download.py:32-57 (URL at :22-25, at 2d92613d), no checksum; run via yazses transcribe --download-models",
+      "offline_behavior": "Models are not fetched at run time. SherpaDiarizer raises FileNotFoundError when the files are missing (src/yazses/recimport/diarizer.py:91-95 at 2d92613d) and points at yazses transcribe --download-models",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: the download is an explicit command (--download-models); no other consent step recorded. Fallback: FileNotFoundError with instructions",
+      "consent_and_fallback": "Downloaded only by the explicit command; a diarized run never downloads. Fallback: a transcript without speaker labels, with a warning (src/yazses/recimport/factory.py:218-223). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -1117,10 +1117,10 @@
         }
       ],
       "runtime_format": "sherpa-onnx",
-      "download_method": "One-shot urllib download in src/yazses/recimport/download.py:30-45 (URL at :26-28), no checksum",
+      "download_method": "One-shot urllib download in src/yazses/recimport/download.py:32-57 (URL at :26-29, at 2d92613d), no checksum",
       "offline_behavior": "Same as sherpa-onnx-pyannote-segmentation-3-0: not fetched at run time; FileNotFoundError when missing",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "unknown: explicit --download-models command; no other consent step recorded",
+      "consent_and_fallback": "Same as sherpa-onnx-pyannote-segmentation-3-0: explicit command only; transcript without speaker labels when missing. See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": true,
       "code_refs": [
         {
@@ -1169,9 +1169,9 @@
       ],
       "runtime_format": "ONNX Runtime via faster-whisper",
       "download_method": "None: the file ships inside the faster-whisper package",
-      "offline_behavior": "No download; fully offline (src/yazses/recimport/audio_io.py:131-160)",
+      "offline_behavior": "No download; fully offline (src/yazses/recimport/audio_io.py:138-183 at 2d92613d)",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "Not applicable: no download",
+      "consent_and_fallback": "Not applicable: no download. If the detector cannot run it answers unknown and processing continues (src/yazses/recimport/audio_io.py:182-183). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -1179,7 +1179,7 @@
           "line": 152
         }
       ],
-      "notes": "The hash was computed in the inventory worktree for faster-whisper 1.2.1 and is only valid for that package version."
+      "notes": "The hash was computed in the inventory worktree for faster-whisper 1.2.1 and is only valid for that package version. redistributed_by_yazses is false as first recorded and has not been confirmed; see model-provenance.md, Not verified."
     },
     {
       "id": "silero-vad-package",
@@ -1205,10 +1205,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "load_silero_vad(onnx=True)",
-      "download_method": "None expected: the module docstring says the wheel carries the ONNX (src/yazses/meeting/silero_vad.py:5-8). Not verified (package not installed)",
+      "download_method": "None expected: the module docstring says the wheel carries the ONNX (src/yazses/meeting/silero_vad.py:7-9 at 2d92613d). Not verified (package not installed)",
       "offline_behavior": "unknown: not verified in the inventory pass",
       "hardware": "Per the project's own docstring (silero_vad.py:5-8): pulls torch and torchaudio, about 3 GB. Not re-measured",
-      "consent_and_fallback": "Opt-in ([meeting] vad_backend = \"silero\", default \"calibrated\")",
+      "consent_and_fallback": "Opt-in (silero extra and [meeting] vad_backend = \"silero\", default \"calibrated\"); YazSes starts no download. Fallback: the calibrated gate (src/yazses/meeting/silero_vad.py:54-61). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -1254,10 +1254,10 @@
         }
       ],
       "runtime_format": "MediaPipe Tasks (Python), CPU path",
-      "download_method": "One-shot fetch into the user cache with a .part file and a minimum size of 1,000,000 bytes; a truncated transfer is rejected when Content-Length disagrees; no checksum (src/yazses/gaze/download.py:112-130)",
-      "offline_behavior": "Fetched once; construction of the gaze and perception backends calls the fetch (gaze/mediapipe_backend.py:36, perception/mediapipe_backend.py:120)",
+      "download_method": "One-shot fetch into the user cache with a .part file and a minimum size of 1,000,000 bytes; a truncated transfer is rejected when Content-Length disagrees; no checksum (src/yazses/gaze/download.py:99-141 at 2d92613d)",
+      "offline_behavior": "Fetched once, through urllib (HF_HUB_OFFLINE does not govern it); the gaze, perception and face-switch backends call the fetch (gaze/mediapipe_backend.py:65, perception/mediapipe_backend.py:120, facegesture/backend.py:797-799, at 2d92613d)",
       "hardware": "unknown: not stated in the code or docs read",
-      "consent_and_fallback": "Opt-in: gaze and perception are off by default (src/yazses/config.py:585-586 and :653); no per-download consent step recorded in the inventory",
+      "consent_and_fallback": "The camera features are off by default; once one is on, building its backend downloads with no prompt, log line or notification. Off by default does not cover `yazses facegesture calibrate`: it has no enabled check and, with mediapipe installed, the model absent and [facegesture] model_path empty, downloads from Google without asking, with the feature off (src/yazses/cli.py:6705-6741, src/yazses/facegesture/backend.py:785-799). `yazses gaze calibrate` and `gaze measure` require [gaze] enabled (src/yazses/cli.py:7379-7387, :7873-7880). No setting forbids the fetch; model_path or a pre-placed file avoids it. Fallback: the camera feature stays off or dormant and dictation continues (src/yazses/gaze/factory.py:113-123); facegesture calibrate exits 1. See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
@@ -1307,10 +1307,10 @@
       "artifact_hashes_status": "not-recorded",
       "artifacts": [],
       "runtime_format": "PyTorch, via the l2cs package",
-      "download_method": "unknown: weights=None; the code comment says the package resolves its bundled ResNet (src/yazses/gaze/l2cs.py:25)",
+      "download_method": "unknown: weights=None; the code comment says the package resolves its bundled ResNet (src/yazses/gaze/l2cs.py:53-57 at 2d92613d)",
       "offline_behavior": "unknown: not inventoried",
       "hardware": "unknown: not stated in the inventory",
-      "consent_and_fallback": "Opt-in, manual install only",
+      "consent_and_fallback": "Manual package install and [gaze] backend = \"l2cs\". YazSes starts no download itself; what the l2cs package fetches is unknown. Fallback: gaze stays off (src/yazses/gaze/factory.py:113-123). See model-provenance.md, Consent and fallback (line numbers at 2d92613d)",
       "benchmarked_by_yazses": false,
       "code_refs": [
         {
