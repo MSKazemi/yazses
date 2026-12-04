@@ -16,6 +16,9 @@ listed surface means changing `EXPECTED` (or `PROSE`) deliberately.
   must start its own block (paragraph, list item or HTML container), which is how its
   first author is checked. Prose in a new form, or on an unlisted surface, is not
   recognised until it is added here.
+- The landing page must be the one in `CITATION.cff`: a BibTeX `url`, when present;
+  a JSON-LD node's `url` and `@id`, of which at least one must be present; and every
+  HTML `href` or Markdown inline link target in a prose citation's block.
 - Anywhere in a scanned file, the paper's title must be complete once it is started,
   and the paper's arXiv PDF must not be linked.
 
@@ -83,6 +86,8 @@ _ARXIV = re.compile(
 )
 _PAPER_PDF = re.compile(r"arxiv\.org/pdf/" + re.escape(ARXIV_ID), re.I)
 _DOI = re.compile(r"\b10\.\d{4,9}/[^\s\"'<>{}()\[\]]+")
+#: The target of an HTML `href` or of a Markdown inline link.
+_LINK_TARGET = re.compile(r"""\bhref\s*=\s*["']?([^"'\s>]+)|\]\(\s*<?([^)\s>]+)""", re.I)
 _JSON_LD = re.compile(r'<script type="application/ld\+json">(.*?)</script>', re.S)
 _BIBTEX_HEAD = re.compile(r"@\w+\s*\{")
 _BIBTEX_FIELD = re.compile(r",\s*([A-Za-z]+)\s*=\s*")
@@ -206,6 +211,8 @@ def _bibtex_problems(ref: Reference, text: str) -> Iterator[list[str]]:
         if ref.arxiv_id not in ids and not title.startswith(_TITLE_ANCHOR):
             continue
         problems = _identifier_problems(ref, entry, ids)
+        if "url" in fields and fields["url"] != ref.url:
+            problems.append(f"url is {fields['url']!r}, CITATION.cff says {ref.url}")
         if title != ref.title:
             problems.append(f"title is {title!r}")
         first = re.split(r"\s+and\s+", fields.get("author", ""))[0]
@@ -244,6 +251,9 @@ def _jsonld_problems(ref: Reference, text: str) -> Iterator[list[str]]:
             if ref.arxiv_id not in identity and not name.startswith(_TITLE_ANCHOR):
                 continue
             problems = _identifier_problems(ref, identity, _ids(identity))
+            pages = {k: node[k] for k in ("@id", "url") if k in node}
+            if not pages or any(page != ref.url for page in pages.values()):
+                problems.append(f"url/@id are {pages or 'absent'}, CITATION.cff says {ref.url}")
             if name != ref.title or node.get("headline", ref.title) != ref.title:
                 problems.append(f"title is {name!r}, headline {node.get('headline')!r}")
             author = node.get("author")
@@ -291,7 +301,11 @@ def _prose_problems(ref: Reference, text: str) -> Iterator[tuple[str, list[str]]
         for style, pattern in forms.items():
             if pattern.match(plain):
                 # The raw block is checked too: a link target is not part of the text.
-                yield style, _identifier_problems(ref, block, _ids(block))
+                problems = _identifier_problems(ref, block, _ids(block))
+                targets = {a or b for a, b in _LINK_TARGET.findall(block)}
+                if wrong := sorted(targets - {ref.url}):
+                    problems.append(f"link target {wrong} is not {ref.url}")
+                yield style, problems
 
 
 # --- One surface -----------------------------------------------------------------
@@ -355,6 +369,8 @@ def test_every_public_citation_agrees_with_citation_cff():
 # --- Mutations of the real surfaces, in memory -----------------------------------
 
 _APA_SURFACES = ("README.md", "docs/hi/index.md", "docs/ru/index.md", "docs/zh-CN/index.md")
+_PAPER_URL = f"https://arxiv.org/abs/{ARXIV_ID}"
+_REPO_URL = "https://github.com/MSKazemi/yazses"
 
 _MUTATIONS = [
     *(
@@ -382,6 +398,18 @@ _MUTATIONS = [
     ("docs/index.md", '"author": { "@id": "https://orcid.org/0000-0002-1166-6559" },\n      "about"',
      '"author": [{ "name": "Jane Smith" }, { "@id": "https://orcid.org/0000-0002-1166-6559" }],'
      '\n      "about"'),
+    # The landing page replaced by another one, with everything else left correct.
+    *(
+        (rel, f"url     = {{{_PAPER_URL}}}", f"url     = {{{_REPO_URL}}}")
+        for rel, kinds in EXPECTED.items()
+        if "bibtex" in kinds
+    ),
+    ("docs/index.md", f'"url": "{_PAPER_URL}"', f'"url": "{_REPO_URL}"'),
+    ("docs/index.md", f'"@id": "{_PAPER_URL}"', f'"@id": "{_REPO_URL}"'),
+    ("docs/index.md", f'"@id": "{_PAPER_URL}",\n      "url": "{_PAPER_URL}",',
+     f'"@id": "{_REPO_URL}",\n      "url": "{_REPO_URL}",'),
+    ("docs/index.md", f'"@id": "{_PAPER_URL}",\n      "url": "{_PAPER_URL}",', ""),
+    ("huggingface/showcase/index.html", f'href="{_PAPER_URL}"', f'href="{_REPO_URL}"'),
 ]
 
 
@@ -492,6 +520,31 @@ def test_a_reference_list_without_blank_lines_passes(marker: str):
 def test_a_wrong_bibtex_field_is_rejected(old: str, new: str, expected: str):
     assert old in GOOD_BIBTEX
     assert any(expected in p for p in _unit_problems(GOOD_BIBTEX.replace(old, new)))
+
+
+@pytest.mark.parametrize(
+    "link",
+    [f"[Paper]({_REPO_URL})", f'<a href="{_REPO_URL}">Paper</a>', f"<a href='{_REPO_URL}'>Paper</a>"],
+    ids=["markdown", "html", "html-single-quoted"],
+)
+def test_a_wrong_link_target_in_a_prose_citation_is_rejected(link: str):
+    assert any("link target" in p for p in _unit_problems(f"{GOOD_PROSE}{link}\n"))
+    assert _unit_problems(f"{GOOD_PROSE}{link.replace(_REPO_URL, REF.url)}\n") == []
+
+
+@pytest.mark.parametrize("key", ["@id", "url"])
+def test_a_jsonld_article_needs_only_one_of_url_and_id(key: str):
+    article = {
+        "@type": "ScholarlyArticle",
+        "name": REF.title,
+        key: REF.url,
+        "identifier": f"arXiv:{REF.arxiv_id}",
+        "datePublished": REF.year,
+        "author": {"name": f"{REF.given} {REF.family}"},
+    }
+    text = f'<script type="application/ld+json">{json.dumps(article)}</script>\n'
+    assert len(list(_jsonld_problems(REF, text))) == 1
+    assert _unit_problems(text) == []
 
 
 def test_a_doi_matching_the_reference_is_accepted():
