@@ -769,6 +769,7 @@ def test_what_releases_a_covered_gaze_camera(monkeypatch, which, source):
         camera_cover_factory=lambda: SimpleNamespace(covered=lambda i: closed["value"]),
     )
     daemon = Daemon(config=config, platform=platform)
+    daemon._camera_listing_fn = lambda: None  # never this machine's own cameras
     daemon._gaze_targeter = GazeTargeter(backend, calibration=None, desktop=None)
     daemon._extra_activations = []
     monkeypatch.setattr("yazses.perception.coverwatch.CoverWatch.start", lambda self: None)

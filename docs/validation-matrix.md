@@ -140,6 +140,22 @@ Further Windows 11 entries exist in SHOWCASE.md ([#317](https://github.com/MSKaz
 [#547](https://github.com/MSKazemi/yazses/pull/547)). They state an operating system and a
 microphone but no version or build, so they are not counted as evidence in any cell above.
 
+[PR #327](https://github.com/MSKazemi/yazses/pull/327) (@visheshbpatel, merged 2026-09-02), one of
+the sources named in [#388](https://github.com/MSKazemi/yazses/issues/388), was read on 2026-12-04.
+It adds a SHOWCASE.md entry for Windows 11 with a built-in laptop microphone, naming a web browser,
+VS Code, PowerShell and GitHub. The pull-request text says the tester also ran `yazses doctor`, with
+no output attached. Neither text states a YazSes version or an OS build. The same tester's
+[later comment on #183](https://github.com/MSKazemi/yazses/issues/183#issuecomment-5519159097)
+(2026-09-03) is already E10: it states version 2.36.0 and the same four applications, and
+summarises the setup without raw `doctor` text. So #327 adds no gradeable evidence beyond E10, does
+not count as a further report, and changes no cell.
+
+The E10 comment gives `install.sh` as its install step. On 2026-12-02 the maintainer
+[wrote on #183](https://github.com/MSKazemi/yazses/issues/183#issuecomment-7357395224) that this
+script targets Linux, and the script itself warns so on any other system. The records read here do
+not show how that install ran on Windows, so read the "install script" route of E10 with that
+caveat. The grade of the Install cell stays **Reported**; that cell also rests on E12 (pipx).
+
 ## Keeping this page honest
 
 * A maintainer adds a row to the log when a report arrives, and changes only the cells that report

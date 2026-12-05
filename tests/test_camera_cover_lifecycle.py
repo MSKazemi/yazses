@@ -414,6 +414,7 @@ def test_the_daemon_releases_and_resumes_the_shared_camera(monkeypatch):
     cfg = Config()
     cfg.camera.cover_detection = True
     daemon = _daemon(cfg)
+    daemon._camera_listing_fn = lambda: None  # never this machine's own cameras
     source, capture = _source()
     daemon._perception = source
     daemon._register_camera_consumers()
