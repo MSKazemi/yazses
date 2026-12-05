@@ -106,11 +106,14 @@ any of them on a real person yet, which is why the next sections show you how to
 ### If your only device is a ThinkGear headset
 
 A `thinkgear:` source has one forehead channel (`Fp1` unless you rename it with `name=`) and no muscle
-channel. Of the switches that are on by default, only the double blink can use it. Set these in the
-`[biosignal]` section shown above:
+channel. Of the switches that are on by default, only the double blink can use it. If you rename the
+channel, use `Fp1`, `Fp2`, `AF7` or `AF8` (capitals do not matter): under any other name the double blink
+cannot fire, and `monitor` and `field-test` say so. Change these keys in the `[biosignal]` section shown
+above, including `enabled`, which that example sets to `true`:
 
 ```toml
 [biosignal]
+enabled = false                      # true only after field-test; see below
 source = "thinkgear:/dev/rfcomm0"    # use your own port
 emg = false                          # the shipped default is true
 double_blink = true
@@ -127,9 +130,11 @@ double_blink = true
 - **The jaw clench also reads `Fp1`.** It is off by default, and talking and chewing confound it.
 
 Install the `emg` extra for the serial port (the extra and the `emg` key share a name, nothing more),
-then follow [First use, in order](biosignal-hardware.md#first-use-in-order), which keeps
-`enabled = false` until you have measured the switch. All of this describes what the code does; none
-of it has been tested with YazSes on a physical headset.
+then follow [First use, in order](biosignal-hardware.md#first-use-in-order). It keeps
+`enabled = false` through `check-source`, `monitor`, `calibrate` and `field-test`, and only then has you
+set `enabled = true` and run `yazses restart`. If you already restarted with the earlier example's
+`enabled = true`, run `yazses restart` again after setting it to `false`. All of this describes what the
+code does; none of it has been tested with YazSes on a physical headset.
 
 ## The commands
 
