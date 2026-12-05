@@ -115,7 +115,7 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   on the branch that tightens the length check (#718). The live Space has not been compared with it:
   NOT VERIFIED.
 - **Files (preflight plan, 2026-12-04):** `README.md` (4464 B), `app.py` (7191 B),
-  `requirements.txt` (807 B), `validation.py` (11579 B), all in `huggingface/space-demo/`.
+  `requirements.txt` (807 B), `validation.py` (11680 B), all in `huggingface/space-demo/`.
 - **Data handled:** the visitor's recording or upload (audio). The transcript goes back to the
   visitor. The code writes no audio or transcript to disk, a database or a log. It does read the
   uploaded file: `validation.py` checks that it exists, its extension and size, reads its header
@@ -164,8 +164,8 @@ The hosted-audio policy for this Space is in section 2.2. This section reviews t
   3. Bounded decode (`check_decoded_duration`, `decoded_seconds_up_to_limit`), on every upload that
      passed step 2: PyAV decodes frame by frame, integer samples are counted, and decoding stops at
      the first frame that takes the total over 60 s. As `faster_whisper.audio.decode_audio` does, it
-     ignores metadata that is not valid UTF-8 and skips the decoder's invalid-data errors, carrying on
-     decoding after each. It
+     ignores metadata that is not valid UTF-8, and an invalid-data error is not a failure: PyAV's
+     frame iterator ends after raising it, so only the audio decoded before it is measured. It
      refuses a file that is over the limit, has no audio, cannot be read, changes sample rate part
      way, or cannot be measured because PyAV is missing.
 

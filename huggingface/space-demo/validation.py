@@ -162,8 +162,9 @@ def decoded_seconds_up_to_limit(path: str | os.PathLike[str]) -> float | None:
 
     The file is opened and read the way `faster_whisper.audio.decode_audio` does it:
     metadata that is not valid UTF-8 is ignored, and an invalid-data error from the decoder
-    skips that frame and decoding carries on, so a damaged recording that faster-whisper
-    accepts is not refused here.
+    is not a failure. PyAV's frame iterator ends after raising it, for faster-whisper as
+    here, so what was decoded before it is what gets measured and a damaged recording that
+    faster-whisper accepts is not refused.
     Samples are counted as integers, so a clip of exactly the limit is not pushed past it
     by rounding.
 
