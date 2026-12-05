@@ -88,7 +88,6 @@ __all__ = [
     "GovernorAction",
     "GovernorKind",
     "LedgerStats",
-    "kind_rate_line",
     "poisson_rate_lower_bound",
     "summary",
     "wilson_interval",
@@ -800,18 +799,3 @@ def summary(source: ActivationLedger | LedgerStats, *, with_note: bool = False) 
         f"{_fmt_rate(stats.per_hour)} activations/h, {stats.cancelled} cancelled "
         f"({frac * 100:.0f}%, 95% CI {low * 100:.0f}–{high * 100:.0f}%) over {span}{note}"
     )
-
-
-def kind_rate_line(label: str, activations: int, active_seconds: float) -> str:
-    """A one-line count and rate for one event kind, e.g. ``Double-blink rate: 3 in 42 min, 4.3/h``.
-
-    The rate is per hour of active time, the same denominator as `summary`. With no active
-    time there is no rate, so the line says so rather than print ``0/h``.
-    """
-    if active_seconds <= 0:
-        if activations:
-            return f"{label}: {activations} counted, no active session time recorded"
-        return f"{label}: no active session time recorded yet"
-    span = _fmt_duration(active_seconds)
-    rate = activations / (active_seconds / 3600.0)
-    return f"{label}: {activations} in {span}, {_fmt_rate(rate)}/h"
