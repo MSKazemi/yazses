@@ -447,7 +447,7 @@ document. Each was first found at `4a83e484` and re-checked at `2c5480d0`.
 | 4 | **`field-test --minutes` below about 5.35 silently falls back** to the full default protocol, including cues for switches that are off | **Holds**. `--minutes 1.5` ran `Phase 1/8` with squeeze and jaw-clench rows. The first report put the threshold at "about 8"; the measured boundary is between 5.3 (falls back) and 5.35 (scales). |
 | 5 | **The cue count is fixed at 8 per gesture phase**, with no CLI option and no protocol-file option (protocol open question 1) | **Holds** |
 | 6 | **No CLI merges field-test JSON files** (`FieldTestAggregate` is Python-only), **and no CLI gives an exact Poisson bound** (only the private `evaluate._poisson_upper`). The field-test prints the Wilson-Hilferty approximation at z = 1.645: 89.1/h for zero events in 120 s, against an exact 89.9/h. | **Holds** |
-| 7 | **`monitor`'s `Measured: … activations/h` includes single blinks** (`EventKind.BLINK` is in `ACTIVATING_KINDS`). Read the `double_blink` row instead. | **Holds** |
+| 7 | **`monitor`'s `Measured: … activations/h` includes single blinks** (`EventKind.BLINK` is in `ACTIVATING_KINDS`). Read the `double_blink` row instead. | **Holds** as recorded then; **withdrawn, see the update below** |
 | 8a | **The spec has no µV-scale option.** Only `baud` and `name` are accepted, and `uv_scale=` is a `ValueError`. | **Holds** |
 | 8b | **The `monitor --source` help text lists only `synthetic \| file: \| brainflow:`**, though `thinkgear:` works. The same holds for `field-test` and `record`. | **Holds** |
 | 8c | **`emg = true` is the shipped default.** `doctor` lists `detectors: emg, double_blink` for a ThinkGear source. Set `emg = false` (section 4.3). | **Holds** |

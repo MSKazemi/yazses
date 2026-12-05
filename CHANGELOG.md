@@ -62,6 +62,11 @@ With `release_when_idle = true` the face switch releases its own camera after `i
 Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
 
 
+### Docs — biosignal: setting up with only a ThinkGear headset ([#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- The biosignal switch how-to now says what a `thinkgear:` source can drive: no muscle squeeze (the shipped `emg = true` cannot make one fire, and `field-test` does not cue it), no microphone hold, and therefore only weak evidence from a "no stuck microphone" result under the default double-blink `undo` mapping. No default changed.
+- The validation protocol no longer says that `field-test` lists single blinks, that its approximate bound is the one `evaluate_idle` uses (`evaluate_idle` uses the exact one), or that the session cues all three gestures when a switch is off.
+
 ### Docs — validation matrix records how PR #327 counts ([#388](https://github.com/MSKazemi/yazses/issues/388))
 
 - `docs/validation-matrix.md` now says that the Windows 11 showcase entry of [#327](https://github.com/MSKazemi/yazses/pull/327) states no version or OS build and adds nothing gradeable beyond the same tester's report on [#183](https://github.com/MSKazemi/yazses/issues/183) (E10). It also notes that the report's `install.sh` step is a script that targets Linux. No cell changed grade.
