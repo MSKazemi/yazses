@@ -40,12 +40,12 @@ follow `yazses.biosignal.fieldtest`, which is the authority for how each number 
 | Term | Definition |
 |---|---|
 | **Activation** | An event the runner would act on: anything except `SQUEEZE_OFF`, which closes a hold rather than starting one (the ledger's rule, ADR-v2-153 section 1). |
-| **Trigger kinds** | The activations the field test counts as phantoms. A single `BLINK` is **not** counted by default: a natural blink is unmapped and is not a commit signal (spec, event semantics). The per-kind counts, single blinks included, are still listed in the report. |
+| **Trigger kinds** | The activations the field test counts as phantoms. A single `BLINK` is **not** counted by default: a natural blink is unmapped and is not a commit signal (spec, event semantics). The report lists per-kind counts, but `field-test` receives no single blinks to list: the pipeline builds its blink detector with `double_only=True`, which emits only the double blink. |
 | **Usable exposure** | Signal time in which the pipeline reported usable quality and was not suspended, minus the first few seconds of each phase (the design default is 3 s, because reading the next prompt is itself a head movement). Time the quality gate suppressed is excluded from the denominator, so a bad signal cannot flatter the rate by looking like silence. |
 | **Phase** | A prompted activity with a fixed purpose (table below). Every second of exposure is labelled with its phase. A phase with less than the minimum usable signal (design default 30 s) is *inconclusive* and is left out of every pooled number. |
 | **Phantom activation** | A trigger-kind activation during a phase in which the participant is *not* trying to trigger anything. Ground truth is the prompt, not the participant's memory, so the cancel-signal proxy of the live ledger is not involved. |
 | **Cue / hit / miss / void** | In a gesture phase the tool schedules cues. A cue is a *hit* when an expected event kind is accepted inside the cue's response window (design default 3 s), a *miss* otherwise, and *voided* (neither) when its window overlaps unusable signal. Activations outside any window in that phase are reported as extra. |
-| **Phantom rate** | Phantom activations per usable hour, per phase, with a one-sided 95% Poisson upper bound (a cube-root approximation, the same as `evaluate_idle`; about `3 / hours` when none was seen). |
+| **Phantom rate** | Phantom activations per usable hour, per phase, with a one-sided 95% Poisson upper bound, given twice: the exact limit (`phantom_exact_upper_per_hour`, the same function `evaluate_idle` uses), which is the one to quote, and a cube-root approximation (`phantom_upper_per_hour`). The verdict uses the approximation, pooled across phases. Both are about `3 / hours` when none was seen. |
 | **Hit rate** | Hits over scored cues, with a two-sided 95% Wilson interval (`fprate.wilson_interval`). Cue-to-event latency includes the participant's reaction time and is **not** the detector's own latency. |
 | **Stuck-mic event** | The microphone (or the command key) held open by the switch longer than the max-hold watchdog plus one polling interval, or still held after a pause, suspend, stop or source error. A single one is a failure. The field test does not drive the microphone (nothing is typed or acted on), so this is observed in the stress list and in ordinary use, not in `field-test`. |
 | **Frozen configuration** | The `[biosignal]` section, the calibration profile and the yazses version, fixed before the evaluation round begins and written down by the participant (they are **not** in the report file; see "Reporting back"). |
@@ -60,7 +60,7 @@ follow `yazses.biosignal.fieldtest`, which is the authority for how each number 
   BrainFlow id, or the source kind for a non-BrainFlow device (`lsl:` with the publishing app,
   `thinkgear:`, `bitalino:` with the sensor per input, `myo:`), or "serial YESP sensor"; electrode type, placement in words (for example "left
   forearm, flexor side"), sampling rate, the `mains_hz` setting, operating system, the yazses version, and
-  which of squeeze, double blink and jaw clench were enabled (the standard session cues all three gestures; a switch that was off cannot fire and its row is to be ignored). The report file does not carry these.
+  which of squeeze, double blink and jaw clench were enabled (the session cues only those that are on and can fire). The report file does not carry these.
 - **A configuration is a unit of evidence.** The same person on a different board, a different electrode
   site or a re-seated electrode (with a fresh calibration) is a different configuration, and results are
   never pooled across configurations without also being reported per configuration.
