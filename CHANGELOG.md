@@ -8,8 +8,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Tests — Hugging Face prepublication checks for the static pages ([#701](https://github.com/MSKazemi/yazses/issues/701))
 
-- The static audit of the synthetic HCI lab and the showcase page now parses their markup and fails on more forms of external loading and of camera, microphone or network use, on missing fixture or manifest licence fields, and on a short list of overclaim phrases.
-- `design/hci-huggingface/HF_PRIVACY_PREPUBLISH.md` gains a tested asset and linked-host list and Content Security Policy considerations. No policy was added. These are source checks, not a browser or network-inspector run; the publication gate stays blocked.
+- The static audit of the synthetic HCI lab and the showcase page now parses their markup and fails on more forms of external loading and of camera, microphone or network use, and on a short list of overclaim phrases. The manifest must now mirror the fixture licence; the validator already rejected a missing fixture licence, provenance or generator, and those gain negative cases.
+- `design/hci-huggingface/HF_PRIVACY_PREPUBLISH.md` gains a list of the assets and hosts referenced in the markup of the two `index.html` pages, tested against that markup only, and Content Security Policy considerations. No policy was added. These are source checks, not a browser or network-inspector run; the publication gate stays blocked.
 
 ### Fixed — Hugging Face demo: every upload's length is measured before the model runs (#718)
 

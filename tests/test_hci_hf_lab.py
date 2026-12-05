@@ -1171,8 +1171,8 @@ def test_701_a_csp_blocker_is_reported(tmp_path: Path, name: str, added: str, ne
 
 # --------------------------------------------------------------------------------------
 # #701 overclaim wording: a short list of phrases, flagged only when not negated.
-# It is not a review of claims. A negation earlier in the same clause lets a phrase
-# through, on purpose: the lab's honest text says "not mind-reading".
+# It is not a review of claims. A negation earlier in the same sentence (commas do not
+# end it) lets a phrase through: the lab's honest text says "not mind-reading".
 # --------------------------------------------------------------------------------------
 
 OVERCLAIMS = (
@@ -1187,11 +1187,17 @@ OVERCLAIMS = (
 _NEGATION = re.compile(r"\b(?:not|no|never|nothing|nor|neither|without|cannot)\b|n't\b", re.I)
 
 
-def find_overclaims(text: str) -> list[str]:
+def find_overclaims(text: str, *, python: bool = False) -> list[str]:
+    if python:  # a wrapped comment is one block of prose, apart from the code around it
+        text = re.sub(
+            r"(?m)(?:^[ \t]*#.*\n?)+",
+            lambda m: "\n\n" + re.sub(r"(?m)^[ \t]*#[ \t]?", "", m[0]) + "\n\n",
+            text,
+        )
     text = re.sub(r"</?(?:strong|em|b|i|code|span)\b[^>]*>|\*\*", "", text, flags=re.I)
     # A paragraph, list item, table cell or block element ends a clause.
     text = re.sub(r"\n\s*\n|\n\s*(?=[-*#|] )|\||</(?:p|li|h[1-6]|td|div|title)>", ". ", text)
-    text = " ".join(html.unescape(text).split())
+    text = " ".join(html.unescape(text).replace("\u2019", "'").split())
     found = []
     for pattern in OVERCLAIMS:
         for match in re.finditer(pattern, text, re.I):
@@ -1216,7 +1222,7 @@ def test_701_publishable_text_makes_no_listed_overclaim() -> None:
     hits = {
         p.relative_to(ROOT).as_posix(): found
         for p in files
-        if (found := find_overclaims(p.read_text(encoding="utf-8")))
+        if (found := find_overclaims(p.read_text(encoding="utf-8"), python=p.suffix == ".py"))
     }
     assert not hits, f"overclaim wording: {hits}"
 
@@ -1252,7 +1258,29 @@ def test_701_an_overclaim_is_reported(text: str) -> None:
         "The counts are not accuracy rates; 21 of 21 match.",
         "Try the accuracy of the same model in a browser.",
         "Keep in mind reading the log helps.",
+        "It isn\u2019t FDA approved.",
+        "It isn&rsquo;t FDA approved.",
     ],
 )
 def test_701_honest_wording_is_not_reported(text: str) -> None:
     assert find_overclaims(text) == []
+
+
+@pytest.mark.parametrize(
+    ("text", "reported"),
+    [
+        ("# This demo is not\n# clinically validated.\n", False),
+        ("    # This demo is not\n    # clinically validated.\n", False),
+        ("# This demo reads your\n# mind.\n", True),
+        ("# Not a toy\n#\n# Clinically validated\n", True),
+        ("ok = not ready\n# clinically validated\n", True),
+        ("# not yet\nlabel = 'clinically validated'\n", True),
+    ],
+)
+def test_701_a_wrapped_python_comment_is_read_as_one_block(text: str, reported: bool) -> None:
+    assert bool(find_overclaims(text, python=True)) is reported
+
+
+def test_701_a_negation_before_a_comma_lets_a_phrase_through() -> None:
+    """A known limit, pinned so the gate document stays true; human review must catch it."""
+    assert find_overclaims("No setup, FDA approved.") == []

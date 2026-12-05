@@ -42,7 +42,7 @@ prompt, or any claim the page makes that it cannot keep.
 | A1 | The page asks for the camera or microphone, or uses another device API | Only synthetic fixtures are replayed; no `getUserMedia`, `MediaRecorder`, Bluetooth, HID, serial or USB use | `tests/test_hci_hf_lab.py::test_app_files_use_no_device_or_network_api` fails on any identifier in `FORBIDDEN_IDENTIFIERS`; a manual check over local HTTP on 2026-10-28 showed no permission prompt | maintainer | PASS (static) |
 | A2 | A network request after load (fetch, XHR, WebSocket, beacon, EventSource, form post) | None of those identifiers appear in the shipped JS/HTML; there is no `<form>` | same test; the manual check listed 6 requests, all same-origin, and 0 console messages | maintainer | PASS (static) |
 | A3 | An external script, stylesheet, font, image, iframe or embed | All assets are local (`fixtures.js`, `resolver.js`, `app.js`, `style.css`, `assets/logo.svg`); no web fonts, no `@import` | `test_index_loads_only_local_assets`, `test_app_files_have_no_external_urls`; a grep for `http(s)://` in the shipped `.html`, `.css` and `.js` files found none | maintainer | PASS (static) |
-| A4 | Browser storage, cookies or fingerprinting by the demo | `localStorage`, `sessionStorage`, `indexedDB` and (since 2026-12-05) `document.cookie` are on the forbidden list; no analytics or telemetry code | same device/network test; grep above | maintainer | PASS (static) |
+| A4 | Browser storage, cookies or fingerprinting by the demo | `localStorage`, `sessionStorage`, `indexedDB` and (since 2026-12-05) `document.cookie` are on the forbidden list; no analytics or telemetry code | same device/network test; grep above. The test covers only those four storage identifiers; fingerprinting and analytics code have no test of their own | maintainer | PASS (static) |
 | A5 | The logo is not the canonical mark | `assets/logo.svg` must be byte-identical to `contrib/icons/yazses.svg` | `test_logo_is_the_canonical_icon` | maintainer | PASS |
 | A6 | The fixtures contain real people's data | Hand-authored, `synthetic: true`, no identifiers; the schema rejects malformed or incomplete cases | `test_fixtures_parse_and_validate`, `test_validator_rejects_bad_fixtures`; the fixtures now use schema `1.0` (#699, PR #710); this audit read the `0.1-prototype` shape | maintainer | PASS (static) |
 | A7 | The page implies a measured result, an accuracy figure or a product feature | The README and page say every number is simulated and every outcome is "Preview only - nothing was executed." EEG/EOG is a research proposal, never auto-accepted, no medical claim | `test_dataset_card_is_a_labelled_draft`, the resolver tests that EEG never auto-accepts; wording reviewed in the PR | maintainer | PASS (static) |
@@ -50,7 +50,7 @@ prompt, or any claim the page makes that it cannot keep.
 | A9 | A Content Security Policy blocks future regressions | None is set. A static Space cannot set response headers (not verified against current Hub documentation); a `<meta http-equiv="Content-Security-Policy">` with `default-src 'self'` would cover script, style, image and connect sources, but it cannot set `frame-ancestors` | no policy has been tried; static preconditions only, see "CSP considerations" below | maintainer | OPEN: recommendation, decide and test in the browser before adding |
 | A10 | Hub-side behaviour: the Hub wraps Space pages and operates its own cookies and request logging | Outside the artifact's control. The page may say that **the demo** sends nothing; it must not say that visiting the Hub page is private | not examined | owner | OPEN: wording check at publication; compare the live page's Network tab with the local one |
 | A11 | Runtime proof of no egress | The checks above are static plus one manual local run. No automated browser test blocks the network and fails on any request | none at run time; the wider source audit of 2026-12-05 is static and does not change this row | maintainer | OPEN: optional, a headless-browser check would turn A2 and A3 from static into observed |
-| A12 | An asset, dependency or linked host is added without review | "Asset and dependency URL list" below | `test_701_the_gate_document_lists_every_asset_and_linked_host` compares both pages' markup with the list; `test_701_a_new_asset_or_host_is_missing_from_the_document` is its negative case | maintainer | PASS (static) |
+| A12 | A reference to an asset or linked host is added to a page's markup without review | "Asset and linked-host list" below | `test_701_the_gate_document_lists_every_asset_and_linked_host` compares the markup of the two `index.html` files with the list; `test_701_a_new_asset_or_host_is_missing_from_the_document` is its negative case. Not guarded by the list: references made only from stylesheets, scripts, SVG files or inline CSS, other HTML files, and code or package dependencies | maintainer | PASS (static) |
 
 ### Re-check 2026-11-06 (main @ `1698395d`, static only)
 
@@ -78,20 +78,27 @@ No browser loaded a page, no network was blocked or inspected, and nothing was o
 | Rows | Added | Negative cases |
 |---|---|---|
 | A1-A4 | The audit now parses HTML and SVG markup, so unquoted references, `srcset`, `<base>`, SVG `href` and CSS in a `<style>` element or attribute are seen. It also fails on `capture`, an `allow` that delegates camera, microphone or screen capture, `ping`, meta refresh, a protocol-relative URL string in JavaScript, and the identifiers `getDisplayMedia`, `RTCPeerConnection`, `WebTransport`, `serviceWorker`, `geolocation` and `document.cookie` | `test_701_audit_fails_on_injected_regressions` |
-| A6 | A missing or different fixture licence, missing `provenance` or `generator`, and a manifest that drops or changes `schema_version`, `synthetic`, `license` or `consent` | `test_validator_rejects_bad_fixtures`, `test_701_a_manifest_without_a_mirrored_field_is_rejected` |
+| A6 | Negative cases only for a missing or different fixture licence and a missing `provenance` or `generator` (the validator already rejected these); new: the manifest must mirror `license`, with negative cases for a manifest that drops or changes `schema_version`, `synthetic`, `license` or `consent` | `test_validator_rejects_bad_fixtures`, `test_701_a_manifest_without_a_mirrored_field_is_rejected` |
 | A9 | Neither page has an inline script or style, an event-handler attribute or a `javascript:` URL, and no shipped lab script contains `cssText` or sets a `style` attribute | `test_701_a_csp_blocker_is_reported` |
-| A12 | Asset and linked-host list | `test_701_a_new_asset_or_host_is_missing_from_the_document` |
+| A12 | Asset and linked-host list, for what the two `index.html` files reference | `test_701_a_new_asset_or_host_is_missing_from_the_document` |
 | C (overclaim) | A short phrase scan over the `.md`, `.html`, `.js` and `.py` files of `examples/hci-hf-lab` and `huggingface/` (`*.test.js` excluded) | `test_701_an_overclaim_is_reported`, `test_701_honest_wording_is_not_reported` |
 
 Limits of these checks: an address assembled at run time, an obfuscated identifier or an escaped CSS
 URL is not seen. The phrase scan covers only the patterns in `OVERCLAIMS` (mind or thought reading,
 "clinically validated/proven/tested/approved", "FDA approved/cleared", "medical grade", a percentage
-stated as accuracy); a negation earlier in the same clause lets a phrase through. It does not judge
-any other claim, so wording still needs review at each change.
+stated as accuracy). A negation anywhere earlier in the same sentence, within the 60 characters before
+the phrase, lets it through, even when it negates something else: commas and dashes do not end the
+sentence here ("No setup, FDA approved" passes). The scan does not judge any other claim, so wording
+still needs human review at each change.
 
-### Asset and dependency URL list
+### Asset and linked-host list
 
-What each page's own markup references. The two stylesheets contain no `url()` or `@import`, and both
+What the markup of each page's `index.html` references; the test compares only that with the lines
+below. It does not guard references made only from stylesheets, scripts (for example
+`new Image().src` or `require()`), SVG files or inline CSS, other HTML files, or dependencies. The
+A1-A4 audit flags some remote addresses in those files but keeps no list. The rest of this paragraph
+and the notes under the list were read from the source and are not enforced by the list test.
+The two stylesheets contain no `url()` or `@import`, and both
 use font names resolved on the visitor's machine, so no web font is fetched. Neither page has a
 third-party script, stylesheet, image or font.
 
@@ -167,7 +174,7 @@ project does not redistribute upstream weights.
 |---|---|---|
 | Simulated sensitive content in a fixture | `test_validator_rejects_bad_fixtures` rejects malformed or incomplete cases; there is no automated detector for personal data in free text, and the fixtures are hand-written | PASS (static), limited |
 | Attempted network call or camera permission added later | The forbidden-identifier test and the markup audit fail the build; `test_701_audit_fails_on_injected_regressions` | PASS (static), limited to the listed forms |
-| An unknown external script, stylesheet, font or asset added later | `test_index_loads_only_local_assets`, the markup audit and the asset list (A12) | PASS (static) |
+| An unknown external script, stylesheet, font or asset added later | `test_index_loads_only_local_assets`, the source audit and the asset list (A12) | PASS (static), limited: remote addresses in the forms the audit reads; a new local asset or dependency is listed only if `index.html` markup references it |
 | Missing manifest, licence or front matter | `test_readme_front_matter_is_a_static_space`, `test_dataset_card_is_a_labelled_draft`, `test_validator_rejects_bad_fixtures`, `test_701_a_manifest_without_a_mirrored_field_is_rejected`; model manifest licence cases are in `tests/test_model_manifest.py` | PASS (static) |
 | An overclaim ("mind-reading", clinical, accuracy) reintroduced | `test_701_publishable_text_makes_no_listed_overclaim`, a narrow phrase list | PASS (static), limited: listed phrases only; review wording at each change |
 | Untrusted Hugging Face model instructions | No code path to test: the static lab loads no model and reads no model card. The hosted demo's `app.py` passes a fixed model name to `WhisperModel` and shows the transcript; neither it nor `validation.py` opens a model card or treats model repository text as instructions. What the libraries do inside that call was not audited | N/A; reassess if any code starts reading model repository text |
