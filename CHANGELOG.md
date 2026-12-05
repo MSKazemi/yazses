@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Tests — Hugging Face prepublication checks for the static pages ([#701](https://github.com/MSKazemi/yazses/issues/701))
+
+- The static audit of the synthetic HCI lab and the showcase page now parses their markup and fails on more forms of external loading and of camera, microphone or network use, on missing fixture or manifest licence fields, and on a short list of overclaim phrases.
+- `design/hci-huggingface/HF_PRIVACY_PREPUBLISH.md` gains a tested asset and linked-host list and Content Security Policy considerations. No policy was added. These are source checks, not a browser or network-inspector run; the publication gate stays blocked.
+
 ### Fixed — Hugging Face demo: every upload's length is measured before the model runs (#718)
 
 - `huggingface/space-demo/` decodes every upload that passes the header check only as far as the 60 s limit, and refuses a longer one before the model is loaded or given it. Previously a file with no declared length, or one declaring a false short length, was decoded whole before the limit was applied. A tag that is not valid UTF-8 does not cause a refusal. Exactly 60 s of decoded audio is no longer refused by rounding; a container that declares more than 60 s is still refused (some 60 s Opus and AAC files declare or decode slightly over and are refused). A file whose sample rate changes part way is refused.

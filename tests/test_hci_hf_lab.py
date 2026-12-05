@@ -16,12 +16,15 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import html
 import json
 import re
 import shutil
 import subprocess
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
 
@@ -428,6 +431,10 @@ def _mutated(fixtures: dict[str, Any], fn: Any) -> list[str]:
         ("too few scenarios", lambda d: d["scenarios"].__delitem__(slice(3, None)), "at least 14"),
         ("wrong schema version", lambda d: d.update(schema_version="0.1-prototype"), "schema_version must be"),
         ("missing consent", lambda d: d.pop("consent"), "consent must state"),
+        ("missing licence", lambda d: d.pop("license"), "license must be"),
+        ("another licence", lambda d: d.update(license="MIT"), "license must be"),
+        ("missing provenance", lambda d: d.pop("provenance"), "missing top-level key provenance"),
+        ("missing generator", lambda d: d.pop("generator"), "missing top-level key generator"),
         ("consent required", lambda d: d["consent"].update(required=True), "consent must state"),
         ("missing seq", lambda d: d["scenarios"][0]["timeline"][1].pop("seq"), "seq must be"),
         ("seq out of arrival order", lambda d: d["scenarios"][0]["timeline"][1].update(seq=9), "seq must be"),
@@ -541,6 +548,12 @@ FORBIDDEN_IDENTIFIERS = (
     "navigator.hid",
     "navigator.serial",
     "navigator.usb",
+    "getDisplayMedia",
+    "RTCPeerConnection",
+    "WebTransport",
+    "serviceWorker",
+    "geolocation",
+    "document.cookie",
 )
 
 
@@ -758,10 +771,40 @@ def test_replay_eval_tests_and_cli_pass_under_node() -> None:
 # --------------------------------------------------------------------------------------
 
 
+MANIFEST_MIRRORED_KEYS = ("schema_version", "synthetic", "license", "consent")
+
+
+def manifest_field_errors(manifest: dict[str, Any], fixtures: dict[str, Any]) -> list[str]:
+    """Fields the manifest copies from the fixtures: each must be present and equal."""
+    return [
+        f"manifest.{key} is missing or differs from the fixtures"
+        for key in MANIFEST_MIRRORED_KEYS
+        if key not in manifest or manifest[key] != fixtures.get(key)
+    ]
+
+
+@pytest.mark.parametrize(
+    ("key", "mutate"),
+    [
+        ("license", lambda m: m.pop("license")),
+        ("license", lambda m: m.update(license="MIT")),
+        ("consent", lambda m: m.pop("consent")),
+        ("synthetic", lambda m: m.update(synthetic=False)),
+        ("schema_version", lambda m: m.pop("schema_version")),
+    ],
+)
+def test_701_a_manifest_without_a_mirrored_field_is_rejected(
+    fixtures: dict[str, Any], key: str, mutate: Any
+) -> None:
+    manifest = json.loads(_read("fixtures.manifest.json"))
+    mutate(manifest)
+    assert manifest_field_errors(manifest, fixtures) == [f"manifest.{key} is missing or differs from the fixtures"]
+
+
 def test_the_manifest_describes_the_data_files_exactly(fixtures: dict[str, Any]) -> None:
     manifest = json.loads(_read("fixtures.manifest.json"))
-    assert manifest["schema_version"] == fixtures["schema_version"]
-    assert manifest["synthetic"] is True and manifest["consent"] == fixtures["consent"]
+    assert manifest_field_errors(manifest, fixtures) == []
+    assert manifest["synthetic"] is True
     assert manifest["scenarios"] == [s["id"] for s in fixtures["scenarios"]]
     assert manifest["scenario_count"] == len(fixtures["scenarios"])
     assert {f["path"] for f in manifest["files"]} == {"fixtures.js", "fixtures.schema.json"}
@@ -810,15 +853,91 @@ GATE_DOC = ROOT / "design" / "hci-huggingface" / "HF_PRIVACY_PREPUBLISH.md"
 _LOAD_TAG = re.compile(r"<(script|link|img|iframe|embed|object|source|video|audio|form)\b([^>]*)>", re.I | re.S)
 _REF_ATTR = re.compile(r"""\b(?:src|href|action|data)\s*=\s*["']([^"']*)["']""", re.I)
 _EXTERNAL = re.compile(r"^(?:[a-z][a-z0-9+.-]*:)?//", re.I)
-_AUDITED_SUFFIXES = {".js", ".css", ".html"}
+_AUDITED_SUFFIXES = {".js", ".css", ".html", ".svg"}
+_REMOTE_CSS = re.compile(r"""(?:url\(\s*["']?|@import\s+(?:url\(\s*)?["']?)((?:https?:)?//[^"')\s]+)""", re.I)
+_JS_PROTOCOL_RELATIVE = re.compile(r"""["'`](//[a-z0-9-]+(?:\.[a-z0-9-]+)+[^"'`\s]*)""", re.I)
+_LOAD_ATTRS = {"src", "srcset", "poster", "action", "formaction", "background"}
+_HREF_ATTRS = {"href", "xlink:href"}
+_HREF_LOADS = {"link", "base", "use", "image", "feimage", "script"}  # elsewhere href is a link
+
+
+class _Page(HTMLParser):
+    """What a page (or SVG) would load, link to, or do that a strict policy would block."""
+
+    def __init__(self, text: str) -> None:
+        super().__init__(convert_charrefs=True)
+        self.loads: list[tuple[str, str, str]] = []  # (tag, rel, reference)
+        self.anchors: list[str] = []
+        self.styles: list[str] = []  # inline <style> text and style="" values
+        self.permissions: list[str] = []
+        self.csp_blockers: list[str] = []
+        self._open = ""
+        self.feed(text)
+        self.close()
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        values = {name: (value or "").strip() for name, value in attrs}
+        rel = values.get("rel", "").lower()
+        self._open = tag
+        if tag == "style":
+            self.csp_blockers.append("<style> element")
+        if tag == "script" and not ({"src", *_HREF_ATTRS} & values.keys()):
+            self.csp_blockers.append("inline <script>")
+        if tag == "meta" and values.get("http-equiv", "").lower() == "refresh":
+            self.permissions.append("<meta> refresh can navigate away on its own")
+        for name, value in values.items():
+            if name == "style":
+                self.styles.append(value)
+                self.csp_blockers.append(f"style attribute on <{tag}>")
+            if name.startswith("on"):
+                self.csp_blockers.append(f"{name} handler on <{tag}>")
+            if value.lower().startswith("javascript:"):
+                self.csp_blockers.append(f"javascript: URL on <{tag}>")
+            if name == "capture":
+                self.permissions.append(f"<{tag} capture> opens the camera or microphone")
+            if name == "allow" and re.search(r"camera|microphone|display-capture", value, re.I):
+                self.permissions.append(f"<{tag} allow> delegates {value}")
+            if name == "ping":
+                self.permissions.append(f"<{tag} ping> sends a request on click")
+            if name in _HREF_ATTRS and tag == "a":
+                self.anchors.append(value)
+            elif (
+                name in _LOAD_ATTRS
+                or (name in _HREF_ATTRS and tag in _HREF_LOADS)
+                or (name == "data" and tag == "object")
+            ):
+                refs = [p.split()[0] for p in value.split(",") if p.split()] if name == "srcset" else [value]
+                self.loads += [(tag, rel, ref) for ref in refs]
+
+    def handle_data(self, data: str) -> None:
+        if self._open == "style":
+            self.styles.append(data)
+
+    def handle_endtag(self, tag: str) -> None:
+        self._open = ""
+
+
+def _markup_findings(text: str, rel_path: str, *, allow_canonical: bool) -> list[str]:
+    page = _Page(text)
+    findings = [f"{rel_path}: {p}" for p in page.permissions]
+    findings += [f"{rel_path}: remote CSS reference {m}" for css in page.styles for m in _REMOTE_CSS.findall(css)]
+    findings += [
+        f"{rel_path}: external load <{tag}> {ref}"
+        for tag, rel, ref in page.loads
+        if _EXTERNAL.match(ref) and not (allow_canonical and tag == "link" and rel == "canonical")
+    ]
+    return findings
 
 
 def audit_static_tree(root: Path, *, allow_outbound_anchors: bool) -> list[str]:
     """Return the privacy findings for a static Space tree (empty means none found).
 
-    Flags external loadable resources (script, stylesheet, image, frame, embed, form),
-    camera/network/storage identifiers, remote CSS url()/@import, assets that are
-    referenced but missing, and a README front matter with no licence. A plain
+    Flags external loadable resources (script, stylesheet, image, frame, embed, form,
+    base, srcset, poster, SVG href, quoted or not), camera/network/storage identifiers,
+    markup that asks for the camera or microphone (capture, allow), ping and meta refresh,
+    remote CSS url()/@import, assets that are referenced but missing, and a README front
+    matter with no licence. It reads source text only; an address assembled at run time
+    is not seen. A plain
     <a href> to another site is allowed only when asked for: a link transmits nothing
     until the visitor follows it.
     """
@@ -828,10 +947,12 @@ def audit_static_tree(root: Path, *, allow_outbound_anchors: bool) -> list[str]:
         text = path.read_text(encoding="utf-8")
         findings += [f"{rel}: forbidden identifier {t}" for t in FORBIDDEN_IDENTIFIERS if t in text]
         if path.suffix == ".css":
-            findings += [f"{rel}: remote CSS reference {m}" for m in re.findall(
-                r"""(?:url\(\s*["']?|@import\s+(?:url\(\s*)?["']?)((?:https?:)?//[^"')\s]+)""", text, re.I)]
+            findings += [f"{rel}: remote CSS reference {m}" for m in _REMOTE_CSS.findall(text)]
         if path.suffix == ".js":
             findings += [f"{rel}: external URL {u}" for u in re.findall(r"https?://[^\s\"'`)]+", text)]
+            findings += [f"{rel}: external URL {u}" for u in _JS_PROTOCOL_RELATIVE.findall(text)]
+        if path.suffix in {".html", ".svg"}:
+            findings += _markup_findings(text, rel, allow_canonical=allow_outbound_anchors)
         if path.suffix == ".html":
             for tag, attrs in _LOAD_TAG.findall(text):
                 for ref in _REF_ATTR.findall(attrs):
@@ -900,6 +1021,33 @@ def test_701_publication_gate_claims_no_approval() -> None:
          "remote CSS"),
         ("unknown asset", lambda r: _append(r / "index.html", '<img src="assets/nope.png">'), "unknown asset"),
         ("missing licence", lambda r: _drop_license(r / "README.md"), "no licence"),
+        ("unquoted script", lambda r: _append(r / "index.html", "<script src=https://cdn.example/x.js></script>"),
+         "external load <script>"),
+        ("remote stylesheet", lambda r: _append(r / "index.html", "<link rel=stylesheet href=//cdn.example/a.css>"),
+         "external load <link>"),
+        ("remote font", lambda r: _append(r / "style.css", "\n@font-face{src:url(//f.example/a.woff2)}\n"),
+         "remote CSS"),
+        ("remote font in a style element",
+         lambda r: _append(r / "index.html", "<style>@font-face{src:url(https://f.example/a.woff2)}</style>"),
+         "remote CSS"),
+        ("remote srcset", lambda r: _append(r / "index.html", '<img srcset="//i.example/a.png 2x">'),
+         "external load <img>"),
+        ("remote base", lambda r: _append(r / "index.html", '<base href="https://b.example/">'),
+         "external load <base>"),
+        ("remote svg image", lambda r: _append(r / "assets" / "logo.svg", '<image href="https://i.example/a.png"/>'),
+         "external load <image>"),
+        ("capture input", lambda r: _append(r / "index.html", '<input type="file" capture="user">'),
+         "opens the camera or microphone"),
+        ("camera delegation", lambda r: _append(r / "index.html", '<iframe allow="camera; microphone"></iframe>'),
+         "delegates camera"),
+        ("link ping", lambda r: _append(r / "index.html", '<a href="#main" ping="/p">x</a>'), "sends a request"),
+        ("meta refresh", lambda r: _append(r / "index.html", '<meta http-equiv="refresh" content="0;url=x">'),
+         "refresh"),
+        ("protocol-relative script URL", lambda r: _append(r / "app.js", "\nvar u = '//t.example/p';\n"),
+         "external URL //t.example"),
+        ("webrtc", lambda r: _append(r / "app.js", "\nnew RTCPeerConnection();\n"), "RTCPeerConnection"),
+        ("screen capture", lambda r: _append(r / "app.js", "\nmd.getDisplayMedia();\n"), "getDisplayMedia"),
+        ("cookie", lambda r: _append(r / "app.js", "\ndocument.cookie = 'a=1';\n"), "document.cookie"),
     ],
 )
 def test_701_audit_fails_on_injected_regressions(tmp_path: Path, label: str, edit: Any, needle: str) -> None:
@@ -940,3 +1088,171 @@ def test_700_the_product_does_not_import_or_reference_the_lab() -> None:
         if n in p.read_text(encoding="utf-8")
     ]
     assert not hits, f"the daemon must not depend on the synthetic replay lab: {hits}"
+
+
+# --------------------------------------------------------------------------------------
+# #701 asset list and CSP preconditions (static; no browser loads a page here)
+# --------------------------------------------------------------------------------------
+
+
+def asset_lines(name: str, root: Path) -> list[str]:
+    """The two lines the gate document must carry for a page: what it loads, what it links to."""
+    page = _Page((root / "index.html").read_text(encoding="utf-8"))
+    loaded = {ref for _, rel, ref in page.loads if rel != "canonical"}
+    linked = [ref for _, rel, ref in page.loads if rel == "canonical"] + page.anchors
+    hosts = {urlsplit(ref).netloc for ref in linked if _EXTERNAL.match(ref)}
+    return [
+        f"{name} loads: {', '.join(sorted(loaded)) or 'nothing'}",
+        f"{name} links to (not loaded): {', '.join(sorted(hosts)) or 'nothing'}",
+    ]
+
+
+@pytest.mark.parametrize(("name", "tree"), [("hci-hf-lab", LAB), ("showcase", SHOWCASE)])
+def test_701_the_gate_document_lists_every_asset_and_linked_host(name: str, tree: Path) -> None:
+    gate = GATE_DOC.read_text(encoding="utf-8").splitlines()
+    for line in asset_lines(name, tree):
+        assert line in gate, f"update the asset list in {GATE_DOC.name}: {line!r}"
+
+
+@pytest.mark.parametrize(
+    "added",
+    [
+        '<img src="assets/extra.png">',
+        '<script src="https://cdn.example/x.js"></script>',
+        '<a href="https://tracker.example/">x</a>',
+    ],
+)
+def test_701_a_new_asset_or_host_is_missing_from_the_document(tmp_path: Path, added: str) -> None:
+    root = _copy_tree(LAB, tmp_path / "lab")
+    _append(root / "index.html", added)
+    gate = GATE_DOC.read_text(encoding="utf-8").splitlines()
+    assert any(line not in gate for line in asset_lines("hci-hf-lab", root))
+
+
+def csp_blockers(root: Path) -> list[str]:
+    """Markup and style writes that `script-src 'self'; style-src 'self'` would block.
+
+    A source scan of the shipped .html and .js files, not a browser's policy engine.
+    """
+    found: list[str] = []
+    for path in sorted(root.rglob("*")):
+        if path.name.endswith(".test.js") or "eval" in path.relative_to(root).parts:
+            continue
+        if path.suffix == ".html":
+            found += [f"{path.name}: {b}" for b in _Page(path.read_text(encoding="utf-8")).csp_blockers]
+        elif path.suffix == ".js":
+            text = path.read_text(encoding="utf-8")
+            writes = ("cssText", 'setAttribute("style"', "setAttribute('style'")
+            found += [f"{path.name}: {t}" for t in writes if t in text]
+    return found
+
+
+@pytest.mark.parametrize("tree", [LAB, SHOWCASE])
+def test_701_pages_have_nothing_a_self_only_policy_would_block(tree: Path) -> None:
+    assert csp_blockers(tree) == []
+
+
+@pytest.mark.parametrize(
+    ("name", "added", "needle"),
+    [
+        ("index.html", "<script>var a = 1;</script>", "inline <script>"),
+        ("index.html", "<style>p{}</style>", "<style> element"),
+        ("index.html", '<p style="color:red">x</p>', "style attribute"),
+        ("index.html", '<button onclick="go()">x</button>', "onclick handler"),
+        ("index.html", '<a href="javascript:go()">x</a>', "javascript: URL"),
+        ("app.js", "\nnode.style.cssText = 'left:0';\n", "cssText"),
+    ],
+)
+def test_701_a_csp_blocker_is_reported(tmp_path: Path, name: str, added: str, needle: str) -> None:
+    root = _copy_tree(LAB, tmp_path / "lab")
+    _append(root / name, added)
+    assert any(needle in b for b in csp_blockers(root))
+
+
+# --------------------------------------------------------------------------------------
+# #701 overclaim wording: a short list of phrases, flagged only when not negated.
+# It is not a review of claims. A negation earlier in the same clause lets a phrase
+# through, on purpose: the lab's honest text says "not mind-reading".
+# --------------------------------------------------------------------------------------
+
+OVERCLAIMS = (
+    r"(?<!\bin )\bmind[\s-]*read(?:s|ing|er)?\b",
+    r"\bread(?:s|ing)?\s+(?:your\s+|their\s+)?(?:mind|thoughts)\b",
+    r"\bclinically[\s-]+(?:validated|proven|tested|approved)\b",
+    r"\bFDA[\s-]+(?:approved|cleared)\b",
+    r"\bmedical[\s-]+grade\b",
+    r"\b\d{1,3}(?:\.\d+)?\s?%\s+(?:accuracy|accurate)\b",
+    r"\baccuracy\s+of\s+\d{1,3}(?:\.\d+)?\s?%",
+)
+_NEGATION = re.compile(r"\b(?:not|no|never|nothing|nor|neither|without|cannot)\b|n't\b", re.I)
+
+
+def find_overclaims(text: str) -> list[str]:
+    text = re.sub(r"</?(?:strong|em|b|i|code|span)\b[^>]*>|\*\*", "", text, flags=re.I)
+    # A paragraph, list item, table cell or block element ends a clause.
+    text = re.sub(r"\n\s*\n|\n\s*(?=[-*#|] )|\||</(?:p|li|h[1-6]|td|div|title)>", ". ", text)
+    text = " ".join(html.unescape(text).split())
+    found = []
+    for pattern in OVERCLAIMS:
+        for match in re.finditer(pattern, text, re.I):
+            clause = re.split(r"[.!?;:]\s|\bbut\b", text[max(0, match.start() - 60) : match.start()])[-1]
+            if not _NEGATION.search(clause):
+                found.append(match.group(0))
+    return found
+
+
+def _publishable_text_files() -> list[Path]:
+    return sorted(
+        p
+        for tree in (LAB, ROOT / "huggingface")
+        for p in tree.rglob("*")
+        if p.is_file() and p.suffix in {".md", ".html", ".js", ".py"} and not p.name.endswith(".test.js")
+    )
+
+
+def test_701_publishable_text_makes_no_listed_overclaim() -> None:
+    files = _publishable_text_files()
+    assert LAB / "index.html" in files and SHOWCASE / "index.html" in files
+    hits = {
+        p.relative_to(ROOT).as_posix(): found
+        for p in files
+        if (found := find_overclaims(p.read_text(encoding="utf-8")))
+    }
+    assert not hits, f"overclaim wording: {hits}"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "This is a mind-reading interface.",
+        "The headset reads your thoughts.",
+        "A clinically validated switch.",
+        "FDA-cleared and ready.",
+        "Built on medical grade sensors.",
+        "Gaze selection is 98.5% accurate.",
+        "It reaches an accuracy of 97 %.",
+        "No setup needed.\n\nMind reading for everyone.",
+        "- no cloud\n- mind reading",
+        "<p>Nothing to install</p><p>It reads your mind</p>",
+        "Not a toy, but it reads your mind.",
+    ],
+)
+def test_701_an_overclaim_is_reported(text: str) -> None:
+    assert find_overclaims(text), text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "coarse activation only; not mind-reading.",
+        "coarse activation, never mind-reading,\n  and no medical or diagnostic claim of any kind.",
+        "Nothing here reads thoughts or supports a medical claim.",
+        "This is <strong>not</strong> a clinically validated device.",
+        "It isn't FDA approved.",
+        "The counts are not accuracy rates; 21 of 21 match.",
+        "Try the accuracy of the same model in a browser.",
+        "Keep in mind reading the log helps.",
+    ],
+)
+def test_701_honest_wording_is_not_reported(text: str) -> None:
+    assert find_overclaims(text) == []
