@@ -94,7 +94,8 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float | None:
     """Duration of a PCM WAV file from its header, or ``None`` for any other format.
 
     Lets `app.py` reject an over-long WAV before the decoder touches it. Other
-    containers return ``None`` and are checked after decoding instead.
+    containers return ``None``; `container_duration_seconds` reads their declared length
+    instead, and every upload is then measured by decoding.
     """
     file_path = Path(path)
     if file_path.suffix.lower() != ".wav":
@@ -105,7 +106,9 @@ def wav_duration_seconds(path: str | os.PathLike[str]) -> float | None:
             if rate <= 0:
                 return None
             return handle.getnframes() / rate
-    except (wave.Error, EOFError, OSError):
+    except (wave.Error, EOFError, OSError, RuntimeError):
+        # A chunk claiming more bytes than the file holds makes the wave module's chunk seek
+        # raise RuntimeError rather than wave.Error. Unreadable means unknown.
         return None
 
 
@@ -159,7 +162,8 @@ def decoded_seconds_up_to_limit(path: str | os.PathLike[str]) -> float | None:
 
     The file is opened and read the way `faster_whisper.audio.decode_audio` does it:
     metadata that is not valid UTF-8 is ignored, and an invalid-data error from the decoder
-    is passed over, so a damaged recording that faster-whisper accepts is not refused here.
+    skips that frame and decoding carries on, so a damaged recording that faster-whisper
+    accepts is not refused here.
     Samples are counted as integers, so a clip of exactly the limit is not pushed past it
     by rounding.
 

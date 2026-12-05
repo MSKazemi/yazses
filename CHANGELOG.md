@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — Hugging Face demo: every upload's length is measured before the model runs (#718)
 
-- `huggingface/space-demo/` decodes every upload that passes the header check only as far as the 60 s limit, and refuses a longer one before the model is loaded or given it. Previously a file with no declared length, or one declaring a false short length, was decoded whole before the limit was applied. A tag that is not valid UTF-8 does not cause a refusal, a recording of exactly 60 s is accepted, and a file whose sample rate changes part way is refused.
+- `huggingface/space-demo/` decodes every upload that passes the header check only as far as the 60 s limit, and refuses a longer one before the model is loaded or given it. Previously a file with no declared length, or one declaring a false short length, was decoded whole before the limit was applied. A tag that is not valid UTF-8 does not cause a refusal. Exactly 60 s of decoded audio is no longer refused by rounding; a container that declares more than 60 s is still refused (some 60 s Opus and AAC files declare or decode slightly over and are refused). A file whose sample rate changes part way is refused.
 
 ### Added — `biosignal monitor` prints a double-blink rate (#889)
 

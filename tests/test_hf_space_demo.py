@@ -178,6 +178,19 @@ def test_wav_duration_is_none_for_a_corrupt_wav(tmp_path: Path) -> None:
     assert V.wav_duration_seconds(clip) is None
 
 
+# A 54-byte WAV whose `junk` chunk claims 0x7FFFFFFF bytes: wave.open raises RuntimeError on it.
+_JUNK_CHUNK_WAV = bytes.fromhex(
+    "524946462e00000057415645666d74201000000001000100803e0000007d0000020010006a756e6bffffff7f"
+    "64617461020000000000"
+)
+
+
+def test_wav_with_an_oversized_chunk_has_no_header_duration(tmp_path: Path) -> None:
+    clip = tmp_path / "junk.wav"
+    clip.write_bytes(_JUNK_CHUNK_WAV)
+    assert V.wav_duration_seconds(clip) is None
+
+
 # --- transcript formatting ----------------------------------------------------------------
 
 
@@ -869,6 +882,17 @@ def _record_model_input(hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
 
     monkeypatch.setattr(hosted.model, "transcribe", transcribe)
     return given
+
+
+def test_a_malformed_wav_is_refused_cleanly_before_the_model_runs(hosted: SimpleNamespace) -> None:
+    clip = hosted.uploads / "junk.wav"
+    clip.write_bytes(_JUNK_CHUNK_WAV)
+
+    result = hosted.app.transcribe(str(clip))
+
+    assert "could not be read as audio" in result
+    assert hosted.model.calls == []
+    assert hosted.model.loads == []
 
 
 def test_a_live_webm_over_the_limit_is_refused_before_the_model_runs(hosted: SimpleNamespace) -> None:
