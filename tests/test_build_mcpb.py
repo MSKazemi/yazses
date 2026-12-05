@@ -194,13 +194,16 @@ def test_the_launcher_with_yazses_off_path_prints_the_install_url_and_exits_127(
     for name in ("SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP"):
         if name in os.environ:
             env[name] = os.environ[name]
+    # The launcher has no wait after a failed spawn (it exits in the ENOENT handler), so a
+    # 30 s budget only has to cover a cold node start on a loaded hosted Windows runner
+    # (#983: one such run exceeded 30 s). 120 s stays well under the 300 s per-test timeout.
     result = subprocess.run(
         [NODE, str(launcher)],
         env=env,
         stdin=subprocess.DEVNULL,
         capture_output=True,
         text=True,
-        timeout=30,
+        timeout=120,
     )
     assert result.returncode == 127
     assert INSTALL_URL in result.stderr

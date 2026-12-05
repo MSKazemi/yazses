@@ -178,6 +178,19 @@ def test_wav_duration_is_none_for_a_corrupt_wav(tmp_path: Path) -> None:
     assert V.wav_duration_seconds(clip) is None
 
 
+# A 54-byte WAV whose `junk` chunk claims 0x7FFFFFFF bytes: wave.open raises RuntimeError on it.
+_JUNK_CHUNK_WAV = bytes.fromhex(
+    "524946462e00000057415645666d74201000000001000100803e0000007d0000020010006a756e6bffffff7f"
+    "64617461020000000000"
+)
+
+
+def test_wav_with_an_oversized_chunk_has_no_header_duration(tmp_path: Path) -> None:
+    clip = tmp_path / "junk.wav"
+    clip.write_bytes(_JUNK_CHUNK_WAV)
+    assert V.wav_duration_seconds(clip) is None
+
+
 # --- transcript formatting ----------------------------------------------------------------
 
 
@@ -300,11 +313,69 @@ def test_an_unreadable_or_missing_file_has_no_declared_length(tmp_path: Path) ->
     assert V.container_duration_seconds(tmp_path / "missing.flac") is None
 
 
-def test_without_pyav_the_length_is_unknown_not_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
-    import sys
+def test_measuring_stops_decoding_just_past_the_limit(tmp_path: Path) -> None:
+    # A 600 s clip is read to just past 60 s, not to its end.
+    clip = _write_silent_flac(tmp_path / "long.flac", 600)
+    seconds = V.decoded_seconds_up_to_limit(clip)
+    assert seconds is not None and V.MAX_DURATION_SECONDS < seconds < V.MAX_DURATION_SECONDS + 2
 
+
+def test_a_refusal_measured_by_decoding_says_longer_than_the_limit(tmp_path: Path) -> None:
+    # Decoding stops just past the limit, so the figure reached is not the recording's length.
+    clip = _write_silent_flac(tmp_path / "long.flac", 65)
+    ok, message = V.check_decoded_duration(clip)
+    assert ok is False
+    assert "longer than 60 seconds" in message
+    assert "is 60 seconds long" not in message
+
+
+def test_short_audio_is_measured_and_accepted(tmp_path: Path) -> None:
+    clip = _write_silent_flac(tmp_path / "short.flac", 3)
+    assert V.decoded_seconds_up_to_limit(clip) == pytest.approx(3.0, abs=0.05)
+    assert V.check_decoded_duration(clip) == (True, "")
+
+
+@pytest.mark.parametrize("rate", [8000, 16000, 22050, 44100, 48000])
+def test_a_clip_of_exactly_the_limit_is_accepted(tmp_path: Path, rate: int) -> None:
+    # Adding up per-frame floats made some of these 60.0000000000008 s, and so refused.
+    clip = _write_silent_flac(tmp_path / "exact.flac", 60, rate=rate)
+    assert V.decoded_seconds_up_to_limit(clip) == V.MAX_DURATION_SECONDS
+    assert V.check_decoded_duration(clip) == (True, "")
+
+
+@pytest.mark.parametrize("rate", [16000, 44100])
+def test_one_sample_over_the_limit_is_refused(tmp_path: Path, rate: int) -> None:
+    pytest.importorskip("av")
+    clip = tmp_path / "over.wav"
+    with wave.open(str(clip), "wb") as handle:
+        handle.setnchannels(1)
+        handle.setsampwidth(2)
+        handle.setframerate(rate)
+        handle.writeframes(b"\x00\x00" * (60 * rate + 1))
+    ok, message = V.check_decoded_duration(clip)
+    assert ok is False and "longer than 60 seconds" in message
+
+
+def test_a_junk_file_is_refused_before_any_model_call(tmp_path: Path) -> None:
+    # PyAV may open junk bytes and decode nothing, so the measurement is 0.0 (refused as empty)
+    # or None (refused as unreadable). Either way the file is refused.
+    junk = tmp_path / "junk.flac"
+    junk.write_bytes(b"this is not audio" * 100)
+    assert V.decoded_seconds_up_to_limit(junk) in (None, 0.0)
+    assert V.check_decoded_duration(junk)[0] is False
+
+
+def test_the_unreadable_message_names_no_exception(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(V, "decoded_seconds_up_to_limit", lambda path: None)
+    ok, message = V.check_decoded_duration(tmp_path / "x.flac")
+    assert ok is False
+    assert "could not be read as audio" in message and "FLAC" in message
+
+
+def test_without_pyav_the_length_is_unknown_not_an_error(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setitem(sys.modules, "av", None)  # makes `import av` raise ImportError
     assert V.container_duration_seconds(tmp_path / "x.flac") is None
+    assert V.decoded_seconds_up_to_limit(tmp_path / "x.flac") is None
 
 
 @pytest.mark.parametrize(
@@ -328,9 +399,10 @@ def test_the_app_checks_the_header_before_it_loads_the_model_or_decodes() -> Non
     body = source[source.index("def transcribe(") :]
     probe = body.index("container_duration_seconds(")
     gate = body.index("check_declared_duration(")
+    measure = body.index("check_decoded_duration(")
     load = body.index("_get_model()")
     decode = body.index("model.transcribe(")
-    assert probe < gate < load < decode
+    assert probe < gate < measure < load < decode
 
 
 # --- the decoder, on a synthetic clip, when the stack and the model are present ----------
@@ -613,6 +685,8 @@ def _marked_wav(path: Path, marker: str) -> str:
 @pytest.fixture
 def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     """`app.py` executed with stubs, in an empty working, home and temp directory."""
+    # The app measures every upload with PyAV before the model, so it admits nothing without it.
+    pytest.importorskip("av")
     model = _FakeModel()
     gradio = ModuleType("gradio")
     for name in ("Blocks", "Markdown", "Row", "Audio", "Textbox", "Button"):
@@ -722,3 +796,203 @@ def test_a_failed_decode_leaves_nothing_for_the_next_session(hosted: SimpleNames
     assert hosted.app.transcribe(second) == "bravo one bravo two"
     assert _module_state(hosted.app) == before
     assert _files(hosted.scratch) == {}
+
+
+# --- real files: no declared length, a false one, odd metadata, damage ---------------------
+#
+# All synthetic silence, built here. Nothing about the header probe is replaced.
+
+
+def _encode_silence(
+    target: object,
+    seconds: int,
+    *,
+    fmt: str,
+    codec: str,
+    rate: int,
+    options: dict[str, str] | None = None,
+    title: str | None = None,
+) -> None:
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    with av.open(target, "w", format=fmt, options=options or {}) as out:
+        if title is not None:
+            out.metadata["title"] = title
+        stream = out.add_stream(codec, rate=rate)
+        stream.layout = "mono"
+        for i in range(seconds):
+            frame = av.AudioFrame.from_ndarray(np.zeros((1, rate), dtype=np.int16), format="s16", layout="mono")
+            frame.sample_rate = rate
+            frame.pts = i * rate
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+
+
+class _WriteOnly:
+    """A sink that cannot seek, as with a live recording: the muxer cannot go back to add a length."""
+
+    def __init__(self) -> None:
+        self.data = bytearray()
+
+    def write(self, chunk: bytes) -> int:
+        self.data += chunk
+        return len(chunk)
+
+
+def _write_live_webm(path: Path, seconds: int, *, latin1_title: bool = False) -> Path:
+    sink = _WriteOnly()
+    _encode_silence(sink, seconds, fmt="webm", codec="libopus", rate=48000, title="CafQ")
+    data = bytes(sink.data)
+    if latin1_title:
+        assert data.count(b"CafQ") == 1
+        data = data.replace(b"CafQ", b"Caf\xe9")
+    path.write_bytes(data)
+    return path
+
+
+def _write_latin1_id3v1_mp3(path: Path, seconds: int) -> Path:
+    """An MP3 whose only tag is an ID3v1 trailer with a Latin-1 title."""
+    options = {"id3v2_version": "0", "write_id3v1": "0"}
+    _encode_silence(str(path), seconds, fmt="mp3", codec="libmp3lame", rate=16000, options=options)
+    blank = bytes(30)
+    tag = b"TAG" + b"Caf\xe9".ljust(30, b"\x00") + blank + blank + b"2000" + blank + b"\x0c"
+    assert len(tag) == 128
+    path.write_bytes(path.read_bytes() + tag)
+    return path
+
+
+def _claim_flac_length(path: Path, samples: int) -> None:
+    """Overwrite `total_samples` in a FLAC's STREAMINFO block, leaving the audio as it is."""
+    data = bytearray(path.read_bytes())
+    assert data[:4] == b"fLaC" and data[4] & 0x7F == 0, "STREAMINFO is the first metadata block"
+    packed = int.from_bytes(data[18:26], "big")  # rate:20, channels:3, depth:5, total_samples:36
+    data[18:26] = ((packed >> 36 << 36) | samples).to_bytes(8, "big")
+    path.write_bytes(data)
+
+
+def _record_model_input(hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> list[str]:
+    """Let the stub model take a file that is not a WAV, and record what it was given."""
+    given: list[str] = []
+
+    def transcribe(path: str, **options: object):
+        given.append(path)
+        return iter([SimpleNamespace(text="heard")]), SimpleNamespace(duration=5.0)
+
+    monkeypatch.setattr(hosted.model, "transcribe", transcribe)
+    return given
+
+
+def test_a_malformed_wav_is_refused_cleanly_before_the_model_runs(hosted: SimpleNamespace) -> None:
+    clip = hosted.uploads / "junk.wav"
+    clip.write_bytes(_JUNK_CHUNK_WAV)
+
+    result = hosted.app.transcribe(str(clip))
+
+    assert "could not be read as audio" in result
+    assert hosted.model.calls == []
+    assert hosted.model.loads == []
+
+
+def test_a_live_webm_over_the_limit_is_refused_before_the_model_runs(hosted: SimpleNamespace) -> None:
+    clip = _write_live_webm(hosted.uploads / "long.webm", 65)
+    assert hosted.validation.container_duration_seconds(clip) is None, "the fixture must declare no length"
+    assert clip.stat().st_size <= V.MAX_UNKNOWN_DURATION_BYTES
+
+    result = hosted.app.transcribe(str(clip))
+
+    assert "longer than 60 seconds" in result
+    assert hosted.model.calls == []
+    assert hosted.model.loads == []
+    assert hosted.app._model is None
+
+
+@pytest.mark.parametrize("latin1_title", [False, True])
+def test_a_short_live_webm_reaches_the_model(
+    hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, latin1_title: bool
+) -> None:
+    av = pytest.importorskip("av")
+    clip = _write_live_webm(hosted.uploads / "short.webm", 5, latin1_title=latin1_title)
+    if latin1_title:
+        with pytest.raises(UnicodeDecodeError):  # the fixture really is what strict reading refuses
+            av.open(str(clip))
+    assert hosted.validation.container_duration_seconds(clip) is None, "the fixture must declare no length"
+    given = _record_model_input(hosted, monkeypatch)
+
+    assert hosted.app.transcribe(str(clip)) == "heard"
+    assert given == [str(clip)]
+
+
+def test_an_mp3_with_a_latin1_id3v1_tag_reaches_the_model(
+    hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    av = pytest.importorskip("av")
+    clip = _write_latin1_id3v1_mp3(hosted.uploads / "tagged.mp3", 5)
+    with pytest.raises(UnicodeDecodeError):  # the fixture really is what strict reading refuses
+        av.open(str(clip))
+    assert hosted.validation.container_duration_seconds(clip) == pytest.approx(5.0, abs=0.1)
+    given = _record_model_input(hosted, monkeypatch)
+
+    assert hosted.app.transcribe(str(clip)) == "heard"
+    assert given == [str(clip)]
+
+
+def test_a_flac_that_understates_its_length_is_refused_before_the_model_runs(hosted: SimpleNamespace) -> None:
+    # 600 s of audio whose header says 1 s: it passes the header gate, and faster-whisper
+    # would decode all of it.
+    clip = _write_silent_flac(hosted.uploads / "understated.flac", 600)
+    _claim_flac_length(clip, 16000)
+    declared = hosted.validation.container_duration_seconds(clip)
+    assert declared == pytest.approx(1.0)
+    assert hosted.validation.check_declared_duration(declared, clip.stat().st_size) == (True, "")
+
+    result = hosted.app.transcribe(str(clip))
+
+    assert "longer than 60 seconds" in result
+    assert hosted.model.calls == []
+    assert hosted.model.loads == []
+    assert hosted.app._model is None
+
+
+def test_a_recording_of_exactly_the_limit_reaches_the_model(hosted: SimpleNamespace) -> None:
+    clip = _write_wav(hosted.uploads / "minute.wav", seconds=60.0, rate=44100)
+
+    assert hosted.app.transcribe(str(clip)) == hosted.validation.NO_SPEECH_MESSAGE
+    assert [path for path, _ in hosted.model.calls] == [str(clip)]
+
+
+@needs_faster_whisper
+def test_a_damaged_recording_is_measured_as_faster_whisper_decodes_it(tmp_path: Path) -> None:
+    av = pytest.importorskip("av")
+    from faster_whisper.audio import decode_audio
+
+    clip = tmp_path / "damaged.mp3"
+    _encode_silence(str(clip), 5, fmt="mp3", codec="libmp3lame", rate=16000)
+    data = bytearray(clip.read_bytes())
+    middle = len(data) // 2
+    data[middle : middle + 200] = bytes(200)
+    clip.write_bytes(data)
+    with pytest.raises(av.error.InvalidDataError), av.open(str(clip)) as container:
+        list(container.decode(audio=0))
+
+    heard = len(decode_audio(str(clip))) / 16000
+
+    assert 0 < heard < 5
+    assert V.decoded_seconds_up_to_limit(clip) == pytest.approx(heard, abs=0.01)
+    assert V.check_decoded_duration(clip) == (True, "")
+
+
+def test_a_sample_rate_that_changes_part_way_is_refused(tmp_path: Path) -> None:
+    # faster-whisper cannot decode this either, so nothing it accepts is lost.
+    options = {"id3v2_version": "0", "write_xing": "0"}
+    parts = []
+    for rate in (16000, 44100):
+        part = tmp_path / f"{rate}.mp3"
+        _encode_silence(str(part), 3, fmt="mp3", codec="libmp3lame", rate=rate, options=options)
+        parts.append(part.read_bytes())
+    joined = tmp_path / "joined.mp3"
+    joined.write_bytes(b"".join(parts))
+
+    assert V.decoded_seconds_up_to_limit(joined) is None
+    assert V.check_decoded_duration(joined)[0] is False

@@ -103,6 +103,34 @@ left out of `mode_map` or `intent_map` does nothing. The values in the example a
 except `source` and `enabled`; they are starting points, not tuned recommendations. Nobody has measured
 any of them on a real person yet, which is why the next sections show you how to measure your own.
 
+### If your only device is a ThinkGear headset
+
+A `thinkgear:` source has one forehead channel (`Fp1` unless you rename it with `name=`) and no muscle
+channel. Of the switches that are on by default, only the double blink can use it. Set these in the
+`[biosignal]` section shown above:
+
+```toml
+[biosignal]
+source = "thinkgear:/dev/rfcomm0"    # use your own port
+emg = false                          # the shipped default is true
+double_blink = true
+```
+
+- **The squeeze cannot fire on this source, whatever `emg` says.** Left at `true`, `doctor` and `monitor`
+  say it is not available, `field-test` prints `Muscle squeeze: not cued` and leaves it out, and the
+  daemon log says `EMG switch off:` with a reason about calibration. Calibrating does not add a squeeze
+  here. `emg = false` makes the configuration say what actually runs.
+- **The headset cannot hold the microphone open.** Only a squeeze does that, so keep your hold-to-talk
+  key for dictation. A double blink issues one command from `intent_map`, by default a one-off `undo`.
+- **A "no stuck microphone" result is weak evidence on this setup,** because the default double blink
+  never opens a hold. See [Measure your own rate](#measure-your-own-rate).
+- **The jaw clench also reads `Fp1`.** It is off by default, and talking and chewing confound it.
+
+Install the `emg` extra for the serial port (the extra and the `emg` key share a name, nothing more),
+then follow [First use, in order](biosignal-hardware.md#first-use-in-order), which keeps
+`enabled = false` until you have measured the switch. All of this describes what the code does; none
+of it has been tested with YazSes on a physical headset.
+
 ## The commands
 
 Run `yazses biosignal --help` for exact options. The ones you will use first, in order:

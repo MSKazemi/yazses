@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Hugging Face demo: every upload's length is measured before the model runs (#718)
+
+- `huggingface/space-demo/` decodes every upload that passes the header check only as far as the 60 s limit, and refuses a longer one before the model is loaded or given it. Previously a file with no declared length, or one declaring a false short length, was decoded whole before the limit was applied. A tag that is not valid UTF-8 does not cause a refusal. Exactly 60 s of decoded audio is no longer refused by rounding; a container that declares more than 60 s is still refused (some 60 s Opus and AAC files declare or decode slightly over and are refused). A file whose sample rate changes part way is refused.
+
 ### Fixed — the Hugging Face preflight did not read uploaded Python files (#723)
 
 - `scripts/hf_preflight.py` passed a `.py` file in an upload set that fetched from a written-out remote address. It now parses each one, without running it, and rejects specific forms: such an address or host given to a listed call of `urllib.request`, `requests`, `httpx`, `aiohttp`, `http.client` or a socket connection (also through an import alias, an assigned name or a named client object); `curl` or `wget` run on one through `os`, `subprocess` or `asyncio`, also behind common shell words, wrappers such as `sudo`, `env` or `timeout`, and a shell's `-c`; and `exec` or `eval` of content that a listed call fetches. A file that does not parse is rejected.
@@ -53,6 +57,11 @@ With `release_when_idle = true` the face switch releases its own camera after `i
 
 Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
 
+
+### Docs — biosignal: setting up with only a ThinkGear headset ([#889](https://github.com/MSKazemi/yazses/issues/889))
+
+- The biosignal switch how-to now says what a `thinkgear:` source can drive: no muscle squeeze (the shipped `emg = true` cannot make one fire, and `field-test` does not cue it), no microphone hold, and therefore only weak evidence from a "no stuck microphone" result under the default double-blink `undo` mapping. No default changed.
+- The validation protocol no longer says that `field-test` lists single blinks, that its approximate bound is the one `evaluate_idle` uses (`evaluate_idle` uses the exact one), or that the session cues all three gestures when a switch is off.
 
 ### Docs — validation matrix records how PR #327 counts ([#388](https://github.com/MSKazemi/yazses/issues/388))
 
