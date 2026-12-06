@@ -236,7 +236,7 @@ checklist of the steps only you can do (the re-login, voice calibration with
 
 By hand: `sudo apt install libportaudio2 xdotool ydotool wtype xclip wl-clipboard pipx && sudo usermod -aG input "$USER"`,
 then enable `ydotoold` (see [install-linux](docs/install-linux.md)). Check the result at any
-time with `yazses doctor`; you want `[OK] Keyboard capture`, `[OK] Microphone` and
+time with `yazses doctor`; you want `[OK] Keyboard capture`, `[OK] Microphone`, and
 `[OK] Injection`.
 
 </details>
