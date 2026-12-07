@@ -1308,16 +1308,17 @@ def _external_track(folder: Path) -> Path:
     return upload
 
 
-def test_an_mp4_data_reference_to_another_file_is_not_followed(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    monkeypatch.chdir(tmp_path)  # FFmpeg finds the neighbour by "/" only, so Windows needs the cwd
+def test_an_mp4_data_reference_to_another_file_is_not_followed(tmp_path: Path) -> None:
     av = pytest.importorskip("av")
     np = pytest.importorskip("numpy")
     upload = _external_track(tmp_path)
-    with av.open(str(upload), options={"enable_drefs": "1"}) as container:  # the fixture works
-        heard = np.concatenate([frame.to_ndarray().reshape(-1) for frame in container.decode(audio=0)])
-    assert np.abs(heard).max() > 1000
+    if sys.platform != "win32":
+        # FFmpeg on Windows does not follow this relative reference; the Space runs on Linux.
+        # The fixture works: with the lock opened, the neighbour's tone is heard.
+        with av.open(str(upload), options={"enable_drefs": "1"}) as container:
+            frames = list(container.decode(audio=0))
+        heard = np.concatenate([frame.to_ndarray().reshape(-1) for frame in frames])
+        assert np.abs(heard).max() > 1000
 
     assert V.DEMUXER_OPTIONS["mov"]["enable_drefs"] == "0"
     audio = V.decode_upload(upload)
@@ -1326,6 +1327,10 @@ def test_an_mp4_data_reference_to_another_file_is_not_followed(
     assert V.check_decoded_duration(upload)[0] is False
 
 
+@pytest.mark.skipif(
+    sys.platform == "win32",
+    reason="FFmpeg on Windows does not follow the relative data reference, so no open is attempted",
+)
 def test_a_demuxer_that_tries_to_open_another_file_is_refused(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -1336,6 +1341,11 @@ def test_a_demuxer_that_tries_to_open_another_file_is_refused(
     with pytest.raises(PermissionError):
         V.decode_upload(upload)
     assert V.decoded_seconds_up_to_limit(upload) is None
+
+
+def test_the_io_guard_refuses_any_other_file_on_every_platform() -> None:
+    with pytest.raises(PermissionError):
+        V._refuse_other_files("neighbour.m4a", 0, {})
 
 
 def test_every_media_open_goes_through_the_one_guarded_place() -> None:
