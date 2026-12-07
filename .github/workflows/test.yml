@@ -684,7 +684,46 @@ jobs:
             # In parallel, like the matrix above: run serially this leg reached
             # 98% and was killed by its 45-minute limit (6a57a468; again on 92ad3c89
             # and b237c1bc).
+            # #987 -- DIAGNOSTICS ONLY, not a fix. This leg has twice died with
+            # `ssh exited with code 255` at 95-96% of pytest and no test failure, and
+            # the cause is unknown. The heartbeat leaves load, memory and swap readings
+            # over the run so the next drop shows what the guest was doing. Nothing
+            # here changes what pytest runs, its timeouts, or how its result is judged:
+            # the job's status stays pytest's own exit status.
+            hb_pid=
+            hb_stop() {
+              if [ -n "$hb_pid" ]; then
+                kill "$hb_pid" 2>/dev/null || true
+                wait "$hb_pid" 2>/dev/null || true
+                hb_pid=
+              fi
+            }
+            hb_loop() {
+              # On TERM, kill the current sleep too, so nothing outlives pytest.
+              trap 'kill "$hb_sleep" 2>/dev/null || true; exit 0' TERM INT
+              while :; do
+                echo "heartbeat: $(date -u +%H:%M:%S || true)Z load=$(sysctl -n vm.loadavg 2>/dev/null || true) free_pages=$(sysctl -n vm.stats.vm.v_free_count 2>/dev/null || true) total_pages=$(sysctl -n vm.stats.vm.v_page_count 2>/dev/null || true)"
+                echo "heartbeat: swap $(swapinfo -k 2>/dev/null | tail -n 1 || true)"
+                # Output to /dev/null so a leftover sleep cannot hold the SSH stdout open.
+                sleep 30 >/dev/null 2>&1 &
+                hb_sleep=$!
+                wait "$hb_sleep" 2>/dev/null || true
+              done
+            }
+            hb_loop &
+            hb_pid=$!
+            trap hb_stop EXIT
+            # `set -e` is off for this one line only, so the advisory dmesg below still
+            # runs when pytest fails; the script then exits with pytest's status.
+            set +e
             python -m pytest tests/ -q -rf -n auto --dist worksteal
+            pytest_rc=$?
+            set -e
+            hb_stop
+            echo "--- dmesg tail (advisory, #987) ---"
+            dmesg | tail -n 20 || true
+            echo "--- end dmesg (advisory, #987) ---"
+            exit "$pytest_rc"
 
   # ADR-027's one-click Windows update, executed for real. The unit tests prove the
   # job's decisions and text with an injected launcher, opener and spawn -- and the
