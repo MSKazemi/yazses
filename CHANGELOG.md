@@ -9,7 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Security — Hugging Face demo: only single-file audio containers are decoded (#718)
 
 - `huggingface/space-demo/` let FFmpeg guess an upload's format from its contents, so a file with an accepted extension could be treated as a format that refers to other files. The format is now identified from the file's bytes against a fixed list (WAV, FLAC, MP3, OGG, MP4/M4A, WebM/Matroska) and anything else is refused before it is opened as media. The demuxer is named on every open, other file and network opens are refused, MP4 external data references stay off, and the model is given decoded samples instead of the path.
-- Content that is none of these is now refused even under an accepted extension, for example raw AAC (ADTS), AIFF or a QuickTime file with no `ftyp` box. An MP3 with other bytes in front of its first frame is accepted only when named `.mp3`.
+- Content that is none of these is now refused even under an accepted extension, for example raw AAC (ADTS), AIFF or a QuickTime file with no `ftyp` box. An MP3 with an ID3 tag in front is accepted under any accepted extension; with other bytes in front of its first frame it is accepted only when named `.mp3`. In every case the frames used to identify it must fall within the first 64 KiB (counted after any ID3 tag), otherwise it is refused.
 - Tested with synthetic files only, and not on the Space itself.
 
 ### Tests — Hugging Face prepublication checks for the static pages ([#701](https://github.com/MSKazemi/yazses/issues/701))

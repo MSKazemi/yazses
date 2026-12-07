@@ -9,7 +9,9 @@ the file. `app.py` owns the model and the UI.
 
 An upload is opened as media in one place only, `_open_upload`, and never with FFmpeg's
 format guessing: some of the formats FFmpeg can guess are lists that name other files or
-network addresses, whatever the upload is called. `container_demuxer` picks a demuxer for a
+network addresses, whatever the upload is called. Two other places read an upload without
+FFmpeg: `container_demuxer` reads its leading bytes to identify it, and the standard library
+`wave` module reads the header of a `.wav` file (`wav_duration_seconds`). `container_demuxer` picks a demuxer for a
 single-file audio container from the file's own bytes, and anything else is not opened.
 """
 
@@ -425,7 +427,7 @@ def decode_upload(path: str | os.PathLike[str]) -> Any:
         if fifo.samples > 0:
             resample(fifo.read())
         resample(None)  # flush
-    del resampler
+    resampler = None  # drops the last reference, as `del` did
     gc.collect()  # faster-whisper does this to free the resampler (its issue 390)
     if not pieces:
         return np.zeros(0, dtype=np.float32)

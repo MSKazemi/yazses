@@ -1308,7 +1308,10 @@ def _external_track(folder: Path) -> Path:
     return upload
 
 
-def test_an_mp4_data_reference_to_another_file_is_not_followed(tmp_path: Path) -> None:
+def test_an_mp4_data_reference_to_another_file_is_not_followed(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.chdir(tmp_path)  # FFmpeg finds the neighbour by "/" only, so Windows needs the cwd
     av = pytest.importorskip("av")
     np = pytest.importorskip("numpy")
     upload = _external_track(tmp_path)
