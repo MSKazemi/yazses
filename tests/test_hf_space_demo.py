@@ -397,12 +397,13 @@ def test_the_declared_duration_gate(seconds: float | None, size: int, ok: bool) 
 def test_the_app_checks_the_header_before_it_loads_the_model_or_decodes() -> None:
     source = (SPACE / "app.py").read_text(encoding="utf-8")
     body = source[source.index("def transcribe(") :]
+    identify = body.index("check_container(")
     probe = body.index("container_duration_seconds(")
     gate = body.index("check_declared_duration(")
     measure = body.index("check_decoded_duration(")
     load = body.index("_get_model()")
     decode = body.index("model.transcribe(")
-    assert probe < gate < measure < load < decode
+    assert identify < probe < gate < measure < load < decode
 
 
 # --- the decoder, on a synthetic clip, when the stack and the model are present ----------
@@ -644,23 +645,25 @@ class _Widget:
 
 class _FakeModel:
     """Replaces `WhisperModel`. The "transcript" is whatever text the input file holds, so a
-    result shows exactly which input produced it. Segments are lazy, as in faster-whisper."""
+    result shows exactly which input produced it. Segments are lazy, as in faster-whisper.
+
+    It takes the waveform only: a path would mean faster-whisper opens the upload itself."""
 
     def __init__(self) -> None:
         self.loads: list[tuple[tuple, dict]] = []
-        self.calls: list[tuple[str, dict]] = []
+        self.calls: list[tuple[str, dict]] = []  # (the marker heard, the options)
         self.between_segments = lambda marker: None
 
     def __call__(self, *args: object, **kwargs: object) -> _FakeModel:
         self.loads.append((args, kwargs))
         return self
 
-    def transcribe(self, path: str, **options: object):
-        self.calls.append((path, options))
-        with wave.open(path, "rb") as handle:
-            frames = handle.readframes(handle.getnframes())
-            duration = handle.getnframes() / handle.getframerate()
+    def transcribe(self, audio, **options: object):
+        assert not isinstance(audio, (str, bytes, os.PathLike)), "the model must not be given a path"
+        frames = (audio * 32768).astype("<i2").tobytes()
+        duration = len(audio) / 16000
         marker = frames.rstrip(b"\x00").decode("ascii")
+        self.calls.append((marker, options))
 
         def segments():
             if not marker:
@@ -687,6 +690,7 @@ def hosted(monkeypatch: pytest.MonkeyPatch, tmp_path: Path) -> SimpleNamespace:
     """`app.py` executed with stubs, in an empty working, home and temp directory."""
     # The app measures every upload with PyAV before the model, so it admits nothing without it.
     pytest.importorskip("av")
+    pytest.importorskip("numpy")
     model = _FakeModel()
     gradio = ModuleType("gradio")
     for name in ("Blocks", "Markdown", "Row", "Audio", "Textbox", "Button"):
@@ -751,7 +755,7 @@ def test_two_sessions_share_no_output_state_or_files(hosted: SimpleNamespace) ->
     assert hosted.app._model is hosted.model
     assert len(hosted.model.loads) == 1
     options = {"beam_size": hosted.app.BEAM_SIZE, "vad_filter": hosted.app.VAD_FILTER}
-    assert hosted.model.calls == [(first, options), (second, options), (first, options)]
+    assert hosted.model.calls == [("alpha", options), ("bravo", options), ("alpha", options)]
     assert [_module_state(hosted.app), _module_state(hosted.validation)] == before
     assert (dict(vars(hosted.app.transcribe)), hosted.app.transcribe.__defaults__) == function_before
     assert _files(hosted.uploads) == uploads
@@ -872,13 +876,13 @@ def _claim_flac_length(path: Path, samples: int) -> None:
     path.write_bytes(data)
 
 
-def _record_model_input(hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> list[str]:
-    """Let the stub model take a file that is not a WAV, and record what it was given."""
-    given: list[str] = []
+def _record_model_input(hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch) -> list:
+    """Let the stub model take any audio, and record what it was given."""
+    given: list = []
 
-    def transcribe(path: str, **options: object):
-        given.append(path)
-        return iter([SimpleNamespace(text="heard")]), SimpleNamespace(duration=5.0)
+    def transcribe(audio, **options: object):
+        given.append(audio)
+        return iter([SimpleNamespace(text="heard")]), SimpleNamespace(duration=len(audio) / 16000)
 
     monkeypatch.setattr(hosted.model, "transcribe", transcribe)
     return given
@@ -921,7 +925,7 @@ def test_a_short_live_webm_reaches_the_model(
     given = _record_model_input(hosted, monkeypatch)
 
     assert hosted.app.transcribe(str(clip)) == "heard"
-    assert given == [str(clip)]
+    assert [len(audio) / 16000 for audio in given] == [pytest.approx(5.0, abs=0.2)]
 
 
 def test_an_mp3_with_a_latin1_id3v1_tag_reaches_the_model(
@@ -935,7 +939,7 @@ def test_an_mp3_with_a_latin1_id3v1_tag_reaches_the_model(
     given = _record_model_input(hosted, monkeypatch)
 
     assert hosted.app.transcribe(str(clip)) == "heard"
-    assert given == [str(clip)]
+    assert [len(audio) / 16000 for audio in given] == [pytest.approx(5.0, abs=0.2)]
 
 
 def test_a_flac_that_understates_its_length_is_refused_before_the_model_runs(hosted: SimpleNamespace) -> None:
@@ -959,7 +963,7 @@ def test_a_recording_of_exactly_the_limit_reaches_the_model(hosted: SimpleNamesp
     clip = _write_wav(hosted.uploads / "minute.wav", seconds=60.0, rate=44100)
 
     assert hosted.app.transcribe(str(clip)) == hosted.validation.NO_SPEECH_MESSAGE
-    assert [path for path, _ in hosted.model.calls] == [str(clip)]
+    assert len(hosted.model.calls) == 1
 
 
 @needs_faster_whisper
@@ -981,6 +985,7 @@ def test_a_damaged_recording_is_measured_as_faster_whisper_decodes_it(tmp_path: 
     assert 0 < heard < 5
     assert V.decoded_seconds_up_to_limit(clip) == pytest.approx(heard, abs=0.01)
     assert V.check_decoded_duration(clip) == (True, "")
+    assert len(V.decode_upload(clip)) / 16000 == heard
 
 
 def test_a_sample_rate_that_changes_part_way_is_refused(tmp_path: Path) -> None:
@@ -996,3 +1001,355 @@ def test_a_sample_rate_that_changes_part_way_is_refused(tmp_path: Path) -> None:
 
     assert V.decoded_seconds_up_to_limit(joined) is None
     assert V.check_decoded_duration(joined)[0] is False
+
+
+# --- only a single-file audio container is ever opened, whatever the upload is called -----
+
+
+def _tone(
+    path: Path,
+    *,
+    fmt: str,
+    codec: str,
+    rate: int = 16000,
+    layout: str = "mono",
+    seconds: int = 3,
+    options: dict[str, str] | None = None,
+) -> bytes:
+    """A synthetic 440 Hz tone, so that audio read from the wrong place cannot pass as silence."""
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    wave_form = (np.sin(2 * np.pi * 440 * np.arange(rate) / rate) * 8000).astype(np.int16)
+    with av.open(str(path), "w", format=fmt, options=options or {}) as out:
+        # FFmpeg's own Vorbis encoder (the PyAV wheels have no libvorbis) calls itself experimental.
+        stream = out.add_stream(codec, rate=rate, options={"strict": "experimental"} if codec == "vorbis" else {})
+        stream.layout = layout
+        for i in range(seconds):
+            frame = av.AudioFrame.from_ndarray(wave_form.reshape(1, -1), format="s16", layout="mono")
+            frame.sample_rate = rate
+            frame.pts = i * rate
+            for packet in stream.encode(frame):
+                out.mux(packet)
+        for packet in stream.encode(None):
+            out.mux(packet)
+    return path.read_bytes()
+
+
+def _id3(padding: int) -> bytes:
+    """An ID3v2.3 tag holding `padding` zero bytes."""
+    size = bytes((padding >> shift) & 0x7F for shift in (21, 14, 7, 0))
+    return b"ID3\x03\x00\x00" + size + bytes(padding)
+
+
+_BARE_MP3 = {"id3v2_version": "0", "write_xing": "0"}
+_FRAGMENTED = {"movflags": "frag_keyframe+empty_moov+default_base_moof"}
+
+# name: (demuxer expected, how the tone is encoded, what is then done to the bytes)
+_ACCEPTED: dict[str, tuple[str, dict, object]] = {
+    "pcm16.wav": ("wav", {"fmt": "wav", "codec": "pcm_s16le"}, None),
+    "pcm8.wav": ("wav", {"fmt": "wav", "codec": "pcm_u8", "rate": 8000}, None),
+    "extensible24.wav": ("wav", {"fmt": "wav", "codec": "pcm_s24le", "rate": 48000, "layout": "stereo"}, None),
+    "float.wav": ("wav", {"fmt": "wav", "codec": "pcm_f32le", "rate": 44100}, None),
+    "mulaw.wav": ("wav", {"fmt": "wav", "codec": "pcm_mulaw", "rate": 8000}, None),
+    "alaw.wav": ("wav", {"fmt": "wav", "codec": "pcm_alaw", "rate": 8000}, None),
+    "rf64.wav": ("wav", {"fmt": "wav", "codec": "pcm_s16le", "options": {"rf64": "always"}}, None),
+    "bw64.wav": (
+        "wav",
+        {"fmt": "wav", "codec": "pcm_s16le", "options": {"rf64": "always"}},
+        lambda data: b"BW64" + data[4:],
+    ),
+    "plain.flac": ("flac", {"fmt": "flac", "codec": "flac"}, None),
+    "tagged.flac": ("flac", {"fmt": "flac", "codec": "flac"}, lambda data: _id3(64) + data),
+    "id3v2.mp3": ("mp3", {"fmt": "mp3", "codec": "libmp3lame"}, None),
+    "no-id3.mp3": ("mp3", {"fmt": "mp3", "codec": "libmp3lame", "options": {"id3v2_version": "0"}}, None),
+    "bare-8k.mp3": ("mp3", {"fmt": "mp3", "codec": "libmp3lame", "rate": 8000, "options": _BARE_MP3}, None),
+    "bare-22k.mp3": ("mp3", {"fmt": "mp3", "codec": "libmp3lame", "rate": 22050, "options": _BARE_MP3}, None),
+    "bare-44k.mp3": (
+        "mp3",
+        {"fmt": "mp3", "codec": "libmp3lame", "rate": 44100, "layout": "stereo", "options": _BARE_MP3},
+        None,
+    ),
+    "big-tag.mp3": (
+        "mp3",
+        {"fmt": "mp3", "codec": "libmp3lame", "options": _BARE_MP3},
+        lambda data: _id3(300_000) + data,
+    ),
+    "two-tags.mp3": (
+        "mp3",
+        {"fmt": "mp3", "codec": "libmp3lame", "options": _BARE_MP3},
+        lambda data: _id3(32) + _id3(32) + data,
+    ),
+    "padded-tag.mp3": (
+        "mp3",
+        {"fmt": "mp3", "codec": "libmp3lame", "options": _BARE_MP3},
+        lambda data: _id3(32) + bytes(500) + data,
+    ),
+    "cut-mid-frame.mp3": (
+        "mp3",
+        {"fmt": "mp3", "codec": "libmp3lame", "options": _BARE_MP3},
+        lambda data: data[50:],
+    ),
+    "leading-zeros.mp3": (
+        "mp3",
+        {"fmt": "mp3", "codec": "libmp3lame", "options": _BARE_MP3},
+        lambda data: bytes(700) + data,
+    ),
+    "layer2.mp3": ("mp3", {"fmt": "mp2", "codec": "mp2", "rate": 48000}, None),
+    "mp3-saved-as.wav": ("mp3", {"fmt": "mp3", "codec": "libmp3lame"}, None),
+    "opus.ogg": ("ogg", {"fmt": "ogg", "codec": "libopus", "rate": 48000}, None),
+    "vorbis.ogg": ("ogg", {"fmt": "ogg", "codec": "vorbis", "rate": 44100, "layout": "stereo"}, None),
+    "flac.ogg": ("ogg", {"fmt": "ogg", "codec": "flac"}, None),
+    "tagged.ogg": ("ogg", {"fmt": "ogg", "codec": "libopus", "rate": 48000}, lambda data: _id3(64) + data),
+    "aac.m4a": ("mov", {"fmt": "ipod", "codec": "aac", "rate": 44100}, None),
+    "mp4-brand.m4a": ("mov", {"fmt": "mp4", "codec": "aac", "rate": 48000}, None),
+    "faststart.m4a": ("mov", {"fmt": "mp4", "codec": "aac", "options": {"movflags": "faststart"}}, None),
+    "fragmented.m4a": ("mov", {"fmt": "mp4", "codec": "aac", "rate": 48000, "options": _FRAGMENTED}, None),
+    "alac.m4a": ("mov", {"fmt": "ipod", "codec": "alac", "rate": 44100}, None),
+    "quicktime.m4a": ("mov", {"fmt": "mov", "codec": "pcm_s16le"}, None),
+    "opus.webm": ("matroska", {"fmt": "webm", "codec": "libopus", "rate": 48000}, None),
+    "vorbis.webm": ("matroska", {"fmt": "webm", "codec": "vorbis", "rate": 44100, "layout": "stereo"}, None),
+    "flac-matroska.webm": ("matroska", {"fmt": "matroska", "codec": "flac"}, None),
+    "webm-saved-as.wav": ("matroska", {"fmt": "webm", "codec": "libopus", "rate": 48000}, None),
+}
+
+
+def _accepted_clip(folder: Path, name: str) -> Path:
+    _, encoding, change = _ACCEPTED[name]
+    path = folder / name
+    data = _tone(path, **encoding)
+    if change is not None:
+        path.write_bytes(change(data))  # type: ignore[operator]
+    return path
+
+
+def _spy_on_av_open(monkeypatch: pytest.MonkeyPatch) -> list[dict]:
+    av = pytest.importorskip("av")
+    real = av.open
+    calls: list[dict] = []
+
+    def spy(*args, **kwargs):
+        calls.append(kwargs)
+        return real(*args, **kwargs)
+
+    monkeypatch.setattr(av, "open", spy)
+    return calls
+
+
+@pytest.mark.parametrize("name", sorted(_ACCEPTED))
+def test_an_accepted_variant_passes_every_step_with_a_named_demuxer(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, name: str
+) -> None:
+    np = pytest.importorskip("numpy")
+    clip = _accepted_clip(tmp_path, name)
+    demuxer = _ACCEPTED[name][0]
+    opened = _spy_on_av_open(monkeypatch)
+
+    assert V.check_upload(clip) == (True, "")
+    assert V.container_demuxer(clip) == demuxer
+    assert V.check_container(clip) == (True, "")
+    declared = V.wav_duration_seconds(clip) or V.container_duration_seconds(clip)
+    assert V.check_declared_duration(declared, clip.stat().st_size) == (True, "")
+    assert V.check_decoded_duration(clip) == (True, "")
+    audio = V.decode_upload(clip)
+
+    assert audio.dtype == np.float32 and audio.ndim == 1
+    assert len(audio) / 16000 == pytest.approx(3.0, abs=0.2)
+    assert np.abs(audio).max() > 0.1
+    assert opened and {call["format"] for call in opened} == {demuxer}
+
+
+def test_the_variants_are_what_their_names_say(tmp_path: Path) -> None:
+    extensible = _accepted_clip(tmp_path, "extensible24.wav").read_bytes()
+    assert extensible[12:16] == b"fmt " and extensible[20:22] == b"\xfe\xff"
+    assert _accepted_clip(tmp_path, "rf64.wav").read_bytes()[:4] == b"RF64"
+    assert _accepted_clip(tmp_path, "bare-44k.mp3").read_bytes()[0] == 0xFF
+    assert _accepted_clip(tmp_path, "id3v2.mp3").read_bytes()[:3] == b"ID3"
+    assert b"moof" in _accepted_clip(tmp_path, "fragmented.m4a").read_bytes()
+
+
+@needs_faster_whisper
+@pytest.mark.parametrize("name", sorted(_ACCEPTED))
+def test_the_samples_are_those_faster_whisper_would_decode(tmp_path: Path, name: str) -> None:
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    from faster_whisper.audio import decode_audio
+
+    clip = _accepted_clip(tmp_path, name)
+
+    assert np.array_equal(V.decode_upload(clip), decode_audio(str(clip)))
+    with av.open(str(clip), metadata_errors="ignore") as guessed:
+        expected = guessed.duration
+    assert V.container_duration_seconds(clip) == (expected / 1_000_000 if expected else None)
+
+
+_CONCAT = b"ffconcat version 1.0\nfile neighbour.wav\n"
+_HLS = (
+    b"#EXTM3U\n#EXT-X-TARGETDURATION:3\n#EXT-X-MEDIA-SEQUENCE:0\n#EXTINF:3,\nneighbour.ts\n"
+    b"#EXT-X-ENDLIST\n"
+)
+
+#: Things that name other files or addresses, plus a few that are simply not audio.
+_NOT_CONTAINERS = {
+    "concat": _CONCAT,
+    "concat-after-bom": b"\xef\xbb\xbf" + _CONCAT,
+    "concat-after-id3": _id3(10) + _CONCAT,
+    "concat-after-big-id3": _id3(100_000) + _CONCAT,
+    "concat-utf16": _CONCAT.decode().encode("utf-16"),
+    "hls": _HLS,
+    "hls-after-id3": _id3(10) + _HLS,
+    "hls-remote": b"#EXTM3U\n#EXT-X-STREAM-INF:BANDWIDTH=1\nhttp://127.0.0.1:9/a.m3u8\n",
+    "m3u": b"neighbour.wav\n",
+    "pls": b"[playlist]\nFile1=neighbour.wav\nNumberOfEntries=1\n",
+    "dash": b'<?xml version="1.0"?><MPD xmlns="urn:mpeg:dash:schema:mpd:2011"><BaseURL>neighbour.wav</BaseURL></MPD>',
+    "sdp": b"v=0\no=- 0 0 IN IP4 127.0.0.1\ns=x\nc=IN IP4 127.0.0.1\nt=0 0\nm=audio 40000 RTP/AVP 0\n",
+    "text": b"this is not audio\n" * 100,
+    "short": b"OK",
+}
+
+
+@pytest.mark.parametrize("ext", sorted(V.ALLOWED_EXTENSIONS))
+@pytest.mark.parametrize("kind", sorted(_NOT_CONTAINERS))
+def test_anything_but_a_container_is_never_opened_as_media(
+    hosted: SimpleNamespace, monkeypatch: pytest.MonkeyPatch, kind: str, ext: str
+) -> None:
+    _tone(hosted.uploads / "neighbour.wav", fmt="wav", codec="pcm_s16le")
+    _tone(hosted.uploads / "neighbour.ts", fmt="mpegts", codec="aac")
+    upload = hosted.uploads / f"upload{ext}"
+    upload.write_bytes(_NOT_CONTAINERS[kind])
+    opened = _spy_on_av_open(monkeypatch)
+
+    assert hosted.validation.check_container(upload)[0] is False
+    assert hosted.validation.container_duration_seconds(upload) is None
+    assert hosted.validation.decoded_seconds_up_to_limit(upload) is None
+    with pytest.raises(ValueError, match="not an accepted audio container"):
+        hosted.validation.decode_upload(upload)
+    assert "could not be read as audio" in hosted.app.transcribe(str(upload))
+
+    assert opened == []
+    assert hosted.model.loads == [] and hosted.model.calls == []
+
+
+def test_the_playlist_fixture_does_read_its_neighbour_when_ffmpeg_guesses(tmp_path: Path) -> None:
+    # Without this, the refusals above could pass on fixtures that were never dangerous.
+    av = pytest.importorskip("av")
+    _tone(tmp_path / "neighbour.wav", fmt="wav", codec="pcm_s16le")
+    upload = tmp_path / "upload.mp3"
+    upload.write_bytes(_CONCAT)
+
+    with av.open(str(upload)) as container:
+        samples = sum(frame.samples for frame in container.decode(audio=0))
+
+    assert samples == 3 * 16000
+
+
+@pytest.mark.parametrize(
+    "start",
+    [
+        b"fLaC",
+        b"OggS",
+        b"RIFF\xff\x00\x00\x00WAVE",
+        b"\x00\x00\x00\x18ftypM4A \x00\x00\x00\x00M4A isom",
+        b"\x1a\x45\xdf\xa3",
+        (b"\xff\xf3\x48\xc4" + bytes(140)) * 2,
+    ],
+    ids=["flac", "ogg", "wav", "mp4", "matroska", "mp3"],
+)
+@pytest.mark.parametrize("body", [_CONCAT, _HLS], ids=["concat", "hls"])
+def test_a_container_signature_in_front_of_a_list_does_not_get_it_followed(
+    tmp_path: Path, start: bytes, body: bytes
+) -> None:
+    _tone(tmp_path / "neighbour.wav", fmt="wav", codec="pcm_s16le")
+    _tone(tmp_path / "neighbour.ts", fmt="mpegts", codec="aac")
+    upload = tmp_path / "upload.wav"
+    upload.write_bytes(start + b"\n" + body)
+    assert V.container_demuxer(upload) is not None, "the fixture must get as far as a demuxer"
+
+    seconds = V.decoded_seconds_up_to_limit(upload)
+
+    assert seconds is None or seconds < 0.5, "the neighbour is 3 s long"
+
+
+def _point_track_at(path: Path, filename: str) -> None:
+    """Rewrite a QuickTime file's data reference so its track names another file."""
+    data = bytearray(path.read_bytes())
+    assert data.index(b"mdat") < data.index(b"moov"), "growing moov must not move the samples"
+    target = data.index(b"dref") - 4
+    entry = target + 16
+    old = int.from_bytes(data[entry : entry + 4], "big")
+    name = f"/x/{filename}".encode()
+    name += bytes(len(name) % 2)
+    record = bytearray(150)  # a Macintosh alias record: fixed part, then tagged strings
+    record[130:134] = b"\x00\x01\x00\x01"  # one level up from here, one level down to the file
+    record += b"\x00\x02" + len(name).to_bytes(2, "big") + name + b"\xff\xff\x00\x00"
+    new = (12 + len(record)).to_bytes(4, "big") + b"alis" + bytes(4) + record
+    grown = len(new) - old
+    data[entry : entry + old] = new
+
+    offset, end = 0, len(data)
+    while offset < end:
+        size = int.from_bytes(data[offset : offset + 4], "big")
+        kind = bytes(data[offset + 4 : offset + 8])
+        if offset <= target < offset + size and kind in (b"moov", b"trak", b"mdia", b"minf", b"dinf", b"dref"):
+            data[offset : offset + 4] = (size + grown).to_bytes(4, "big")
+            if kind == b"dref":
+                break
+            offset, end = offset + 8, offset + size + grown
+        else:
+            offset += size
+    path.write_bytes(data)
+
+
+def _external_track(folder: Path) -> Path:
+    """A silent QuickTime file whose samples are said to live in a neighbouring tone."""
+    _tone(folder / "neighbour.m4a", fmt="mov", codec="pcm_s16le")
+    upload = folder / "upload.m4a"
+    _encode_silence(str(upload), 3, fmt="mov", codec="pcm_s16le", rate=16000)
+    _point_track_at(upload, "neighbour.m4a")
+    return upload
+
+
+def test_an_mp4_data_reference_to_another_file_is_not_followed(tmp_path: Path) -> None:
+    av = pytest.importorskip("av")
+    np = pytest.importorskip("numpy")
+    upload = _external_track(tmp_path)
+    with av.open(str(upload), options={"enable_drefs": "1"}) as container:  # the fixture works
+        heard = np.concatenate([frame.to_ndarray().reshape(-1) for frame in container.decode(audio=0)])
+    assert np.abs(heard).max() > 1000
+
+    assert V.DEMUXER_OPTIONS["mov"]["enable_drefs"] == "0"
+    audio = V.decode_upload(upload)
+
+    assert not audio.any()
+    assert V.check_decoded_duration(upload)[0] is False
+
+
+def test_a_demuxer_that_tries_to_open_another_file_is_refused(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # The second lock, tried with the first one deliberately opened.
+    upload = _external_track(tmp_path)
+    monkeypatch.setitem(V.DEMUXER_OPTIONS, "mov", {"enable_drefs": "1"})
+
+    with pytest.raises(PermissionError):
+        V.decode_upload(upload)
+    assert V.decoded_seconds_up_to_limit(upload) is None
+
+
+def test_every_media_open_goes_through_the_one_guarded_place() -> None:
+    def calls(source: str, owner: str, name: str) -> list[ast.Call]:
+        return [
+            node for node in ast.walk(ast.parse((SPACE / source).read_text(encoding="utf-8")))
+            if isinstance(node, ast.Call) and isinstance(node.func, ast.Attribute)
+            and node.func.attr == name and isinstance(node.func.value, ast.Name) and node.func.value.id == owner
+        ]
+
+    (only,) = calls("validation.py", "av", "open")
+    assert {"format", "io_open"} <= {keyword.arg for keyword in only.keywords}
+    assert calls("app.py", "av", "open") == []
+    assert set(V.DEMUXER_OPTIONS) == {"wav", "flac", "mp3", "ogg", "mov", "matroska"}
+    (transcribe,) = calls("app.py", "model", "transcribe")
+    first = transcribe.args[0]
+    assert isinstance(first, ast.Call) and isinstance(first.func, ast.Name) and first.func.id == "decode_upload"
+    # With `format` or a length bound, gradio decodes the upload itself before `app.py` sees it.
+    (audio,) = calls("app.py", "gr", "Audio")
+    assert not {"format", "min_length", "max_length"} & {keyword.arg for keyword in audio.keywords}

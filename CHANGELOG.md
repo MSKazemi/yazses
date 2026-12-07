@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security — Hugging Face demo: only single-file audio containers are decoded (#718)
+
+- `huggingface/space-demo/` let FFmpeg guess an upload's format from its contents, so a file with an accepted extension could be treated as a format that refers to other files. The format is now identified from the file's bytes against a fixed list (WAV, FLAC, MP3, OGG, MP4/M4A, WebM/Matroska) and anything else is refused before it is opened as media. The demuxer is named on every open, other file and network opens are refused, MP4 external data references stay off, and the model is given decoded samples instead of the path.
+- Content that is none of these is now refused even under an accepted extension, for example raw AAC (ADTS), AIFF or a QuickTime file with no `ftyp` box. An MP3 with other bytes in front of its first frame is accepted only when named `.mp3`.
+- Tested with synthetic files only, and not on the Space itself.
+
 ### Tests — Hugging Face prepublication checks for the static pages ([#701](https://github.com/MSKazemi/yazses/issues/701))
 
 - The static audit of the synthetic HCI lab and the showcase page now parses their markup and fails on more forms of external loading and of camera, microphone or network use, and on a short list of overclaim phrases. The manifest must now mirror the fixture licence; the validator already rejected a missing fixture licence, provenance or generator, and those gain negative cases.

@@ -1,19 +1,28 @@
-"""Pure checks for the hosted YazSes demo: upload validation, duration bounds,
-transcript formatting and temp-file cleanup.
+"""Checks for the hosted YazSes demo: upload validation, container identification,
+duration bounds, decoding, transcript formatting and temp-file cleanup.
 
 Standard library only at import time, so the Space's logic can be unit-tested on any
-machine without gradio, faster-whisper or a GPU. The header probe and the bounded decode
-measurement import PyAV (it ships with faster-whisper) lazily: without it the header probe
-reports "length unknown" and the measurement refuses the file. `app.py` owns the model and
-the UI.
+machine without gradio, faster-whisper or a GPU. The header probe, the bounded decode
+measurement and the decode itself import PyAV and numpy (both ship with faster-whisper)
+lazily: without PyAV the header probe reports "length unknown" and the measurement refuses
+the file. `app.py` owns the model and the UI.
+
+An upload is opened as media in one place only, `_open_upload`, and never with FFmpeg's
+format guessing: some of the formats FFmpeg can guess are lists that name other files or
+network addresses, whatever the upload is called. `container_demuxer` picks a demuxer for a
+single-file audio container from the file's own bytes, and anything else is not opened.
 """
 
 from __future__ import annotations
 
+import gc
 import math
 import os
 import wave
+from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
+from typing import Any
 
 #: Largest upload accepted, in bytes. 25 MB is about 13 minutes of 16 kHz mono 16-bit
 #: WAV, or several times that as compressed audio, which is more than the duration cap
@@ -43,6 +52,36 @@ ALLOWED_EXTENSIONS = frozenset({".wav", ".flac", ".mp3", ".ogg", ".m4a", ".webm"
 #: text the model did not produce.
 NO_SPEECH_MESSAGE = "(no speech detected)"
 
+#: The only FFmpeg demuxers an upload is ever opened with, one per advertised container
+#: (WAV, FLAC, MP3, OGG, M4A, WebM), each with the options it is opened with. A demuxer
+#: belongs here only if it reads nothing but the file it is given. The MP4 family can point
+#: a track at another file (a "data reference"); FFmpeg leaves that off by default, and it
+#: is switched off here by name so a changed default cannot turn it on.
+DEMUXER_OPTIONS: dict[str, dict[str, str]] = {
+    "wav": {},
+    "flac": {},
+    "mp3": {},
+    "ogg": {},
+    "mov": {"enable_drefs": "0", "use_absolute_path": "0"},
+    "matroska": {},
+}
+
+#: The sample rate the model takes, as `faster_whisper.audio.decode_audio` produces it.
+MODEL_SAMPLE_RATE = 16000
+
+#: How far into a file (or past its ID3 tag) MPEG audio frames are looked for.
+_MPEG_SEARCH_BYTES = 64 * 1024
+
+# MPEG audio bit rates in kbit/s for header indexes 1 to 14, by (is MPEG-1, layer).
+_MPEG_BITRATES = {
+    (True, 1): (32, 64, 96, 128, 160, 192, 224, 256, 288, 320, 352, 384, 416, 448),
+    (True, 2): (32, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320, 384),
+    (True, 3): (32, 40, 48, 56, 64, 80, 96, 112, 128, 160, 192, 224, 256, 320),
+    (False, 1): (32, 48, 56, 64, 80, 96, 112, 128, 144, 160, 176, 192, 224, 256),
+    (False, 2): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+    (False, 3): (8, 16, 24, 32, 40, 48, 56, 64, 80, 96, 112, 128, 144, 160),
+}
+
 
 def supported_types_text() -> str:
     """The accepted extensions as a short, user-facing list, e.g. ``FLAC, M4A, MP3``."""
@@ -70,6 +109,133 @@ def check_upload(path: str | os.PathLike[str] | None) -> tuple[bool, str]:
         limit_mb = MAX_FILE_BYTES // (1024 * 1024)
         return False, f"That file is too large. The limit is {limit_mb} MB."
     return True, ""
+
+
+def _mpeg_frame(header: bytes) -> tuple[int, tuple[int, int]] | None:
+    """``(frame length, stream kind)`` for an MPEG audio frame header, else ``None``.
+
+    The kind is the version, layer and sample rate, which stay the same from one frame of a
+    stream to the next.
+    """
+    if len(header) < 4 or header[0] != 0xFF or header[1] & 0xE0 != 0xE0:
+        return None
+    version = header[1] >> 3 & 3  # 3: MPEG-1, 2: MPEG-2, 0: MPEG-2.5, 1: reserved
+    layer = 4 - (header[1] >> 1 & 3)  # 4 here means the reserved value
+    bitrate_index = header[2] >> 4
+    rate_index = header[2] >> 2 & 3
+    if version == 1 or layer == 4 or bitrate_index in (0, 15) or rate_index == 3:
+        return None
+    first = version == 3
+    bitrate = _MPEG_BITRATES[(first, layer)][bitrate_index - 1] * 1000
+    rate = (44100, 48000, 32000)[rate_index] >> {3: 0, 2: 1, 0: 2}[version]
+    padding = header[2] >> 1 & 1
+    if layer == 1:
+        length = (12 * bitrate // rate + padding) * 4
+    else:
+        length = (72 if layer == 3 and not first else 144) * bitrate // rate + padding
+    return length, (header[1] & 0xFE, rate_index)
+
+
+def _has_mpeg_frames(data: bytes, *, anywhere: bool) -> bool:
+    """Whether two MPEG audio frames of one stream follow each other in *data*.
+
+    With ``anywhere`` false the first of them has to be at the very start.
+    """
+    start = 0 if data[:1] == b"\xff" else (data.find(b"\xff") if anywhere else -1)
+    while start >= 0:
+        frame = _mpeg_frame(data[start : start + 4])
+        if frame is not None:
+            after = start + frame[0]
+            following = _mpeg_frame(data[after : after + 4])
+            if following is not None and following[1] == frame[1]:
+                return True
+        start = data.find(b"\xff", start + 1) if anywhere else -1
+    return False
+
+
+def _is_wave(head: bytes) -> bool:
+    return head[:4] in (b"RIFF", b"RIFX", b"RF64", b"BW64") and head[8:12] == b"WAVE"
+
+
+def container_demuxer(path: str | os.PathLike[str]) -> str | None:
+    """The key of `DEMUXER_OPTIONS` for what *path* contains, or ``None`` to refuse it.
+
+    The file's own bytes decide, so a recording saved under the wrong one of the accepted
+    extensions still works. Deny by default: only the signatures below are recognised. The
+    one use of the name is that a file called ``.mp3`` may have other bytes in front of its
+    first MPEG frame, as a recording cut out of a stream does.
+    """
+    try:
+        with open(path, "rb") as handle:
+            head = handle.read(_MPEG_SEARCH_BYTES)
+            tagged = False
+            offset = 0
+            # ID3v2 tags (several may be stacked) sit in front of MP3 and some FLAC and OGG
+            # files, and can be larger than what was read, so each is stepped over.
+            for _ in range(8):
+                if len(head) < 10 or head[:3] != b"ID3" or any(b & 0x80 for b in head[6:10]):
+                    break
+                size = head[6] << 21 | head[7] << 14 | head[8] << 7 | head[9]
+                offset += 10 + size + (10 if head[5] & 0x10 else 0)
+                handle.seek(offset)
+                head = handle.read(_MPEG_SEARCH_BYTES)
+                tagged = True
+    except OSError:
+        return None
+    if head.startswith(b"fLaC"):
+        return "flac"
+    if head.startswith(b"OggS"):
+        return "ogg"
+    if _is_wave(head):
+        return "wav"
+    if head[4:8] == b"ftyp":
+        return "mov"
+    if head.startswith(b"\x1a\x45\xdf\xa3"):
+        return "matroska"
+    if _has_mpeg_frames(head, anywhere=tagged or Path(path).suffix.lower() == ".mp3"):
+        return "mp3"
+    return None
+
+
+def _unreadable_message() -> str:
+    return f"This file could not be read as audio. Try one of: {supported_types_text()}."
+
+
+def check_container(path: str | os.PathLike[str]) -> tuple[bool, str]:
+    """Refuse, before anything opens it as media, a file that is not an accepted container."""
+    if container_demuxer(path) is None:
+        return False, _unreadable_message()
+    return True, ""
+
+
+def _refuse_other_files(url: str, flags: int, options: dict[str, str]) -> Any:
+    """What FFmpeg is given in place of its own file and network access."""
+    raise PermissionError("an upload may not open anything else")
+
+
+@contextmanager
+def _open_upload(av: Any, path: str | os.PathLike[str]) -> Iterator[Any]:
+    """Open an upload for decoding. The only place in this Space that does.
+
+    The demuxer is named, so FFmpeg does not guess one; the file is handed over already
+    open; and any attempt by the demuxer to open something else is refused.
+    """
+    demuxer = container_demuxer(path)
+    if demuxer is None:
+        raise ValueError("not an accepted audio container")
+    with (
+        open(path, "rb") as handle,
+        av.open(
+            handle,
+            mode="r",
+            format=demuxer,
+            options=dict(DEMUXER_OPTIONS[demuxer]),
+            io_open=_refuse_other_files,
+            # As faster-whisper opens it: a tag that is not valid UTF-8 is not a bad recording.
+            metadata_errors="ignore",
+        ) as container,
+    ):
+        yield container
 
 
 def check_duration(seconds: float | None) -> tuple[bool, str]:
@@ -125,8 +291,7 @@ def container_duration_seconds(path: str | os.PathLike[str]) -> float | None:
     except ImportError:
         return None
     try:
-        # As faster-whisper opens it: a tag that is not valid UTF-8 is not a bad recording.
-        with av.open(str(path), metadata_errors="ignore") as container:
+        with _open_upload(av, path) as container:
             microseconds = container.duration
     except Exception:  # noqa: BLE001 - an unreadable file is "unknown", decided by the caller
         return None
@@ -160,11 +325,11 @@ def decoded_seconds_up_to_limit(path: str | os.PathLike[str]) -> float | None:
     there is more than `MAX_DURATION_SECONDS` of audio. A returned value above the limit
     means "too long"; a value at or below it is all the audio the model would be given.
 
-    The file is opened and read the way `faster_whisper.audio.decode_audio` does it:
-    metadata that is not valid UTF-8 is ignored, and an invalid-data error from the decoder
-    is not a failure. PyAV's frame iterator ends after raising it, for faster-whisper as
-    here, so what was decoded before it is what gets measured and a damaged recording that
-    faster-whisper accepts is not refused.
+    The file is opened and read the way `decode_upload` does it, which follows
+    `faster_whisper.audio.decode_audio`: metadata that is not valid UTF-8 is ignored, and an
+    invalid-data error from the decoder is not a failure. PyAV's frame iterator ends after
+    raising it, there as here, so what was decoded before it is what gets measured and a
+    damaged recording that can be transcribed is not refused.
     Samples are counted as integers, so a clip of exactly the limit is not pushed past it
     by rounding.
 
@@ -180,7 +345,7 @@ def decoded_seconds_up_to_limit(path: str | os.PathLike[str]) -> float | None:
     samples = 0
     invalid = False
     try:
-        with av.open(str(path), metadata_errors="ignore") as container:
+        with _open_upload(av, path) as container:
             if not container.streams.audio:
                 return None
             frames = iter(container.decode(audio=0))
@@ -216,7 +381,7 @@ def check_decoded_duration(path: str | os.PathLike[str]) -> tuple[bool, str]:
     """
     seconds = decoded_seconds_up_to_limit(path)
     if seconds is None:
-        return False, f"This file could not be read as audio. Try one of: {supported_types_text()}."
+        return False, _unreadable_message()
     if seconds > MAX_DURATION_SECONDS:
         # Decoding stopped here, so this is not the recording's length and is not quoted.
         return False, (
@@ -224,6 +389,47 @@ def check_decoded_duration(path: str | os.PathLike[str]) -> tuple[bool, str]:
             "most this demo accepts; trim it and try again."
         )
     return check_duration(seconds)
+
+
+def decode_upload(path: str | os.PathLike[str]) -> Any:
+    """The waveform the model is given: mono float32 at `MODEL_SAMPLE_RATE`.
+
+    This takes the place of handing faster-whisper the path, because it would open the file
+    itself and let FFmpeg guess the format. The steps are those of
+    `faster_whisper.audio.decode_audio` (1.2.1), so the samples are the same. Call it only
+    after `check_decoded_duration` has accepted the file: it decodes all of it.
+    """
+    import av
+    import numpy as np
+
+    resampler = av.AudioResampler(format="s16", layout="mono", rate=MODEL_SAMPLE_RATE)
+    fifo = av.AudioFifo()
+    pieces: list[Any] = []
+
+    def resample(frame: Any) -> None:
+        pieces.extend(out.to_ndarray().reshape(-1) for out in resampler.resample(frame))
+
+    with _open_upload(av, path) as container:
+        frames = iter(container.decode(audio=0))
+        while True:
+            try:
+                frame = next(frames)
+            except StopIteration:
+                break
+            except av.error.InvalidDataError:
+                continue
+            frame.pts = None  # Ignore timestamp check.
+            fifo.write(frame)
+            if fifo.samples >= 500_000:
+                resample(fifo.read())
+        if fifo.samples > 0:
+            resample(fifo.read())
+        resample(None)  # flush
+    del resampler
+    gc.collect()  # faster-whisper does this to free the resampler (its issue 390)
+    if not pieces:
+        return np.zeros(0, dtype=np.float32)
+    return np.concatenate(pieces).astype(np.float32) / 32768.0
 
 
 def format_transcript(segment_texts: list[str]) -> str:

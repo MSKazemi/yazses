@@ -54,7 +54,8 @@ of accuracy, not a guarantee of what the desktop app would type.
 
 - Recordings up to **60 seconds** and **25 MB**. Longer input is refused with a message
   rather than transcribed.
-- Supported formats: WAV, FLAC, MP3, OGG, M4A, WebM.
+- Supported formats: WAV, FLAC, MP3, OGG, M4A, WebM. The file's contents decide, not
+  its name: anything else, including a playlist saved with an audio extension, is refused.
 - English only, because the model is `base.en`.
 - Shared hosting: a queue or a cold start can make a request slow. The model is loaded
   on the first request after a restart.
