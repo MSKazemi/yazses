@@ -35,11 +35,13 @@ from faster_whisper import WhisperModel
 from validation import (
     MAX_DURATION_SECONDS,
     MAX_FILE_BYTES,
+    check_container,
     check_declared_duration,
     check_decoded_duration,
     check_duration,
     check_upload,
     container_duration_seconds,
+    decode_upload,
     format_transcript,
     supported_types_text,
     wav_duration_seconds,
@@ -89,6 +91,11 @@ def transcribe(audio_path):
     ok, message = check_upload(audio_path)
     if not ok:
         return message
+    # The name says nothing about the contents. Before anything opens the file as media, its
+    # bytes have to be one of the accepted single-file audio containers.
+    ok, message = check_container(audio_path)
+    if not ok:
+        return message
     # faster-whisper decodes the whole file into memory before it returns `info.duration`,
     # so a check on that value alone would run after the cost it exists to prevent. First
     # the length is read from the file's header, which costs no decoding: a file that says
@@ -109,8 +116,10 @@ def transcribe(audio_path):
     except Exception:  # noqa: BLE001 - the cause is a server-side fault, not user data
         return "The speech model could not be loaded right now. Please try again later."
     try:
+        # The model is given samples, never the path: with a path, faster-whisper would open
+        # the file itself and let FFmpeg guess the format.
         segments, info = model.transcribe(
-            audio_path, beam_size=BEAM_SIZE, vad_filter=VAD_FILTER
+            decode_upload(audio_path), beam_size=BEAM_SIZE, vad_filter=VAD_FILTER
         )
         # A second, authoritative check on what the decoder actually found.
         ok, message = check_duration(info.duration)
