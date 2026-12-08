@@ -9342,7 +9342,10 @@ class Daemon:
             self._meeting_recorder = None
             self._meeting_lock = None
             self._meeting_finalizing = True
-            self._state.state = TrayState.TRANSCRIBING
+            # A dictation may be recording alongside the meeting. Its latch watchers read
+            # any other state as "ended elsewhere" and would leave its microphone open.
+            if self._state.state != TrayState.RECORDING:
+                self._state.state = TrayState.TRANSCRIBING
 
         try:
             if recorder is not None:
@@ -9357,7 +9360,8 @@ class Daemon:
                 meeting_lock.release()
             with self._lock:
                 self._meeting_finalizing = False
-                self._state.state = TrayState.IDLE
+                if self._state.state == TrayState.TRANSCRIBING:
+                    self._state.state = TrayState.IDLE
             return {"ok": False, "reason": f"could not stop meeting: {exc}"}
 
         def _finalize() -> None:

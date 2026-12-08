@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — stopping a meeting could throw away a dictation in progress
+
+- With `[hotkey] mode = "toggle"`, a meeting that stopped (`yazses meeting stop`, the tray or `max_minutes`) while you were dictating left the microphone open, and your next press started a new recording in place of ending the old one. The dictation now continues and ends as usual.
+
 ### Fixed — a damaged learning corpus could not be deleted, and stopped the daemon
 
 - `yazses corpus destroy` opened the database and loaded the key before deleting, so with a damaged `corpus.db` or `corpus.key` it failed and the recorded audio stayed on disk. It now deletes the files without opening them, including clips whose database is already gone.
