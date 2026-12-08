@@ -48,7 +48,7 @@ def transcribe_tool(config) -> ToolSpec:
         if diarize is not None:
             section = dataclasses.replace(section, diarize=bool(diarize))
         result = transcribe_file(path, section, stt=config.stt)
-        # The CLI's renderer, so speakers have the same names on both surfaces.
+        # The CLI's renderer, so both surfaces label speakers the same way.
         text = render_transcript(result, "txt").strip()
         if result.diarization_error:
             note = (

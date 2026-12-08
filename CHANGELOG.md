@@ -8,8 +8,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — the MCP `transcribe` tool labelled speakers differently from the CLI
 
-- With speaker labels on, it returned internal speaker IDs in place of the names `yazses transcribe` writes, and an empty `: ` label on words no speaker covered. It now returns the same text as the `.txt` transcript.
-- When speaker labelling fails, its reply now starts with a note saying so, and a meeting summary and `meta.json` give the reason instead of only pointing at the log.
+- With speaker labels on, it returned internal speaker IDs in place of the names `yazses transcribe` writes, and an empty `: ` label on words no speaker covered. It now labels lines in the same format as the `.txt` transcript. (The MCP tool does not match enrolled voiceprints, so it says `Speaker 1` where the CLI may say your name.)
+- When speaker labelling fails, its reply now starts with a note saying so, and a meeting summary and `meeting.json` give the reason instead of only pointing at the log.
 
 ### Fixed — transcripts printed an empty speaker label
 
