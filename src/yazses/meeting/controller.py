@@ -290,6 +290,8 @@ class MeetingController:
         audio_kept = (
             bool(getattr(self._config, "retain_audio", False))
             or quality.suspect or gap > 0 or bool(unsaved)
+            # Speaker labelling can only be retried from the recording.
+            or bool(result.transcript.diarization_error)
         )
         meta = {
             "id": self.meeting_id,
@@ -303,6 +305,7 @@ class MeetingController:
             "quality": quality.verdict,
             "quality_suspect": quality.suspect,
             "audio_kept": audio_kept,
+            **({"diarization_failed": True} if result.transcript.diarization_error else {}),
             **({"capture_gap_s": gap} if gap > 0 else {}),
             **unsaved,
             "status": "done",

@@ -850,6 +850,8 @@ def summary_lines(meta: dict, *, live_lines: int = 0, quality: dict | None = Non
     speakers = meta.get("speakers") or []
     if meta.get("diarized") and speakers:
         out.append(f"  Speakers: {', '.join(str(s) for s in speakers)}")
+    elif meta.get("diarization_failed"):
+        out.append("  ⚠ Speakers: not separated, speaker labelling failed (see the log).")
     elif not meta.get("diarized"):
         out.append("  Speakers: not separated (diarization off or unavailable)")
 

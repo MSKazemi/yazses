@@ -160,6 +160,8 @@ def recover_meeting(
     for key in ("audio_write_failed", "audio_unsaved_s"):
         if key in prior_meta:
             meta[key] = prior_meta[key]
+    if res.transcript.diarization_error:
+        meta["diarization_failed"] = True
     store.write_meta(d, meta)
     lines = store.summary_lines(
         {**meta, "dir": str(d)},

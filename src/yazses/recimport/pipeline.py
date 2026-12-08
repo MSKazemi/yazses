@@ -35,6 +35,9 @@ class TranscriptResult:
     # the two above: the speech is real and was heard correctly, only the attribution
     # is wrong, so it is a separate field rather than another value of one flag.
     attribution_suspect: str = ""
+    # Set when the diarizer raised on this audio. The transcript is complete and
+    # unlabelled; the meeting path keeps the recording so labelling can be retried.
+    diarization_error: str = ""
 
 
 def _build_engine(config, stt=None):
@@ -162,7 +165,14 @@ def transcribe_file(
 
     if diarizer is None:
         diarizer = build_diarizer(config)
-    turns = diarizer.diarize(audio, sample_rate) if diarizer is not None else []
+    turns = []
+    diarization_error = ""
+    if diarizer is not None:
+        try:
+            turns = diarizer.diarize(audio, sample_rate)
+        except Exception as exc:  # noqa: BLE001 - labels are optional, the words are not
+            log.exception("Speaker labelling failed; keeping the plain transcript.")
+            diarization_error = str(exc) or type(exc).__name__
     diarized = bool(turns)
     # Asked of the turns, before alignment collapses them into utterances. Measured
     # on AMI, the shipped clustering can return 86 labels for four people and nothing
@@ -220,4 +230,5 @@ def transcribe_file(
         silent_input=silent_input,
         no_speech=no_speech,
         attribution_suspect=attribution_suspect,
+        diarization_error=diarization_error,
     )
