@@ -65,6 +65,10 @@ class GazeTargeter:
         #: The decision from the most recent retarget() — the burst's gaze
         #: snapshot that deixis commands ("close this") resolve against.
         self.last_decision: RouteDecision | None = None
+        #: True when the most recent retarget() asked the desktop to focus another
+        #: window. The daemon then drops its "scratch that" history, which counts
+        #: backspaces in the window that had focus before.
+        self.last_activated = False
         #: The grounding answer for that same burst, or None when grounding did not
         #: run (no grounder, no confident gaze route) or could not answer. Cleared at
         #: the top of every retarget() so a previous burst's entity can never be read
@@ -164,6 +168,7 @@ class GazeTargeter:
         """
         focused = self._desktop.focused_window()
         self.last_grounding = None
+        self.last_activated = False
         if self._topology_guard is not None and self._topology_guard.suspended():
             if not self._suspension_logged:
                 # Once per suspension, not once per hold: the state is sticky until a
@@ -196,6 +201,7 @@ class GazeTargeter:
             and decision.target is not None
             and decision.target != focused
         ):
+            self.last_activated = True  # set first: a failing call may still have moved focus
             try:
                 self._desktop.activate(decision.target)
                 log.info("Gaze routed dictation to window %s", decision.target)

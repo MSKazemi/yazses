@@ -63,6 +63,11 @@ class DictationLedger:
             self._texts.pop()
         return self._counts.pop()
 
+    def clear(self) -> None:
+        """Forget every burst: the window or caret changed, so the counts are stale."""
+        self._counts.clear()
+        self._texts.clear()
+
     def last_text(self) -> str:
         """Return the most recent burst's text without popping it ("" if none)."""
         return self._texts[-1] if self._texts else ""

@@ -33,6 +33,11 @@ class InjectionTimeline:
         """The concatenation of live events (for inspection/tests)."""
         return "".join(self._events)
 
+    def clear(self) -> None:
+        """Forget both stacks: the window or caret changed, so no delta applies."""
+        self._events.clear()
+        self._redo.clear()
+
     def replace_last(self, old: str, new: str) -> bool:
         """Rewrite the newest event from *old* to *new* (``""`` removes it).
 

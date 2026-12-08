@@ -286,3 +286,14 @@ def test_daemon_build_gaze_targeter_dormant_by_default():
     d = Daemon(config=Config(), platform=get_platform())
     # gaze disabled → no targeter even though the method runs.
     assert d._build_gaze_targeter(Config()) is None
+
+
+def test_targeter_reports_whether_it_switched_window():
+    backend = _ScriptedBackend([(700, 500), (100, 500), None])
+    t = GazeTargeter(backend, _identity_cal(), _FakeDesktop("editor", _two_panes()))
+    t.retarget()
+    assert t.last_activated is True
+    t.retarget()  # looking at the focused window: nothing moves
+    assert t.last_activated is False
+    t.retarget()
+    assert t.last_activated is False

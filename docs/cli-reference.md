@@ -2179,6 +2179,13 @@ typed — it issues backspaces, so it works in any text field, and a buffer ledg
 ensures it never deletes more than YazSes injected. Saying the phrase inside a
 sentence ("scratch the surface") does not trigger it.
 
+A voice command (anything except "copy" and "save") empties that ledger and the
+undo timeline, because the backspaces might no longer land on what YazSes typed.
+So does typing or switching windows by another YazSes route, such as a snippet,
+a selection rewrite, `yazses inject` or "focus the browser". A "scratch that" said
+next does nothing. YazSes cannot see your own mouse clicks or typing, so do not
+rely on it after those.
+
 ### Voice Undo / Redo timeline
 
 Off by default (`[timeline] enabled = true`). Where **Mid-Thought Undo** removes

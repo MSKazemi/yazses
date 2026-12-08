@@ -306,6 +306,7 @@ def test_top_of_column_follows_the_platform(primary, expected):
             inject=lambda text: None, inject_key_sequence=keys.append
         ),
         _notify_spoken=lambda message: None,
+        _forget_typed_text=lambda: None,
         _primary_modifier=lambda: primary,
     )
     event: dict = {}
