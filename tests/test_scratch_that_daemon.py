@@ -171,3 +171,19 @@ def test_text_typed_without_being_recorded_forgets_the_earlier_burst():
     assert d._handle_inject(Request(method="inject", params={"text": "ab"}, id=1))["ok"]
     _say(d, "scratch that")
     assert d._injector.text == OWN + BURST + "ab"
+
+
+@pytest.mark.parametrize("switched", [True, False])
+def test_gaze_routing_forgets_only_when_it_switched_window(switched):
+    class _Targeter:
+        last_activated = False
+
+        def retarget(self, activate=True):
+            self.last_activated = switched
+
+    d = _daemon()
+    _say(d, BURST)
+    d._gaze_targeter = _Targeter()
+    d._recorder = None
+    d._on_hold_start(0)
+    assert d._ledger.last_text() == ("" if switched else BURST)

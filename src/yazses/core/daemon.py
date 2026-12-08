@@ -4820,6 +4820,8 @@ class Daemon:
                 )
             except Exception as exc:
                 log.warning("Gaze retarget failed: %s", exc)
+            if getattr(self._gaze_targeter, "last_activated", False) is True:
+                self._forget_typed_text()
         if leaked > 0 and self._injector is not None:
             try:
                 self._injector.inject_backspaces(leaked)
