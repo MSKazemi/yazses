@@ -34,7 +34,9 @@ def transcribe_tool(config) -> ToolSpec:
     def _run(path: str, diarize: bool | None = None) -> str:
         import dataclasses
 
+        from yazses.meeting.store import error_line
         from yazses.recimport.pipeline import transcribe_file
+        from yazses.recimport.render import render_transcript
 
         # The `[recimport]` section and `[stt]`, exactly as `yazses transcribe` passes
         # them. This used to hand over the whole `Config`, which every field lookup
@@ -46,16 +48,15 @@ def transcribe_tool(config) -> ToolSpec:
         if diarize is not None:
             section = dataclasses.replace(section, diarize=bool(diarize))
         result = transcribe_file(path, section, stt=config.stt)
-        segments = getattr(result, "utterances", None) or []
-        if getattr(result, "diarized", False) and segments:
-            return "\n".join(
-                f"{getattr(u, 'speaker', '?')}: {getattr(u, 'text', '')}".strip()
-                for u in segments
+        # The CLI's renderer, so speakers have the same names on both surfaces.
+        text = render_transcript(result, "txt").strip()
+        if result.diarization_error:
+            note = (
+                f"[Note: speaker labelling failed ({error_line(result.diarization_error)}); "
+                "this transcript has no speaker names.]"
             )
-        text = getattr(result, "text", None)
-        if text:
-            return text
-        return "\n".join(getattr(u, "text", "") for u in segments).strip()
+            return f"{note}\n{text}".strip()
+        return text
 
     return ToolSpec(
         name="transcribe",
