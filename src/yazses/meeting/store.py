@@ -70,6 +70,19 @@ CAPTURE_NO_SIGNAL = "no_signal"
 CAPTURE_NO_SPEECH = "no_speech"
 
 
+def error_line(error: str) -> str:
+    """The first line of *error*, short enough to store and print."""
+    lines = str(error or "").strip().splitlines()
+    return lines[0].strip()[:200] if lines else ""
+
+
+def diarization_failure_meta(error: str) -> dict:
+    """The metadata keys for a speaker-labelling failure; empty when there was none."""
+    if not error:
+        return {}
+    return {"diarization_failed": True, "diarization_error": error_line(error)}
+
+
 def capture_state(silent_input: bool, no_speech: bool) -> str:
     """The recording's verdict, from the two flags ``transcribe_file`` returns. Pure."""
     if silent_input:
@@ -854,7 +867,8 @@ def summary_lines(meta: dict, *, live_lines: int = 0, quality: dict | None = Non
     if meta.get("diarized") and speakers:
         out.append(f"  Speakers: {', '.join(str(s) for s in speakers)}")
     elif meta.get("diarization_failed"):
-        out.append("  ⚠ Speakers: not separated, speaker labelling failed (see the log).")
+        reason = str(meta.get("diarization_error") or "") or "see the log"
+        out.append(f"  ⚠ Speakers: not separated, speaker labelling failed ({reason}).")
     elif not meta.get("diarized"):
         out.append("  Speakers: not separated (diarization off or unavailable)")
 
