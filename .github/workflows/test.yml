@@ -741,8 +741,10 @@ jobs:
         shell: bash
         run: |
           set +e +o pipefail
-          # Guest-written text: drop control bytes, cap line length, prefix every line.
-          clean() { tr -cd '\11\12\40-\176' | cut -c1-300 | sed 's/^/| /'; }
+          # Guest-written text: drop control bytes, cap line length, prefix every line
+          # with `| ` (so no `::cmd::` starts a line) and break up `##[` (the legacy
+          # workflow-command form the runner honours anywhere in a line).
+          clean() { tr -cd '\11\12\40-\176' | cut -c1-300 | sed -e 's/##\[/## [/g' -e 's/^/| /'; }
 
           echo "--- QEMU process, two samples 10 s apart (does CPU time advance?) ---"
           pid="$(pgrep -o qemu-system)"

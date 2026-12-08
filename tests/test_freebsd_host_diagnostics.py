@@ -71,7 +71,10 @@ def test_reads_the_serial_log_and_nothing_else(tmp_path: pathlib.Path) -> None:
     data = tmp_path / "home/work/_actions/vmactions/freebsd-vm/0000/output/freebsd/v0"
     data.mkdir(parents=True)
     (data / "freebsd-0-host.id_rsa").write_text("PRIVATE-KEY-MARKER\n", encoding="utf-8")
-    lines = [f"console line {n}" for n in range(200)] + ["::error::from the guest"]
+    lines = [f"console line {n}" for n in range(200)] + [
+        "::error::from the guest",
+        "text ##[error]from the guest",
+    ]
     (data / "freebsd-0.serial.log").write_text("\r\n".join(lines) + "\r\n", encoding="utf-8")
 
     out = _run(tmp_path, tools=TEXT_TOOLS)
@@ -81,3 +84,5 @@ def test_reads_the_serial_log_and_nothing_else(tmp_path: pathlib.Path) -> None:
     assert "| console line 0\n" not in out, "the tail must be bounded"
     assert "| ::error::from the guest" in out
     assert "\n::error::" not in out, "guest text must not start a workflow command"
+    assert "| text ## [error]from the guest" in out
+    assert "##[" not in out, "guest text must not carry the legacy workflow-command form"
