@@ -305,7 +305,7 @@ class MeetingController:
             "quality": quality.verdict,
             "quality_suspect": quality.suspect,
             "audio_kept": audio_kept,
-            **({"diarization_failed": True} if result.transcript.diarization_error else {}),
+            **store.diarization_failure_meta(result.transcript.diarization_error),
             **({"capture_gap_s": gap} if gap > 0 else {}),
             **unsaved,
             "status": "done",

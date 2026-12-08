@@ -73,6 +73,15 @@ def test_a_meeting_keeps_its_recording_when_labelling_fails(tmp_path):
     assert "speaker labelling failed" in summary
     assert "meeting recover" in summary
     assert info["diarization_failed"] is True
+    # The reason is in the meeting folder; the log it would otherwise point at rotates.
+    assert "out of memory" in store.read_meta(folder)["diarization_error"]
+    assert "out of memory" in summary
+
+
+def test_the_stored_reason_is_one_short_line():
+    assert store.error_line("boom\n  at frame 1\n  at frame 2") == "boom"
+    assert len(store.error_line("x" * 5000)) <= 200
+    assert store.error_line("") == ""
 
 
 def test_the_retry_it_advises_is_offered_and_accepted(tmp_path):
