@@ -10053,6 +10053,14 @@ def corpus_status() -> None:
     platform = get_platform()
     data_dir = platform.paths.data_dir
     if not (data_dir / "corpus.db").exists():
+        from yazses.learning.store import has_corpus
+
+        if has_corpus(data_dir):
+            typer.echo(
+                f"Corpus files without a database are in {data_dir}. "
+                "`yazses corpus destroy --i-mean-it` deletes them."
+            )
+            return
         typer.echo("No corpus yet (learning capture is off or unused).")
         return
     with _explaining_a_damaged_corpus():

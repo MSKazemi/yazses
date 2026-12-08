@@ -224,8 +224,10 @@ _DB_FILES = ("corpus.db", "corpus.db-journal", "corpus.db-wal", "corpus.db-shm")
 
 
 def has_corpus(data_dir: Path) -> bool:
-    """True when a database or any recorded clip is on disk."""
-    return (data_dir / "corpus.db").exists() or any((data_dir / "clips").glob("*.wav.enc"))
+    """True when any database file or recorded clip is on disk."""
+    if any((data_dir / name).exists() for name in _DB_FILES):
+        return True
+    return any((data_dir / "clips").glob("*.wav.enc"))
 
 
 def destroy_files(data_dir: Path) -> None:
@@ -236,7 +238,8 @@ def destroy_files(data_dir: Path) -> None:
     clips = data_dir / "clips"
     for clip in clips.glob("*.wav.enc"):
         clip.unlink(missing_ok=True)
-    if clips.is_dir() and not any(clips.iterdir()):
+    # A symlinked clips/ keeps the link: it is the user's, and rmdir() refuses it.
+    if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
         clips.rmdir()
     for name in _DB_FILES:
         (data_dir / name).unlink(missing_ok=True)
@@ -251,7 +254,8 @@ def damage_advice(exc: BaseException) -> str | None:
     if isinstance(exc, BadKeyError):
         return (
             f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "
-            "everything encrypted with it unreadable, voiceprints included."
+            "everything encrypted with it unreadable, voiceprints included. "
+            "`yazses corpus destroy --i-mean-it` still deletes the recordings."
         )
     if type(exc) is sqlite3.DatabaseError:
         return (
@@ -292,6 +296,14 @@ class CorpusStore:
         # lock (see learning/capture.py).
         self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        try:
+            self._prepare_database()
+        except BaseException:
+            # A handle left on a damaged file stops Windows deleting it.
+            self._conn.close()
+            raise
+
+    def _prepare_database(self) -> None:
         # A plain DELETE only marks the page free; the bytes stay in the file until
         # something happens to reuse them. `yazses corpus forget` is documented as what to
         # run "after dictating something private", and the encrypted transcript of the

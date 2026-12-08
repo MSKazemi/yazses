@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import dataclasses
 import sqlite3
+import sys
 
 import numpy as np
 import pytest
@@ -102,3 +103,44 @@ def test_the_daemon_starts_without_capture(data_dir, damage, caplog):
 def test_a_busy_database_is_not_called_damaged():
     """The advice is an irreversible delete, so only real damage may produce it."""
     assert damage_advice(sqlite3.OperationalError("database is locked")) is None
+
+
+def test_destroy_keeps_the_voiceprint(data_dir):
+    _corpus(data_dir)
+    (data_dir / "voiceprint.enc").write_bytes(b"voice")
+    assert _run("destroy", "--i-mean-it").exit_code == 0
+    assert (data_dir / "voiceprint.enc").read_bytes() == b"voice"
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need privileges on Windows")
+def test_destroy_handles_a_symlinked_clips_folder(data_dir, tmp_path_factory):
+    elsewhere = tmp_path_factory.mktemp("clips")
+    (data_dir / "clips").symlink_to(elsewhere, target_is_directory=True)
+    _corpus(data_dir)
+    result = _run("destroy", "--i-mean-it")
+    assert result.exit_code == 0, result.output
+    assert not list(elsewhere.iterdir())
+    assert not (data_dir / "corpus.db").exists()
+
+
+def test_status_does_not_deny_recordings_whose_database_is_gone(data_dir):
+    _corpus(data_dir)
+    (data_dir / "corpus.db").unlink()
+    assert "corpus destroy" in _run("status").output
+
+
+def test_a_failed_open_leaves_no_handle_on_the_database(data_dir, monkeypatch):
+    _corpus(data_dir)
+    _damage_db(data_dir)
+    opened = []
+    connect = sqlite3.connect
+
+    def _connect(*args, **kwargs):
+        opened.append(connect(*args, **kwargs))
+        return opened[-1]
+
+    monkeypatch.setattr(sqlite3, "connect", _connect)
+    with pytest.raises(sqlite3.DatabaseError):
+        open_store(data_dir)
+    with pytest.raises(sqlite3.ProgrammingError, match="closed"):
+        opened[-1].execute("select 1")
