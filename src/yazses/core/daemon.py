@@ -3139,6 +3139,7 @@ class Daemon:
             and self._handle_no_target(text)
         ):
             return
+        self._forget_typed_text()
         self._active_injector().inject(text)
 
     def _contour_gesture(self, audio, sample_rate: int, transcript: str | None,
@@ -4389,6 +4390,7 @@ class Daemon:
         # INFO: metadata only; DEBUG: the characters (ADR-011, as for dictation).
         log.info("Vocal Morse: typing %d char(s).", len(text))
         log.debug("Vocal Morse typing: %r", text)
+        self._forget_typed_text()
         self._active_injector().inject(text)
 
     def _on_morse_level(self, level: float) -> None:
@@ -6921,6 +6923,7 @@ class Daemon:
                 return {"ok": False, "committed": False, "detail": "no injector available",
                         "pending": self.staged_state()}
             try:
+                self._forget_typed_text()
                 injector.inject(result.text)
             except Exception as exc:
                 self._staged.chunks.append(result.text)
@@ -8361,6 +8364,7 @@ class Daemon:
             text = gated
 
         try:
+            self._forget_typed_text()
             self._active_injector().inject(text)
         except Exception:
             log.exception("Spoken capability %s failed to inject", result.slug)
@@ -8705,6 +8709,7 @@ class Daemon:
             return original
 
         def _inject_rewrite(rewritten: str) -> None:
+            self._forget_typed_text()
             if self._config.suggestmode.enabled:
                 from yazses.suggestmode.critic import diff_to_critic
 
@@ -8779,6 +8784,7 @@ class Daemon:
             except Exception:
                 log.debug("focus notification failed", exc_info=True)
             return True
+        self._forget_typed_text()
         log.info("Voice focus: activated window %s.", window.id)
         log.debug("Voice focus: activated title %r.", window.title)
         return True
@@ -8822,6 +8828,7 @@ class Daemon:
             log.info("windowctl: backend %s cannot perform layout actions.",
                      type(backend).__name__)
             return False
+        self._forget_typed_text()
         if not perform(action):
             event["discard_reason"] = "window_action_failed"
             log.info("windowctl: %s could not be carried out.", action)
@@ -8927,6 +8934,7 @@ class Daemon:
             self._confirm_deixis(intent, decision)
             return True
         try:
+            self._forget_typed_text()
             done = targeter.window_action(intent.action, decision.target)
         except Exception as exc:
             log.warning("Deixis %r on window %s failed: %s",
@@ -9008,6 +9016,7 @@ class Daemon:
             if key != "do" or targeter is None:
                 return
             try:
+                self._forget_typed_text()
                 targeter.window_action(intent.action, target)
                 log.info("Deixis confirmed: %s window %s.", intent.action, target)
             except Exception as exc:
@@ -10570,6 +10579,7 @@ class Daemon:
             ready = self._state.ready
         if not ready or self._injector is None:
             return {"ok": False, "reason": "daemon still loading; try again in a moment"}
+        self._forget_typed_text()
         self._injector.inject(text)
         return {"ok": True, "backend": type(self._injector).__name__}
 

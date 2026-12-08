@@ -137,3 +137,37 @@ def test_an_editing_command_also_clears_the_undo_timeline():
     after_command = d._injector.text
     _say(d, "undo two words")
     assert d._injector.text == after_command
+
+
+def test_voice_focus_forgets_what_was_typed_in_the_other_window(monkeypatch):
+    from yazses.windowctl import focus
+
+    d = _daemon()
+    _say(d, BURST)
+    d._window_backend = object()
+    monkeypatch.setattr(
+        focus, "focus_by_name",
+        lambda name, backend: type("W", (), {"id": 1, "title": "browser"})(),
+    )
+    assert d._try_window_focus("focus the browser", {})
+    assert d._ledger.last_text() == ""
+
+
+def test_a_window_layout_command_forgets_what_was_typed():
+    d = _daemon()
+    _say(d, BURST)
+    d._window_backend = type("B", (), {"perform": lambda self, action: True})()
+    assert d._try_window_action("workspace 3", {})
+    assert d._ledger.last_text() == ""
+
+
+def test_text_typed_without_being_recorded_forgets_the_earlier_burst():
+    """Otherwise the next scratch counts the old burst back from the new text."""
+    from yazses.ipc.protocol import Request
+
+    d = _daemon()
+    _say(d, BURST)
+    d._state.ready = True
+    assert d._handle_inject(Request(method="inject", params={"text": "ab"}, id=1))["ok"]
+    _say(d, "scratch that")
+    assert d._injector.text == OWN + BURST + "ab"
