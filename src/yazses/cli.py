@@ -9895,7 +9895,11 @@ def transcribe(
         typer.echo(f"Transcription failed: {exc}", err=True)
         raise typer.Exit(1)
 
-    if want_diarize and not result.diarized:
+    if result.diarization_error:
+        typer.echo(
+            f"Note: speaker labelling failed ({result.diarization_error}); wrote a plain "
+            "transcript.", err=True)
+    elif want_diarize and not result.diarized:
         typer.echo(
             "Note: diarization was unavailable (install the `diarization` extra and run "
             "`yazses transcribe --download-models`); wrote a plain transcript.", err=True)

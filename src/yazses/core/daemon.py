@@ -9436,6 +9436,10 @@ class Daemon:
             elif audio_warning:
                 title = "YazSes — meeting recording is incomplete"
                 body = f"{audio_warning}\n{info.get('dir', '')}"
+            elif info.get("diarization_failed"):
+                title = "YazSes — meeting saved without speaker labels"
+                body = (f"Speaker labelling failed. The recording was kept: "
+                        f"`yazses meeting recover {mid}` retries.\n{info.get('dir', '')}")
             else:
                 speakers = info.get("num_speakers") or 0
                 title = f"YazSes — meeting {mid} ready"
