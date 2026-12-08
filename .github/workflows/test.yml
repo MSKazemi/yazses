@@ -486,6 +486,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
       - name: Run the test suite on FreeBSD
+        id: vm
         uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
         with:
           usesh: true
@@ -724,6 +725,70 @@ jobs:
             dmesg | tail -n 20 || true
             echo "--- end dmesg (advisory, #987) ---"
             exit "$pytest_rc"
+
+      # #987 -- DIAGNOSTICS ONLY, not a fix. In run 48047515810 the heartbeat above
+      # stopped with the rest of the guest's output, so the dmesg tail never ran. This
+      # reads what the Linux host can still see, and only when the VM step failed. A job
+      # that hits `timeout-minutes` is cancelled rather than failed, so it is skipped then.
+      #
+      # anyvm 0.7.7 logs the guest's serial console to `<name>.serial.log` in the
+      # action's data directory (whether this image writes much there is not yet known).
+      # The VM's private SSH key is in that same directory: read the one log, never the
+      # directory, and never print the QEMU command line or the environment.
+      - name: "Host-side state after a failed VM step (diagnostics only, #987)"
+        if: failure() && steps.vm.outcome == 'failure'
+        timeout-minutes: 3
+        shell: bash
+        run: |
+          set +e +o pipefail
+          # Guest-written text: drop control bytes, cap line length, prefix every line.
+          clean() { tr -cd '\11\12\40-\176' | cut -c1-300 | sed 's/^/| /'; }
+
+          echo "--- QEMU process, two samples 10 s apart (does CPU time advance?) ---"
+          pid="$(pgrep -o qemu-system)"
+          if [ -z "$pid" ]; then
+            echo "no qemu-system process found"
+          else
+            for sample in 1 2; do
+              date -u +%H:%M:%SZ
+              ps -L -p "$pid" -o pid,tid,stat,pcpu,time,wchan:32,comm | head -n 20
+              if [ "$sample" = 1 ]; then sleep 10; fi
+            done
+            echo "--- QEMU monitor: is the VM running or paused? ---"
+            # Only the port number is taken from the command line.
+            port="$(tr '\0' '\n' < "/proc/$pid/cmdline" | sed -n 's/^tcp:127\.0\.0\.1:\([0-9][0-9]*\),server.*/\1/p' | head -n 1)"
+            status=
+            if [ -n "$port" ]; then
+              status="$(timeout 10 bash -c 'exec 3<>"/dev/tcp/127.0.0.1/$1" && printf "info status\n" >&3 && timeout 3 cat <&3' _ "$port" | clean | grep -a -o 'VM status:.*' | head -n 2)"
+            fi
+            echo "${status:-no answer from the monitor}"
+          fi
+
+          echo "--- guest serial console, last 80 lines ---"
+          found=
+          for log in "$HOME"/work/_actions/vmactions/freebsd-vm/*/output/freebsd/v*/*.serial.log; do
+            [ -f "$log" ] || continue
+            found=1
+            echo "${log##*/}: $(wc -c < "$log") bytes, last written $(date -u -r "$log" +%H:%M:%S)Z"
+            tail -c 16384 "$log" | clean | tail -n 80
+          done
+          [ -n "$found" ] || echo "no serial log found"
+
+          echo "--- host load, memory, disk ---"
+          uptime
+          free -m
+          df -h / /tmp "$HOME" | head -n 10
+
+          echo "--- host kernel log: OOM, KVM and fault lines ---"
+          sudo -n dmesg -T | grep -iE 'out of memory|oom|killed process|kvm|qemu|segfault|lockup|hung task|i/o error' | tail -n 30
+          echo "--- host kernel log: tail ---"
+          sudo -n dmesg -T | tail -n 40
+
+          # Last, because a dead guest makes this wait out its timeout.
+          echo "--- can a new SSH session still reach the guest? ---"
+          timeout 45 ssh -n -o BatchMode=yes -o ConnectTimeout=20 freebsd 'uptime; dmesg | tail -n 40' 2>&1 | clean | tail -n 50
+          echo "ssh probe exit status: ${PIPESTATUS[0]}"
+          exit 0
 
   # ADR-027's one-click Windows update, executed for real. The unit tests prove the
   # job's decisions and text with an injected launcher, opener and spawn -- and the
