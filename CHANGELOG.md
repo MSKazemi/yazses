@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — transcripts printed an empty speaker label
+
+- Words that no speaker turn covered were written as `: So` in a diarized `.txt` transcript and `**:** So` in Markdown. They are now written without a label, and in Markdown as their own paragraph so they do not read as the previous speaker's.
+
 ### Fixed — a speaker-labelling error threw away the whole transcript
 
 - If the diarizer raised, `yazses transcribe --diarize` wrote nothing and a meeting got no batch transcript, although the speech had already been transcribed. Both now write the transcript without speaker names and say that labelling failed.

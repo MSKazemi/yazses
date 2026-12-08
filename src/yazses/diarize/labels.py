@@ -83,13 +83,15 @@ class SpeakerLabelMap:
 
 def render_attributed_markdown(turns, label_map: SpeakerLabelMap) -> str:
     """Render ``(speaker_id, text)`` turns as ``**Name:** text`` lines, merging runs. Pure."""
-    lines = []
+    lines: list[str] = []
     prev = None
     for raw, text in turns:
         name = label_map.display(raw)
         if name == prev:
             lines[-1] = f"{lines[-1]} {text}".rstrip()
         else:
-            lines.append(f"**{name}:** {text}".rstrip())
+            if lines and "" in (name, prev):
+                lines.append("")  # unlabelled words must not share a speaker's paragraph
+            lines.append((f"**{name}:** {text}" if name else text).rstrip())
             prev = name
     return "\n".join(lines)
