@@ -25,5 +25,10 @@ def test_markdown_keeps_them_out_of_the_previous_speakers_paragraph():
     assert render_transcript(result, "md") == "**Alice:** hello\n\nSo then\n"
 
 
+def test_markdown_ends_their_paragraph_before_the_next_speaker():
+    result = _result(("", "So"), ("s0", "hello"))
+    assert render_transcript(result, "md") == "So\n\n**Alice:** hello\n"
+
+
 def test_markdown_does_not_open_with_a_blank_line():
     assert render_transcript(_result(("", "So")), "md") == "So\n"
