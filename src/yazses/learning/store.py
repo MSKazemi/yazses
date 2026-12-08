@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from yazses.learning.crypto import Cipher
+from yazses.learning.crypto import BadKeyError, Cipher
 from yazses.system.private_files import ensure_private_file, private_dir, write_private_bytes
 
 log = logging.getLogger(__name__)
@@ -220,6 +220,51 @@ def corpus_disk_bytes(data_dir) -> int:
     return total
 
 
+_DB_FILES = ("corpus.db", "corpus.db-journal", "corpus.db-wal", "corpus.db-shm")
+
+
+def has_corpus(data_dir: Path) -> bool:
+    """True when any database file or recorded clip is on disk."""
+    if any((data_dir / name).exists() for name in _DB_FILES):
+        return True
+    return any((data_dir / "clips").glob("*.wav.enc"))
+
+
+def destroy_files(data_dir: Path) -> None:
+    """Delete the database and audio clips without opening either.
+
+    A damaged database or key must not keep the recordings on disk.
+    """
+    clips = data_dir / "clips"
+    for clip in clips.glob("*.wav.enc"):
+        clip.unlink(missing_ok=True)
+    # A symlinked clips/ keeps the link: it is the user's, and rmdir() refuses it.
+    if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
+        clips.rmdir()
+    for name in _DB_FILES:
+        (data_dir / name).unlink(missing_ok=True)
+
+
+def damage_advice(exc: BaseException) -> str | None:
+    """What to tell the user when *exc* means the corpus is damaged, else ``None``.
+
+    Deliberately narrow: ``sqlite3.OperationalError`` (locked, disk full) is a subclass
+    of ``DatabaseError`` and is not damage.
+    """
+    if isinstance(exc, BadKeyError):
+        return (
+            f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "
+            "everything encrypted with it unreadable, voiceprints included. "
+            "`yazses corpus destroy --i-mean-it` still deletes the recordings."
+        )
+    if type(exc) is sqlite3.DatabaseError:
+        return (
+            f"corpus.db is damaged ({exc}). `yazses corpus destroy --i-mean-it` deletes "
+            "it and the audio clips."
+        )
+    return None
+
+
 class CorpusStore:
     """CRUD over the encrypted event corpus."""
 
@@ -251,6 +296,14 @@ class CorpusStore:
         # lock (see learning/capture.py).
         self._conn = sqlite3.connect(str(self._db_path), check_same_thread=False)
         self._conn.row_factory = sqlite3.Row
+        try:
+            self._prepare_database()
+        except BaseException:
+            # A handle left on a damaged file stops Windows deleting it.
+            self._conn.close()
+            raise
+
+    def _prepare_database(self) -> None:
         # A plain DELETE only marks the page free; the bytes stay in the file until
         # something happens to reuse them. `yazses corpus forget` is documented as what to
         # run "after dictating something private", and the encrypted transcript of the
@@ -519,10 +572,7 @@ class CorpusStore:
     def destroy(self) -> None:
         """Irreversibly remove the database and all audio clips."""
         self._conn.close()
-        for clip in self._clips.glob("*.wav.enc"):
-            clip.unlink(missing_ok=True)
-        self._clips.rmdir() if not any(self._clips.iterdir()) else None
-        self._db_path.unlink(missing_ok=True)
+        destroy_files(self._dir)
 
     def close(self) -> None:
         self._conn.close()
