@@ -69,12 +69,16 @@ def load_or_create_key(data_dir: Path) -> bytes:
     return key
 
 
+class BadKeyError(ValueError):
+    """The key is not a usable AES-256 key."""
+
+
 class Cipher:
     """AES-256-GCM encrypt/decrypt with a per-message random nonce."""
 
     def __init__(self, key: bytes) -> None:
         if len(key) != _KEY_BYTES:
-            raise ValueError(f"key must be {_KEY_BYTES} bytes, got {len(key)}")
+            raise BadKeyError(f"key must be {_KEY_BYTES} bytes, got {len(key)}")
         # Imported here: the daemon imports this module on every start (the corpus
         # writer is built even when learning is off, and returns None), and the
         # cryptography bindings cost ~7 ms that a user who never opted in should not pay.

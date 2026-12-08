@@ -19,7 +19,7 @@ import numpy as np
 
 from yazses.config import LearningConfig
 from yazses.learning.crypto import Cipher, load_or_create_key
-from yazses.learning.store import PRUNE_EVERY_EVENTS, CorpusStore
+from yazses.learning.store import PRUNE_EVERY_EVENTS, CorpusStore, damage_advice
 
 log = logging.getLogger(__name__)
 
@@ -218,8 +218,15 @@ def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
             "; ".join(bad),
         )
         return None
-    cipher = Cipher(load_or_create_key(data_dir))
-    store = CorpusStore(data_dir, cipher, tuple(cfg.redact_patterns))
+    # Capture is optional; whatever is wrong with its files, dictation still starts.
+    try:
+        cipher = Cipher(load_or_create_key(data_dir))
+        store = CorpusStore(data_dir, cipher, tuple(cfg.redact_patterns))
+    except Exception as exc:  # noqa: BLE001
+        log.error(
+            "Learning capture is OFF: %s", damage_advice(exc) or f"cannot open the corpus ({exc})"
+        )
+        return None
     log.info("Learning corpus enabled at %s (audio=%s)", data_dir, cfg.capture_audio)
     return CorpusWriter(
         store,

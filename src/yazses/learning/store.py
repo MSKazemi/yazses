@@ -20,7 +20,7 @@ from pathlib import Path
 
 import numpy as np
 
-from yazses.learning.crypto import Cipher
+from yazses.learning.crypto import BadKeyError, Cipher
 from yazses.system.private_files import ensure_private_file, private_dir, write_private_bytes
 
 log = logging.getLogger(__name__)
@@ -218,6 +218,47 @@ def corpus_disk_bytes(data_dir) -> int:
     for clip in (data_dir / "clips").glob("*.wav.enc"):
         total += clip.stat().st_size
     return total
+
+
+_DB_FILES = ("corpus.db", "corpus.db-journal", "corpus.db-wal", "corpus.db-shm")
+
+
+def has_corpus(data_dir: Path) -> bool:
+    """True when a database or any recorded clip is on disk."""
+    return (data_dir / "corpus.db").exists() or any((data_dir / "clips").glob("*.wav.enc"))
+
+
+def destroy_files(data_dir: Path) -> None:
+    """Delete the database and audio clips without opening either.
+
+    A damaged database or key must not keep the recordings on disk.
+    """
+    clips = data_dir / "clips"
+    for clip in clips.glob("*.wav.enc"):
+        clip.unlink(missing_ok=True)
+    if clips.is_dir() and not any(clips.iterdir()):
+        clips.rmdir()
+    for name in _DB_FILES:
+        (data_dir / name).unlink(missing_ok=True)
+
+
+def damage_advice(exc: BaseException) -> str | None:
+    """What to tell the user when *exc* means the corpus is damaged, else ``None``.
+
+    Deliberately narrow: ``sqlite3.OperationalError`` (locked, disk full) is a subclass
+    of ``DatabaseError`` and is not damage.
+    """
+    if isinstance(exc, BadKeyError):
+        return (
+            f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "
+            "everything encrypted with it unreadable, voiceprints included."
+        )
+    if type(exc) is sqlite3.DatabaseError:
+        return (
+            f"corpus.db is damaged ({exc}). `yazses corpus destroy --i-mean-it` deletes "
+            "it and the audio clips."
+        )
+    return None
 
 
 class CorpusStore:
@@ -519,10 +560,7 @@ class CorpusStore:
     def destroy(self) -> None:
         """Irreversibly remove the database and all audio clips."""
         self._conn.close()
-        for clip in self._clips.glob("*.wav.enc"):
-            clip.unlink(missing_ok=True)
-        self._clips.rmdir() if not any(self._clips.iterdir()) else None
-        self._db_path.unlink(missing_ok=True)
+        destroy_files(self._dir)
 
     def close(self) -> None:
         self._conn.close()

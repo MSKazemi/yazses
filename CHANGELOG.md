@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a damaged learning corpus could not be deleted, and stopped the daemon
+
+- `yazses corpus destroy` opened the database and loaded the key before deleting, so with a damaged `corpus.db` or `corpus.key` it failed and the recorded audio stayed on disk. It now deletes the files without opening them, including clips whose database is already gone.
+- With `[learning] enabled`, the same damage stopped the daemon from starting. It now starts with capture off and logs the reason.
+- `yazses corpus status` and `forget` say what is damaged instead of printing a traceback.
+
 ### Fixed — the MCP `transcribe` tool labelled speakers differently from the CLI
 
 - With speaker labels on, it returned internal speaker IDs in place of the names `yazses transcribe` writes, and an empty `: ` label on words no speaker covered. It now labels lines in the same format as the `.txt` transcript. (The MCP tool does not match enrolled voiceprints, so it says `Speaker 1` where the CLI may say your name.)

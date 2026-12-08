@@ -10026,6 +10026,20 @@ def _load_voiceprints(cfg, paths):
         return None, None
 
 
+@contextmanager
+def _explaining_a_damaged_corpus():
+    """Turn a damaged database or key into one sentence instead of a traceback."""
+    from yazses.learning.store import damage_advice
+
+    try:
+        yield
+    except Exception as exc:
+        if (advice := damage_advice(exc)) is None:
+            raise
+        typer.echo(advice, err=True)
+        raise typer.Exit(1) from exc
+
+
 @corpus_app.command(
     "status",
     epilog=_examples("yazses corpus status    show corpus location, event counts, size, and date range"),
@@ -10041,11 +10055,12 @@ def corpus_status() -> None:
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet (learning capture is off or unused).")
         return
-    store = open_store(data_dir)
-    try:
-        s = store.stats()
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        store = open_store(data_dir)
+        try:
+            s = store.stats()
+        finally:
+            store.close()
 
     def _fmt(ts):
         return _dt.datetime.fromtimestamp(ts).isoformat(timespec="seconds") if ts else "-"
@@ -10081,11 +10096,12 @@ def corpus_forget(
     if not (platform.paths.data_dir / "corpus.db").exists():
         typer.echo("No corpus to forget from.")
         return
-    store = open_store(platform.paths.data_dir)
-    try:
-        n = store.forget(minutes)
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        store = open_store(platform.paths.data_dir)
+        try:
+            n = store.forget(minutes)
+        finally:
+            store.close()
     typer.echo(f"Forgot {n} event(s) from the last {minutes:g} minute(s).")
 
 
@@ -10100,20 +10116,19 @@ def corpus_destroy(
 
     Files are unlinked, not overwritten. Nothing else is touched: the key (corpus.key,
     which also protects your voiceprints), meeting transcripts, scratch notes, approved
-    few-shots and the other files in the data directory all stay. Does nothing when
-    corpus.db does not exist.
+    few-shots and the other files in the data directory all stay. Works on a damaged
+    corpus. Does nothing when there is neither a database nor a clip.
     """
-    from yazses.learning.capture import open_store
+    from yazses.learning.store import destroy_files, has_corpus
 
     platform = get_platform()
     if not confirm:
         typer.echo("Refusing without --i-mean-it (this is irreversible).", err=True)
         raise typer.Exit(1)
-    if not (platform.paths.data_dir / "corpus.db").exists():
+    if not has_corpus(platform.paths.data_dir):
         typer.echo("No corpus to destroy.")
         return
-    store = open_store(platform.paths.data_dir)
-    store.destroy()
+    destroy_files(platform.paths.data_dir)
     typer.echo("Learning corpus destroyed.")
 
 
