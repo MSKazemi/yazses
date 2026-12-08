@@ -242,6 +242,8 @@ def recovery_advice(meta: dict, live_lines: int = 0) -> list[str]:
     # allowed to share a sentence.
     bad = bool(meta.get("quality_suspect"))
     lead = "⚠ the transcript is NOT usable" if bad else "⚠ did not finish"
+    if not bad and meta.get("diarization_failed") and meta.get("status") == "done":
+        lead = "⚠ speakers were not separated"
     if bad and meta.get("live_transcript_path"):
         lines.append(
             f"{lead} — read {_LIVE_MD} in this folder instead (an independent decode "
@@ -343,7 +345,8 @@ def list_meetings(config) -> list[dict]:
         # was taken to mean the transcript was good, and a decode that collapsed into a
         # repetition loop sets it exactly like a healthy one does. That meeting is the
         # one that most needs a retry, and it was the one the listing called finished.
-        if meta.get("status") != "done" or meta.get("quality_suspect"):
+        retry = meta.get("status") != "done" or meta.get("quality_suspect")
+        if retry or meta.get("diarization_failed"):
             wav = d / _AUDIO
             if is_busy(d):
                 # Still recording or being processed. It has not failed to finish, and
@@ -352,7 +355,7 @@ def list_meetings(config) -> list[dict]:
             elif has_recording(wav):
                 meta["recoverable"] = True
                 meta["audio_path"] = str(wav)
-            elif (d / _LIVE).exists():
+            elif retry and (d / _LIVE).exists():
                 meta["recoverable"] = True
         if (live_md := live_markdown_path(d)).exists():
             meta["live_transcript_path"] = str(live_md)

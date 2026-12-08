@@ -41,11 +41,13 @@ def recovery_refusal(meeting_dir: str | Path, meta: dict, *, force: bool = False
     ``done`` too, and refusing on that flag alone left the one meeting that most needed
     a retry as the one meeting that could not have one. The transcript is no longer at
     risk either way — ``recover_meeting`` archives it rather than overwriting it.
+    A meeting whose speaker labelling failed is accepted for the same reason.
     """
     d = Path(meeting_dir)
     if not d.is_dir():
         return f"No meeting directory at {d}."
-    if meta.get("status") == "done" and not (force or meta.get("quality_suspect")):
+    retry = force or meta.get("quality_suspect") or meta.get("diarization_failed")
+    if meta.get("status") == "done" and not retry:
         return (
             f"Meeting {meta.get('id', d.name)} already finished — its transcript is in "
             f"{d}. Nothing to recover. (Re-run it anyway with --force; the current "

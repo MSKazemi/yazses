@@ -612,7 +612,7 @@ Invariants (read from the code at the cited places):
   generation in a broad guard, and skips the notes pass for silent / no-speech audio and for
   `degenerate` / `thin` transcripts, so no invented minutes are written over a bad decode.
 - **The recording is kept whenever it is the only way to a better transcript**:
-  `audio_kept = retain_audio or quality.suspect or capture_gap > 0 or audio_write_failed`
+  `audio_kept = retain_audio or quality.suspect or capture_gap > 0 or audio_write_failed or diarization_error`
   (`controller.py::finalize`).
 - **A failed audio write is counted, not raised** (`session.py::MeetingSession.append_chunk`):
   the live transcript keeps receiving audio, and the loss reaches `meeting.json`, the

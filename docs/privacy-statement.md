@@ -133,7 +133,9 @@ Everything it produces stays in `meetings/<id>/` under your data directory, in p
 the transcript, the live rolling transcript kept for crash recovery, and — if you turned
 notes on — the generated minutes. The recording itself is deleted after the post-pass
 unless you set `[meeting] retain_audio = true`; it is kept until then so that a crash
-during transcription cannot lose the meeting. Nothing is uploaded, and transcription and
+during transcription cannot lose the meeting. It is also kept when the transcript fails its
+quality check, when part of the audio could not be saved, or when speaker labelling fails,
+because a retry needs it; delete the meeting folder to remove it. Nothing is uploaded, and transcription and
 minutes both run on-device.
 
 Naming speakers is separate and explicit. Diarization alone labels people *Speaker 1*,

@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a speaker-labelling error threw away the whole transcript
+
+- If the diarizer raised, `yazses transcribe --diarize` wrote nothing and a meeting got no batch transcript, although the speech had already been transcribed. Both now write the transcript without speaker names and say that labelling failed.
+- Such a meeting keeps its recording even with `[meeting] retain_audio = false`, and `yazses meeting recover <id>` retries it without `--force`. Delete the meeting folder if you do not want the audio kept.
+
 ### Fixed — "scratch that" could delete your own text, or do nothing
 
 - After a voice command that edits text or moves the cursor ("delete the last word", "new line", "page up", a macro and so on), "scratch that" and the undo timeline still pressed as many backspaces as the earlier dictation had, deleting whatever was now before the cursor, including text you had typed yourself. Any command other than "copy" and "save" now clears both histories, so a following "scratch that" does nothing. So do the other ways YazSes types or changes window without recording it: voice window focus and layout, gaze routing to another window, gaze "close this", spoken spreadsheet keys, mouse-grid clicks, bookmark jumps, Voice Pilot, spelling/code/maths/snippets, selection rewrite, Vocal Morse, a released held command, `yazses staged commit` and `yazses inject`.

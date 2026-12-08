@@ -72,6 +72,29 @@ def test_a_meeting_keeps_its_recording_when_labelling_fails(tmp_path):
     summary = "\n".join(info["summary"])
     assert "speaker labelling failed" in summary
     assert "meeting recover" in summary
+    assert info["diarization_failed"] is True
+
+
+def test_the_retry_it_advises_is_offered_and_accepted(tmp_path):
+    """`recover` refuses a finished meeting, so the advice would be a dead end."""
+    config = _config(tmp_path)
+    folder = store.new_meeting(config, "m3")
+    from yazses.meeting.session import WavFileSink
+
+    sink = WavFileSink(folder / recover.AUDIO, SR)
+    sink.write(_audio())
+    sink.close()
+    store.write_meta(folder, {"id": "m3", "status": "done", "diarization_failed": True})
+
+    assert recover.recovery_refusal(folder, store.read_meta(folder)) is None
+    (listed,) = store.list_meetings(config)
+    advice = "\n".join(store.recovery_advice(listed))
+    assert "speakers were not separated" in advice
+    assert "meeting recover m3" in advice
+
+    (folder / recover.AUDIO).unlink()
+    (listed,) = store.list_meetings(config)
+    assert store.recovery_advice(listed) == []
 
 
 def test_recover_reports_a_second_failure(tmp_path):

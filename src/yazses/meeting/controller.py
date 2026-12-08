@@ -335,6 +335,7 @@ class MeetingController:
             "quality_suspect": quality.suspect,
             "quality_warning": quality_warning(quality) or "",
             "audio_kept": audio_kept,
+            "diarization_failed": bool(result.transcript.diarization_error),
             "audio_warning": store.audio_write_warning(meta) or "",
             "summary": lines,
             "files": {k: str(v) for k, v in written.items()},

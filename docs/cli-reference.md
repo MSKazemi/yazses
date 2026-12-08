@@ -1997,6 +1997,10 @@ regardless of `[meeting] retain_audio`, the minutes pass is skipped (a summary o
 words reads exactly like a real one — `meeting notes --force` overrides), and the meeting is
 offered for `meeting recover` even though it finished.
 
+If speaker labelling fails, the transcript is still written, without speaker names. The
+recording is **kept** regardless of `[meeting] retain_audio`, and the meeting is offered
+for `meeting recover` to try the labelling again.
+
 Each stored meeting lists as `id · length · speakers · directory`, and the length is the
 column that tells them apart — a real meeting sits among the accidental starts that a
 hands-free capture inevitably collects:
