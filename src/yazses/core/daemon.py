@@ -146,6 +146,9 @@ _MORSE_QUIET_STATES = frozenset({TrayState.IDLE, TrayState.TRANSCRIBING, TraySta
 #: How often the ask_human listener reads the mic level: the hands-free watcher's
 #: cadence (`_autostop_watch`), well under the 0.3 s silence floor.
 _ASK_HUMAN_POLL_S = 0.05
+#: Command actions that neither change the text nor move the caret, so "scratch that"
+#: and the undo timeline stay valid after them. Anything not listed is assumed to.
+_KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
 #: How often a latched toggle recording (`[hotkey] mode = "toggle"`, #869) is checked
 #: against the `max_record_seconds` cap and for having ended some other way.
 _TOGGLE_POLL_S = 0.1
@@ -4511,6 +4514,31 @@ class Daemon:
             log.warning("Gesture Chords init failed; they stay off", exc_info=True)
             return GestureRuntime(reason=f"init failed: {type(exc).__name__}")
 
+    def _is_control_phrase(self, text: str) -> bool:
+        """True when the whole utterance is a command to revise or to staged mode."""
+        if self._config.revise.enabled and parse_revise(text):
+            return True
+        return self._config.staged.enabled and staged_classify(
+            text, spoken_commands=self._config.staged.spoken_commit
+        ) is not StagedAction.STAGE
+
+    def _forget_typed_text(self, action: str = "") -> None:
+        """Drop the "scratch that" and undo history before keys that make it stale.
+
+        Both press as many backspaces as YazSes typed, counted from the caret. Once a
+        command has edited the text or moved the caret, those backspaces would delete
+        something else, possibly the user's own typing. Every action counts as editing
+        unless it is listed in `_KEEPS_TYPED_TEXT`.
+        """
+        if action in _KEEPS_TYPED_TEXT:
+            return
+        ledger = getattr(self, "_ledger", None)
+        if ledger is not None:
+            ledger.clear()
+        timeline = getattr(self, "_timeline", None)
+        if timeline is not None:
+            timeline.clear()
+
     def _gesture_classify(self, phrase: str):
         """A chord's command phrase through the ordinary grammar (no macros, no SLM)."""
         return classify(phrase, self._config.commands.profile,
@@ -4520,6 +4548,7 @@ class Daemon:
         from yazses.gesture.runtime import no_echo_injector
 
         # A failing command must not fall back to typing its own name (see no_echo_injector).
+        self._forget_typed_text(intent.action)
         cmd_dispatch(intent, no_echo_injector(self._active_injector(), intent.raw_text),
                      keymap=self._command_keymap(),
                      primary_modifier=self._primary_modifier())
@@ -5524,7 +5553,11 @@ class Daemon:
                         stream_injector.cancel()
                     return
 
-            if self._config.filters.disfluency.enabled:
+            # A whole-utterance control phrase skips the filter: Whisper writes "Scratch
+            # that." and the self-correction rule would reduce it to nothing, so the
+            # burst was discarded before the revise or staged layer could act on it.
+            if (self._config.filters.disfluency.enabled
+                    and not self._is_control_phrase(text)):
                 result = filter_transcript(text, self._config.filters.disfluency)
                 text = result.text
                 event["filtered_text"] = text
@@ -5547,6 +5580,8 @@ class Daemon:
                                 exc_info=True)
                     grid_result = None
                 if grid_result is not None:
+                    if grid_result == "clicked":
+                        self._forget_typed_text()  # the click may have moved the caret
                     event["discard_reason"] = "mousegrid"
                     event["mousegrid"] = grid_result
                     # An instruction, not an attempt to dictate: keep it out of the
@@ -5798,6 +5833,15 @@ class Daemon:
             if is_dictation and self._config.revise.enabled and parse_revise(text):
                 if use_streaming and stream_injector is not None:
                     stream_injector.cancel()
+                # While something is staged, the phrase edits the buffer, never the
+                # document: this branch runs first, so it used to backspace the last
+                # *committed* burst and leave the pending one to be typed later.
+                if self._config.staged.enabled and not self._staged.is_empty:
+                    self._staged.undo()
+                    event["intent_type"] = "revise"
+                    event["staged_action"] = "undo"
+                    self._notify_staged("Removed the last staged burst.")
+                    return
                 # Same gap as the timeline branch above: this returns before the
                 # no-text-target guard, so with focus moved away the backspaces
                 # would delete someone else's text rather than YazSes's own.
@@ -6137,6 +6181,7 @@ class Daemon:
                 # never cancel itself.)
                 if intent.action == "undo" and getattr(self, "_biosignal", None) is not None:
                     self._biosignal_note_cancelled()
+                self._forget_typed_text(intent.action)
                 cmd_dispatch(intent, injector,
                              macro_table=self._macro_table,
                              macro_context=self._build_macro_context(),
@@ -7116,6 +7161,7 @@ class Daemon:
         intent, self._cmdsafety_intent = self._cmdsafety_intent, None
         if intent is None:
             return False
+        self._forget_typed_text(intent.action)
         cmd_dispatch(intent, self._active_injector(),
                      macro_table=self._macro_table,
                      macro_context=self._build_macro_context(),
@@ -8423,11 +8469,14 @@ class Daemon:
 
                     self._bookmarks = BookmarkService()
                 label = str(argument) if argument else None
+                if name == "bookmark_goto":
+                    self._forget_typed_text()
                 self._notify_spoken(self._bookmarks.add(label) if name == "bookmark_add"
                                     else self._bookmarks.goto(label))
             elif name == "pilot":
                 # Voice Pilot (ADR-v2-007): read the focused window, then click only a
                 # specific, checkable match -- anything less is held for "confirm".
+                self._forget_typed_text()  # a pilot click may move the caret
                 outcome = self._pilot_service().command(str(argument or ""))
                 event["pilot_verdict"] = outcome.verdict
                 if outcome.message:
@@ -8441,6 +8490,7 @@ class Daemon:
                 from yazses.commands.dispatch import primary_combo
 
                 primary = self._primary_modifier()
+                self._forget_typed_text()
                 self._active_injector().inject_key_sequence(
                     [primary_combo(str(k), primary) for k in (argument or ())]
                 )

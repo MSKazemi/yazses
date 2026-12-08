@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "scratch that" could delete your own text, or do nothing
+
+- After a voice command that edits text or moves the cursor ("delete the last word", "new line", "page up", a macro and so on), "scratch that" and the undo timeline still pressed as many backspaces as the earlier dictation had, deleting whatever was now before the cursor, including text you had typed yourself. Any command other than "copy" and "save" now clears both histories, so a following "scratch that" does nothing. The same applies to spoken spreadsheet keys, a mouse-grid click, a bookmark jump and a Voice Pilot command.
+- With the default filters, "Scratch that." and "Delete that." (as Whisper punctuates them) were read as a self-correction, left nothing, and were discarded. They now reach "scratch that".
+- In staged mode, "scratch that" backspaced the last committed text and left the pending burst to be typed later. While something is staged it now removes the last staged burst and touches nothing in the window.
+- A mouse click or typing of your own is still not detected, as before.
+
 ### Security — Hugging Face demo: only single-file audio containers are decoded (#718)
 
 - `huggingface/space-demo/` let FFmpeg guess an upload's format from its contents, so a file with an accepted extension could be treated as a format that refers to other files. The format is now identified from the file's bytes against a fixed list (WAV, FLAC, MP3, OGG, MP4/M4A, WebM/Matroska) and anything else is refused before it is opened as media. The demuxer is named on every open, other file and network opens are refused, MP4 external data references stay off, and the model is given decoded samples instead of the path.
