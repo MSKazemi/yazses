@@ -134,3 +134,253 @@ The Track 2 rejection rules are submission-validity checks, not latency metrics:
 **GO on research only:** pure fixture schema and deterministic oracle tests reproducible, staged+streaming conflicting path documented, historical #153 regression retained, no unintended egress. **NO-GO runtime:** any unaccounted character deletion, staged leak, duplicate final, partial after seal, or uncertain focus/selection recovery. **NO-GO default change:** absent maintainer's separate explicit decision and platform/quality evidence.
 
 See [ADR-030](../adr/adr-030-agent-era-direction.md) and [milestone policy](../milestone-policy.md): #796 remains an evergreen research issue with no milestone.
+
+## 9. December conformance audit: multi-burst session and delivery receipts (2026-12-08)
+
+**Status:** proposed research addendum, not an accepted ADR or implementation authorization.
+Audited public main at `80906807a417e93e7ad1f37707c616d35744bfa6`. Issue #796; coordinate
+[#802 (long-prompt UX)](https://github.com/MSKazemi/yazses/issues/802) for interaction
+design, #793 for measurement and #792 for runtime provenance. This section does
+not change v1 fixtures, production code, existing public APIs or the numbered ADRs.
+
+### 9.1 What is already implemented, and what is not
+
+The earlier R0/R1 proposals are no longer entirely unimplemented. These are
+source/test inspections at the named commit, **not executed test results**.
+
+| Evidence | Observed progress and residual boundary |
+|---|---|
+| [streaming_replay.py](../../src/yazses/stt/streaming_replay.py) and [oracle tests](../../tests/test_streaming_replay_oracle.py) | R0 pure reducer, validation of 16 frozen JSONL traces, mutation tests, explicit indeterminate result. This is a desired-policy oracle, not the live daemon. It has a single phase, release timestamp and last delivery, not a multi-burst/session identity. |
+| [fake screen](../../tests/test_streaming_fake_screen.py) | R1 models overwritten partial deltas, changed focus/caret, different cursor units and partial-effect failures. Strict xfails deliberately preserve unresolved safety gaps; keep them, not hide or loosen them. |
+| [staged/streaming interaction tests](../../tests/test_staged_streaming_interaction.py) and daemon _stage_or_commit branch | Since the November finding, the stage-only path now cancels typed partials; several other consumed/gated paths also cancel. The tests explicitly expect backspaces after partials were injected. This repairs a cleanup omission, **not** the no-external-preview promise. The initial leakage and blind-cleanup hazard remain possible. |
+| [streaming engine](../../src/yazses/stt/streaming.py) and [restart tests](../../tests/test_streaming_restart_single_loop.py) | Stop tokens retire previous decoding loops and prevent stale publication after a restart. The partial channel still stores one pending delta; two updates before a poll can overwrite the first. The backend call is outside the state lock; a stop token is not proof that an in-flight call completed or that two generations never overlap backend work. |
+| [streaming injector](../../src/yazses/inject/streaming.py) and [#153 regression](../../tests/test_streaming_duplication_reproducer.py) | A lock and sealed bit serialize partials with correction and stop late partials on that object. The seal is not a guard against a second call to commit(), nor proof of safe ownership in an external editor. The historical X11 timeout reproducer must remain unchanged; no claim that #153 has recurred. |
+| [staged buffer](../../src/yazses/staged/buffer.py) and [staged daemon tests](../../tests/test_staged_daemon.py) | The real buffer holds multiple chunks, uses language-aware joining and removes one chunk on undo. commit() takes and clears chunks before external delivery. The IPC handler restores a single joined chunk when inject() raises, but does not distinguish failure before effect from possible partial effect; its source explicitly notes the absence of the target guard on this path. Spoken commit follows a different, guarded path. These are source-level gaps for a future reviewed safety change, not measured incidents. |
+
+Additional daemon evidence: hold start (lines 4798-4825) starts partial polling
+independently of staged mode; redaction mask suppresses live typing in the poller.
+Hold end (4995-5014) stops poll/decode with a bounded join and stop request;
+use_streaming (5290-5294) depends on the stream injector; final streaming decode
+(5371-5373) takes a different path from transcribe/transcribe_words. A minimal
+staged-streaming suppression design must therefore check the final decode path,
+audio provenance and other gated features; merely toggling a flag is not an
+established behavior-preserving fix. No production change is proposed here.
+
+### 9.2 Why v1 cannot certify a whole long-prompt session
+
+The frozen fixtures test valuable individual examples. Keep their reviewed SHA
+and existing expectations as a regression suite. They cannot establish
+multi-burst correctness for the following reasons, read directly from the
+reducer:
+
+- hold_start is accepted only from idle/sealed, but after a staged final the phase
+  is staged_pending. A second ordinary hold while a chunk is pending is ignored.
+  The actual staged buffer supports this workflow.
+- Events carry no mandatory burst ID or delivery-attempt ID. A final result
+  from an old burst arriving during a newer released burst cannot be attributed
+  reliably. One global release timestamp is also insufficient for per-burst
+  pre-release-write accounting.
+- Target validity checks the current snapshot against the initial one; a
+  transient A-to-B-to-A change is not latched. Default empty target identity
+  is treated as editable in the oracle. Unknown identity is not proof of
+  a valid target in the proposed strict policy.
+- stage_commit uses a plain space join. The live staged buffer has CJK/punctuation
+  joining; the oracle is a control-flow model, not an independent proof of
+  composed text fidelity.
+- A failure revokes a matching text entry in the writes log rather than
+  referencing a unique attempt; a partial-effect failure sets indeterminate,
+  but the taken staged chunks are not retained as a distinct recovery object.
+  Successful earlier writes with the same text must not be retroactively
+  erased from evidence. A failed operation may have real effects.
+
+Treat these as **gaps in the proposed-policy model**, not new production bugs
+by inference. An independent pure test can demonstrate the gap before any
+oracle extension is accepted.
+
+### 9.3 Source-checked semantics
+
+Primary references retrieved on 2026-12-08:
+
+- Machacek, Dabre and Bojar, [Turning Whisper into Real-Time Transcription System](https://aclanthology.org/2023.ijcnlp-demo.3/),
+  DOI 10.18653/v1/2023.ijcnlp-demo.3 (2023), evaluates LocalAgreement for
+  simultaneous transcription. Its reported latency is not a desktop
+  injection or modest-CPU YazSes measurement. Agreement of successive
+  hypotheses is an ASR stability signal, not a user's delivery authorization.
+- [Moonshine transcription event documentation](https://moonshine-voice.readthedocs.io/en/latest/using/transcription/)
+  describes stable line IDs, changes before LineCompleted and completed
+  segments on pauses or stop. For a future experiment, the previously
+  resolved [v0.1.6 source commit](https://github.com/moonshine-ai/moonshine/tree/d8d8fa29d05ca67441a7719e70099f9f48917a93)
+  must be matched to the actual wheel and model. Latest docs are descriptive,
+  not proof of the older installed behavior. A model line completion
+  may append to the private transcript; it never completes a physical hold.
+- [Unicode UAX #29](https://www.unicode.org/reports/tr29/) (Unicode 18.0.0,
+  revision 49, 2026-09-01, as reported by retrieved documentation) defines
+  grapheme segmentation, while explicitly allowing editing behavior to
+  vary by framework and operation. The immutable revision-page retrieval
+  was unavailable; verify the exact revision locally before implementing
+  a segmenter. Grapheme counts alone do not authorize foreign-editor deletion.
+
+Retain the existing dependency and license ledger in the linked research
+note and the #792 runtime audit. R0 research requires only standard-library
+pure logic and synthetic text. No external runtime, model, UI package, participant
+data, cloud API, or change in ADR-019 egress is needed.
+
+### 9.4 Proposed session replay extension (v2, not a public interface)
+
+Extend the existing research oracle **only after review**, without a second
+production pipeline. Version the new synthetic fixture format separately;
+do not silently reinterpret v1 or replace its frozen fixture hash.
+Keep the state of three orthogonal concerns:
+
+| Domain | Proposed states and identity |
+|---|---|
+| Capture/burst | idle, recording, released, finalized, cancelled; unique burst_id and generation; stop is authorized only by the selected activation mode |
+| Review session | empty, pending, frozen_for_delivery, recovery_required; ordered immutable chunk IDs and review revision, independent of burst phase |
+| Delivery attempt | requested, blocked, in_flight, delivered, failed_no_effect, indeterminate; unique attempt_id, review revision and destination capability snapshot |
+
+A recognition event names the originating burst_id and monotonically
+increasing event sequence; a line event additionally names a model-local
+line ID when available. Scope its identity to the burst, not a global line ID.
+Events are processed in recorded order at equal monotonic timestamps. A stale
+generation or duplicate event cannot alter a newer burst or review snapshot.
+Invalid fixtures (unknown event kinds, wrong identity type, backwards timestamps)
+are rejected separately from well-formed stale events, which are counted and
+ignored.
+
+For a private preview, use a replaceable complete snapshot with a revision
+number, not an append-only delta. The renderer can miss intermediate snapshots
+and still display the newest complete text. Count skipped display revisions
+separately from recognition edits. Final text is authoritative only after a
+valid release/stop and existing classification/gating. The capture state may
+return idle while staged chunks remain pending. A new burst cannot change an
+in-flight frozen delivery snapshot; initial policy proposal rejects commit
+during active recording/delivery rather than silently queueing it.
+
+Explicit staged commit freezes the **exact reviewed revision**, including
+ordered chunk boundaries and joined text. The user may intentionally choose
+a new target between recording and explicit commit; capture the intended
+target at that commit action, not silently at the first spoken burst.
+Between request and dispatch, unknown or invalidated target evidence blocks
+the operation. For ordinary non-staged finalization use the authorized
+burst target policy from the prior ADR candidate. The target rule requires
+owner approval and platform validation; the fake target is an abstract
+capability, not a claim that Wayland, X11, Windows or macOS expose it.
+
+No hypothesis, silence, endpoint hint or model LineCompleted authorizes
+external delivery. In the proposed staged policy, there are **zero** external
+preview keystrokes, clipboard writes or cleanup operations, even if a later
+final would be masked, rejected or classified as a command. Undo/discard
+affect the pending buffer only. Explicit commit means text delivery, never
+automatic Enter, agent submission or shell execution.
+
+### 9.5 Delivery and recovery contract
+
+An attempt is not a successful write. Record a fixed outcome enum for every
+attempt. Tests model effects using a separate fake-target action log; do not
+erase failed attempts from that log.
+
+| Outcome | Buffer and delivery behavior |
+|---|---|
+| blocked before dispatch | No external action; preserve the ordered review chunks and revision. |
+| delivered | Finalize that attempt once, remove exactly the committed chunks, leave later work untouched; subsequent duplicate completion cannot retype text. In a real backend, distinguish an acknowledged operation from verified application receipt. |
+| failed_no_effect | Retain original chunks, not their joined replacement. A retry requires explicit user action with a new attempt ID and fresh target checks. Only use this outcome if absence of effects is proven. |
+| indeterminate | Preserve the frozen review snapshot as recovery-only, visibly report uncertainty, prohibit automatic retry, blind deletion and clipboard fallback. A user must explicitly resolve recovery before another delivery of this snapshot. |
+
+No new persisted transcript store or IPC response field is authorized by this
+research. Recovery data is local, ephemeral and bounded. Existing product
+recovery paths and their permissions are a later review concern; a generic
+exception is not sufficient proof that no text reached the target. For actual
+apps without reliable receipt, do not claim transactional exactly-once
+delivery; the invariant is **at most one authorized attempt per review
+revision until explicitly resolved**, not guaranteed exactly-once external
+effects.
+
+### 9.6 Synthetic acceptance oracles for the extension
+
+These are proposed test vectors, not executed results. Keep v1 SR-001..016
+and their existing mutation tests. The new IDs are design labels only.
+
+| ID | Trace / setup | Required policy result |
+|---|---|---|
+| S2-01 | Stage burst A "inspect", stage burst B "the tests", explicit commit | Two chunks before commit; zero earlier external actions; one attempt with "inspect the tests". |
+| S2-02 | Stage A "one", stage B "two", undo, stage C "three", commit | Deliver "one three" once; undo changes no external document. |
+| S2-03 | Stage Han chunks "你好", "世界" and separately English "hello", "," | Reviewed output "你好世界" and "hello," respectively; independent literal test expectations, reuse existing join implementation in product adapter only. |
+| S2-04 | A released/finalized, B released, late final(A), final(B), duplicate final(B) | Ignore late/duplicate events; each burst finalizes once, never attributes A to B. |
+| S2-05 | Held burst, 18 s pause, model line completes, another line starts, user releases | No early finalization or external effects; both lines included in final candidate. |
+| S2-06 | Preview revisions 1 "dra", 2 "draft", 3 "draft now"; renderer sees only 1 then 3 | Latest snapshot correct; one skipped revision; no lost suffix, no external write. |
+| S2-07 | Review pending; explicit commit target A; focus A-to-B-to-A before dispatch | Block based on invalidated attempt evidence, not equality of end snapshots. Retain chunks. |
+| S2-08 | Explicit commit with unknown target capability; separately, user intentionally selects B before commit | Unknown blocked; deliberate selection of valid B can proceed after fresh authorization. No automatic retarget after dispatch. |
+| S2-09 | Two equal-text review revisions, two authorized successful attempts; delayed failure/duplicate receipt for first | No rewriting another attempt's record based on text equality; no second dispatch. |
+| S2-10 | Two staged chunks; verified no-effect failure, undo | Original chunk boundaries remain; undo removes only the last chunk. |
+| S2-11 | Fake target writes first 2 chars then errors; user repeats commit | One indeterminate attempt; actual fake target effects remain recorded; frozen text recoverable; no automatic retry or blind cleanup. |
+| S2-12 | Commit requested while capture or delivery in progress | Reject safely; no mutated frozen snapshot or queued automatic send. |
+| S2-13 | Staged preview contains synthetic sensitive string, final rejected by safety/redaction gate | Zero target, clipboard and destructive cleanup actions; no plaintext in public result/log evidence. |
+| S2-14 | Physical hold with wrong-mode stop, then authorized release; late poll and duplicate commit | Wrong-mode stop cannot finalize; at most one authorized attempt; late event inert. |
+
+Use deterministic event scheduling/barriers, not timing-dependent sleeps.
+Add mutation tests that deliberately remove burst identity checking, allow
+early delivery, flatten recovery chunks, forget target invalidation, or retry
+indeterminate effects. Each mutation must fail a named new test. No production
+test expectations are changed to fit the proposal.
+
+### 9.7 Measurement boundaries and resource budget
+
+Report per-burst and per-session metrics separately: early external actions,
+late event count, duplicate attempts, foreign content deletion, staged leakage,
+recovery preservation and indeterminate outcomes; these are correctness metrics,
+not population failure rates. Any forbidden effect is a synthetic safety
+failure. Zero violations on a finite test suite does not establish hardware
+safety. Use the existing §5 metrics for recognition quality. Distinguish:
+model line end, last voiced sample, capture end, physical release, final ready,
+explicit stage-commit request and delivery acknowledgement. Do not equate
+capture-end and release timestamps without measuring them, or add user review
+time to decoder latency. Use null/unsupported when a point is unobserved.
+
+At a nominal interval d, re-decoding growing prefixes of lengths d, 2d,
+..., nd processes d*n*(n+1)/2 audio seconds if all nominal cycles run.
+For a 120-second burst at 0.3-second intervals (n=400), this illustrative
+workload is 24,060 audio seconds, about 200.5 times the captured duration.
+This is **not CPU time or a measured performance result**: the actual loop
+waits after each decode, processing time reduces the number of cycles, audio
+may not have grown, and backends have differing complexity. Measure actual
+decoded samples, decoder starts/completions, redundant unchanged-buffer
+decodes, concurrent backend calls, CPU seconds and peak memory in a later
+local experiment. Any preview throttling/budget exhaustion should leave the
+authoritative final capture intact or visibly fail; it must not pretend
+silence is user release. The v2 pure oracle does not implement a scheduler
+or change runtime limits.
+
+### 9.8 One reviewable Claude Code work packet (research R0 extension only)
+
+- Base: reviewed version of this addendum on `docs/next-asr-05-session-replay-796`; re-read main and
+  AGENTS.md before any local change. Source #796, parent #787; coordinate #802,
+  no milestone, no approved deadline; proposed P2.
+- Allowed proposed paths: existing `src/yazses/stt/streaming_replay.py`,
+  `tests/test_streaming_replay_oracle.py`, new separately versioned synthetic
+  fixture `design/research/fixtures/streaming-replay-v2.jsonl`, this spec.
+  Confirm no overlapping work first. Do not change the live daemon, injector,
+  staged buffer, config/CLI/IPC, numbered ADR, lockfile, generated docs or CI.
+- After maintainer approval, prove at least S2-01/S2-04/S2-10/S2-11 against
+  the old model's limitations with isolated tests. Extend the pure reducer
+  with independently scoped states and attempt receipts, then cover S2-01..14
+  and mutation checks. Keep v1 parsing and frozen SHA tests passing. Review
+  target semantics, recovery and no-concurrent-commit policy before encoding
+  them. No new runtime or network calls.
+- Local tests: `uv run python -m pytest tests/test_streaming_replay_oracle.py tests/test_streaming_fake_screen.py tests/test_staged_streaming_interaction.py tests/test_staged_daemon.py tests/test_streaming_restart_single_loop.py tests/test_streaming_duplication_reproducer.py -v`,
+  then `uv run python -m pytest tests/ -v`, `uv run ruff check src tests scripts`,
+  `uv run mypy src`, `uv run --group docs mkdocs build --strict`. Use existing
+  dependencies and synthetic fakes, not actual desktop apps or hardware.
+  Report exact head, passed/failed/expected-failure/unrun checks. Do not remove
+  strict xfails simply to make the suite green.
+- Deliverable: one scoped review branch and test-to-invariant map with
+  synthetic evidence; link #796. Separate owner decision and delivery issue
+  needed before any R2 change. No unreviewed PR, merge, actual target
+  injection, account operation, new model, data upload or paid service.
+
+**Recommendation:** adopt this session-level extension for review; retain the
+existing v1 oracle and current disabled streaming default. Prefer private
+preview or batch staging over destructive live correction for future approved
+work. Defer real application delivery changes and new streaming engines;
+reject silence-as-release and blind retries of uncertain external effects.
+No tests, benchmarks, model execution or platform validation were performed
+in this documentation audit.
