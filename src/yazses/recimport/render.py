@@ -38,7 +38,10 @@ def _display(result, speaker: str) -> str:
 def _render_txt(result) -> str:
     if not result.diarized:
         return (result.text or "").strip() + "\n" if result.text else ""
-    lines = [f"{_display(result, u.speaker)}: {u.text}".strip() for u in result.utterances]
+    lines = []
+    for u in result.utterances:
+        name = _display(result, u.speaker)  # "" for words no speaker turn covers
+        lines.append((f"{name}: {u.text}" if name else u.text).strip())
     return "\n".join(lines) + "\n" if lines else ""
 
 
