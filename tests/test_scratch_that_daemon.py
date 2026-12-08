@@ -51,7 +51,7 @@ class _Editor:
         for key in keys:
             if key == "BackSpace":
                 self.text = self.text[:-1]
-            elif key == "ctrl+BackSpace":
+            elif key in ("ctrl+BackSpace", "alt+BackSpace"):  # delete a word; Mac
                 head = self.text.rstrip()
                 self.text = head[: head.rfind(" ") + 1]
             elif key == "Return":
@@ -107,9 +107,11 @@ def test_scratch_that_drops_the_staged_burst_and_leaves_committed_text(phrase):
     assert d._ledger.last_text() == "THIS. "
 
 
+@pytest.mark.parametrize("modifier", ["ctrl", "cmd"])
 @pytest.mark.parametrize("command", ["Delete the last word.", "New line."])
-def test_after_an_editing_command_scratch_that_deletes_nothing(command):
+def test_after_an_editing_command_scratch_that_deletes_nothing(command, modifier):
     d = _daemon()
+    d._primary_modifier = lambda: modifier  # macOS sends different keys
     _say(d, BURST)
     _say(d, command)
     after_command = d._injector.text
