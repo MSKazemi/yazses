@@ -218,3 +218,334 @@ per-language rate from an unreviewed reference or an unpinned grapheme segmenter
   2026-09-01: <https://www.unicode.org/reports/tr29/> (read 2026-11-06 through a summarising
   fetcher; GB9c text and the revision note only).
 - Corpus licences: as recorded in the base note §3 (read 2026-11-05); not re-read here.
+
+
+---
+
+## 8. December conformance and executable study specification (2026-12-09)
+
+**Status:** Proposed, research only; not a new ADR, language-support claim, or implementation approval.
+**Audit:** main `f15ca990c511ab832a659a9fd376e65401064761`, four commits ahead of the assigned baseline
+`5289f24df7c7d05fdd0b94a5fa9fd114f48bf2c9`. AGENTS.md read at that ref;
+issue #797 open with no comments at preflight. Open PRs #1008 (Android device verifier)
+and #966 (unreviewed zh injection documentation); neither is taken over. Branch listing
+returned `docs/next-asr-02-conformance-793` and other research branches, not an active
+#797 branch. This addendum is isolated on `docs/next-asr-06-conformance-797`; no edits to
+existing benchmark branches. The November sections remain historical; the following explicitly
+updates candidate readiness, not their frozen metric IDs. Evidence labels: R = read at the
+audited repo ref, P = primary source inspected 2026-12-09, D = proposed, U = unknown.
+No audio, weights, dataset rows, tests on YazSes or new performance measurements.
+
+### 8.1 Audit and division of responsibilities
+
+- #793 owns strict expected-cohort/result identity, paired inference and latency. Its
+  [December addendum](https://github.com/MSKazemi/yazses/blob/088481225264d479f3fe7ca1d098f01d4dea0c26/design/research/2026-11-03-pinned-offline-asr-evaluation-protocol.md#10-december-conformance-audit-and-next-implementation-slice-2026-12-08)
+  is a review branch, not an accepted contract. Reuse its proposed counts-only projection;
+  no second generic analyzer. ADR-033 stays Proposed. [R]
+- #503 comments record historical MODEL-01 (`paper/benchmark/bench_mandarin.py`,
+  `mandarin_metrics.py`, PR #608). Both paths returned 404 at audited main, as did
+  `benchmark/{persian_metrics,mandarin_metrics,bench_persian,bench_mandarin}.py`.
+  Current [Mandarin strategy](../chinese/model-strategy.md) and
+  [Persian spec](../specs/persian-benchmark-and-validation.md) preserve metric intent.
+  A public scorer is not established by a historical issue or missing file; inspect
+  history and current tests, recover only appropriately licensed public code or implement
+  the reviewed pure metrics. Do not copy unavailable research code, invent its exact
+  transforms, or reopen MODEL-01. #503 owns real Mandarin model comparisons. [R/U]
+- [Historical Persian result CSV](../../huggingface/benchmarks/data/persian_asr.csv)
+  contains Common Voice 10,559-item and FLEURS 50-item rows, including incomplete pins
+  (fine-tuned conversion revision blank on one row). The CV small row has 75.58% normalized
+  WER and 27.52% normalized CER, RTF 2.369 on 4 logical CPUs, dated 2026-10-06;
+  reference ZWNJ count zero. These are archived observations only; no claim that exact
+  cohort/weights or result are reproduced. The other dataset's orthographic convention
+  and tiny sample make pooling invalid. [R]
+- [Factory](../../src/yazses/stt/factory.py) checks engine/model/language compatibility,
+  exposes resolved engine/fallback and wraps Persian normalization. Therefore a factory
+  result may already be normalized, NOT decoder-raw. If no approved observation seam
+  exposes raw text, label it unavailable, and do not infer raw CER from final text.
+  [Persian normalizer](../../src/yazses/postprocess/persian_text.py) maps Yeh/Kaf/Alef
+  Maksura, preserves valid interior U+200C, strips embedding/override/isolate controls
+  even inside protected spans, but does not strip LRM/RLM in its stated control regex.
+  Generic cleanup and command classification still need separate observation. [R]
+- [Polyglot router](../../src/yazses/polyglot/router.py) is dormant without a configured
+  adapter path; no adapter supplied in this research. Script tags are not LID or proof
+  of bilingual ASR. Compare multilingual Whisper fixed-language vs auto, not an
+  imaginary active Polyglot arm. #258 owns the accent-vs-switch scientific question;
+  this design cannot settle it from unlike speakers/corpora. [R/D]
+- [v2.48.0, 2026-11-02](../../docs/releases/v2.48.0.md) records non-Latin calculator
+  replacement, dictionary false matches, regional-tag failure, Persian question-mark
+  sentence boundaries and non-English meeting/file language mismatch. Re-test those
+  behaviors as existing regressions, not feature requests. The #517
+  [Persian injection matrix](../../docs/contribute/persian-injection-matrix.md)
+  records 19 code-point exact fixtures on Windows 11 22H2 / YazSes 2.43.2 / Tk only;
+  visual checks and Linux/macOS remain unverified there. The
+  [Mandarin hardware matrix](../../docs/research/mandarin-platform/README.md)
+  reports no submitted platform evidence at this ref. Use the existing harness and
+  campaign tasks, not another injection implementation. [R]
+
+### 8.2 Rights and leakage register: updated primary-source audit
+
+The following sources were read as landing pages/cards/abstracts or search extracts on
+2026-12-09, not full licence contracts or downloaded artifacts. A release/tag identifies
+a candidate; an executable manifest requires full revision and SHA-256 of local bytes.
+No acquisition or publication is authorized by this table.
+
+| Candidate and pinned reference | Evidence and limitations | Decision |
+| --- | --- | --- |
+| [FLEURS, e0b1862d94adaedc5d9b79bf63b078f85ce39e5e](https://huggingface.co/datasets/google/fleurs/tree/e0b1862d94adaedc5d9b79bf63b078f85ce39e5e), [paper v1, 2022-05-25](https://arxiv.org/abs/2205.12446v1), fa_ir and cmn_hans_cn | CC BY 4.0; parallel read sentences, not spontaneous or switched. Record attribution/changes. Verify available group IDs, raw_transcription vs transcription and exact test manifest; parallel translated prompts are not independent language evidence. | Adopt conditionally for matched monolingual checks; descriptive until group evidence clears. |
+| [Mozilla CV Persian v27.0](https://mozilladatacollective.com/datasets/cmu5xazgy00finq074vaqo1b3), cv-corpus-27.0-2026-09-11, released 2026-09-17 | Official datasheet: CC0-1.0, 10.46 GB compressed, no speaker identification and explicitly no rehosting/re-sharing. Verify download terms, split membership, clip collection dates and licence per release. Do not upload even hashes/IDs or derived row-level exports without rights approval. A new packaging date is not a new recording date. | Conditional local-only independent read-speech comparison; no account signup/download here. |
+| [Neyshekar v6.0](https://huggingface.co/datasets/shekar-ai/Neyshekar/blob/main/README.md), 2026-09-01; [author release](https://amirivojdan.com/projects/neyshekar/), [paper](https://arxiv.org/abs/2609.14542) | Author says CC0 1.0, no identifying speakers; card confirms predefined speaker-disjoint split and speaker_id. Test 2,149 clips, 3.88 h, 30 speakers; training 134, validation 26, test 30. v4 was replaced after alignment problems, so no mixing releases. Validate actual splits, token totals, text review, full Hub revision and file hashes; 30 meets the proposed speaker floor, not proof of adequate power. Latest clips may postdate original Whisper, but actual recording dates and training exposure are not proved. | Prioritize v6.0 local Persian test after rights and integrity checks; resolves prior *missing split documentation* only, not the inferential gate. |
+| [AISHELL-1 SLR33](https://www.openslr.org/33/), 2017, 15 GB archive | Publisher page lists Apache-2.0 and academic-use wording. 400 speakers across accent areas overall, not assumed in test. Separate LDC distribution has separate terms; do not conflate. | Defer pending owner/rights clarification; record exact archive digest. |
+| [ASCEND](https://huggingface.co/datasets/CAiRE/ASCEND), [revision history](https://huggingface.co/datasets/CAiRE/ASCEND/commits/main), short revision 737e980, 2024-07-16; [LREC June 2022](https://aclanthology.org/2022.lrec-1.788/) | Dataset CC BY-SA 4.0 (paper's licence is not dataset's). 10.62 h spontaneous zh/en, paper reports 23 bilingual speakers; card IDs reach 26. 8:1:1 split is not proof of speaker-disjointness; check actual unique speakers/sessions. ShareAlike obligations on adapted material, no corpus exports. Prior #503 ASCEND probe means known development exposure; quarantine previously used IDs or treat whole source exploratory if IDs unrecoverable. | Conditional local exploratory zh-en; not sufficient for speaker-level inference. |
+| [Perle-ai ASR Code Switch](https://huggingface.co/datasets/Perle-ai/ASR_Code_Switch), [fa-en file tree](https://huggingface.co/datasets/Perle-ai/ASR_Code_Switch/tree/main/data/persian_english), short tree revision 1564b52; [authors, 2026-05-18](https://arxiv.org/abs/2605.19069) | Newly identified since November note; MIT label, 300 selected fa-en items per paper, single train split in card, no verified speaker/session groups. Selection depends on commercial LLM difficulty scores; model-selection bias and underlying voice/text rights unresolved. Do not inspect sample transcripts in cloud, invoke their scoring APIs or infer that MIT metadata licenses every recording. Full immutable revision/date and origin/consent need verification. | Defer; promising fa-en diagnostic only if rights cleared and group/contamination audit passes. Never call it independent held-out evidence merely because authors call it a benchmark. |
+| [PartAI PSRB](https://huggingface.co/datasets/PartAI/PSRB/blob/main/README.md), 2025 card | Research/education-only terms; collected media (news, shows, podcasts etc.); upstream anonymization claim is not permission or independent check. | Reject for initial permissive suite. |
+| [PARSA-Bench](https://huggingface.co/datasets/MohammadJRanjbar/PARSA-Bench), 2026 card | CC BY-NC-SA 4.0; mixes CV/ParsVoice, synthetic and web excerpts; switch detection is not ASR transcription. | Reject for initial suite; no duplicate sampling or web-audio scraping. |
+| [FarsDat ELRA-S0112 v1.0](https://catalogue.elra.info/en-us/repository/browse/ELRA-S0112/), available since 2001-07-10 | Paid, distinct end-user/commercial terms. | Defer; no purchase. |
+| Original synthetic strings | No source utterances, identities or recordings; use repository-compatible licence or owner-approved CC0 dedication, no external TTS. | Adopt now as text-only conformance fixtures, never human/acoustic accuracy evidence. |
+
+The full Hub API metadata endpoints for Neyshekar, ASCEND and Perle were not accessible
+during this audit. Preserve release labels and observed short revisions rather than fabricate
+full SHAs. Freeze local corpus archive and file digests, exact manifest, licence/terms snapshot
+and review date before any measurement. For Whisper, [Radford et al., ICML July 2023](https://proceedings.mlr.press/v202/radford23a.html)
+describes large-scale web-supervised training. The complete training inventory is not established
+here. Every old public-corpus cell is potential pretraining exposure unless stronger evidence is
+available; a later release alone does not clear exposure (particularly Common Voice repackaging).
+
+Before locking a cohort: remove identical PCM hashes and duplicate source IDs; quarantine
+near-duplicate normalized references across development/test and datasets (parallel translated
+prompts tracked by shared concept group, not counted as independent). Group by speaker/session
+and prompt family; if any known overlap exists, hold out the entire connected group, log exclusion
+counts before scoring. Use official test splits and dev-only calibration; never tune vocabulary,
+prompt, normalizer, route threshold or model on test. Fresh original text-only cases are leakage
+resistant only for testing text conformance; future fresh synthetic audio needs separately approved
+local TTS, voice-model rights and reproducibility. No participant recruitment or consent activation.
+
+### 8.3 Executable comparison matrix (proposed; no runs)
+
+| Cell | Cohort / condition | Primary; secondary |
+| --- | --- | --- |
+| FA-R1 | Neyshekar v6.0 test, separately formal/informal as tagged; no inferred accent | fa-eval-v1 WER; raw CER, normalized CER, ZWNJ/technical exactness |
+| FA-R2 | FLEURS fa_ir official test; CV v27 test separately if permitted | same metrics, per-corpus reference policy |
+| ZH-R1 | FLEURS cmn_hans_cn test; separate Simplified and Traditional delivery targets | punctuation-aware zh-eval-v1 CER; raw, punctuation-stripped and script-normalized CER |
+| ZH-CS | ASCEND approved held-out subset or exploratory if exposure unresolved | MER (Han character / Latin word); per-script errors, English-token preservation, switch metrics |
+| FA-CS | existing fa-en-cs-v1 six categories; synthetic text first; Perle only if cleared | MER whitespace units; FA CER, English exact tokens, boundary and transliteration diagnostics |
+| TECH | original fa/en and zh/en technical prompts, short commands as literal text, versions, paths and symbols | protected-span exact match, separate case/digit/punctuation and script fidelity |
+| DELIVERY | fixed synthetic input through existing injection harness; two local receiving apps per backend | code-point equality, visual bidi, target/focus and command disposition |
+| NEG | generated silence/empty text (if separately approved), unsupported .en+fa/zh, missing input/model, invalid fallback/timeout, focus lost | explicit outcome/coverage and zero unintended side effects |
+
+Start stock multilingual `small` CPU int8. Exact baseline candidate verified on the
+[Systran tree](https://huggingface.co/Systran/faster-whisper-small/tree/536b0662742c02347bc0e980a01041f333bce120):
+`536b0662742c02347bc0e980a01041f333bce120`, MIT label, about 486 MB
+download, same revision recorded in historical CSV. Actual local weight/tokenizer/config digests
+are **unknown**, mandatory before a run. Compare multilingual base, small and optionally
+medium/large-v3-turbo/large-v3 only once each exact converted checkpoint revision, licence,
+fit and capability are approved. Reuse #503 promotion rule; no new model recommendation.
+English-only models are negative guards, not language candidates. Defer Qwen3-ASR-0.6B,
+specialized Persian conversions and adapter training to respective model issues pending immutable
+weight licence/training inventory, hardware and packaging. No vendor leaderboard comparison.
+
+Current lock at audited ref (Git blob SHA `1749fd764ffe64341737697c031bc8baa4d452fa`,
+not the required SHA-256): faster-whisper 1.2.1, CTranslate2 4.8.1, PyAV 18.1.1,
+huggingface-hub 1.23.0, JiWER 4.0.0, opencc-python-reimplemented 0.1.7,
+whisper-normalizer 0.1.15, NumPy 2.4.6, psutil 7.2.2, regex 2026.6.28. These are
+observed resolution entries, not verified installation or full transitive rights clearance.
+Primary references: [Whisper v20250625](https://github.com/openai/whisper/tree/v20250625)
+MIT code/weights; [faster-whisper v1.2.1](https://github.com/SYSTRAN/faster-whisper/tree/v1.2.1)
+MIT; [CTranslate2 v4.8.1 (2026-07-03)](https://github.com/OpenNMT/CTranslate2/releases/tag/v4.8.1)
+and [licence](https://github.com/OpenNMT/CTranslate2/blob/master/LICENSE) MIT;
+[JiWER 4.0.0](https://github.com/jitsi/jiwer/blob/master/pyproject.toml) Apache-2.0;
+[OpenCC reimplementation 0.1.7 (2023-02-11)](https://pypi.org/project/opencc-python-reimplemented/0.1.7/)
+Apache metadata; it chooses first conversion when ambiguous. Pin exact installed dictionary
+files and conversion direction (s2t/t2s), inspect wheel licence and all transitive package licences
+(e.g. native PyAV/FFmpeg build) before distributing anything. No runtime dependency additions.
+
+Proposed controlled settings: same signed-off snapshot, PCM 16 kHz mono float32 input
+derived deterministically from pinned source, actual source/decoded PCM hashes, same segmentation,
+beam 5, temperature 0 (no fallback sampling), condition_on_previous_text false, task transcribe,
+no external prompt/vocabulary/adapter/translation, no hidden language-changing fallback. Fixed
+fa/zh vs auto on identical mixed clips; evaluate separately and log actual language. If product
+defaults differ, separate product-profile arm with all effective settings recorded, not silently
+mixed. Record postprocessor and command settings, VAD and streaming on/off, thread counts
+(1 and 4 where available), actual compute type and load path. Compare all arms on exact locked
+manifest; seeded speaker-stratified pilot (up to 200 clips, max 30 per speaker selection cap for
+pilot only), then complete official test sets where feasible. Pilot estimates descriptive; no
+selecting easy clips after decoding. Repeat three fresh processes on each target, log all failures.
+The existing #793 strict analyzer must reject mismatched cohort, unknown identity, missing rows
+or incompatible metrics; successful empty hypotheses count all deletions, timeouts remain failures.
+
+### 8.4 Four-stage scoring and text-delivery contract
+
+Define A = decoder-raw (only if observed), B = language-normalized text, C = actual final
+pre-injection payload after enabled generic postprocessing/command gate, D = actual receiving
+application logical Unicode sequence. Capture boundary provenance separately from the result.
+Compute A/ref, B/ref and C/ref on the same spoken reference only where comparable; also
+score C against a frozen written target (ITN or punctuation may intentionally differ from spoken
+reference). D/C is delivery integrity, not WER. When commands legitimately prevent delivery,
+mark outcome `held` or `no_delivery`, not empty text success; unintended command or focus
+change is a failure. No terminal/shell commands executed; use isolated text receivers only.
+Report first differing stage for every critical synthetic failure. If A cannot be observed,
+report `unavailable` and don't attribute loss to ASR.
+
+WER/CER/MER = (S+D+I)/N pooled over reference units, no cap at 100%; raw exact code
+points incl. spaces and punctuation; Persian primary WER whitespace splitting (ZWNJ inside),
+CER code points incl. spaces/ZWNJ, fa-eval-v1 only documented canonical mappings, NFC,
+whitespace; do not silently infer unseen historical scorer behavior. Protect technical spans
+in written fidelity; separately test whether the frozen metric mapping changes them. Raw
+Chinese CER incl. spaces as diagnostic; §2 Han whitespace-deleted punctuation-aware primary
+and punct-stripped/script-folded views are separately named. If actual historical zh-eval-v1
+differs, retain old ID and assign a new approved ID to this proposed profile, not silently
+reuse its name. For mixed zh-en MER, split Han characters individually and Latin runs into
+words even without adjacent spaces; preserve digits and punctuation as declared frozen units.
+fa-en uses existing whitespace MER and tie rules. All scoring symmetric, case-sensitive unless
+named separately; no global lowercasing, NFKC, numeral folding, phonetic transliteration or
+whitespace removal in delivery score. Native reviewers freeze exact punctuation, neutral tokens
+and accepted orthographic alternatives before scoring; version the whole tokenization algorithm.
+
+Report aligned ZWNJ TP/FP/FN and precision/recall with null for undefined, exact protected
+span count / expected count (case, order, multiplicity, punctuation), Yeh/Kaf mismatch counts,
+Han target-script mismatch (don't count script-common characters as wrong), digit value and
+digit form separately, and unexpected bidi controls by code point. Logical sequence equality
+and human visual verdict remain separate. [UAX #15 rev 58, 2026-08-12](https://www.unicode.org/reports/tr15/tr15-58.html)
+distinguishes NFC from compatibility forms; [UAX #9 rev 52, 2026-09-01](https://www.unicode.org/reports/tr9/tr9-52.html)
+addresses display order. Pin actual Python unicodedata version, segmenter/dictionary file hashes
+and exact rules; do not imply CPython implements Unicode 18 from citation alone.
+
+For switches, the §4 script alignment is a reproducible proxy only; true language tags require
+native adjudication, including loanwords and mixed-script tokens. Freeze aligned language spans
+and boundary IDs independent of model, report matched switch boundaries / reference boundaries,
+false boundaries and boundary precision/recall, exact minority-language tokens, direction of
+switch, frequency (single, clause, rapid). Under a deletion or inserted span, count missed/extra
+boundaries with frozen alignment; ambiguous ties use §4. If no reference tags, boundary scores
+unavailable, not zero. To address #258 eventually: paired same-speaker matched topics,
+durations, channel and reference lengths, monolingual L1 and L2 vs within-utterance switches,
+self-declared accent groups only with consent; mixed-effects or speaker-block paired contrasts
+with uncertainty. Public unrelated monolingual and mixed corpora cannot establish dominance
+or causality. No human study authorized in this task.
+
+### 8.5 Additional synthetic oracles (invented text only)
+
+The earlier §3 vectors remain unchanged. The following add technical and postprocessor
+attribution, not ASR results. Example strings are non-executable receiver text.
+All exact comparisons are logical Unicode strings, with explicit escapes interpreted as
+code points, not literal backslashes. Expected results are proposed invariants; run against
+actual code before asserting existing behavior.
+
+| ID | Input / output or fixture | Oracle |
+| --- | --- | --- |
+| T01 | `می\u200cخواهم Python 3.12` vs `میخواهم Python 3.12` | 1 deletion / 20 code points; 1 substitution / 3 whitespace words. ZWNJ recall 0, Python and 3.12 exact. |
+| T02 | `کتاب API` vs `كتاب API` | raw 1 substitution / 8 code points; fa letter mapping removes this in normalized view; API exact. |
+| T03 | `我用Python写` vs `我用python写` | Han+Latin MER 1 substitution / 4 tokens; CER 1 substitution / 9 code points; identifier failure despite same spoken name. |
+| T04 | `版本 3.12` vs `版本 3.21` | raw 2 substitutions / 7 code points; technical span exact 0/1 (unit cost tie-break). |
+| T05 | C=`我用 VS Code`; D=`我用 VS Code` | delivery exact, independent of unknown A/ref. |
+| T06 | C=`می\u200cروم`; D=`میروم` | injection fail (U+200C missing, 1 D / 6 code points), not ASR error. |
+| T07 | A=`كتاب`; B=C=D=`کتاب`, ref=`کتاب` | raw CER 1/4; normalized/final CER 0; delivery exact. |
+| T08 | A=B=`سال 1403 - 1404`; C=`-1` | v2.48 calculator regression: fail semantic/critical-span preservation. Expected C not replaced by a scalar. |
+| T09 | non-Latin pair `کتاب` vs `درخت` | do not score as perfect mishearing solely because ASCII phonetics empty; no unrelated dictionary replacement. |
+| T10 | `fa-IR` and `zh-TW` capability checks | region aliases resolve supported language on multilingual model; .en plus either rejected/diagnosed, no English fallback counted as success. |
+| T11 | `خوبی؟ بعداً` | sentence segmentation recognizes U+061F, no unintended cross-sentence deletion; classification tested in pure seam, never execute a command. |
+| T12 | C=`/tmp/demo.py\nAPI_v2\n你好\nمی\u200cروم`; D with CRLF or different casing | delivery fail on any changed code point (explicit optional transport normalization is a separate profile). |
+| T13 | A=`https://example.invalid/a\u202eb` | strip U+202E at production normalization where documented; no hidden override reaches C; raw error retained. Unexpected RLM/LRM reported separately, no global removal. |
+| T14 | C=Simplified `我们`; D=Traditional `我們` | 1/2 delivery mismatch, even if script-folded CER=0. |
+| T15 | no speech successful empty vs timed out vs wrong target | distinguish empty success, timeout and focus failure; no unintended injection; speech denominator unaffected per #793. |
+| T16 | C=`👩‍💻`; D=`👩💻` | 1 deletion / 3 code points (ZWJ), visual and code-point integrity independent. |
+| T17 | `این PR را merge کن`, `请 review 这个 PR` | original rapid-switch/technical reference; native review before acoustic use; no shell action and no inferred script=language tag. |
+
+T01 exact reference length is 20 code points (8 for می‌خواهم, one separator, 6 for Python,
+one separator, 4 for 3.12). T02 is 8; T03 is 9; T04 is 7. These arithmetic checks
+are synthetic expectations, not claims the current repository implements the oracle.
+Use rational counts rather than formatted percentages and keep inherited P1-H5 vectors.
+
+### 8.6 Offline operation, cost and decision gates
+
+Human operator separately prepares approved corpus/model snapshots and locked wheels in a
+local workspace; never hand audio or reference transcripts to cloud agents. Run with local
+absolute snapshot paths, HF_HUB_OFFLINE=1, HF_DATASETS_OFFLINE=1 where applicable, no
+remote dataset code or remote inference, deny network at OS boundary and independently verify
+zero attempted/actual egress (environment variables alone do not prove this). Missing files fail
+closed, no fetch fallback. No personal data in logs, issue comments, screenshots or attachments.
+Retain local raw evidence encrypted/access-controlled only with rights; synthetic-only counts
+projection in this first slice. No publication or participant collection.
+
+| Profile (proposal, existing hardware only) | Cost/limitation to record |
+| --- | --- |
+| Linux x86_64 4 logical cores / 8 GB | CPU int8 baseline first; actual model fit, system RAM headroom, cold/warm times; historical CV row demonstrates slow RTF on one host, not a budget guarantee. |
+| Linux x86_64 8+ logical cores / 16 GB | X11 and GNOME/KDE Wayland separately; record actual injector, layouts, compositor, clipboard behavior, permissions; no automatic equivalence. |
+| Windows x64, macOS Apple Silicon where available | Record exact OS/CPU/RAM/package, accessibility permissions, native input method, actual compute type, cold/warm, target apps; missing devices remain unverified. Do not buy hardware or switch to paid cloud. |
+| Other architectures, GPU and Android | Out of initial comparison; separate future profile, no claims. |
+
+Record p50/p95 decode, key-release-to-final-payload and key-release-to-receiver, streaming
+first partial/stable final if enabled, RTF = decode wall seconds/audio seconds, cold load,
+peak process-tree RSS with sampling method plus native high-water when supported, CPU
+core-seconds = user+system CPU time including children, installed/cache bytes and energy
+proxy (core-seconds; actual joules only if calibrated). Report timeouts/censoring and #793
+minimum 20 completions for p95; no latency zero for missing stage. For planning only, 3.88 h
+Neyshekar test × RTF 0.5/1/2 = 1.94/3.88/7.76 decode hours per arm/repeat, excluding
+load, preparation, output and failures; no RTF prediction. 3 repeats × 3 arms at RTF 1 would
+be 34.92 decode hours, so pilot and stop before large run if resource ceiling/rights unmet.
+No monetary cost estimate without actual approved resources/tariffs. Pair on same host,
+thread policy and sample order; measure each OS separately. Provisional stop: no swap/OOM
+or sustained thermal throttling; report resource-limited skips, don't quietly substitute model.
+Hardware-specific acceptable latency/RAM and practical quality margins need owner approval.
+
+Pre-register counts, seed, profile, comparison direction and threshold; keep base note floors
+30 speakers and 2,000 reference units per inferential cell, fa-en category floor 20 held-out
+prompts, report n and group counts. Use #793 proposed paired speaker-block 10,000 resamples,
+fixed seed and implementation, 95% delta intervals, no treating repeats as independent.
+No population inference with unknown grouping, too few speakers, or unreviewed references.
+Report raw and normalized micro scores, per-group distributions, macro diagnostics and
+coverage; no pooled cross-language headline. For #503's >=20% relative CER improvement or
+>=30% latency/core-cost reduction at non-inferior quality, confirm uncertainty, actual
+noninferiority margin and full platform/weight gates with owner before promotion. Zero denominator
+relative improvement undefined. Not an approved release threshold.
+
+### 8.7 Review checklist and implementation handoff
+
+Adopt (proposed): reuse frozen fa-eval-v1/fa-en-cs-v1 and historical zh views; extend
+#793 strict cohort analyzer with multilingual metric/profile adapters and stage attribution;
+adopt local text-only fixtures, conditional FLEURS/Neyshekar priority and existing #517/#503
+validation lanes. Defer public corpus acquisition, real model runs, additional engines,
+participant study, numerical quality decisions and any new language-support statement.
+Reject silent normalizer changes, script-only accuracy claims, model fallback as success,
+unlicensed audio, cloud transcript scoring, private-data uploads and publication.
+
+Acceptance for research review (not implemented):
+1. Maintainer and native reviewers approve corpus/reference policy, exact metric IDs,
+   script/neutral rules and §3 + T01–T17 expected values; fix any contradictory legacy oracles
+   in a new labelled profile, not retroactively. Rights ledger closed for any real data arm.
+2. Strict analyzer conforms to #793 exact manifest membership, paired identity, coverage,
+   failure/zero-denominator and counts-only export. No new generic analyzer in #797.
+3. Every synthetic stage fixture is pass/fail with expected stage, code-point differences,
+   preserved technical spans and command disposition; 100% exact delivery required on the
+   synthetic required strings before claiming support for that backend/app/config. Visual
+   verdict separately pending until reviewed on real hardware. No wrong-target or unintended
+   command allowed.
+4. Any future acoustic results include exact resolved immutable weights/config/dictionary
+   hashes, runtime lock SHA-256, corpus archive/PCM/reference digests, reference units, groups,
+   licence, seed, complete rows and failure reasons; all raw audio/text stays local. Refuse
+   strict comparative report for any unresolved engine or missing cohort.
+5. Native review record and #793 reproducibility gate accepted before any inferential claim.
+   Report unknown/negative outcomes; no promotion/default change without separate decision.
+
+Claude Code work packet, **only after human approves**: re-read AGENTS.md, #797, #793
+and the two existing language protocols; confirm branch/HEAD and current public test paths.
+First recover source/history for the old pure metric helpers and establish licence, decide
+whether to adapt the existing #793 synthetic analyzer or add tiny pure helper tests alongside it;
+do not touch existing research branches. Proposed implementation slice is solely synthetic
+normalizer/tokenizer/alignment and stage-count conformance with versioned profile manifests,
+no datasets/audio/weights, no runtime changes, no config/CLI/IPC changes, no new dependencies,
+no new feature/ADR. Candidate paths after duplicate audit:
+`scripts/asr_multilingual_metrics.py`, `tests/test_asr_multilingual_metrics.py` or existing
+reviewed analyzer modules; paths are proposals, not existing files. Reuse the
+`scripts/injectmatrix/` fixtures and `tests/test_injectmatrix.py` for model-free verification,
+not real OS execution. Follow full project gates using already prepared environment:
+`uv run python -m pytest tests/ -v`,
+`uv run ruff check src tests scripts`, `uv run mypy src`; plus targeted synthetic tests
+and documentation build if available. Report actual command outputs and unresolved gates,
+not assertions. Keep review branch/diff, test oracle mapping and no audio in results.
+No merge/PR/publication, no new issue, no milestone, no contact, no cost. #797 remains open.
+
+**Unknowns:** actual local corpus revision/hash and licence/consent verification (including
+Perle source rights and speaker groups, ASCEND prior IDs, CV restrictions, AISHELL wording);
+old scorer implementation and exact normalization parity; native review, #793 review status,
+raw-stage observability, OS/app delivery and resource fit; no empirical model or language
+ranking. This addendum advances the executable design and records current evidence,
+not a new benchmark result.
