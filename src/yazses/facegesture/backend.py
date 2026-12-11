@@ -77,6 +77,116 @@ _RESUME_WAIT_S = 5.0
 #: loop reads at least once a second (``fps`` >= 1), so a longer pause is a suspend or a
 #: slow driver, and is not that much more evidence.
 _STALL_STEP_S = 1.0
+#: How long an unbroken run of frames that raise (the model, the frame conversion, the
+#: shared lease) may last before every open hold is ended (#816, threat model S5/G3). A
+#: frame that raises leaves the detectors untouched, so without this bound a held gesture
+#: would keep the microphone open for as long as the failures last. Time, not a frame
+#: count, because the bound is about how long a microphone stays open without the user's
+#: face behind it, and `fps` (1..60) would make a fixed count mean 50 ms or a minute.
+#: One second is a few times the default release debounce (2 frames at 15 fps), so a
+#: short burst of bad frames never cuts a hold, and the switch ends a dead hold at about
+#: the speed a relaxed face would. Not a config key: it is a safety bound, not a taste.
+_FAILED_FRAMES_RELEASE_S = 1.0
+#: ...and the fewest failed frames in that run, so one slow frame cannot count as a second.
+_FAILED_FRAMES_RELEASE_MIN = 3
+
+
+class _FailedFrames:
+    """An unbroken run of frames that raised, and whether it has already ended the holds.
+
+    Timed on the backend's injected clock with :class:`ReadStall` (from the first failure,
+    each gap capped at ``_STALL_STEP_S`` so a suspend between two frames does not count
+    as a second of failure). One good frame ends the run.
+    """
+
+    def __init__(self) -> None:
+        self._stall = ReadStall(
+            min_reads=_FAILED_FRAMES_RELEASE_MIN,
+            timeout_s=_FAILED_FRAMES_RELEASE_S,
+            max_step_s=_STALL_STEP_S,
+        )
+        self._released = False
+
+    def good(self) -> None:
+        self._stall.good()
+        self._released = False
+
+    def failed(self, now: float) -> bool:
+        """Count one failed frame; True exactly once per run, when the holds must end."""
+        if self._stall.failed(now) and not self._released:
+            self._released = True
+            return True
+        return False
+
+
+#: How often (real seconds) the stuck-step watchdog looks at the own-capture frame step.
+#: A hold ends at most this long after the bound it crossed (#816 S5): a step that never
+#: finishes is a microphone held open with no face behind it, exactly like a run of
+#: failing frames. The camera read is the hang we bound tightly, at
+#: ``_FAILED_FRAMES_RELEASE_S``; the whole step has a loose bound for a frozen model.
+_STUCK_STEP_POLL_S = 0.1
+#: The loose bound: how long one whole frame step (read, frame observer, ``detect``,
+#: switch update) may take before every open hold is ended. A slow ``detect`` (a busy
+#: CPU while Whisper decodes) still sees the face, so a tight bound here would chop one
+#: dictation into pieces; ten seconds is far beyond any plausible model latency on a
+#: supported machine, so it never cuts a normal hold, but a model or observer that has
+#: frozen outright no longer keeps the microphone open forever. Not a config key: it is
+#: a safety bound, not a taste.
+_STUCK_STEP_RELEASE_S = 10.0
+#: Longest the capture loop waits for the watchdog thread to exit when the loop ends.
+_WATCHDOG_JOIN_S = 1.0
+
+
+class _StuckStep:
+    """When the current frame step and its camera read began, and whether the watchdog
+    has acted on that step.
+
+    The capture thread calls :meth:`begin_step` / :meth:`end_step` around the frame's
+    read and processing, ending before the switch update, so a hold the update confirms
+    is never drained for the step that confirmed it; it calls :meth:`begin` / :meth:`end`
+    immediately around ``cap.read()``. The watchdog thread calls :meth:`due`, which names
+    the bound crossed -- the read for ``_FAILED_FRAMES_RELEASE_S`` or the whole step for
+    ``_STUCK_STEP_RELEASE_S``, on the backend's injected clock -- at most once per step.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._step_since: float | None = None
+        self._since: float | None = None  # the camera read
+        self._fired = False
+
+    def begin_step(self, now: float) -> None:
+        with self._lock:
+            self._step_since = now
+            self._fired = False
+
+    def end_step(self) -> None:
+        with self._lock:
+            self._step_since = None
+            self._since = None
+
+    def begin(self, now: float) -> None:
+        with self._lock:
+            self._since = now
+
+    def end(self) -> None:
+        with self._lock:
+            self._since = None
+
+    def due(self, now: float) -> str | None:
+        """``"read"`` or ``"step"`` the first time a bound is crossed this step, else None."""
+        with self._lock:
+            if self._fired:
+                return None
+            if self._since is not None and now - self._since >= _FAILED_FRAMES_RELEASE_S:
+                crossed = "read"
+            elif (self._step_since is not None
+                  and now - self._step_since >= _STUCK_STEP_RELEASE_S):
+                crossed = "step"
+            else:
+                return None
+            self._fired = True
+            return crossed
 
 
 class FaceGestureBackend:
@@ -125,6 +235,11 @@ class FaceGestureBackend:
         self._on_hold_start = on_hold_start
         self._on_hold_end = on_hold_end
         self._stop_event = threading.Event()
+        # Guards the detectors and the mapper: the capture thread feeds them, and the
+        # stuck-step watchdog (#816) may drain them while a read blocks. Never held across
+        # a camera read. Re-entrant because an intent's handler runs under it.
+        self._switch_lock = threading.RLock()
+        self._watchdog: threading.Thread | None = None  # the live one, for tests and stop
         # Camera on/off switch (#922, #924): `pause_camera` asks the own-capture loop to
         # release the device; `_wake` ends the wait for `resume_camera` (or stop).
         self._paused = threading.Event()
@@ -654,15 +769,83 @@ class FaceGestureBackend:
 
     def _discard_pending(self) -> None:
         """The gate stopped or re-armed this source: no half-made gesture may finish (#417)."""
-        for switch in self._switches.values():
-            switch.discard_pending()
+        with self._switch_lock:
+            for switch in self._switches.values():
+                switch.discard_pending()
 
     def _drain(self) -> None:
-        """Close every open hold; shared by both camera paths' shutdown."""
-        for name, switch in self._switches.items():
-            if switch.reset() == "end":
-                self._emit(name, "end", None)
-        self._mapper.release_all()
+        """Close every open hold; shared by both camera paths' shutdown.
+
+        Safe from any thread and idempotent: a hold already ended (by the watchdog, say)
+        resets to nothing, so a later drain sends no second "end".
+        """
+        with self._switch_lock:
+            for name, switch in self._switches.items():
+                if switch.reset() == "end":
+                    self._emit(name, "end", None)
+            self._mapper.release_all()
+
+    def _start_watchdog(self, stuck: _StuckStep) -> tuple[threading.Thread, threading.Event]:
+        """Start the thread that ends open holds when one frame step hangs (#816 S5).
+
+        A ``cap.read()`` (or a model) that never returns stops the capture thread from
+        seeing anything, including stop(), so only another thread can end the hold. This
+        one waits on its own event (set when the loop ends), never sleeps unconditionally,
+        and acts at most once per stuck step, through the same drain a shutdown uses. The
+        read is held to ``_FAILED_FRAMES_RELEASE_S``; the whole step only to the far looser
+        ``_STUCK_STEP_RELEASE_S``, so a slow model is never mistaken for a hang.
+        """
+        done = threading.Event()
+
+        def _watch() -> None:
+            while True:
+                finished = done.wait(_STUCK_STEP_POLL_S)
+                try:
+                    with self._switch_lock:
+                        crossed = stuck.due(self._clock())
+                        if crossed and any(s.held for s in self._switches.values()):
+                            what, bound = (
+                                ("the camera read has blocked", _FAILED_FRAMES_RELEASE_S)
+                                if crossed == "read"
+                                else ("the frame has been frozen", _STUCK_STEP_RELEASE_S)
+                            )
+                            log.warning(
+                                "[facegesture] %s for over %g s; open holds were released. "
+                                "The switch carries on when the frame completes.",
+                                what, bound,
+                            )
+                            self._drain()
+                except Exception:  # the watchdog must outlive one bad check
+                    log.debug("face-gesture: watchdog check failed", exc_info=True)
+                if finished:
+                    return
+
+        thread = threading.Thread(target=_watch, name="facegesture-watchdog", daemon=True)
+        self._watchdog = thread
+        thread.start()
+        return thread, done
+
+    def _stop_watchdog(self, thread: threading.Thread, done: threading.Event) -> None:
+        done.set()
+        thread.join(_WATCHDOG_JOIN_S)
+        if thread.is_alive():
+            log.debug("face-gesture: watchdog did not exit within %g s", _WATCHDOG_JOIN_S)
+        elif self._watchdog is thread:
+            self._watchdog = None
+
+    def _frame_failed(self, failures: _FailedFrames) -> None:
+        """One frame raised: after ``_FAILED_FRAMES_RELEASE_S`` of them, end every hold.
+
+        The loop keeps running either way (it is the user's only input method), and a
+        later good frame can start a new hold as usual.
+        """
+        if failures.failed(self._clock()):
+            log.warning(
+                "[facegesture] frames have failed for %g s; open holds were released. "
+                "The switch keeps watching and works again once a frame succeeds.",
+                _FAILED_FRAMES_RELEASE_S,
+            )
+            self._drain()
 
     # ------------------------------------------------------------------
     # Shared-camera path (ADR-v2-145)
@@ -690,13 +873,18 @@ class FaceGestureBackend:
             # timestamp), the Head-Pointer's pattern: polling at the camera's own rate would
             # alias against it and drop or repeat frames.
             poll = min(0.1, max(1.0 / 120.0, self._interval / 2.0))
+            failures = _FailedFrames()
             while not self._stop_event.is_set():
                 started = time.monotonic()
                 try:
                     self._shared_step()
                 except Exception:
-                    # One bad frame must not end the user's only input method.
+                    # One bad frame must not end the user's only input method, but a
+                    # run of them must not keep a hold open either (#816).
                     log.debug("face-gesture: shared frame failed", exc_info=True)
+                    self._frame_failed(failures)
+                else:
+                    failures.good()
                 self._stop_event.wait(max(0.0, poll - (time.monotonic() - started)))
         finally:
             self._drain()
@@ -735,14 +923,15 @@ class FaceGestureBackend:
 
     def _feed_face(self, face, now: float) -> None:
         """One shared-camera frame through every watched gesture's detector."""
-        if self._mapper.frame(has_signal=face is not None):
-            self._discard_pending()
-        for name, switch in self._switches.items():
-            reading = gesture_reading(face, name, now_s=now, max_age_s=self._max_age_s)
-            event = switch.update(reading.score, reading.confidence, now_s=now)
-            if event is not None:
-                self._note_end(name, switch, event)
-                self._emit(name, event, reading.confidence)
+        with self._switch_lock:
+            if self._mapper.frame(has_signal=face is not None):
+                self._discard_pending()
+            for name, switch in self._switches.items():
+                reading = gesture_reading(face, name, now_s=now, max_age_s=self._max_age_s)
+                event = switch.update(reading.score, reading.confidence, now_s=now)
+                if event is not None:
+                    self._note_end(name, switch, event)
+                    self._emit(name, event, reading.confidence)
 
     def _note_face_channel(self, face) -> None:
         """Say once, with the real cause, that this switch has nothing to read."""
@@ -871,17 +1060,31 @@ class FaceGestureBackend:
         # Every heavy handle is injected rather than imported here: it keeps the
         # frame plumbing testable with fakes, which is the only way a mistake in
         # the three-deep MediaPipe result shape gets caught before a user's face.
+        stuck = _StuckStep()
+        watchdog, done = self._start_watchdog(stuck)
+        try:
+            return self._steps(landmarker, cap, cv2, mp, policy, stuck)
+        finally:
+            self._stop_watchdog(watchdog, done)
+
+    def _steps(self, landmarker, cap, cv2, mp, policy, stuck: _StuckStep) -> str:
+        """The body of :meth:`_loop`, run while its watchdog thread is up."""
         stall = ReadStall(max_step_s=_STALL_STEP_S)
+        failures = _FailedFrames()
         while not self._stop_event.is_set() and not self._asked_to_let_go():
             started = time.monotonic()
             self._delivered = False
             face = False
             try:
-                face = self._step(landmarker, cap, cv2, mp)
+                face = self._step(landmarker, cap, cv2, mp, stuck)
             except Exception:
                 # One bad frame must not end the user's only input method. The
-                # switch state is untouched, so a held gesture stays held.
+                # switch state is untouched, so a held gesture stays held -- until
+                # the failures have lasted _FAILED_FRAMES_RELEASE_S (#816).
                 log.debug("face-gesture: frame failed", exc_info=True)
+                self._frame_failed(failures)
+            else:
+                failures.good()
             if self._delivered:
                 stall.good()
             else:
@@ -901,33 +1104,47 @@ class FaceGestureBackend:
             self._stop_event.wait(max(0.0, self._interval - (time.monotonic() - started)))
         return ""
 
-    def _step(self, landmarker, cap, cv2, mp) -> bool:
+    def _step(self, landmarker, cap, cv2, mp, stuck: _StuckStep | None = None) -> bool:
         """One frame through every watched gesture's detector, then out as intents.
 
         Returns whether a face was seen in the frame (what idle release is decided on).
+        *stuck*, when given, times the step and its camera read for the watchdog.
         """
-        shapes = self._blendshapes(landmarker, cap, cv2, mp)
-        # Liveness and suppression first: a gate that has closed releases open holds
-        # before this frame can start a new one, and a stop or re-arm since the last
-        # frame drops every half-made gesture before this frame is counted.
-        if self._mapper.frame(has_signal=shapes is not None):
-            self._discard_pending()
-        now = self._clock()
-        for name, switch in self._switches.items():
-            reading = self._reading_for(shapes, name)
-            event = switch.update(reading.score, reading.confidence, now_s=now)
-            if event is not None:
-                self._note_end(name, switch, event)
-                self._emit(name, event, reading.confidence)
+        # The read and the model run outside the lock: the watchdog needs it to end a
+        # hold while one of them is the thing that hangs (#816). The step's timing ends
+        # before the lock is taken, so the update below -- which may confirm a hold --
+        # never runs while the watchdog could still count this step as stuck.
+        if stuck is not None:
+            stuck.begin_step(self._clock())
+        try:
+            shapes = self._blendshapes(landmarker, cap, cv2, mp, stuck)
+        finally:
+            if stuck is not None:
+                stuck.end_step()
+        with self._switch_lock:
+            # Liveness and suppression first: a gate that has closed releases open holds
+            # before this frame can start a new one, and a stop or re-arm since the last
+            # frame drops every half-made gesture before this frame is counted.
+            if self._mapper.frame(has_signal=shapes is not None):
+                self._discard_pending()
+            now = self._clock()
+            for name, switch in self._switches.items():
+                reading = self._reading_for(shapes, name)
+                event = switch.update(reading.score, reading.confidence, now_s=now)
+                if event is not None:
+                    self._note_end(name, switch, event)
+                    self._emit(name, event, reading.confidence)
         return shapes is not None
 
-    def _blendshapes(self, landmarker, cap, cv2, mp) -> dict[str, float] | None:
+    def _blendshapes(
+        self, landmarker, cap, cv2, mp, stuck: _StuckStep | None = None
+    ) -> dict[str, float] | None:
         """The first face's ``{category: score}`` for this frame, or None if there is none.
 
         An exception (camera, model) propagates: the loop treats the frame as lost and
         leaves every detector untouched.
         """
-        ok, frame = cap.read()
+        ok, frame = self._read_frame(cap, stuck)
         if not ok or frame is None:
             return None
         self._delivered = True
@@ -940,6 +1157,21 @@ class FaceGestureBackend:
         if not shapes:
             return None
         return blendshape_scores(shapes[0])
+
+    def _read_frame(self, cap, stuck: _StuckStep | None):
+        """``cap.read()``, timed against the tight read bound when *stuck* is given (#816).
+
+        ``end`` runs as soon as the read returns or raises, before any of the frame's
+        processing, so a slow model is held only to the loose whole-step bound and never
+        to the read's.
+        """
+        if stuck is None:
+            return cap.read()
+        stuck.begin(self._clock())
+        try:
+            return cap.read()
+        finally:
+            stuck.end()
 
     @staticmethod
     def _reading_for(shapes: dict[str, float] | None, gesture: str) -> Reading:
