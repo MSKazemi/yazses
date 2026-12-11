@@ -2,10 +2,12 @@
 
 Threat model G7 (``design/research/2026-11-05-emergency-stop-and-unintended-activation-
 threat-model.md``): the confirm word is accepted from *whatever the mic hears*. The gate
-(``Daemon._cmdsafety_gate`` -> ``cmdsafety.spoken.match_control``) applies **no speaker
-check** -- a TV, a colleague or the user's own aside saying an exact confirm phrase releases
-the command just as the owner would. This module pins that as current behaviour; it is
-characterisation, not a fix.
+(``Daemon._cmdsafety_gate`` -> ``cmdsafety.spoken.match_control``) takes only the text, so
+with ``[voiceguard]`` off (the shipped default) nothing checks the speaker -- a TV, a
+colleague or the user's own aside saying an exact confirm phrase releases the command just
+as the owner would. ``[voiceguard]`` (opt-in, experimental) gates the utterance before it
+reaches this gate; it is not modelled here. This module pins the default as current
+behaviour; it is characterisation, not a fix.
 
 What *is* guaranteed, and asserted here, is the other half: only an utterance that equals a
 confirm phrase after ``normalise_utterance`` (NFKC, casefold, edge punctuation stripped,
