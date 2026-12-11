@@ -467,18 +467,19 @@ class _SlowLandmarker:
     def __init__(self, clock: _Clock, slow_from: int = 5) -> None:
         self.clock, self.slow_from = clock, slow_from
         self.calls = 0
+        self.step = 2 * backend_mod._FAILED_FRAMES_RELEASE_S
 
     def detect(self, image):
         self.calls += 1
         if self.calls >= self.slow_from:
-            self.clock.now += 2 * backend_mod._FAILED_FRAMES_RELEASE_S
+            self.clock.now += self.step
             threading.Event().wait(0.05)  # ~10 watchdog looks at the advanced clock
         return type("R", (), {"face_blendshapes": [[_Cat("jawOpen", 0.9)]]})
 
 
 def test_a_slow_model_with_a_held_gesture_does_not_end_the_hold(fast_watchdog):
-    """Only the read is timed: a detect slower than the bound (a CPU busy with a
-    transcription) still sees the held gesture, so the hold stays one hold."""
+    """The read bound does not cover the model: a detect slower than it (a CPU busy with
+    a transcription) still sees the held gesture, so the hold stays one hold."""
     clock, events = _Clock(), []
     backend = _backend(clock, events)
     landmarker = _SlowLandmarker(clock)
@@ -486,6 +487,95 @@ def test_a_slow_model_with_a_held_gesture_does_not_end_the_hold(fast_watchdog):
     assert landmarker.calls == 12
     assert events == ["start"]
     assert backend._switch.held is True
+
+
+class _FrozenLandmarker:
+    """jawOpen held; from frame *freeze_at*, ``detect`` blocks until ``unblock`` is set
+    (a model that froze outright). ``blocked`` is set while it is frozen."""
+
+    def __init__(self, backend, freeze_at: int = 6) -> None:
+        self.backend, self.freeze_at = backend, freeze_at
+        self.blocked, self.unblock = threading.Event(), threading.Event()
+        self.calls = 0
+
+    def detect(self, image):
+        self.calls += 1
+        if self.calls == self.freeze_at:
+            self.blocked.set()
+            self.unblock.wait(10.0)  # bounded only so the test cannot hang
+            self.blocked.clear()
+            self.backend.stop()
+        return type("R", (), {"face_blendshapes": [[_Cat("jawOpen", 0.9)]]})
+
+
+def _start_frozen(backend, landmarker, clock) -> threading.Thread:
+    def _read():
+        clock.now += DT
+        return True, object()
+
+    thread = threading.Thread(
+        target=backend._loop, args=(landmarker, _Cap(_read), _Cv2(), _Mp()), daemon=True)
+    thread.start()
+    return thread
+
+
+def test_a_frozen_model_with_a_held_gesture_ends_the_hold_once(fast_watchdog):
+    """The loose whole-step bound: a detect that never returns no longer keeps the
+    microphone open forever. Under the bound it is a slow model; over it, one 'end'."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    ended = threading.Event()
+    backend._on_hold_end = lambda: (events.append("end"), ended.set())
+    landmarker = _FrozenLandmarker(backend)
+    thread = _start_frozen(backend, landmarker, clock)
+    try:
+        assert landmarker.blocked.wait(5.0)
+        assert events == ["start"]
+        # Well past the read bound, still under the step bound: a slow model, held.
+        clock.now += backend_mod._STUCK_STEP_RELEASE_S - 2 * DT
+        assert not ended.wait(0.1)
+        assert events == ["start"]
+        clock.now += 3 * DT
+        assert ended.wait(5.0), "the hold was still open with the model frozen"
+        assert events == ["start", "end"]
+        assert backend._switch.held is False
+        clock.now += 60.0  # many more looks while still frozen: once per step
+        assert not threading.Event().wait(0.1)
+        assert events == ["start", "end"]
+    finally:
+        backend.stop()
+        landmarker.unblock.set()
+        thread.join(5.0)
+        assert not thread.is_alive()
+    assert backend._watchdog is None
+    assert not [t for t in threading.enumerate() if t.name == "facegesture-watchdog"]
+    backend._drain()  # what run()'s finally does next
+    assert events == ["start", "end"]
+
+
+def test_a_step_just_under_the_loose_bound_does_not_end_the_hold(fast_watchdog):
+    """A detect that takes most of the step bound on every frame is slow, not frozen."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    landmarker = _SlowLandmarker(clock)
+    landmarker.step = backend_mod._STUCK_STEP_RELEASE_S - 4 * DT
+    _run_own(backend, landmarker, clock, frames=8)
+    assert landmarker.calls == 8
+    assert events == ["start"]
+    assert backend._switch.held is True
+
+
+def test_the_step_timing_ends_before_the_switch_update():
+    """A step whose timing has ended is never due, however long ago it began."""
+    stuck = backend_mod._StuckStep()
+    stuck.begin_step(0.0)
+    stuck.begin(0.0)
+    stuck.end()
+    stuck.end_step()
+    assert stuck.due(1e6) is None
+    stuck.begin_step(0.0)
+    assert stuck.due(backend_mod._STUCK_STEP_RELEASE_S) == "step"
+    assert stuck.due(1e6) is None  # once per step
 
 
 def test_a_read_that_raises_still_ends_its_timing():
@@ -500,7 +590,7 @@ def test_a_read_that_raises_still_ends_its_timing():
     with pytest.raises(RuntimeError):
         backend._read_frame(_Cap(_read), stuck)
     clock.now += 60.0
-    assert stuck.due(clock()) is False
+    assert stuck.due(clock()) is None
 
 
 def test_the_watchdog_thread_is_gone_when_the_loop_ends(fast_watchdog):
