@@ -306,3 +306,24 @@ def test_the_gatherer_passes_the_platform_name_to_the_inputs(tmp_path):
     )
     assert inputs.platform_name == "darwin"
     assert _gather(Config(), tmp_path).platform_name == ""  # a platform without a name
+
+
+# ------------------------------------------------------------------ camera-loss note (#1018)
+
+
+def test_camera_loss_note_is_listed_when_a_camera_input_is_on():
+    routes = stop_routes(_inputs(hp=True))
+    assert routes[-1].startswith("If the camera is lost, stopping needs a keyboard, a terminal")
+    assert "`yazses stop`" in routes[-1] and "`yazses handsfree pause`" in routes[-1]
+
+
+def test_camera_loss_note_is_absent_when_no_camera_input_is_on():
+    inputs = _inputs(hp=False, face=False, safety_cfg=True)
+    assert stop_routes(inputs)
+    assert not any("camera is lost" in r for r in stop_routes(inputs))
+    assert stop_routes(_inputs(hp=False, face=False, safety_cfg=False)) == ()
+
+
+def test_camera_loss_note_is_listed_when_only_a_chord_needs_the_camera():
+    inputs = _inputs(hp=False, face=False, chords=("brow_raise+shake",))
+    assert any("camera is lost" in r for r in stop_routes(inputs))
