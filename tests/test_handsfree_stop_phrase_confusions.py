@@ -89,22 +89,15 @@ MISTRANSCRIPTIONS = [
 ]
 
 
-#: OPEN DECISION (#816 S3): these re-splits of the phrase's letters match today. ``_key`` drops
-#: every interior non-alphanumeric and every space, so the comparison is on the letters only;
-#: the tolerance is wider than the module docstring's "spacing or hyphenating a compound".
-#: A match here PAUSES hands-free input, which is the safe direction for a stop phrase.
-#: Tightening the matcher would remove these matches but raises the G1 miss rate (more
-#: genuine stops fall through to be typed). Whether to tighten is a maintainer decision,
-#: pending. They are pinned as strict xfails (src/ is deliberately untouched here); if the
-#: matcher is tightened the xfail turns into an error and the case moves to
-#: ``MISTRANSCRIPTIONS``.
-#: Letter-comparison matches, pinned as intended. The matcher compares only the letters and
-#: digits of the utterance and the phrase (``stopword._key``), so any re-spacing of the phrase's
-#: letters is the phrase. That includes splits a careful listener would not call the phrase:
+#: Letter-comparison matches, pinned as current behaviour. The matcher compares only the letters
+#: and digits of the utterance and the phrase (``stopword._key``), so any re-spacing of the
+#: phrase's letters is the phrase, including splits a careful listener would not call the phrase.
+#: A match here PAUSES hands-free input, the safe direction for a stop phrase. Changing this is a
+#: maintainer decision; if the rule changes, these cases move to ``MISTRANSCRIPTIONS``.
 LETTER_RESPLITS = ("pause hand's free", "pause hand sfree", "pa use hands free")
 #: ...and it is what lets a phrase the user wrote as a compound match when the recogniser
 #: splits it, the case the how-to promises ("the way the recogniser spaces or hyphenates a word
-#: do not matter"). A stricter whole-word rule was tried for #816 and rejected because it made
+#: do not matter"). A stricter whole-word rule was tried for #816 and not merged because it made
 #: these miss: for a stop phrase, a miss is the costly direction, and a wrong match only pauses.
 COMPOUND_PHRASE_SPLITS = [
     ("pause handsfree", "pause hands free"),
@@ -144,7 +137,7 @@ def test_a_mistranscribed_stop_phrase_is_typed_not_consumed_and_pauses_nothing(m
 
 @pytest.mark.parametrize("heard", LETTER_RESPLITS)
 def test_a_resplit_of_the_phrases_letters_is_the_phrase(heard):
-    """Pinned as intended: it pauses input, the safe direction for a stop phrase."""
+    """Current behaviour: it pauses input, the safe direction for a stop phrase."""
     assert matches(heard, PHRASE), heard
 
 

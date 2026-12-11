@@ -22,10 +22,10 @@ who needs it. The same shape as `cmdsafety/spoken.py`, for the same reason (issu
 compared on their letters and digits alone, so the way the recogniser happens to space or
 hyphenate a word does not matter, in either direction. "Pause hands-free." and "pause handsfree"
 are the phrase "pause hands free", and a phrase written "pause handsfree" matches "pause hands
-free". A re-split of the same letters ("pa use hands free") therefore also matches; that is
-accepted, because a wrong match only pauses input, while a stricter word rule made split
-compounds miss (#816). Nothing fuzzy beyond that -- no edit distance, no "contains", no leading
-filler, no change to the letters -- because every tolerance widens the set of sentences that
+free". A re-split of the same letters ("pa use hands free") therefore also matches. A wrong
+match only pauses input, while a stricter word rule tried in #816 made split compounds miss.
+Beyond Unicode normalisation and case folding, nothing fuzzy -- no edit distance, no
+"contains", no leading filler -- because every tolerance widens the set of sentences that
 pause the user's input.
 
 **It can only pause.** There is no resume phrase and no function here that could build one.
