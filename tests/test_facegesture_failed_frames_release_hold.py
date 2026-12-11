@@ -5,7 +5,8 @@ wrong for a landmarker that raises on every frame: the hold that was open stayed
 with it the microphone. These pin the bound (``_FAILED_FRAMES_RELEASE_S`` on the injected
 clock), that a short burst still leaves a hold alone, that the loop keeps running and a later
 good frame starts a new hold, and the same on the shared-camera path. The last group pins the
-watchdog thread that ends a hold while a ``cap.read()`` blocks and never returns.
+watchdog thread that ends a hold while a ``cap.read()`` blocks and never returns, and that
+a slow model (only the read is timed) does not.
 
 Everything is faked: no camera, no model, a fake clock, and a stop event that does not sleep.
 The watchdog tests are the only ones with real threads; they wait on events, with bounds.
@@ -457,6 +458,49 @@ def test_a_steady_stream_never_triggers_the_watchdog(fast_watchdog):
     assert count[0] == 200
     assert events == ["start"]
     assert backend._switch.held is True
+
+
+class _SlowLandmarker:
+    """jawOpen held on every frame; from frame *slow_from* each ``detect`` takes longer
+    than the bound on the injected clock, and lingers in real time so the watchdog looks."""
+
+    def __init__(self, clock: _Clock, slow_from: int = 5) -> None:
+        self.clock, self.slow_from = clock, slow_from
+        self.calls = 0
+
+    def detect(self, image):
+        self.calls += 1
+        if self.calls >= self.slow_from:
+            self.clock.now += 2 * backend_mod._FAILED_FRAMES_RELEASE_S
+            threading.Event().wait(0.05)  # ~10 watchdog looks at the advanced clock
+        return type("R", (), {"face_blendshapes": [[_Cat("jawOpen", 0.9)]]})
+
+
+def test_a_slow_model_with_a_held_gesture_does_not_end_the_hold(fast_watchdog):
+    """Only the read is timed: a detect slower than the bound (a CPU busy with a
+    transcription) still sees the held gesture, so the hold stays one hold."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    landmarker = _SlowLandmarker(clock)
+    _run_own(backend, landmarker, clock, frames=12)
+    assert landmarker.calls == 12
+    assert events == ["start"]
+    assert backend._switch.held is True
+
+
+def test_a_read_that_raises_still_ends_its_timing():
+    """A raising read clears the watchdog's timing, so the next slow model is not a hang."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    stuck = backend_mod._StuckStep()
+
+    def _read():
+        raise RuntimeError("camera gone")
+
+    with pytest.raises(RuntimeError):
+        backend._read_frame(_Cap(_read), stuck)
+    clock.now += 60.0
+    assert stuck.due(clock()) is False
 
 
 def test_the_watchdog_thread_is_gone_when_the_loop_ends(fast_watchdog):
