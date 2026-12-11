@@ -61,7 +61,7 @@ from yazses.handsfree.observability import (
     HealthRow,
     health_rows,
 )
-from yazses.handsfree.safety import SafetyState
+from yazses.handsfree.safety import SafetyState, SafetyStatus
 
 __all__ = [
     "ACTION_LABELS",
@@ -508,6 +508,16 @@ def merge_facts(static: HandsFreeFacts, live: HandsFreeFacts | None) -> HandsFre
 # ----------------------------------------------------------------------------- the build
 
 
+def partial_resume_inputs(status: SafetyStatus) -> tuple[str, ...]:
+    """Names of the sources armed while the user's pause still holds (#816). Pure.
+
+    Empty unless the pause is the user's, still in force and not terminal.
+    """
+    if status.terminal or not status.user_paused or status.state is not SafetyState.PAUSED:
+        return ()
+    return tuple(sorted(s.name for s in status.sources if s.armed))
+
+
 def _hp_active(hp: Mapping[str, Any] | None) -> bool:
     return bool(hp) and bool(hp.get("ok")) and bool(hp.get("active"))  # type: ignore[union-attr]
 
@@ -549,6 +559,14 @@ def overall_state(inputs: PanelInputs) -> StateBanner:
                 "pointing”.",
             )
         if status.state is SafetyState.PAUSED:
+            acting = partial_resume_inputs(status)
+            if acting:
+                return StateBanner(
+                    Overall.PAUSED,
+                    f"Paused — only {', '.join(acting)} can act until you resume all.",
+                    "Every other hands-free input stays stopped. Press Resume to lift the "
+                    "pause for all of them. Nothing restarts by itself.",
+                )
             return StateBanner(
                 Overall.PAUSED,
                 "Paused — no hands-free input will act."

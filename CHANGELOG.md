@@ -13,7 +13,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — resuming one hands-free input lifted the pause for others (#816)
 
-- With `[handsfree_safety]` on, `yazses gesture resume` or `yazses headpointer resume` after a pause also cleared the global pause. The other camera inputs stayed stopped, but the Voice Mouse Grid could open and click again, and the Vocal Joystick, Mouth-Sound Switch and Vocal Morse no longer counted as stopped. Resuming one input now re-arms only that input. The pause holds for everything else until `yazses handsfree resume` (or until every input has been resumed). Status shows the pause and lists the inputs that were re-armed. A stop given while the pause holds now also stops the inputs re-armed since.
+- With `[handsfree_safety]` on, `yazses gesture resume` or `yazses headpointer resume` after a pause also cleared the global pause. The other camera inputs stayed stopped, but the Voice Mouse Grid could open and click again, and the Vocal Joystick, Mouth-Sound Switch and Vocal Morse no longer counted as stopped. Resuming one input now re-arms only that input. The pause holds for everything else until `yazses handsfree resume` (or until every hands-free input has been resumed by name). Status shows the pause and lists the inputs that were re-armed. A stop given while the pause holds now also stops the inputs re-armed since.
 
 ### Fixed — stopping a meeting could throw away a dictation in progress
 

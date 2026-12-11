@@ -50,7 +50,8 @@ def test_a_one_source_resume_arms_that_source_and_keeps_the_pause():
     assert status.user_paused is True
     assert status.state is SafetyState.PAUSED
     # The summary says the stop still holds, and which source is the exception.
-    assert "paused by the user" in status.reason and CHORDS in status.reason
+    assert status.reason == f"paused by the user — re-armed: {CHORDS}"
+    assert "(" not in status.reason
 
 
 def test_the_mouse_grid_stays_paused_after_a_gesture_resume():

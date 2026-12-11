@@ -367,8 +367,9 @@ class HandsFreeSafety:
 
         **Naming sources does not lift the stop for the others** (#816). After :meth:`pause`,
         ``resume(["chords"])`` arms the chords and they may act, but the pause stays in force
-        (``user_paused`` stays True, the summary state stays PAUSED) until every source is
-        armed again or a resume without names (``yazses handsfree resume``) lifts it. The
+        (``user_paused`` stays True, the summary state stays PAUSED) until every hands-free input
+        has been resumed by name, or a resume without names (``yazses handsfree resume``) lifts
+        it. The
         consumers that are not gate sources (Vocal Joystick, Mouth-Sound Switch, Vocal Morse,
         Voice Mouse Grid) read only ``user_paused``, so lifting it on a one-source resume
         would quietly re-enable them as well.
@@ -535,7 +536,7 @@ class HandsFreeSafety:
             rearmed = sorted(e.name for e in self._sources.values() if e.armed)
             if rearmed:
                 # Re-armed by name; the stop still holds for every other source.
-                reason += f" (re-armed: {', '.join(rearmed)})"
+                reason += f" — re-armed: {', '.join(rearmed)}"
             return SafetyState.PAUSED, reason
         for entry in self._sources.values():
             if entry.fault:

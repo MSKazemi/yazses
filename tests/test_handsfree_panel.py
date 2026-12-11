@@ -136,6 +136,27 @@ def test_paused_offers_resume_and_says_nothing_restarts_by_itself():
     assert "by itself" in model.banner.detail
 
 
+def test_partial_resume_banner_names_the_inputs_that_can_act():
+    status = _safety(
+        SafetyState.PAUSED, "paused by the user — re-armed: headpointer",
+        sources=[_source("headpointer", armed=True), _source("chords", armed=False)],
+    )
+    model = build_panel(_inputs(safety=status, headpointer=True, hp=_hp()))
+    assert model.banner.state is Overall.PAUSED
+    assert model.banner.headline == "Paused — only headpointer can act until you resume all."
+    assert "no hands-free input will act" not in model.banner.headline
+    assert "(" not in model.banner.headline
+    assert model.primary is model.action("resume")
+
+
+def test_full_pause_banner_is_unchanged_when_no_source_is_armed():
+    status = _safety(
+        SafetyState.PAUSED, "paused by the user", sources=[_source("headpointer", armed=False)]
+    )
+    model = build_panel(_inputs(safety=status, headpointer=True, hp=_hp()))
+    assert model.banner.headline == "Paused — no hands-free input will act. (paused by the user)"
+
+
 @pytest.mark.parametrize(
     "inputs",
     [
