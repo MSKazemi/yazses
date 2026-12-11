@@ -283,8 +283,11 @@ class HandsFreeSafety:
         after = self._auto_rearm.get(entry.name)
         if after is None or entry.armed or not entry.stale_disarmed:
             return
-        if self._globally_suppressed() or entry.fault:
-            entry.stale_disarmed = False  # a pause or fault took over: recovery is explicit again
+        if self._terminal or entry.fault:
+            # Shutdown or a fault took over: recovery is explicit again. A pause clears
+            # ``stale_disarmed`` itself (in :meth:`_suppress`); a source re-armed by name while
+            # the pause still holds for the others keeps its own opt-in.
+            entry.stale_disarmed = False
             entry.fresh_since_ms = None
             return
         if gap or entry.fresh_since_ms is None:
@@ -325,12 +328,16 @@ class HandsFreeSafety:
         accurately with the pointer that is misbehaving. Calling it twice changes nothing: the
         second call does not re-bump the epochs, so a consumer is not told to clear state it has
         already cleared.
+
+        A pause that arrives while the stop is already in force still disarms every source
+        re-armed by name since (see :meth:`resume`): the stop always stops everything.
+        :meth:`_suppress` bumps only an armed source's epoch, so nothing already stopped is
+        told to clear twice.
         """
         with self._lock:
-            if self._user_paused:
-                return
-            self._user_paused = True
-            self._pause_reason = reason or "paused"
+            if not self._user_paused:
+                self._user_paused = True
+                self._pause_reason = reason or "paused"
             for entry in self._sources.values():
                 self._suppress(entry)
 
@@ -357,6 +364,14 @@ class HandsFreeSafety:
         bumps the source's epoch, so the first decision after recovery carries
         ``clear_pending`` and no pose, switch or gaze target from before the interruption can be
         replayed.
+
+        **Naming sources does not lift the stop for the others** (#816). After :meth:`pause`,
+        ``resume(["chords"])`` arms the chords and they may act, but the pause stays in force
+        (``user_paused`` stays True, the summary state stays PAUSED) until every source is
+        armed again or a resume without names (``yazses handsfree resume``) lifts it. The
+        consumers that are not gate sources (Vocal Joystick, Mouth-Sound Switch, Vocal Morse,
+        Voice Mouse Grid) read only ``user_paused``, so lifting it on a one-source resume
+        would quietly re-enable them as well.
         """
         with self._lock:
             if self._terminal:
@@ -380,7 +395,7 @@ class HandsFreeSafety:
                 entry.epoch += 1
                 self._epoch += 1
                 armed.append(name)
-            if armed:
+            if armed and (sources is None or all(e.armed for e in self._sources.values())):
                 self._user_paused = False
                 self._pause_reason = ""
             state, reason = self._state_locked()
@@ -402,7 +417,9 @@ class HandsFreeSafety:
             state, reason = self._state_locked(now)
             clear_pending = entry.seen_epoch != entry.epoch
             entry.seen_epoch = entry.epoch
-            allowed = not self._globally_suppressed() and self._source_ok(entry, now)
+            # Only shutdown overrides the source's own arming: a pause disarms every source, so
+            # one that is armed while the pause holds was re-armed by name since (#816).
+            allowed = not self._terminal and self._source_ok(entry, now)
             if allowed:
                 return Decision(True, clear_pending, state, "")
             return Decision(False, clear_pending, state, self._deny_reason(entry, now, reason))
@@ -494,14 +511,11 @@ class HandsFreeSafety:
             if entry.armed and self._is_stale(entry, now):
                 self._suppress(entry, stale=True)
 
-    def _globally_suppressed(self) -> bool:
-        return self._terminal or self._user_paused
-
     def _source_ok(self, entry: _Source, now: float) -> bool:
         return entry.armed and not entry.fault and not self._is_stale(entry, now)
 
     def _deny_reason(self, entry: _Source, now: float, state_reason: str) -> str:
-        if self._globally_suppressed():
+        if self._terminal or (self._user_paused and not entry.armed):
             return self._pause_reason or state_reason or "suppressed"
         if entry.fault:
             return f"{entry.name}: {entry.fault}"
@@ -517,7 +531,12 @@ class HandsFreeSafety:
         if self._terminal:
             return SafetyState.PAUSED, self._pause_reason or "shut down"
         if self._user_paused:
-            return SafetyState.PAUSED, self._pause_reason or "paused"
+            reason = self._pause_reason or "paused"
+            rearmed = sorted(e.name for e in self._sources.values() if e.armed)
+            if rearmed:
+                # Re-armed by name; the stop still holds for every other source.
+                reason += f" (re-armed: {', '.join(rearmed)})"
+            return SafetyState.PAUSED, reason
         for entry in self._sources.values():
             if entry.fault:
                 return SafetyState.FAULTED, f"{entry.name}: {entry.fault}"

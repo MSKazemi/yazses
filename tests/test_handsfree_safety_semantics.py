@@ -175,16 +175,16 @@ def test_a_pause_survives_everything_a_healthy_camera_can_do():
 
 
 def test_re_arming_one_source_after_a_pause_does_not_wake_the_others():
-    """``resume(["headpointer"])`` lifts the global pause flag, so each source's *own* disarm is
-    the only thing still holding the others back. ``yazses headpointer resume`` must not start
-    the face switch."""
+    """``resume(["headpointer"])`` arms the pointer only; the pause still holds for the face
+    switch, and says so (#816). ``yazses headpointer resume`` must not start the face switch."""
     clock = Clock()
     gate = armed(clock)
     gate.pause("stop")
     assert gate.resume([POINTER]).ok is True
     assert gate.gate(POINTER).allowed is True
     assert gate.gate(SWITCH).allowed is False
-    assert "awaiting re-arm" in gate.gate(SWITCH).reason
+    assert gate.gate(SWITCH).reason == "stop"
+    assert gate.status().user_paused is True
 
 
 def test_a_shutdown_cannot_be_undone_by_any_call_the_gate_offers():
