@@ -31,6 +31,7 @@ from yazses.handsfree.panel import (
     PanelInputs,
     build_panel,
     merge_facts,
+    partial_resume_inputs,
     plan_mapping,
     render_text,
     wired_switch_actions,
@@ -147,6 +148,30 @@ def test_partial_resume_banner_names_the_inputs_that_can_act():
     assert "no hands-free input will act" not in model.banner.headline
     assert "(" not in model.banner.headline
     assert model.primary is model.action("resume")
+
+
+def test_partial_resume_banner_holds_when_every_source_is_resumed_by_name():
+    status = _safety(
+        SafetyState.PAUSED, "paused by the user — re-armed: chords, headpointer",
+        sources=[_source("chords"), _source("headpointer")],
+    )
+    model = build_panel(_inputs(safety=status, headpointer=True, hp=_hp()))
+    assert model.banner.headline == (
+        "Paused — only chords, headpointer can act until you resume all."
+    )
+    assert model.primary is model.action("resume")
+
+
+def test_partial_resume_lists_only_sources_the_gate_would_allow():
+    status = _safety(
+        SafetyState.PAUSED, "paused by the user — re-armed: chords, headpointer",
+        sources=[
+            _source("chords"),
+            _source("headpointer", stale=True),
+            _source("facegesture", faulted=True, reason="camera lost"),
+        ],
+    )
+    assert partial_resume_inputs(status) == ("chords",)
 
 
 def test_full_pause_banner_is_unchanged_when_no_source_is_armed():

@@ -9142,7 +9142,7 @@ def gesture_pause() -> None:
 
 @gesture_app.command(
     "resume",
-    epilog=_examples("yazses gesture resume    let chords act again (also re-arms the hands-free gate)"),
+    epilog=_examples("yazses gesture resume    let chords act again (a handsfree pause still holds the rest)"),
 )
 def gesture_resume() -> None:
     """Resume after a pause, a fault or a stale camera. Chords never fire from before it."""

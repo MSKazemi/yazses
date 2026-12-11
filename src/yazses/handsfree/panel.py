@@ -509,13 +509,14 @@ def merge_facts(static: HandsFreeFacts, live: HandsFreeFacts | None) -> HandsFre
 
 
 def partial_resume_inputs(status: SafetyStatus) -> tuple[str, ...]:
-    """Names of the sources armed while the user's pause still holds (#816). Pure.
+    """Names of the sources that may act while the user's pause still holds (#816). Pure.
 
-    Empty unless the pause is the user's, still in force and not terminal.
+    A source counts only if the gate would let it act: re-armed by name and not stale or
+    faulted. Empty unless the pause is the user's, still in force and not terminal.
     """
     if status.terminal or not status.user_paused or status.state is not SafetyState.PAUSED:
         return ()
-    return tuple(sorted(s.name for s in status.sources if s.armed))
+    return tuple(sorted(s.name for s in status.sources if not s.suppressed))
 
 
 def _hp_active(hp: Mapping[str, Any] | None) -> bool:

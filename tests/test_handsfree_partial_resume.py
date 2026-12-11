@@ -88,13 +88,60 @@ def test_a_second_stop_with_nothing_armed_changes_nothing():
     assert after.epoch == before.epoch and after.reason == before.reason
 
 
-def test_resuming_every_source_by_name_lifts_the_pause():
+def test_resuming_every_source_by_name_still_keeps_the_pause():
+    """Only `handsfree resume` lifts the pause, however many sources are resumed by name."""
     gate = _paused_gate(_Clock())
     assert gate.resume([POINTER]).ok
     assert gate.resume([CHORDS, FACE]).ok
+    for source in SOURCES:
+        assert gate.gate(source).allowed
+    status = gate.status()
+    assert status.user_paused is True
+    assert status.state is SafetyState.PAUSED
+
+    assert gate.resume().ok
     status = gate.status()
     assert status.user_paused is False
     assert status.state is SafetyState.ACTIVE
+
+
+def test_the_only_registered_source_resumed_by_name_keeps_the_pause():
+    """The daemon pre-registers only Head-Pointer and/or chords; with chords alone the gate
+    knows one source. Resuming it by name used to count as "every source resumed" and lift
+    the pause, re-enabling the mouse grid and the voice inputs that read only ``user_paused``."""
+    gate = HandsFreeSafety((CHORDS,), clock=_Clock())
+    gate.sample(CHORDS)
+    assert gate.resume().ok
+    gate.pause("paused by the user")
+    grid = build_mousegrid(MousegridConfig(enabled=True), pointer_factory=FakePointerSink,
+                           safety=gate)
+    grid._region_provider = lambda: SCREEN
+
+    result = gate.resume([CHORDS])
+    assert result.ok and result.armed == (CHORDS,)
+    assert gate.gate(CHORDS).allowed
+    status = gate.status()
+    assert status.user_paused is True
+    assert status.state is SafetyState.PAUSED
+    assert grid.handle_transcript("mouse grid") == "refused"
+
+    assert gate.resume().ok  # `yazses handsfree resume`
+    assert gate.status().user_paused is False
+    assert grid.handle_transcript("mouse grid") == "opened"
+
+
+def test_both_registered_sources_resumed_by_name_keep_the_pause():
+    gate = HandsFreeSafety((POINTER, CHORDS), clock=_Clock())
+    for source in (POINTER, CHORDS):
+        gate.sample(source)
+    assert gate.resume().ok
+    gate.pause("paused by the user")
+    assert gate.resume([POINTER]).ok
+    assert gate.resume([CHORDS]).ok
+    status = gate.status()
+    assert status.user_paused is True
+    assert status.state is SafetyState.PAUSED
+    assert status.reason == f"paused by the user — re-armed: {CHORDS}, {POINTER}"
 
 
 def test_a_refused_one_source_resume_keeps_the_pause():
