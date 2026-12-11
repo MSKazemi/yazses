@@ -18,10 +18,15 @@ one: a stop word that fires on ordinary dictation teaches people to switch it of
 (AGENTS.md rule 9, ADR-021), and a switched-off stop word is the worst outcome for the one user
 who needs it. The same shape as `cmdsafety/spoken.py`, for the same reason (issue #164).
 
-**Tolerances, and only these.** Case, edge punctuation, and the way the recogniser happens to
-space or hyphenate a compound: "Pause hands-free." and "pause handsfree" are the phrase
-"pause hands free". Nothing fuzzy beyond that -- no edit distance, no "contains", no leading
-filler -- because every tolerance widens the set of sentences that pause the user's input.
+**Tolerances, and only these.** Case, punctuation and spacing: the utterance and the phrase are
+compared on their letters and digits alone, so the way the recogniser happens to space or
+hyphenate a word does not matter, in either direction. "Pause hands-free." and "pause handsfree"
+are the phrase "pause hands free", and a phrase written "pause handsfree" matches "pause hands
+free". A re-split of the same letters ("pa use hands free") therefore also matches; that is
+accepted, because a wrong match only pauses input, while a stricter word rule made split
+compounds miss (#816). Nothing fuzzy beyond that -- no edit distance, no "contains", no leading
+filler, no change to the letters -- because every tolerance widens the set of sentences that
+pause the user's input.
 
 **It can only pause.** There is no resume phrase and no function here that could build one.
 Resuming by voice would be a second, separate risk (a stray phrase re-arming a pointer the user

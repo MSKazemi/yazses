@@ -98,30 +98,35 @@ MISTRANSCRIPTIONS = [
 #: pending. They are pinned as strict xfails (src/ is deliberately untouched here); if the
 #: matcher is tightened the xfail turns into an error and the case moves to
 #: ``MISTRANSCRIPTIONS``.
-ACCIDENTAL_MATCHES = [
-    pytest.param(
-        heard,
-        marks=pytest.mark.xfail(
-            strict=True, reason="#816 S3: a re-split of the phrase's letters matches and pauses input "
-            "(safe direction); tightening raises the G1 miss rate; maintainer decision pending"),
-    )
-    for heard in ("pause hand's free", "pause hand sfree", "pa use hands free")
+#: Letter-comparison matches, pinned as intended. The matcher compares only the letters and
+#: digits of the utterance and the phrase (``stopword._key``), so any re-spacing of the phrase's
+#: letters is the phrase. That includes splits a careful listener would not call the phrase:
+LETTER_RESPLITS = ("pause hand's free", "pause hand sfree", "pa use hands free")
+#: ...and it is what lets a phrase the user wrote as a compound match when the recogniser
+#: splits it, the case the how-to promises ("the way the recogniser spaces or hyphenates a word
+#: do not matter"). A stricter whole-word rule was tried for #816 and rejected because it made
+#: these miss: for a stop phrase, a miss is the costly direction, and a wrong match only pauses.
+COMPOUND_PHRASE_SPLITS = [
+    ("pause handsfree", "pause hands free"),
+    ("pause handsfree", "Pause hands-free."),
+    ("stop headpointer", "stop head pointer"),
+    ("stop headpointer", "Stop head-pointer."),
 ]
 
 
 def test_the_two_lists_do_not_overlap_and_the_boundary_is_where_normalise_puts_it():
     assert not set(NORMALISED_AS_MATCH) & set(MISTRANSCRIPTIONS)
-    assert not any(m.values[0] in NORMALISED_AS_MATCH for m in ACCIDENTAL_MATCHES)
+    assert not set(LETTER_RESPLITS) & set(MISTRANSCRIPTIONS)
     for heard in NORMALISED_AS_MATCH:
         assert matches(heard, PHRASE), f"documented normalisation no longer matches: {heard!r}"
 
 
-@pytest.mark.parametrize("heard", [*MISTRANSCRIPTIONS, *ACCIDENTAL_MATCHES])
+@pytest.mark.parametrize("heard", MISTRANSCRIPTIONS)
 def test_a_mistranscribed_stop_phrase_is_not_a_stop_at_the_matcher(heard):
     assert not matches(heard, PHRASE), heard
 
 
-@pytest.mark.parametrize("heard", [*MISTRANSCRIPTIONS, *ACCIDENTAL_MATCHES])
+@pytest.mark.parametrize("heard", MISTRANSCRIPTIONS)
 def test_a_mistranscribed_stop_phrase_is_typed_not_consumed_and_pauses_nothing(mocker, heard):
     # This is also the characterisation of G1 itself: a miss is silent (no notification, no
     # earcon), so the user gets no signal the stop failed. The only evidence is that the words
@@ -135,3 +140,14 @@ def test_a_mistranscribed_stop_phrase_is_typed_not_consumed_and_pauses_nothing(m
     assert event == {}, "a miss must not annotate the burst as a stop"
     notify.assert_not_called()
     d._earcon.play.assert_not_called()
+
+
+@pytest.mark.parametrize("heard", LETTER_RESPLITS)
+def test_a_resplit_of_the_phrases_letters_is_the_phrase(heard):
+    """Pinned as intended: it pauses input, the safe direction for a stop phrase."""
+    assert matches(heard, PHRASE), heard
+
+
+@pytest.mark.parametrize(("phrase", "heard"), COMPOUND_PHRASE_SPLITS)
+def test_a_compound_phrase_still_matches_when_the_recogniser_splits_it(phrase, heard):
+    assert matches(heard, phrase), (phrase, heard)
