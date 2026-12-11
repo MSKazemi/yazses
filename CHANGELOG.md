@@ -21,6 +21,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - After a successful `yazses headpointer resume` or `yazses gesture resume`, if your `yazses handsfree pause` is still in force, the command now adds one line: "The pause still holds for the other inputs; `yazses handsfree resume` lifts it." It reads the same status `yazses handsfree status` shows. If the daemon cannot answer, nothing extra is printed and the exit code is unchanged. No IPC or config change.
 
+### Documentation — the command-safety confirm word is not authentication (#1019)
+
+- The Command Safety Gate guide and the `cmdsafety` module docstring now say plainly that "confirm" is an exact word within a short window, not authentication: any voice the microphone hears can say it while a command is held. They also say that `[voiceguard]` with an enrolled voiceprint is the speaker check, that it runs before the confirm gate, and that it fails open when it cannot judge. No behaviour change.
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).
