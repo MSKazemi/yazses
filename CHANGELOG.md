@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `handsfree resume` claimed a resume it could not perform (#1022)
+
+- With `[handsfree_safety]` on and no camera source registered (a mic-only or Voice Mouse Grid configuration), `yazses handsfree resume` left the gate's pause in force while its reply still said `ok`, so the CLI printed "Resumed". The inputs that read only the pause flag (Voice Mouse Grid, Vocal Morse) stayed stopped, and nothing named the cause. The reply now says the pause is still in force when `user_paused` survives the resume, and never reports success while it does.
+- The Voice Mouse Grid is now part of the handler's resume scope, so a grid-only configuration is named instead of being told "nothing hands-free is running", and the reason says the pause holds it.
+- `HandsFreeSafety.resume()` is unchanged. Option 1 in the issue (clearing the pause with an empty gate) changes gate semantics and needs a maintainer decision.
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).

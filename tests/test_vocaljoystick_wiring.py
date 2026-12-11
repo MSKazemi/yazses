@@ -258,8 +258,12 @@ def test_a_pause_from_the_global_gate_closes_the_microphone(monkeypatch):
         status = daemon._handsfree_safety.status()
         assert status.source("vocaljoystick") is None
         assert "stale" not in status.reason
-        # And the explicit resume brings it back.
-        assert daemon._handle_handsfree(Request("handsfree", {"action": "resume"}))["ok"] is True
+        # And the explicit resume brings it back. The gate has no source to arm, so the pause
+        # itself stays in force -- the reply says so instead of claiming success (#1022).
+        reply = daemon._handle_handsfree(Request("handsfree", {"action": "resume"}))
+        assert reply["ok"] is False
+        assert "the pause is still in force" in str(reply["reason"])
+        assert "Vocal Joystick" in reply["scope"]
         assert FakeRecorder.instances[-1].open
     finally:
         daemon._vocaljoystick.stop()
