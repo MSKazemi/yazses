@@ -131,6 +131,7 @@ def test_a_landmarker_that_raises_on_every_frame_ends_the_open_hold():
     assert events == ["start", "end"]
     assert backend._switch.held is False
     # Ended after about the bound, not on the first failures and not never.
+    assert ended_at, "the hold never ended: no 'end' event after the frames began to fail"
     waited = ended_at[0] - start_t[0]
     assert backend_mod._FAILED_FRAMES_RELEASE_S <= waited + DT
     assert waited <= backend_mod._FAILED_FRAMES_RELEASE_S + 3 * DT
@@ -199,6 +200,7 @@ def test_a_read_that_raises_on_every_call_ends_the_open_hold_within_the_bound():
 
     lost = backend._loop(landmarker, _Cap(_read), _Cv2(), _Mp())
     assert events == ["start", "end"]
+    assert len(first_fail) == 2, "the hold never ended while the camera read kept raising"
     assert first_fail[1] - first_fail[0] <= backend_mod._FAILED_FRAMES_RELEASE_S + 3 * DT
     assert lost == ""  # 300 frames at 60 fps is under the 5 s lost-camera timeout
 
