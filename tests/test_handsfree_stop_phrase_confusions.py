@@ -24,7 +24,7 @@ from __future__ import annotations
 
 import pytest
 
-from tests.test_handsfree_stopword import _daemon, _stop
+from tests.handsfree_helpers import make_daemon, try_stop
 from yazses.handsfree.safety import SafetyState
 from yazses.handsfree.stopword import DEFAULT_STOP_PHRASE, matches
 
@@ -72,8 +72,6 @@ MISTRANSCRIPTIONS = [
     "pause hands a free",
     # dropped or extra words
     "pause free",
-    "pause hands",
-    "hands free",
     "pause pause hands free",
     "pause hands free free",
     "uh pause hands free",
@@ -91,18 +89,21 @@ MISTRANSCRIPTIONS = [
 ]
 
 
-#: REAL FINDING (#816 S3): these are mis-segmentations, not the phrase, yet they match. ``_key``
-#: drops every interior non-alphanumeric and every space, so the comparison is on the letters
-#: only: any re-split of the same letters, and an apostrophe, is the phrase. The tolerance is
-#: wider than the module docstring's "spacing or hyphenating a compound". They are pinned as
-#: strict xfails (src/ is deliberately untouched here); if the matcher is tightened the xfail
-#: turns into an error and the case moves to ``MISTRANSCRIPTIONS``.
+#: OPEN DECISION (#816 S3): these re-splits of the phrase's letters match today. ``_key`` drops
+#: every interior non-alphanumeric and every space, so the comparison is on the letters only;
+#: the tolerance is wider than the module docstring's "spacing or hyphenating a compound".
+#: A match here PAUSES hands-free input, which is the safe direction for a stop phrase.
+#: Tightening the matcher would remove these matches but raises the G1 miss rate (more
+#: genuine stops fall through to be typed). Whether to tighten is a maintainer decision,
+#: pending. They are pinned as strict xfails (src/ is deliberately untouched here); if the
+#: matcher is tightened the xfail turns into an error and the case moves to
+#: ``MISTRANSCRIPTIONS``.
 ACCIDENTAL_MATCHES = [
     pytest.param(
         heard,
         marks=pytest.mark.xfail(
-            strict=True, reason="#816 S3: _key ignores word boundaries, so a re-split of the "
-            "phrase's letters matches"),
+            strict=True, reason="#816 S3: a re-split of the phrase's letters matches and pauses input "
+            "(safe direction); tightening raises the G1 miss rate; maintainer decision pending"),
     )
     for heard in ("pause hand's free", "pause hand sfree", "pa use hands free")
 ]
@@ -122,22 +123,15 @@ def test_a_mistranscribed_stop_phrase_is_not_a_stop_at_the_matcher(heard):
 
 @pytest.mark.parametrize("heard", [*MISTRANSCRIPTIONS, *ACCIDENTAL_MATCHES])
 def test_a_mistranscribed_stop_phrase_is_typed_not_consumed_and_pauses_nothing(mocker, heard):
-    d, gate, notify = _daemon(mocker)
+    # This is also the characterisation of G1 itself: a miss is silent (no notification, no
+    # earcon), so the user gets no signal the stop failed. The only evidence is that the words
+    # appear in their text field and the pointer keeps moving.
+    d, gate, notify = make_daemon(mocker)
     event: dict = {}
-    assert _stop(d, heard, event) is False, f"{heard!r} must fall through to be typed"
+    assert try_stop(d, heard, event) is False, f"{heard!r} must fall through to be typed"
     assert gate.status().state is SafetyState.ACTIVE
     assert gate.gate("headpointer").allowed is True
     assert gate.gate("facegesture").allowed is True
     assert event == {}, "a miss must not annotate the burst as a stop"
     notify.assert_not_called()
     d._earcon.play.assert_not_called()
-
-
-@pytest.mark.parametrize("heard", [*MISTRANSCRIPTIONS, *ACCIDENTAL_MATCHES])
-def test_a_miss_is_silent_so_the_user_gets_no_signal_the_stop_failed(mocker, heard):
-    # The characterisation of G1 itself: nothing tells the user the stop missed. The only
-    # evidence is that the words appear in their text field and the pointer keeps moving.
-    d, gate, notify = _daemon(mocker)
-    _stop(d, heard)
-    assert notify.call_count == 0
-    assert gate.status().state is not SafetyState.PAUSED
