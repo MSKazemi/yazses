@@ -230,3 +230,38 @@ def test_once_the_source_is_back_resume_works_and_a_gate_stop_closes_the_mic(
     rec.push(_i(0.1))
     assert _wait_for(lambda: not rec.open)
     assert _moves(sink) == []
+
+
+# --------------------------------------------------------------------------- the start race
+def test_a_gate_stop_landing_between_the_check_and_the_start_closes_the_joystick(
+    joystick_with_a_chord_source,
+):
+    """Review follow-up on #1022: the handler reads ``held`` (False), then a chord or face
+    switch pauses the gate, then the joystick starts. Recording that flag as already seen
+    left the microphone open under a pause the status reports, with no edge to close it."""
+    daemon, gate, _clock, sink = joystick_with_a_chord_source
+    gate.sample(CHORDS)
+    joystick = daemon._vocaljoystick
+    real_toggle = joystick.toggle
+
+    def stop_lands_first(action, scope, reasons):
+        gate.pause("chord stop")  # after `held` was computed, before start()
+        return real_toggle(action, scope, reasons)
+
+    joystick.toggle = stop_lands_first
+    _call(daemon, "resume")
+    rec = FakeRecorder.instances[-1]
+    assert gate.status().user_paused is True
+    rec.push(_i(0.4))
+    assert _wait_for(lambda: not rec.open), "the stop already in force closed nothing"
+    assert _moves(sink) == []
+
+
+def test_a_mouth_switch_started_under_a_stop_closes_on_its_first_chunk():
+    from tests.test_mouthswitch_wiring import _started, pop_at
+
+    told: list[str] = []
+    runner, _sink, _made, ran, d = _started(stop_requested=lambda: True, on_fault=told.append)
+    d.advance(0.3, pop_at(0.1))
+    assert runner.active is False and runner.view()["scanning"] is False
+    assert ran == [] and told == []  # a pause, not a fault

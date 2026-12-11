@@ -254,7 +254,11 @@ class MouthSwitchRunner:
         self._rescan_hold = False
         self._reset_audio()
         self._queue = queue.Queue(maxsize=_QUEUE_CHUNKS)
-        self._stop_seen = self._stop_flag()
+        # `handsfree resume` lifts the gate's stop *before* starting us, and does not start
+        # us while it still holds (#1022). So a stop in force here landed in between (a chord
+        # or face switch): treat it as new, and the first chunk closes the mic again.
+        # Recording it as already seen would leave us running under a pause with no edge.
+        self._stop_seen = False
         try:
             recorder = self._recorder_factory(self._on_chunk)
             recorder.start()
