@@ -13,13 +13,14 @@ from __future__ import annotations
 import types
 
 from tests.pointer_fake import FakePointerSink
-from yazses.config import Config
+from yazses.config import Config, MousegridConfig
 from yazses.core.daemon import Daemon
 from yazses.handsfree.observability import facts_from_payload
 from yazses.handsfree.safety import HandsFreeSafety, SafetyState
 from yazses.headpointer.controller import SOURCE_NAME, HeadPointerController, HeadPointerSettings
 from yazses.headpointer.runtime import HeadPointerRunner, HeadPointerRuntime
 from yazses.ipc.protocol import Request
+from yazses.mousegrid.runtime import build_mousegrid
 
 
 class _Lease:
@@ -33,10 +34,10 @@ class _Lease:
         return None
 
 
-def _daemon(*, gate=None, runtime=None, cfg=None):
+def _daemon(*, gate=None, runtime=None, cfg=None, mousegrid=None):
     return types.SimpleNamespace(
-        _handsfree_safety=gate, _headpointer=runtime, _config=cfg or Config(),
-        _gaze_targeter=None, _extra_activations=[],
+        _handsfree_safety=gate, _headpointer=runtime, _mousegrid=mousegrid,
+        _config=cfg or Config(), _gaze_targeter=None, _extra_activations=[],
     )
 
 
@@ -132,6 +133,47 @@ def test_a_pointer_fault_is_cleared_by_resume_and_never_by_itself():
     assert gate.status().state is SafetyState.FAULTED, "fresh data alone must not recover"
     assert _call(_daemon(gate=gate, runtime=runtime), "resume")["ok"] is True
     assert gate.status().state is SafetyState.ACTIVE
+
+
+def test_resume_says_the_pause_remains_when_the_gate_had_nothing_to_arm():
+    """#1022: `HandsFreeSafety.resume()` clears `user_paused` only if it armed a source.
+
+    A gate with no registered source (a mic-only or Voice Mouse Grid config with
+    ``[handsfree_safety]`` on) therefore stays paused. The reply must say so rather than
+    claim success -- `yazses handsfree resume` is the only way out of a pause.
+    """
+    clock = [1000.0]
+    gate = HandsFreeSafety((), clock=lambda: clock[0])
+    gate.pause("paused by the user")
+
+    reply = _call(_daemon(gate=gate), "resume")
+
+    assert reply["ok"] is False, reply
+    assert "the pause is still in force" in str(reply["reason"])
+    assert "no hands-free source could be armed" in str(reply["reason"])
+    assert gate.status().user_paused is True
+
+
+def test_a_mouse_grid_only_resume_is_in_scope_and_names_the_pause_that_holds_it():
+    """#1022: the grid reads only `user_paused`, and was absent from the handler entirely.
+
+    A grid-only setup used to answer "nothing hands-free is running" and stay refused. It is
+    now named in the scope, and when the gate pause survives the resume the reason says what
+    holds it.
+    """
+    clock = [1000.0]
+    gate = HandsFreeSafety((), clock=lambda: clock[0])
+    gate.pause("paused by the user")
+    grid = build_mousegrid(MousegridConfig(enabled=True), pointer_factory=FakePointerSink,
+                           safety=gate)
+
+    reply = _call(_daemon(gate=gate, mousegrid=grid), "resume")
+
+    assert "Voice Mouse Grid" in reply["scope"], reply
+    assert reply["ok"] is False, reply
+    assert "the pause is still in force" in str(reply["reason"])
+    assert "Voice Mouse Grid" in str(reply["reason"])
+    assert gate.status().user_paused is True
 
 
 def test_unknown_actions_and_missing_params_are_refused_not_guessed():

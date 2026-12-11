@@ -10546,6 +10546,23 @@ class Daemon:
                         "not ready to re-arm: " + ", ".join(rearm.refused)
                         + (f" ({rearm.reason})" if rearm.reason else "")
                     )
+                # The Voice Mouse Grid is no gate source: it refuses every open while the
+                # gate's `user_paused` is set, so a resume reaches it only by lifting that
+                # flag. Name it when it is configured, so a grid-only setup is not told
+                # "nothing hands-free is running" (#1022).
+                grid = getattr(self, "_mousegrid", None)
+                if grid is not None:
+                    scope.append("Voice Mouse Grid")
+                if gate.status().user_paused:
+                    # `resume()` clears the flag only when it armed something; with no
+                    # source to arm (or every one stale or faulted) the pause stays in
+                    # force. Never report "Resumed" while it does (#1022).
+                    ok = False
+                    reasons.append(
+                        "the pause is still in force: no hands-free source could be armed"
+                        + ("; the Voice Mouse Grid stays held by the pause"
+                           if grid is not None else "")
+                    )
             if not scope and not reasons:
                 return {"ok": False, "reason": "nothing hands-free is running"}
             reply: dict[str, object] = {"ok": ok and bool(scope), "scope": scope}

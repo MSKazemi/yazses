@@ -108,8 +108,8 @@ class _OpenMicInput:
 #: :func:`test_the_handler_reads_only_what_the_stand_in_daemon_supplies`, so a new pausable
 #: input added to the handler fails there instead of silently reading ``None``.
 HANDLER_READS = frozenset({
-    "_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch", "_morsevox",
-    "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
+    "_handsfree_safety", "_headpointer", "_mousegrid", "_vocaljoystick", "_mouthswitch",
+    "_morsevox", "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
     "_biosignal_heartbeat",
 })
 
@@ -122,7 +122,7 @@ def _daemon_for(cfg: Config) -> types.SimpleNamespace:
     is enabled -- an upper bound: an enabled pointer with no camera, or a mouth switch whose
     microphone is closed, has nothing to pause either.
     """
-    d = types.SimpleNamespace(_config=cfg, _biosignal=None)
+    d = types.SimpleNamespace(_config=cfg, _biosignal=None, _mousegrid=None)
     d._handsfree_safety = Daemon._build_handsfree_safety(d, cfg)
     d._headpointer = _LiveRuntime() if cfg.headpointer.enabled else None
     d._vocaljoystick = _OpenMicInput("Vocal Joystick") if cfg.vocaljoystick.enabled else None
