@@ -77,6 +77,46 @@ _RESUME_WAIT_S = 5.0
 #: loop reads at least once a second (``fps`` >= 1), so a longer pause is a suspend or a
 #: slow driver, and is not that much more evidence.
 _STALL_STEP_S = 1.0
+#: How long an unbroken run of frames that raise (the model, the frame conversion, the
+#: shared lease) may last before every open hold is ended (#816, threat model S5/G3). A
+#: frame that raises leaves the detectors untouched, so without this bound a held gesture
+#: would keep the microphone open for as long as the failures last. Time, not a frame
+#: count, because the bound is about how long a microphone stays open without the user's
+#: face behind it, and `fps` (1..60) would make a fixed count mean 50 ms or a minute.
+#: One second is a few times the default release debounce (2 frames at 15 fps), so a
+#: short burst of bad frames never cuts a hold, and the switch ends a dead hold at about
+#: the speed a relaxed face would. Not a config key: it is a safety bound, not a taste.
+_FAILED_FRAMES_RELEASE_S = 1.0
+#: ...and the fewest failed frames in that run, so one slow frame cannot count as a second.
+_FAILED_FRAMES_RELEASE_MIN = 3
+
+
+class _FailedFrames:
+    """An unbroken run of frames that raised, and whether it has already ended the holds.
+
+    Timed on the backend's injected clock with :class:`ReadStall` (from the first failure,
+    each gap capped at ``_STALL_STEP_S`` so a suspend between two frames does not count
+    as a second of failure). One good frame ends the run.
+    """
+
+    def __init__(self) -> None:
+        self._stall = ReadStall(
+            min_reads=_FAILED_FRAMES_RELEASE_MIN,
+            timeout_s=_FAILED_FRAMES_RELEASE_S,
+            max_step_s=_STALL_STEP_S,
+        )
+        self._released = False
+
+    def good(self) -> None:
+        self._stall.good()
+        self._released = False
+
+    def failed(self, now: float) -> bool:
+        """Count one failed frame; True exactly once per run, when the holds must end."""
+        if self._stall.failed(now) and not self._released:
+            self._released = True
+            return True
+        return False
 
 
 class FaceGestureBackend:
@@ -664,6 +704,20 @@ class FaceGestureBackend:
                 self._emit(name, "end", None)
         self._mapper.release_all()
 
+    def _frame_failed(self, failures: _FailedFrames) -> None:
+        """One frame raised: after ``_FAILED_FRAMES_RELEASE_S`` of them, end every hold.
+
+        The loop keeps running either way (it is the user's only input method), and a
+        later good frame can start a new hold as usual.
+        """
+        if failures.failed(self._clock()):
+            log.warning(
+                "[facegesture] frames have failed for %g s; open holds were released. "
+                "The switch keeps watching and works again once a frame succeeds.",
+                _FAILED_FRAMES_RELEASE_S,
+            )
+            self._drain()
+
     # ------------------------------------------------------------------
     # Shared-camera path (ADR-v2-145)
     # ------------------------------------------------------------------
@@ -690,13 +744,18 @@ class FaceGestureBackend:
             # timestamp), the Head-Pointer's pattern: polling at the camera's own rate would
             # alias against it and drop or repeat frames.
             poll = min(0.1, max(1.0 / 120.0, self._interval / 2.0))
+            failures = _FailedFrames()
             while not self._stop_event.is_set():
                 started = time.monotonic()
                 try:
                     self._shared_step()
                 except Exception:
-                    # One bad frame must not end the user's only input method.
+                    # One bad frame must not end the user's only input method, but a
+                    # run of them must not keep a hold open either (#816).
                     log.debug("face-gesture: shared frame failed", exc_info=True)
+                    self._frame_failed(failures)
+                else:
+                    failures.good()
                 self._stop_event.wait(max(0.0, poll - (time.monotonic() - started)))
         finally:
             self._drain()
@@ -872,6 +931,7 @@ class FaceGestureBackend:
         # frame plumbing testable with fakes, which is the only way a mistake in
         # the three-deep MediaPipe result shape gets caught before a user's face.
         stall = ReadStall(max_step_s=_STALL_STEP_S)
+        failures = _FailedFrames()
         while not self._stop_event.is_set() and not self._asked_to_let_go():
             started = time.monotonic()
             self._delivered = False
@@ -880,8 +940,12 @@ class FaceGestureBackend:
                 face = self._step(landmarker, cap, cv2, mp)
             except Exception:
                 # One bad frame must not end the user's only input method. The
-                # switch state is untouched, so a held gesture stays held.
+                # switch state is untouched, so a held gesture stays held -- until
+                # the failures have lasted _FAILED_FRAMES_RELEASE_S (#816).
                 log.debug("face-gesture: frame failed", exc_info=True)
+                self._frame_failed(failures)
+            else:
+                failures.good()
             if self._delivered:
                 stall.good()
             else:

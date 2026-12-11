@@ -1,0 +1,326 @@
+"""A run of failing frames ends an open face-gesture hold (#816, threat model S5 / gap G3).
+
+A frame that raises leaves the detectors untouched, which is right for one bad frame and
+wrong for a landmarker that raises on every frame: the hold that was open stayed open, and
+with it the microphone. These pin the bound (``_FAILED_FRAMES_RELEASE_S`` on the injected
+clock), that a short burst still leaves a hold alone, that the loop keeps running and a later
+good frame starts a new hold, and the same on the shared-camera path. The last test records
+the remaining gap: a ``cap.read()`` that blocks and never returns.
+
+Everything is faked: no camera, no model, a fake clock, and a stop event that does not sleep.
+Every score is a synthetic fixture.
+"""
+from __future__ import annotations
+
+import threading
+from dataclasses import replace
+
+import pytest
+
+from yazses.config import FacegestureConfig
+from yazses.facegesture import backend as backend_mod
+from yazses.facegesture.backend import FaceGestureBackend
+from yazses.perception import FaceSignal, PerceptionSample
+
+FPS = 60
+DT = 1.0 / FPS
+
+
+class _Clock:
+    def __init__(self, now: float = 1000.0) -> None:
+        self.now = now
+
+    def __call__(self) -> float:
+        return self.now
+
+
+class _NoWaitEvent(threading.Event):
+    """A stop event whose waits return at once: the fake clock is the only time here."""
+
+    def wait(self, timeout: float | None = None) -> bool:
+        return self.is_set()
+
+
+class _Cat:
+    def __init__(self, name, score):
+        self.category_name, self.score = name, score
+
+
+class _Cv2:
+    COLOR_BGR2RGB = 0
+
+    def cvtColor(self, frame, code):
+        return frame
+
+
+class _Mp:
+    ImageFormat = type("F", (), {"SRGB": 0})
+
+    def Image(self, image_format, data):
+        return data
+
+
+class _Cap:
+    def __init__(self, read) -> None:
+        self.read = read
+
+    def isOpened(self) -> bool:
+        return True
+
+
+def _backend(clock: _Clock, events: list[str], **cfg) -> FaceGestureBackend:
+    config = replace(
+        FacegestureConfig(), min_hold_frames=2, min_release_frames=2, fps=FPS, **cfg
+    )
+    backend = FaceGestureBackend(
+        config, lambda n: events.append("start"), lambda: events.append("end"), clock=clock
+    )
+    backend._stop_event = _NoWaitEvent()
+    return backend
+
+
+class _ScriptedLandmarker:
+    """Each ``detect`` takes the next step of *script*: a jawOpen score, or ``"raise"``."""
+
+    def __init__(self, script) -> None:
+        self.script = list(script)
+        self.calls = 0
+
+    def detect(self, image):
+        step = self.script[min(self.calls, len(self.script) - 1)]
+        self.calls += 1
+        if step == "raise":
+            raise RuntimeError("landmarker failed")
+        return type("R", (), {"face_blendshapes": [[_Cat("jawOpen", step)]]})
+
+
+def _run_own(backend, landmarker, clock, frames: int, events_at=None) -> None:
+    """Drive ``_loop`` for *frames* reads, advancing the clock one frame per read."""
+    count = [0]
+
+    def _read():
+        count[0] += 1
+        clock.now += DT
+        if events_at is not None:
+            events_at(count[0])
+        if count[0] >= frames:
+            backend.stop()
+        return True, object()
+
+    backend._loop(landmarker, _Cap(_read), _Cv2(), _Mp())
+
+
+# -- own capture --------------------------------------------------------------------------
+
+
+def test_a_landmarker_that_raises_on_every_frame_ends_the_open_hold():
+    """The reproduced bug: jawOpen held, then every frame raises; before #816 only 'start'."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    landmarker = _ScriptedLandmarker([0.9] * 5 + ["raise"])
+    ended_at: list[float] = []
+    start_t = [0.0]
+
+    def _watch(n):
+        if n == 6:
+            start_t[0] = clock.now  # the first failing frame
+        if events[-1:] == ["end"] and not ended_at:
+            ended_at.append(clock.now)
+
+    _run_own(backend, landmarker, clock, frames=300, events_at=_watch)
+    assert events == ["start", "end"]
+    assert backend._switch.held is False
+    # Ended after about the bound, not on the first failures and not never.
+    waited = ended_at[0] - start_t[0]
+    assert backend_mod._FAILED_FRAMES_RELEASE_S <= waited + DT
+    assert waited <= backend_mod._FAILED_FRAMES_RELEASE_S + 3 * DT
+    # The loop kept running long after the release: the switch was not torn down.
+    assert landmarker.calls >= 299
+
+
+def test_a_burst_shorter_than_the_bound_leaves_the_hold_alone():
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    burst = int(backend_mod._FAILED_FRAMES_RELEASE_S * FPS) // 2
+    landmarker = _ScriptedLandmarker([0.9] * 5 + ["raise"] * burst + [0.9] * 20)
+    _run_own(backend, landmarker, clock, frames=5 + burst + 20)
+    assert events == ["start"]
+    assert backend._switch.held is True
+
+
+def test_a_good_frame_resets_the_count():
+    """Two bursts each under the bound, with good frames between, are two bursts."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    burst = int(backend_mod._FAILED_FRAMES_RELEASE_S * FPS * 0.75)
+    script = [0.9] * 5 + ["raise"] * burst + [0.9] + ["raise"] * burst + [0.9] * 5
+    _run_own(backend, _ScriptedLandmarker(script), clock, frames=len(script))
+    assert events == ["start"]
+
+
+def test_a_later_good_frame_starts_a_new_hold():
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    failing = int(backend_mod._FAILED_FRAMES_RELEASE_S * FPS) + 10
+    script = [0.9] * 5 + ["raise"] * failing + [0.9] * 5
+    _run_own(backend, _ScriptedLandmarker(script), clock, frames=len(script))
+    assert events == ["start", "end", "start"]
+
+
+def test_a_single_failing_frame_leaves_the_hold_alone():
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    script = [0.9] * 5 + ["raise"] + [0.9] * 5
+    _run_own(backend, _ScriptedLandmarker(script), clock, frames=len(script))
+    assert events == ["start"]
+
+
+def test_a_read_that_raises_on_every_call_ends_the_open_hold_within_the_bound():
+    """S5's other half: the read itself raises. The 5 s lost-camera rule would end it too,
+    but only after the camera is given up; the failed-frame bound ends the hold first."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    landmarker = _ScriptedLandmarker([0.9])
+    count = [0]
+    first_fail = [0.0]
+
+    def _read():
+        count[0] += 1
+        clock.now += DT
+        if count[0] >= 300:
+            backend.stop()
+        if count[0] > 5:
+            if not first_fail[0]:
+                first_fail[0] = clock.now
+            if events == ["start", "end"] and len(first_fail) == 1:
+                first_fail.append(clock.now)
+            raise OSError("read failed")
+        return True, object()
+
+    lost = backend._loop(landmarker, _Cap(_read), _Cv2(), _Mp())
+    assert events == ["start", "end"]
+    assert first_fail[1] - first_fail[0] <= backend_mod._FAILED_FRAMES_RELEASE_S + 3 * DT
+    assert lost == ""  # 300 frames at 60 fps is under the 5 s lost-camera timeout
+
+
+# -- shared camera (ADR-v2-145) -----------------------------------------------------------
+
+
+class _Lease:
+    """A lease whose ``latest`` gives fresh jawOpen samples, then raises, per *script*."""
+
+    def __init__(self, clock: _Clock, script, stop_after: int, backend_ref) -> None:
+        self.clock, self.script, self.stop_after = clock, list(script), stop_after
+        self.backend_ref = backend_ref
+        self.calls = 0
+
+    def start(self) -> None:
+        pass
+
+    def stop(self) -> None:
+        pass
+
+    def latest(self):
+        step = self.script[min(self.calls, len(self.script) - 1)]
+        self.calls += 1
+        self.clock.now += DT
+        if self.calls >= self.stop_after:
+            self.backend_ref[0].stop()
+        if step == "raise":
+            raise RuntimeError("lease failed")
+        ts = self.clock.now
+        return PerceptionSample(ts, face=FaceSignal(ts, 0.9, {"jawOpen": step}))
+
+
+def _shared_backend(clock, events, script, stop_after):
+    ref: list[FaceGestureBackend] = []
+    lease = _Lease(clock, script, stop_after, ref)
+    config = replace(
+        FacegestureConfig(), min_hold_frames=2, min_release_frames=2, fps=FPS
+    )
+    backend = FaceGestureBackend(
+        config, lambda n: events.append("start"), lambda: events.append("end"),
+        perception=lease, clock=clock,
+    )
+    backend._stop_event = _NoWaitEvent()
+    ref.append(backend)
+    return backend
+
+
+def test_the_shared_path_ends_an_open_hold_when_every_poll_raises():
+    clock, events = _Clock(), []
+    script = [0.9] * 5 + ["raise"]
+    backend = _shared_backend(clock, events, script, stop_after=300)
+    # Stop while failures continue, then look before run()'s shutdown drain: the
+    # 'end' must come from the bound, not from stop.
+    seen_before_stop: list[list[str]] = []
+    original_stop = backend.stop
+
+    def _stop():
+        seen_before_stop.append(list(events))
+        original_stop()
+
+    backend.stop = _stop
+    backend.run()
+    assert seen_before_stop == [["start", "end"]]
+    assert events == ["start", "end"]
+
+
+def test_the_shared_path_leaves_a_short_burst_alone():
+    clock, events = _Clock(), []
+    burst = int(backend_mod._FAILED_FRAMES_RELEASE_S * FPS) // 2
+    script = [0.9] * 5 + ["raise"] * burst + [0.9] * 20
+    backend = _shared_backend(clock, events, script, stop_after=len(script))
+    seen: list[list[str]] = []
+    original_stop = backend.stop
+
+    def _stop():
+        seen.append(list(events))
+        original_stop()
+
+    backend.stop = _stop
+    backend.run()
+    assert seen == [["start"]]
+
+
+# -- a read that blocks -------------------------------------------------------------------
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="#816 S5: a cap.read() that blocks and never returns keeps an open hold open; "
+           "nothing outside the capture thread ends it, and stop() is seen only when the "
+           "read returns. Closing it needs a watchdog thread, not a small change.",
+)
+def test_a_read_that_blocks_releases_the_open_hold():
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    ended = threading.Event()
+    backend._on_hold_end = lambda: (events.append("end"), ended.set())
+    landmarker = _ScriptedLandmarker([0.9])
+    blocked, unblock = threading.Event(), threading.Event()
+    count = [0]
+
+    def _read():
+        count[0] += 1
+        clock.now += DT
+        if count[0] > 5:
+            blocked.set()
+            unblock.wait(10.0)  # a hung driver; bounded only so the test cannot hang
+            backend.stop()
+        return True, object()
+
+    thread = threading.Thread(
+        target=backend._loop, args=(landmarker, _Cap(_read), _Cv2(), _Mp()), daemon=True
+    )
+    thread.start()
+    try:
+        assert blocked.wait(5.0)
+        assert events == ["start"]
+        clock.now += 60.0  # a minute of the injected clock with the read still hung
+        backend.stop()  # even an explicit stop is not seen while the read blocks
+        # The one real wait in this file: a fix would be another thread, which needs time.
+        assert ended.wait(0.2), "the hold was still open with the read blocked"
+    finally:
+        unblock.set()
+        thread.join(5.0)

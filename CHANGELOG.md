@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a face-gesture hold stayed open while every camera frame failed
+
+- If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. One bad frame, or a short burst of them, still leaves a hold alone (#816).
+- Still open: a camera read that hangs and never returns keeps a hold open, because nothing outside the capture thread ends it.
+
 ### Fixed — stopping a meeting could throw away a dictation in progress
 
 - With `[hotkey] mode = "toggle"` or a latched auto-stop recording, a meeting that stopped (`yazses meeting stop`, the tray or `max_minutes`) while you were dictating left the microphone open, and your next press started a new recording in place of ending the old one. The dictation now continues and ends as usual.
