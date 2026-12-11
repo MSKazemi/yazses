@@ -18,7 +18,7 @@ import subprocess
 import sys
 import threading
 import time
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterator, Mapping
 from dataclasses import dataclass
 from types import FrameType
 from typing import TYPE_CHECKING, Any
@@ -585,12 +585,30 @@ class Daemon:
     #: True from a hold-start whose microphone failed to open until the next hold-start.
     #: Read by `_autostop_defer_end`: a tap on a burst that never began must not latch.
     _hold_start_failed: bool = False
-    #: Bumped when a burst starts and when it ends, so a `max_record_seconds` cap that
-    #: fires for one burst cannot end a later one (#1020).
+    #: Numbers each burst; the open burst's number is `_cap_seq` (#1020).
     _hold_seq: int = 0
-    #: True from a hold-to-talk recording that `max_record_seconds` ended (#1020) until the
-    #: hold's own release arrives (consumed as a no-op) or the next hold starts.
+    #: The number of the burst a `max_record_seconds` cap may still end, or None when no
+    #: burst is open for it: set by `_on_hold_start`, cleared when a release or the cap
+    #: takes the burst, so a cap and a release can never both end it (#1020).
+    _cap_seq: int | None = None
+    #: The open burst was started by a face switch or biosignal hold (no keyboard key is
+    #: down), so the cap may type its text at once (#1020).
+    _hold_keyless: bool = False
+    #: A face-switch or biosignal hold that the cap already ended and transcribed; its own
+    #: release is then a no-op. Cleared by that release or the next hold-start (#1020).
     _hold_capped: bool = False
+    #: A keyboard hold that the cap ended: the microphone is closed and the clip is kept in
+    #: the recorder for the key-up to transcribe and type, so no text lands while the key is
+    #: still held. Cleared by that key-up, or by the next press, which drops the clip (#1020).
+    _capped_clip: bool = False
+    #: `_command_mode` of the burst held in `_capped_clip`, for its key-up.
+    _capped_command_mode: bool = False
+    #: The thread running `_end_capped_hold`, joined before the next burst starts.
+    _cap_thread: threading.Thread | None = None
+    #: Per thread: set (by `_keyless_hold`) while a face switch or biosignal hold calls the
+    #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
+    #: argument, so the handlers keep the one signature every activation source calls.
+    _keyless_local = threading.local()
     #: Hesitation-hold (ADR-v2-101): the filled-pause judge of a latched turn, or None.
     _hesitation: HesitationMonitor | None = None
     #: `[stt] idle_unload_s` (ADR-029): the engine wrapper that may release the model, or
@@ -2773,7 +2791,8 @@ class Daemon:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             log.info("Biosignal: hands-free pause during a held squeeze; releasing it.")
-            self._on_hold_end()
+            with self._keyless_hold():
+                self._on_hold_end()
 
     def _biosignal_note_cancelled(self) -> None:
         """A spoken undo just ran: count the switch's latest activation as a mistake."""
@@ -2855,16 +2874,17 @@ class Daemon:
         # arriving during the start only leaves a note, and this thread ends the turn once,
         # after the start has returned.
         try:
-            if mode == "command":
-                self._on_command_hold_start(0)
-            else:
-                self._on_hold_start(0)
+            with self._keyless_hold():
+                if mode == "command":
+                    self._on_command_hold_start(0)
+                else:
+                    self._on_hold_start(0)
         finally:
             with lock:
                 self._biosignal_starting = False
                 deferred, self._biosignal_end_deferred = self._biosignal_end_deferred, False
             if deferred:
-                with self._biosignal_runner_busy():
+                with self._biosignal_runner_busy(), self._keyless_hold():
                     self._on_hold_end()
         # A pause that landed between the gate check above and the start: do not wait for
         # the next watcher tick (up to 100 ms) to close the microphone.
@@ -2883,7 +2903,8 @@ class Daemon:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             with self._biosignal_runner_busy():
-                self._on_hold_end()  # consumes `_command_mode` when the turn was a command
+                with self._keyless_hold():
+                    self._on_hold_end()  # consumes `_command_mode` when a command
 
     def _biosignal_intent(self, intent) -> None:
         """A blink/clench label: validate, classify, gate on confidence x consequence, act.
@@ -2938,10 +2959,12 @@ class Daemon:
             log.warning("[facegesture] mode = %r is not a mode; using 'full_text'. "
                         "Valid values: command | full_text.", mode)
             mode = "full_text"
+        # Switch flavours (#1020): a face holds no keyboard key, so a hold capped at
+        # max_record_seconds is typed at once rather than on a release that may never come.
         if mode == "command":
-            start, end = self._on_command_hold_start, self._on_command_hold_end
+            start, end = self._on_switch_command_hold_start, self._on_switch_command_hold_end
         else:
-            start, end = self._on_hold_start, self._on_hold_end
+            start, end = self._on_switch_hold_start, self._on_switch_hold_end
 
         try:
             from yazses.facegesture.backend import FaceGestureBackend
@@ -2968,11 +2991,12 @@ class Daemon:
             self._switch_outcomes = SwitchOutcomeLog()
             actions = {
                 "hold_to_talk": SwitchAction(
-                    press=lambda: self._on_hold_start(0), release=lambda: self._on_hold_end()
+                    press=lambda: self._on_switch_hold_start(0),
+                    release=lambda: self._on_switch_hold_end(),
                 ),
                 "hold_to_command": SwitchAction(
-                    press=lambda: self._on_command_hold_start(0),
-                    release=lambda: self._on_command_hold_end(),
+                    press=lambda: self._on_switch_command_hold_start(0),
+                    release=lambda: self._on_switch_command_hold_end(),
                 ),
             }
             actions["select"] = SwitchAction(press=self._switch_select)
@@ -4749,6 +4773,37 @@ class Daemon:
                 self._on_hold_end()
                 return
 
+    @contextlib.contextmanager
+    def _keyless_hold(self) -> Iterator[None]:
+        """Mark the hold handlers called inside as a face switch's or biosignal's (#1020)."""
+        local = self._keyless_local
+        previous = getattr(local, "on", False)
+        local.on = True
+        try:
+            yield
+        finally:
+            local.on = previous
+
+    def _is_keyless_hold(self) -> bool:
+        return bool(getattr(self._keyless_local, "on", False))
+
+    def _on_switch_hold_start(self, leaked: int = 0) -> None:
+        """Hold-start from a face switch: no keyboard key is down."""
+        with self._keyless_hold():
+            self._on_hold_start(leaked)
+
+    def _on_switch_hold_end(self) -> None:
+        with self._keyless_hold():
+            self._on_hold_end()
+
+    def _on_switch_command_hold_start(self, leaked: int = 0) -> None:
+        with self._keyless_hold():
+            self._on_command_hold_start(leaked)
+
+    def _on_switch_command_hold_end(self) -> None:
+        with self._keyless_hold():
+            self._on_command_hold_end()
+
     def _on_command_hold_start(self, leaked: int) -> None:
         """Hold-start for the dedicated command key — arm force-command mode."""
         if self._toggle is not None and self._toggle.latched:
@@ -4769,6 +4824,11 @@ class Daemon:
         self._on_hold_end()
 
     def _on_hold_start(self, leaked: int) -> None:
+        # A face switch or biosignal hold, not a key (#1020): see `_keyless_hold`.
+        keyless = self._is_keyless_hold()
+        # Bursts stay ordered: a capped burst still being transcribed on its own thread
+        # finishes before this one opens the microphone.
+        self._join_cap_thread()
         if self._autostop is not None and self._autostop.press(time.monotonic()):
             return  # a second tap while latched: its release ends the turn
         self._hold_start_failed = False
@@ -4802,9 +4862,19 @@ class Daemon:
         with self._lock:
             self._state.state = TrayState.RECORDING
             self._hold_seq += 1
+            self._cap_seq = self._hold_seq
+            self._hold_keyless = keyless
             # A new press means the key or switch of a capped hold came up, even if
             # its release never reached us: that release must not swallow this one.
             self._hold_capped = False
+            dropped, self._capped_clip = self._capped_clip, False
+            self._capped_command_mode = False
+        if dropped:
+            # The key-up of a capped keyboard hold never arrived. Its clip is not typed
+            # now: the key that is down at this moment would turn the text into
+            # shortcuts. `recorder.start()` below discards it.
+            log.warning("A dictation stopped at max_record_seconds was never released, so "
+                        "it was not typed; it is discarded as a new recording starts.")
         log.info("Recording started (cleaning up %d leaked char(s))", leaked)
         # The eyes-free counterpart of the tray turning green. Non-blocking.
         self._earcon.play("recording_start")
@@ -5014,61 +5084,110 @@ class Daemon:
         Called once per recording by the recorder's audio callback, which must not block
         and must not stop its own stream, so the hold is ended on a thread of its own.
         The burst number is read here, not on that thread, so a cap can only ever end
-        the burst it belongs to.
+        the burst it belongs to; None means a release has already taken it.
         """
-        threading.Thread(
-            target=self._end_capped_hold, args=(self._hold_seq,),
-            daemon=True, name="record-cap",
-        ).start()
+        seq = self._cap_seq
+        if seq is None:
+            return
+        thread = threading.Thread(
+            target=self._end_capped_hold, args=(seq,), daemon=True, name="record-cap",
+        )
+        self._cap_thread = thread
+        thread.start()
+
+    def _join_cap_thread(self) -> None:
+        """Wait for a running `_end_capped_hold`, unless this is that thread."""
+        thread = self._cap_thread
+        if thread is not None and thread is not threading.current_thread():
+            thread.join()
 
     def _end_capped_hold(self, seq: int) -> None:
-        """End a hold-to-talk recording at the cap as if it had been released (#1020).
+        """End a hold-to-talk recording that reached `max_record_seconds` (#1020).
 
         The recorder used to keep the microphone open and drop every sample past the cap
         until the hold ended, which a stuck key or a face resting past its release
-        threshold might never do. Now the take is closed and transcribed here, through
-        the same path as a release, and the hold's own release becomes a no-op.
+        threshold might never do. Now the microphone closes here, in every case.
 
-        A latched toggle recording is left to its cap watcher (`_toggle_watch`), which
-        ends it at the same age; toggle behaviour is unchanged.
+        * A keyboard hold keeps its clip: the key is still down, and text typed under a
+          held Right Ctrl or Right Alt becomes shortcuts, so the key-up transcribes and
+          types it on the listener thread, as every release does.
+        * A face-switch or biosignal hold holds no key, and a tap-latched hands-free turn
+          has already been released: those are transcribed and typed now, through the
+          release path, and a switch's own later release is a no-op.
+        * A latched toggle recording is left to its cap watcher (`_toggle_watch`), which
+          ends it at the same age; toggle behaviour is unchanged.
         """
         toggle = self._toggle
         if toggle is not None and toggle.latched:
             return
         autostop = self._autostop
-        # A tap-latched hands-free turn has no key down, so no release is still to come.
-        release_pending = not (autostop is not None and autostop.latched)
         with self._lock:
-            if seq != self._hold_seq or self._state.state != TrayState.RECORDING:
+            if seq != self._cap_seq or self._state.state != TrayState.RECORDING:
                 return  # that burst already ended (released, paused, shut down)
-            self._hold_seq += 1
-            self._hold_capped = release_pending
-        if autostop is not None:
-            autostop.cancel()
-        log.warning(
-            "Hold-to-talk: the recording reached max_record_seconds (%d s) and was "
-            "stopped%s.",
-            int(self._config.audio.max_record_seconds),
-            "; releasing the key or switch now does nothing" if release_pending else "",
-        )
-        self._on_hold_end(from_cap=True)
+            self._cap_seq = None
+            tapped = autostop is not None and autostop.latched
+            if autostop is not None:
+                autostop.cancel()  # under the lock: its watcher must not also end the turn
+            at_once = self._hold_keyless or tapped
+            if at_once:
+                self._hold_capped = self._hold_keyless
+            else:
+                self._capped_clip = True
+                self._capped_command_mode, self._command_mode = self._command_mode, False
+                self._state.state = self._resting_state()
+        cap_s = int(self._config.audio.max_record_seconds)
+        if at_once:
+            log.warning("Hold-to-talk: the recording reached max_record_seconds (%d s) and "
+                        "was stopped; transcribing it now.", cap_s)
+            self._on_hold_end(from_cap=True)
+            return
+        log.warning("Hold-to-talk: the recording reached max_record_seconds (%d s); the "
+                    "microphone is closed and the text is typed when the key is released.",
+                    cap_s)
+        # The live partials stop with the microphone; the key-up commits what they typed.
+        self._streaming_active = False
+        if self._poll_stop is not None:
+            self._poll_stop.set()
+        if self._stream_engine is not None:
+            self._stream_engine.request_stop()
+        if self._recorder is not None:
+            self._recorder.close_stream()
+        self._earcon.play("recording_stop")
 
     def _take_capped_release(self) -> bool:
-        """True, once, for the release of a hold that the cap already ended (#1020)."""
+        """True, once, for the switch release of a hold the cap already ended (#1020)."""
         with self._lock:
             capped, self._hold_capped = self._hold_capped, False
         return capped
 
     def _on_hold_end(self, *, from_cap: bool = False) -> None:
         # `from_cap`: called by `_end_capped_hold` (#1020), not by a key or switch release.
-        if not from_cap and self._take_capped_release():
-            # `_end_capped_hold` already stopped and transcribed this hold. Still release
-            # the modifier: the compositor may have missed this key-up as well. In series,
-            # not overlapped: the capped burst may still own `_hotkey_release_thread`.
-            log.info("Hold released after max_record_seconds ended it; nothing to do.")
-            self._release_hotkey_modifier()
-            return
-        if not from_cap and self._autostop is not None and self._autostop_defer_end():
+        # A face switch's or biosignal's release, not a key's: see `_keyless_hold`.
+        keyless = self._is_keyless_hold()
+        capped_clip = False
+        if not from_cap:
+            if keyless:
+                if self._take_capped_release():
+                    # `_end_capped_hold` already stopped and transcribed this hold.
+                    log.info("Hold released after max_record_seconds ended it; nothing to do.")
+                    return
+                if self._capped_clip:
+                    # A keyboard take waits for its own key-up; typing it on this release
+                    # could put it under a key that is still held.
+                    log.info("Switch released while a dictation stopped at "
+                             "max_record_seconds waits for its key-up; nothing to do.")
+                    return
+            else:
+                with self._lock:
+                    capped_clip, self._capped_clip = self._capped_clip, False
+                if capped_clip:
+                    self._join_cap_thread()  # it may still be closing the stream
+                    self._command_mode = self._capped_command_mode
+                    self._capped_command_mode = False
+        if (
+            not from_cap and not capped_clip
+            and self._autostop is not None and self._autostop_defer_end()
+        ):
             return  # a tap: keep recording until the speaker stops
         # A release can arrive with no burst in progress: a hands-free switch delivers it even
         # when the safety gate refused the press (facegesture/switches.py), and a microphone
@@ -5077,8 +5196,11 @@ class Daemon:
         # back the previous clip and the last dictation was typed again, three times in a row.
         with self._lock:
             in_burst = self._state.state == TrayState.RECORDING
-            self._hold_seq += 1  # a cap still pending for this burst is now stale
-        if in_burst:
+            self._cap_seq = None  # a cap still pending for this burst must not end it too
+        if capped_clip:
+            in_burst = True  # the clip the cap kept; its earcon played at the cap
+            log.info("Key released after max_record_seconds; transcribing the kept take...")
+        elif in_burst:
             self._earcon.play("recording_stop")
             log.info("Recording stopped, transcribing...")
         else:

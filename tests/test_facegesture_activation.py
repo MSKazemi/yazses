@@ -37,17 +37,18 @@ def test_enabled_builds_the_backend_on_the_dictation_callbacks():
     assert len(sources) == 1
     backend = sources[0]
     assert isinstance(backend, FaceGestureBackend)
-    # `full_text` is the default here: a face gesture replaces the hotkey.
-    assert backend._on_hold_start == d._on_hold_start
-    assert backend._on_hold_end == d._on_hold_end
+    # `full_text` is the default here: a face gesture replaces the hotkey. The switch
+    # flavours tell the daemon no key is down (#1020).
+    assert backend._on_hold_start == d._on_switch_hold_start
+    assert backend._on_hold_end == d._on_switch_hold_end
 
 
 def test_command_mode_drives_the_command_key_callbacks():
     backend = _daemon(enabled=True, mode="command")
     d = backend
     source = d._build_face_gesture_source(d._config)[0]
-    assert source._on_hold_start == d._on_command_hold_start
-    assert source._on_hold_end == d._on_command_hold_end
+    assert source._on_hold_start == d._on_switch_command_hold_start
+    assert source._on_hold_end == d._on_switch_command_hold_end
 
 
 def test_an_unrecognised_mode_dictates_rather_than_running_commands():
@@ -55,7 +56,7 @@ def test_an_unrecognised_mode_dictates_rather_than_running_commands():
     # branch that presses Return.
     d = _daemon(enabled=True, mode="comand")
     source = d._build_face_gesture_source(d._config)[0]
-    assert source._on_hold_start == d._on_hold_start
+    assert source._on_hold_start == d._on_switch_hold_start
 
 
 def test_an_unrecognised_gesture_falls_back_to_the_default():

@@ -203,10 +203,11 @@ class HotkeyConfig:
 class AudioConfig:
     sample_rate: int = 16000
     channels: int = 1
-    # Hard cap on a single recording. Reaching it ends the recording as if the key
-    # (or switch) were released: the microphone closes, what was captured is
-    # transcribed, and the later release does nothing. 0 = no cap. Generous so long
-    # dictations aren't cut off mid-sentence; raise further for very long takes.
+    # Hard cap on a single recording; 0 = no cap. Reaching it closes the microphone.
+    # A key hold's take is kept and typed when the key is released (never while it is
+    # held); a face-switch or biosignal hold's take is typed at once and its later
+    # release does nothing. Generous so long dictations aren't cut off mid-sentence;
+    # raise further for very long takes.
     max_record_seconds: int = 300
     # Pin the input microphone by name (case-insensitive substring). Empty =
     # follow the OS default input device. Resolved fresh on each recording, so a
@@ -704,9 +705,9 @@ class FacegestureConfig:
     state) releases a hold that has lasted that many seconds, once, with a logged reason; the
     switch re-arms only after it has read a score BELOW ``release_threshold``. It is off by
     default because a face-only user's long dictation is a legitimate long hold; ``[audio]
-    max_record_seconds`` already ends a recording at its cap as if the hold were released
-    (the microphone closes, the take is transcribed and the later release does nothing), so
-    the microphone is bounded either way; this only lets the switch itself let go sooner.
+    max_record_seconds`` already closes the microphone at its cap and types the face-switch
+    take at once (the later release does nothing), so the microphone is bounded either way;
+    this only lets the switch itself let go sooner.
     ``yazses doctor`` and ``yazses facegesture calibrate``
     name the underlying cause whenever a saved resting level sits at or above the release.
     """

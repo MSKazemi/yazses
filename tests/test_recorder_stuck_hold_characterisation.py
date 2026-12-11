@@ -10,8 +10,10 @@ the cap ends the recording as if the hold were released.
 
 The recorder still cannot close its own stream from inside the audio callback, so the split
 is: the recorder tells its owner once (``on_cap``), and the owner ends the recording. These
-tests pin the recorder's half; the daemon's half -- the stream closes, the take is
-transcribed once, the later release is a no-op -- is in ``tests/test_recorder_cap_ends_hold.py``.
+tests pin the recorder's half, including ``close_stream()``, which closes the microphone
+but keeps the clip for a keyboard hold's key-up. The daemon's half -- the stream closes, a
+key hold is typed on its key-up and a face-switch hold at once, each exactly once -- is in
+``tests/test_recorder_cap_ends_hold.py``.
 
 Nothing opens a real audio device and nothing sleeps: ``_callback`` is driven directly with
 synthetic blocks, and ``recorder._sd`` is patched for the one ``start()`` call, as
@@ -128,6 +130,58 @@ def test_further_blocks_after_the_cap_change_nothing(mocker):
     assert rec._n_samples == kept == CAP_SAMPLES
     assert len(rec._chunks) == chunks
     assert rec.truncated is True
+
+
+def test_close_stream_closes_the_microphone_but_keeps_the_clip_for_stop(mocker):
+    rec, stream = _open_recorder(mocker, on_cap=lambda: None)
+    for _ in range(10 * CAP_SAMPLES // BLOCK):
+        rec._callback(_block(), BLOCK, None, 0)
+
+    rec.close_stream()
+    stream.stop.assert_called_once()
+    stream.close.assert_called_once()
+    assert rec._stream is None
+    assert rec.has_clip, "the kept clip was lost with the stream"
+
+    audio = rec.stop()  # the key-up, later
+    assert len(audio) == CAP_SAMPLES
+    stream.close.assert_called_once()  # not closed twice
+    assert rec.has_clip is False
+    assert rec.stop().size == 0
+
+
+def test_how_the_stream_ended_survives_from_close_stream_to_stop(mocker):
+    rec, stream = _open_recorder(mocker, on_cap=lambda: None)
+    rec._callback(_block(), BLOCK, None, 0)
+    stream.active = False  # the device vanished before the cap closed the stream
+    rec.close_stream()
+    assert rec.stream_interrupted is True
+    rec.stop()
+    assert rec.stream_interrupted is True, "stop() forgot what close_stream() found"
+    rec.start()
+    assert rec.stream_interrupted is False  # a new take starts clean
+
+
+def test_two_racing_stops_hand_the_clip_over_once(mocker):
+    import threading
+
+    for _ in range(50):
+        rec, _stream = _open_recorder(mocker)
+        for _ in range(CAP_SAMPLES // BLOCK):
+            rec._callback(_block(), BLOCK, None, 0)
+        got: list[int] = []
+        barrier = threading.Barrier(2)
+
+        def stop(rec=rec, barrier=barrier) -> None:
+            barrier.wait()
+            got.append(len(rec.stop()))
+
+        threads = [threading.Thread(target=stop) for _ in range(2)]
+        for t in threads:
+            t.start()
+        for t in threads:
+            t.join(timeout=10)
+        assert sorted(got) == [0, CAP_SAMPLES]
 
 
 def test_max_hold_s_is_off_by_default():

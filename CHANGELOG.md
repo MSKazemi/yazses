@@ -12,7 +12,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a hold-to-talk recording kept the microphone open past `max_record_seconds` (#1020)
 
-- In hold-to-talk, a recording that reached `[audio] max_record_seconds` (default 300 s) only stopped keeping audio: the microphone stayed open for as long as the key, face switch or other hold stayed down, and nothing was typed until it was released. A stuck key, or a face resting above its release threshold, could keep a live microphone indefinitely. Reaching the cap now ends the recording as if the hold had been released: the microphone closes, the "recording stopped" earcon plays, what was captured is transcribed and typed once, and a warning is logged. The later release of that hold does nothing; the next press starts a new recording as usual. Toggle mode already ended a recording at the cap and is unchanged. `[facegesture] max_hold_s` still defaults to 0 (#816).
+- In hold-to-talk, a recording that reached `[audio] max_record_seconds` (default 300 s) only stopped keeping audio: the microphone stayed open for as long as the key, face switch or other hold stayed down. A stuck key, or a face resting above its release threshold, could keep a live microphone indefinitely. Reaching the cap now closes the microphone, plays the "recording stopped" earcon and logs a warning.
+- For a keyboard hold, what was captured is kept and transcribed and typed when the key is released, as on any release, so nothing is typed while the hotkey (a Right Ctrl or Right Alt) is still held. If that key-up never arrives, the next press discards the untyped take with a logged warning rather than type it under the key just pressed.
+- For a face-switch or biosignal hold, which holds no key, the take is transcribed and typed at once and the switch's later release does nothing. A new hold that starts while that take is still being transcribed waits for it.
+- Toggle mode already ended a recording at the cap and is unchanged. `[facegesture] max_hold_s` still defaults to 0 (#816).
 
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
