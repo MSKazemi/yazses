@@ -317,3 +317,14 @@ def test_a_preset_without_the_pointer_does_not_leave_the_gate_waiting_for_a_poin
     assert [s.name for s in gate.status().sources] == ["gesture"]
     gate.sample("gesture")
     assert gate.resume().ok is True
+
+
+def test_stop_paths_say_what_a_lost_camera_leaves_you():
+    from yazses.config import HandsfreeConfig
+    from yazses.handsfree import preset
+
+    paths = preset.stop_paths(HandsfreeConfig(enabled=True))
+    assert paths[-1] == preset.CAMERA_LOSS_NOTE
+    assert "keyboard" in paths[-1] and "another person" in paths[-1]
+    none = HandsfreeConfig(enabled=True, gaze=False, pointer=False, switch=False, chords=False)
+    assert preset.CAMERA_LOSS_NOTE not in preset.stop_paths(none)

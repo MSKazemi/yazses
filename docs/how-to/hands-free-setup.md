@@ -220,6 +220,11 @@ Every one of these needs neither a precise pointer nor the camera, except the ch
 | a face switch you bound to `pause_pointer` (`[[facegesture.switches]]`) | the camera; with the global stop off it pauses the Head-Pointer only |
 | `yazses handsfree disable` | pauses everything now; `yazses restart` then releases the camera |
 
+If the camera is lost, stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or
+another person: the chord and a face switch need the camera, and the stop phrase is not listened for once the
+input is faulted. `yazses handsfree explain` and the **Ways to stop without pointing** list say so whenever a
+camera-driven input is on. This is a known gap, tracked in #1018.
+
 A pause or a fault is never undone by itself. To come back, run `yazses handsfree resume`. The first frame
 after re-arming only observes: it never moves the pointer or clicks, and nothing recorded while you were
 stopped is replayed. A face gesture or head gesture you had begun before the Resume does not count either:

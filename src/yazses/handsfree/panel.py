@@ -664,6 +664,13 @@ def window_shortcuts_sentence(platform_name: str) -> str:
     )
 
 
+#: Shown only while a camera-driven input is on (#1018): the honest limit of the list above.
+CAMERA_LOSS_SENTENCE = (
+    "If the camera is lost, stopping needs a keyboard, a terminal (`yazses stop`, "
+    "`yazses handsfree pause`) or another person."
+)
+
+
 def stop_routes(inputs: PanelInputs) -> tuple[str, ...]:
     """Every way to pause that needs no pointer and is set up here, one sentence each. Pure.
 
@@ -711,6 +718,8 @@ def stop_routes(inputs: PanelInputs) -> tuple[str, ...]:
         routes.append(
             "The global stop is off, so each of these pauses the Head-Pointer only."
         )
+    if any(_enabled(inputs, slug) for slug, _l, _s in CAMERA_FEATURES):
+        routes.append(CAMERA_LOSS_SENTENCE)
     return tuple(routes)
 
 

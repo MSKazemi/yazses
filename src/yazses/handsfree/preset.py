@@ -84,6 +84,14 @@ CHORDS_STOP = "brow_raise+shake"
 #: can only make the switch fire *less*; it is not a measurement.
 SWITCH_CONFIDENCE_FLOOR = 0.5
 
+#: Said plainly where a camera-driven input is on (#1018): no stop route is both hands-free and
+#: independent of the camera yet; the co-design work (#814) decides how to close that gap.
+CAMERA_LOSS_NOTE = (
+    "if the camera is lost, stopping needs a keyboard, a terminal (`yazses stop`, "
+    "`yazses handsfree pause`) or another person"
+)
+
+
 def stop_paths(components: HandsfreeConfig) -> tuple[str, ...]:
     """Where a stop can come from, for `explain`. The first two need neither a pointer nor a camera.
 
@@ -105,6 +113,8 @@ def stop_paths(components: HandsfreeConfig) -> tuple[str, ...]:
             f"the chord {CHORDS_STOP.replace('+', ' + ')} (needs the camera, so it cannot help once "
             "the camera is lost)"
         )
+    if components.gaze or components.pointer or components.switch or components.chords:
+        out.append(CAMERA_LOSS_NOTE)
     return tuple(out)
 
 
