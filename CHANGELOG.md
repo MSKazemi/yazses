@@ -25,6 +25,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The Command Safety Gate guide and the `cmdsafety` module docstring now say plainly that "confirm" is an exact word within a short window, not authentication: any voice the microphone hears can say it while a command is held. They also say that `[voiceguard]` with an enrolled voiceprint is the speaker check, that it runs before the confirm gate, and that it fails open when it cannot judge. No behaviour change.
 
+### Fixed — `handsfree pause` did not reach a face switch or gaze without the global stop (#1017)
+
+- With `[handsfree_safety]` off (the default) and a face switch or gaze running with nothing else, `yazses handsfree pause` refused with "nothing hands-free is running", and so did the Settings Pause button and the spoken stop phrase. It now stops the face switch and gaze too, and names them ("Paused: Face switch, Gaze."). A face-switch hold that is open ends at once. `yazses handsfree resume` starts them again.
+- The pause releases their camera through the camera switch, as `yazses camera off` does, but on its own account: `yazses camera on` does not undo it (`yazses camera status` says why), and `yazses handsfree resume` does not reopen a camera you switched off.
+- A face switch bound to `pause_pointer` now works without the global stop and without a running Head-Pointer: it does what `yazses handsfree pause` does. With a running Head-Pointer it still pauses the Head-Pointer only. The start-up warning that the gesture had nothing to pause is gone.
+- Without the global stop, the reply names a paused Head-Pointer "Head-Pointer" (it was "Head-Pointer only"), and the Hands-free page shows a face switch or gaze running alone as running, offers Pause, and after a pause shows it paused and offers Resume. The `status` reply's hands-free facts carry a new `paused_inputs` list for that.
+- With the global stop on nothing changes.
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).
