@@ -14,15 +14,17 @@ from __future__ import annotations
 import ast
 import inspect
 import textwrap
-import types
 from pathlib import Path
 
 import pytest
 
+from tests.handsfree_helpers import FakeClock
+from tests.handsfree_helpers import make_daemon as _daemon
+from tests.handsfree_helpers import try_stop as _stop
 from yazses.config import Config, load_config_checked
 from yazses.core.daemon import Daemon
 from yazses.handsfree import preset, stopword
-from yazses.handsfree.safety import HandsFreeSafety, SafetyState
+from yazses.handsfree.safety import SafetyState
 from yazses.handsfree.stopword import DEFAULT_STOP_PHRASE, matches, normalise, problem
 
 PHRASE = DEFAULT_STOP_PHRASE
@@ -246,36 +248,6 @@ def test_explain_lists_the_voice_stop_and_says_it_cannot_resume():
 # --------------------------------------------------------------------------- daemon glue
 
 
-class _Clock:
-    now = 1000.0
-
-    def __call__(self):
-        return self.now
-
-
-def _daemon(mocker, *, phrase=PHRASE, armed=True):
-    clock = _Clock()
-    gate = HandsFreeSafety(("headpointer", "facegesture"), clock=clock)
-    if armed:
-        gate.sample("headpointer")
-        gate.sample("facegesture")
-        assert gate.resume().ok
-    cfg = Config()
-    cfg.handsfree_safety.enabled = True
-    cfg.handsfree_safety.stop_phrase = phrase
-    d = types.SimpleNamespace(
-        _config=cfg, _handsfree_safety=gate, _headpointer=None,
-        _earcon=mocker.MagicMock(), _gaze_targeter=None, _extra_activations=[],
-    )
-    d._handle_handsfree = lambda request: Daemon._handle_handsfree(d, request)
-    notify = mocker.patch("yazses.system.notify.notify")
-    return d, gate, notify
-
-
-def _stop(d, text, event=None):
-    return Daemon._try_voice_stop(d, text, {} if event is None else event)
-
-
 def test_the_stop_phrase_pauses_every_source_and_is_consumed(mocker):
     d, gate, notify = _daemon(mocker)
     event: dict = {}
@@ -328,12 +300,12 @@ def test_it_works_while_everything_is_already_paused_and_still_consumes(mocker):
 
 def test_it_works_from_faulted_too(mocker):
     d, gate, _ = _daemon(mocker)
-    _Clock.now += 60_000.0   # the camera went quiet
+    FakeClock.now += 60_000.0   # the camera went quiet
     assert gate.status().state is SafetyState.FAULTED
     try:
         assert _stop(d, "pause hands free") is True
     finally:
-        _Clock.now = 1000.0
+        FakeClock.now = 1000.0
     assert gate.status().state is SafetyState.PAUSED
 
 
