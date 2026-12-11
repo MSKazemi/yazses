@@ -977,6 +977,23 @@ def test_q1_resume_routes_derived_from_the_code_are_pinned():
     assert set(derive_resume_routes()) == set(RESUME_ROUTE_NEEDS)
 
 
+def test_a_single_source_resume_does_not_lift_the_global_pause():
+    """`headpointer resume` / `gesture resume` re-arm their own source and nothing else (#816).
+
+    The named source may act; the pause stays in force for every other source and for the
+    consumers that read only ``user_paused``, until `handsfree resume` lifts it.
+    """
+    clock = _Clock()
+    gate = _armed(clock)
+    gate.pause("paused by the user")
+    assert gate.resume([CHORD_SOURCE]).ok
+    assert gate.gate(CHORD_SOURCE).allowed
+    assert not gate.gate(POINTER_SOURCE).allowed
+    status = gate.status()
+    assert status.user_paused is True
+    assert status.state is SafetyState.PAUSED
+
+
 def test_g2_no_resume_route_after_a_voice_stop_avoids_hands(tmp_path, monkeypatch):
     """G2 lockout, pinned. A deliberate design choice pending co-design question Q1, not an
     endorsement: if a spoken, tray or switch resume is added, this is meant to fail.
