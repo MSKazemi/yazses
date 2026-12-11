@@ -394,6 +394,116 @@ def test_a_tap_latched_turn_is_transcribed_at_the_cap(sd):
     assert d._capped_clip is False and d._hold_capped is False
 
 
+# --- a cap landing inside a release (re-review N-a) ---------------------------------------
+
+
+def _autostop_daemon(sd) -> Daemon:
+    cfg = Config()
+    cfg.autostop.enabled = True
+    d = _daemon(sd, cfg)
+    d._autostop = d._build_autostop(d._config)
+    assert d._autostop is not None
+    return d
+
+
+def _cap_inside_the_release(d: Daemon, monkeypatch) -> None:
+    """Fire the cap after the release's first checks and before its burst lock.
+
+    `_autostop_defer_end` runs in exactly that window, so the cap is injected there.
+    """
+    def defer_end() -> bool:
+        seq = d._cap_seq
+        assert seq is not None
+        d._end_capped_hold(seq)
+        return False
+
+    monkeypatch.setattr(d, "_autostop_defer_end", defer_end)
+
+
+def test_a_cap_inside_a_command_key_up_still_runs_the_take_as_a_command(sd, monkeypatch, caplog):
+    caplog.set_level(logging.WARNING, logger="yazses.core.daemon")
+    d = _autostop_daemon(sd)
+    d._on_command_hold_start(0)
+    _speak(d, 0.5)
+    _cap_inside_the_release(d, monkeypatch)
+
+    d._on_command_hold_end()  # the key-up, with the cap landing part-way through it
+
+    assert d._engine.calls == 1
+    # A command take: an unmatched phrase is ignored, never typed as dictation.
+    assert d._injector.injected == [], "the command was typed as dictation"
+    assert d._capped_clip is False and d._capped_command_mode is False
+    assert d._command_mode is False
+    assert d._recorder._stream is None
+
+    d._on_hold_start(0)  # the next press finds nothing left over
+    assert "never released" not in caplog.text
+
+
+def test_a_cap_inside_a_dictation_key_up_types_the_take_once(sd, monkeypatch):
+    d = _autostop_daemon(sd)
+    d._on_hold_start(0)
+    _speak(d, 0.5)
+    _cap_inside_the_release(d, monkeypatch)
+    d._on_hold_end()
+    assert d._engine.calls == 1 and len(d._injector.injected) == 1
+    assert d._capped_clip is False
+
+
+def test_a_cap_inside_a_switch_release_ends_the_hold_once(sd, monkeypatch):
+    d = _autostop_daemon(sd)
+    d._on_switch_hold_start(0)
+    _speak(d, 0.5)
+    _cap_inside_the_release(d, monkeypatch)
+    streak = d._silent_streak.streak
+
+    d._on_switch_hold_end()  # the cap transcribes the hold inside this release
+
+    assert d._engine.calls == 1 and len(d._injector.injected) == 1
+    assert d._silent_streak.streak == streak, "a second end counted a silent clip"
+    assert d._hold_capped is False and d._capped_clip is False
+
+
+# --- biosignal: a squeeze during a capped decode keeps its heartbeat (re-review N-b) -----
+
+
+def test_a_squeeze_waiting_for_a_capped_take_counts_as_a_busy_runner(sd):
+    d = _daemon(sd)
+    d._biosignal_lock = threading.Lock()
+    d._handsfree_safety = None
+    entered, gate = threading.Event(), threading.Event()
+    real = d._engine.transcribe
+
+    def slow(audio, *args, **kwargs):
+        if d._engine.calls == 0:
+            entered.set()
+            assert gate.wait(10)
+        return real(audio, *args, **kwargs)
+
+    d._engine.transcribe = slow
+    d._biosignal_mode_start("full_text")
+    _speak(d, 2 * CAP_S)
+    assert entered.wait(5)  # the cap is transcribing the squeeze's take
+    d._biosignal_mode_end()  # the squeeze lets go: a no-op
+
+    press = threading.Thread(target=d._biosignal_mode_start, args=("full_text",))
+    press.start()
+    press.join(timeout=0.3)
+    assert press.is_alive(), "the new squeeze did not wait for the capped take"
+    # `_biosignal_heartbeat` samples a runner blocked in our callback as alive.
+    assert d._biosignal_callbacks > 0, "a squeeze waiting on the cap lets the source go stale"
+
+    gate.set()
+    press.join(timeout=10)
+    assert not press.is_alive()
+    _join_cap_threads()
+    assert d._biosignal_callbacks == 0
+    assert d._state.state is TrayState.RECORDING
+    _speak(d, 0.5)
+    d._biosignal_mode_end()
+    assert d._engine.calls == 2 and len(d._injector.injected) == 2
+
+
 # --- toggle mode and wiring --------------------------------------------------------------
 
 

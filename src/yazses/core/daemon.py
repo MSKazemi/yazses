@@ -2874,7 +2874,9 @@ class Daemon:
         # arriving during the start only leaves a note, and this thread ends the turn once,
         # after the start has returned.
         try:
-            with self._keyless_hold():
+            # Busy, like the end: the start may wait for a capped take still being
+            # transcribed (#1020), and a runner blocked here must not age out of the gate.
+            with self._biosignal_runner_busy(), self._keyless_hold():
                 if mode == "command":
                     self._on_command_hold_start(0)
                 else:
@@ -2902,9 +2904,8 @@ class Daemon:
             if deferred:
                 self._biosignal_end_deferred = True
         if held and not deferred:
-            with self._biosignal_runner_busy():
-                with self._keyless_hold():
-                    self._on_hold_end()  # consumes `_command_mode` when a command
+            with self._biosignal_runner_busy(), self._keyless_hold():
+                self._on_hold_end()  # consumes `_command_mode` when the turn was a command
 
     def _biosignal_intent(self, intent) -> None:
         """A blink/clench label: validate, classify, gate on confidence x consequence, act.
@@ -5194,10 +5195,28 @@ class Daemon:
         # that failed to open leaves the state IDLE. The hot-path cleanup below still runs --
         # it releases a held modifier -- but transcription must not: the recorder once handed
         # back the previous clip and the last dictation was typed again, three times in a row.
+        late_switch = False
         with self._lock:
             in_burst = self._state.state == TrayState.RECORDING
             self._cap_seq = None  # a cap still pending for this burst must not end it too
+            if not from_cap:
+                # The cap may have taken this burst after the checks above and before this
+                # lock (inside `_autostop_defer_end`, say). Take its result here, under the
+                # same lock the cap takes the burst under, so nothing slips between them.
+                if keyless:
+                    late_switch = self._hold_capped or self._capped_clip
+                    self._hold_capped = False
+                elif not capped_clip and self._capped_clip:
+                    capped_clip, self._capped_clip = True, False
+                    self._command_mode = self._capped_command_mode
+                    self._capped_command_mode = False
+        if late_switch:
+            # The cap is transcribing this hold itself (or a keyboard take waits for its
+            # key-up): this release has nothing left to do.
+            log.info("Hold released as max_record_seconds ended it; nothing to do.")
+            return
         if capped_clip:
+            self._join_cap_thread()  # it may still be closing the stream
             in_burst = True  # the clip the cap kept; its earcon played at the cap
             log.info("Key released after max_record_seconds; transcribing the kept take...")
         elif in_burst:
