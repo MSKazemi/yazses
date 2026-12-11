@@ -25,7 +25,21 @@ yazses quickstart
 yazses start
 ```
 
-İlk çalıştırmada konuşma modeli bir kez indirilir (yaklaşık 148 MB). Bundan sonra hiç ağ bağlantısına gerek kalmaz.
+İlk çalıştırmada konuşma modeli indirilir. İndirme boyutu seçtiğiniz modele bağlıdır; model indirildikten sonra yerel dikte için ağ bağlantısı gerekmez.
+
+### Türkçe dikteyi açma
+
+Varsayılan `base.en` modeli yalnızca İngilizceyi tanır. Türkçe dikte için
+[ayar dosyasındaki](../configuration.md) `[stt]` bölümünü aşağıdaki gibi düzenleyin:
+
+```toml
+[stt]
+model = "small"
+language = "tr"
+```
+
+`small.en` değil, `.en` eki olmayan `small` modelini seçin. YazSes zaten
+çalışıyorsa `yazses restart` ile yeniden başlatın.
 
 ## Ne yapar
 
