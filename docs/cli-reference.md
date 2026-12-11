@@ -1731,7 +1731,7 @@ Control the Head-Pointer while it runs (`yazses features enable headpointer`): s
 | `yazses headpointer status` | State, backend and whether it is calibrated, paused or clutched; says why it is not running when it is not. Never prints an angle or a position. |
 | `yazses headpointer recenter` | Make your current head position the neutral one. No motion and no click while it happens. |
 | `yazses headpointer pause` | Stop all motion and clicks until you resume. |
-| `yazses headpointer resume` | Resume after a pause or a fault. The first camera frame afterwards never moves or clicks. With `[handsfree_safety]` on it re-arms only the Head-Pointer; a `yazses handsfree pause` still holds for every other input until `yazses handsfree resume`. |
+| `yazses headpointer resume` | Resume after a pause or a fault. The first camera frame afterwards never moves or clicks. With `[handsfree_safety]` on it re-arms only the Head-Pointer; a `yazses handsfree pause` still holds for every other input until `yazses handsfree resume`, and the command says so when it does. |
 | `yazses headpointer clutch` | Freeze the pointer where it is without turning the feature off; `--off` lets go. |
 | `yazses headpointer dwell on` / `off` | Turn click-by-holding-still on or off without touching motion. It is only available while the overlay can show its progress ring. |
 
@@ -1816,7 +1816,7 @@ Control Gesture Chords while they run (`yazses features enable gesture`, then bi
 |---|---|
 | `yazses gesture status` | Whether chords are running, how many are bound, which tokens are being watched, and any `[gesture.chords]` line that was refused and why. Never prints an angle or a score. |
 | `yazses gesture pause` | Stop chords from acting. The `pause_pointer` chord still works, because stopping is never gated. |
-| `yazses gesture resume` | Let chords act again, and re-arm the hands-free gate for them if `[handsfree_safety]` is on. It never lifts a `yazses handsfree pause`: that holds for every other input until `yazses handsfree resume`. Nothing from before the pause is replayed. |
+| `yazses gesture resume` | Let chords act again, and re-arm the hands-free gate for them if `[handsfree_safety]` is on. It never lifts a `yazses handsfree pause`: that holds for every other input until `yazses handsfree resume`, and the command says so when it does. Nothing from before the pause is replayed. |
 
 ```bash
 yazses gesture status    # are chords running, what is bound, and what was ignored
