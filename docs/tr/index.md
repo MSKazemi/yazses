@@ -25,7 +25,7 @@ yazses quickstart
 yazses start
 ```
 
-İlk çalıştırmada konuşma modeli indirilir. İndirme boyutu seçtiğiniz modele bağlıdır; model indirildikten sonra yerel dikte için ağ bağlantısı gerekmez.
+İlk çalıştırmada konuşma modeli indirilir (varsayılan `base.en` için yaklaşık 148 MB). İndirme boyutu seçtiğiniz modele göre değişir; model indirildikten sonra yerel dikte için ağ bağlantısı gerekmez.
 
 ### Türkçe dikteyi açma
 
