@@ -9,7 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).
-- Still open: a camera read that hangs and never returns keeps a hold open, because nothing outside the capture thread ends it.
+- A camera read that hangs and never returns no longer keeps a hold open either: a small watchdog thread beside the face switch's own capture ends every open hold once a frame has taken over 1 s, logs a warning, and sends one "end" per hang. When the camera answers again the switch carries on as usual. On the shared camera a hung read already ended the hold, because a sample that stops being fresh counts toward release (#816).
 
 ### Fixed — stopping a meeting could throw away a dictation in progress
 

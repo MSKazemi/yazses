@@ -4,15 +4,18 @@ A frame that raises leaves the detectors untouched, which is right for one bad f
 wrong for a landmarker that raises on every frame: the hold that was open stayed open, and
 with it the microphone. These pin the bound (``_FAILED_FRAMES_RELEASE_S`` on the injected
 clock), that a short burst still leaves a hold alone, that the loop keeps running and a later
-good frame starts a new hold, and the same on the shared-camera path. The last test records
-the remaining gap: a ``cap.read()`` that blocks and never returns.
+good frame starts a new hold, and the same on the shared-camera path. The last group pins the
+watchdog thread that ends a hold while a ``cap.read()`` blocks and never returns.
 
 Everything is faked: no camera, no model, a fake clock, and a stop event that does not sleep.
+The watchdog tests are the only ones with real threads; they wait on events, with bounds.
 Every score is a synthetic fixture.
 """
 from __future__ import annotations
 
+import sys
 import threading
+import types
 from dataclasses import replace
 
 import pytest
@@ -285,44 +288,217 @@ def test_the_shared_path_leaves_a_short_burst_alone():
     assert seen == [["start"]]
 
 
-# -- a read that blocks -------------------------------------------------------------------
+# -- a read that blocks (the watchdog) ----------------------------------------------------
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="#816 S5: a cap.read() that blocks and never returns keeps an open hold open; "
-           "nothing outside the capture thread ends it, and stop() is seen only when the "
-           "read returns. Closing it needs a watchdog thread, not a small change.",
-)
-def test_a_read_that_blocks_releases_the_open_hold():
+@pytest.fixture
+def fast_watchdog(monkeypatch):
+    """Look every 5 ms of real time: the fake clock decides *whether*, this only *how soon*."""
+    monkeypatch.setattr(backend_mod, "_STUCK_STEP_POLL_S", 0.005)
+
+
+class _BlockingRead:
+    """Frames 1..5 return at once; frame 6 (or every frame, with ``always``) blocks until
+    ``unblock`` is set. ``blocked`` is set while a read is hung."""
+
+    def __init__(self, clock: _Clock, backend, block_from: int = 6) -> None:
+        self.clock, self.backend, self.block_from = clock, backend, block_from
+        self.blocked, self.unblock = threading.Event(), threading.Event()
+        self.count = 0
+        self.stop_after_unblock = True
+
+    def __call__(self):
+        self.count += 1
+        self.clock.now += DT
+        if self.count == self.block_from:
+            self.blocked.set()
+            self.unblock.wait(10.0)  # a hung driver; bounded only so the test cannot hang
+            self.blocked.clear()
+            if self.stop_after_unblock:
+                self.backend.stop()
+        return True, object()
+
+
+def _start_loop(backend, read) -> threading.Thread:
+    thread = threading.Thread(
+        target=backend._loop,
+        args=(_ScriptedLandmarker([0.9]), _Cap(read), _Cv2(), _Mp()),
+        daemon=True,
+    )
+    thread.start()
+    return thread
+
+
+def _finish(backend, read, thread) -> None:
+    backend.stop()
+    read.unblock.set()
+    thread.join(5.0)
+    assert not thread.is_alive()
+
+
+def test_a_read_that_blocks_releases_the_open_hold(fast_watchdog):
+    """The reproduced bug: the read hangs with a hold open; before #816 nothing ended it."""
     clock, events = _Clock(), []
     backend = _backend(clock, events)
     ended = threading.Event()
     backend._on_hold_end = lambda: (events.append("end"), ended.set())
-    landmarker = _ScriptedLandmarker([0.9])
-    blocked, unblock = threading.Event(), threading.Event()
+    read = _BlockingRead(clock, backend)
+    thread = _start_loop(backend, read)
+    try:
+        assert read.blocked.wait(5.0)
+        assert events == ["start"]
+        clock.now += 60.0  # a minute of the injected clock with the read still hung
+        backend.stop()  # an explicit stop is not seen while the read blocks
+        assert ended.wait(5.0), "the hold was still open with the read blocked"
+        assert events == ["start", "end"]
+        assert backend._switch.held is False
+    finally:
+        _finish(backend, read, thread)
+
+
+def test_the_watchdog_waits_for_the_bound(fast_watchdog):
+    """Just under the bound on the injected clock: still held. Just over: released."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    ended = threading.Event()
+    backend._on_hold_end = lambda: (events.append("end"), ended.set())
+    read = _BlockingRead(clock, backend)
+    thread = _start_loop(backend, read)
+    try:
+        assert read.blocked.wait(5.0)
+        clock.now += backend_mod._FAILED_FRAMES_RELEASE_S - 2 * DT
+        # Many watchdog looks (5 ms each) at an unchanged clock must not end it.
+        assert not ended.wait(0.1)
+        assert events == ["start"]
+        clock.now += 3 * DT
+        assert ended.wait(5.0)
+        assert events == ["start", "end"]
+    finally:
+        _finish(backend, read, thread)
+
+
+def test_no_second_end_when_the_read_returns_or_the_loop_drains(fast_watchdog):
+    """One 'end' for one stuck read: not again when it returns, nor at run()'s drain."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    ended = threading.Event()
+    backend._on_hold_end = lambda: (events.append("end"), ended.set())
+    read = _BlockingRead(clock, backend)
+    thread = _start_loop(backend, read)
+    try:
+        assert read.blocked.wait(5.0)
+        clock.now += 10.0
+        assert ended.wait(5.0)
+        # Give the watchdog many more looks while still stuck: it acts once per step.
+        assert not threading.Event().wait(0.1)
+        assert events == ["start", "end"]
+    finally:
+        _finish(backend, read, thread)
+    backend._drain()  # what run()'s finally does next
+    assert events == ["start", "end"]
+
+
+def test_a_new_stuck_read_after_a_new_hold_is_released_again(fast_watchdog):
+    """Once per stuck *step*: a later hang with a new hold open ends that hold too."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    ends = threading.Semaphore(0)
+    backend._on_hold_end = lambda: (events.append("end"), ends.release())
+    hangs = {6: (threading.Event(), threading.Event()), 15: (threading.Event(), threading.Event())}
     count = [0]
 
     def _read():
         count[0] += 1
         clock.now += DT
-        if count[0] > 5:
-            blocked.set()
-            unblock.wait(10.0)  # a hung driver; bounded only so the test cannot hang
+        hang = hangs.get(count[0])
+        if hang is not None:
+            hang[0].set()
+            hang[1].wait(10.0)
+        if count[0] >= 20:
             backend.stop()
         return True, object()
 
-    thread = threading.Thread(
-        target=backend._loop, args=(landmarker, _Cap(_read), _Cv2(), _Mp()), daemon=True
-    )
-    thread.start()
+    thread = _start_loop(backend, _read)
     try:
-        assert blocked.wait(5.0)
-        assert events == ["start"]
-        clock.now += 60.0  # a minute of the injected clock with the read still hung
-        backend.stop()  # even an explicit stop is not seen while the read blocks
-        # The one real wait in this file: a fix would be another thread, which needs time.
-        assert ended.wait(0.2), "the hold was still open with the read blocked"
+        assert hangs[6][0].wait(5.0)
+        clock.now += 10.0
+        assert ends.acquire(timeout=5.0)
+        hangs[6][1].set()  # the camera answers; the face is still held: a new hold
+        assert hangs[15][0].wait(5.0)
+        assert events == ["start", "end", "start"]
+        clock.now += 10.0
+        assert ends.acquire(timeout=5.0)
+        assert events == ["start", "end", "start", "end"]
     finally:
-        unblock.set()
+        for _, release in hangs.values():
+            release.set()
+        backend.stop()
         thread.join(5.0)
+        assert not thread.is_alive()
+
+
+def test_a_steady_stream_never_triggers_the_watchdog(fast_watchdog):
+    """Frames that return on time, with a hold open throughout: no 'end' from the watchdog."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    backend._stop_event = threading.Event()  # real waits, so the watchdog gets looks
+    backend._interval = 0.001
+    count = [0]
+
+    def _read():
+        count[0] += 1
+        clock.now += DT
+        if count[0] >= 200:
+            backend.stop()
+        return True, object()
+
+    lost = backend._loop(_ScriptedLandmarker([0.9]), _Cap(_read), _Cv2(), _Mp())
+    assert lost == ""
+    assert count[0] == 200
+    assert events == ["start"]
+    assert backend._switch.held is True
+
+
+def test_the_watchdog_thread_is_gone_when_the_loop_ends(fast_watchdog):
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    read = _BlockingRead(clock, backend)
+    thread = _start_loop(backend, read)
+    try:
+        assert read.blocked.wait(5.0)
+        watchdog = backend._watchdog
+        assert watchdog is not None and watchdog.is_alive()
+        assert watchdog.daemon
+    finally:
+        _finish(backend, read, thread)
+    watchdog.join(5.0)
+    assert not watchdog.is_alive()
+    assert backend._watchdog is None
+    assert not [t for t in threading.enumerate() if t.name == "facegesture-watchdog"]
+
+
+def test_run_stops_the_watchdog_on_stop(monkeypatch, fast_watchdog):
+    """Through run(): stop() ends the loop, and run() returns with no watchdog left."""
+    clock, events = _Clock(), []
+    backend = _backend(clock, events)
+    backend._stop_event = threading.Event()
+    read = _BlockingRead(clock, backend, block_from=10**9)  # never blocks
+    cap = _Cap(read)
+    cap.release = lambda: None
+    monkeypatch.setattr(backend, "_build_landmarker", lambda: _ScriptedLandmarker([0.9]))
+    monkeypatch.setattr(backend, "_open_unless_paused", lambda: (cap, _Cv2()))
+    started = threading.Event()
+    backend._on_hold_start = lambda n: (events.append("start"), started.set())
+    monkeypatch.setitem(sys.modules, "mediapipe", types.SimpleNamespace(
+        Image=_Mp().Image, ImageFormat=_Mp.ImageFormat))
+    runner = threading.Thread(target=backend.run, daemon=True)
+    runner.start()
+    assert started.wait(5.0)  # a hold is open, so the loop and its watchdog are up
+    watchdog = backend._watchdog
+    assert watchdog is not None
+    backend.stop()
+    runner.join(5.0)
+    assert not runner.is_alive()
+    watchdog.join(5.0)
+    assert not watchdog.is_alive()
+    assert events == ["start", "end"]  # run()'s own shutdown drain, once

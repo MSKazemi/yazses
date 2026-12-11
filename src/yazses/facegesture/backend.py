@@ -119,6 +119,48 @@ class _FailedFrames:
         return False
 
 
+#: How often (real seconds) the stuck-step watchdog looks at the own-capture step. The
+#: hold ends at most this long after ``_FAILED_FRAMES_RELEASE_S`` -- which is also the
+#: bound for a step that never finishes (#816 S5): a ``cap.read()`` that blocks is a
+#: microphone held open with no face behind it, exactly like a run of failing frames, and
+#: ``fps`` >= 1 means a healthy step never takes that long.
+_STUCK_STEP_POLL_S = 0.1
+#: Longest the capture loop waits for the watchdog thread to exit when the loop ends.
+_WATCHDOG_JOIN_S = 1.0
+
+
+class _StuckStep:
+    """When the current own-capture step began, and whether the watchdog has acted on it.
+
+    The capture thread calls :meth:`begin` / :meth:`end` around each step; the watchdog
+    thread calls :meth:`due`, which is True at most once per step, once the step has run
+    for ``_FAILED_FRAMES_RELEASE_S`` on the backend's injected clock.
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._since: float | None = None
+        self._fired = False
+
+    def begin(self, now: float) -> None:
+        with self._lock:
+            self._since = now
+            self._fired = False
+
+    def end(self) -> None:
+        with self._lock:
+            self._since = None
+
+    def due(self, now: float) -> bool:
+        with self._lock:
+            if self._since is None or self._fired:
+                return False
+            if now - self._since < _FAILED_FRAMES_RELEASE_S:
+                return False
+            self._fired = True
+            return True
+
+
 class FaceGestureBackend:
     """HotkeyBackend implementation driven by a held facial gesture.
 
@@ -165,6 +207,11 @@ class FaceGestureBackend:
         self._on_hold_start = on_hold_start
         self._on_hold_end = on_hold_end
         self._stop_event = threading.Event()
+        # Guards the detectors and the mapper: the capture thread feeds them, and the
+        # stuck-step watchdog (#816) may drain them while a read blocks. Never held across
+        # a camera read. Re-entrant because an intent's handler runs under it.
+        self._switch_lock = threading.RLock()
+        self._watchdog: threading.Thread | None = None  # the live one, for tests and stop
         # Camera on/off switch (#922, #924): `pause_camera` asks the own-capture loop to
         # release the device; `_wake` ends the wait for `resume_camera` (or stop).
         self._paused = threading.Event()
@@ -694,15 +741,63 @@ class FaceGestureBackend:
 
     def _discard_pending(self) -> None:
         """The gate stopped or re-armed this source: no half-made gesture may finish (#417)."""
-        for switch in self._switches.values():
-            switch.discard_pending()
+        with self._switch_lock:
+            for switch in self._switches.values():
+                switch.discard_pending()
 
     def _drain(self) -> None:
-        """Close every open hold; shared by both camera paths' shutdown."""
-        for name, switch in self._switches.items():
-            if switch.reset() == "end":
-                self._emit(name, "end", None)
-        self._mapper.release_all()
+        """Close every open hold; shared by both camera paths' shutdown.
+
+        Safe from any thread and idempotent: a hold already ended (by the watchdog, say)
+        resets to nothing, so a later drain sends no second "end".
+        """
+        with self._switch_lock:
+            for name, switch in self._switches.items():
+                if switch.reset() == "end":
+                    self._emit(name, "end", None)
+            self._mapper.release_all()
+
+    def _start_watchdog(self, stuck: _StuckStep) -> tuple[threading.Thread, threading.Event]:
+        """Start the thread that ends open holds when one own-capture step hangs (#816 S5).
+
+        A ``cap.read()`` that never returns stops the capture thread from seeing anything,
+        including stop(), so only another thread can end the hold. This one waits on its
+        own event (set when the loop ends), never sleeps unconditionally, and acts at most
+        once per stuck step, through the same drain a shutdown uses.
+        """
+        done = threading.Event()
+
+        def _watch() -> None:
+            while True:
+                finished = done.wait(_STUCK_STEP_POLL_S)
+                try:
+                    with self._switch_lock:
+                        if stuck.due(self._clock()) and any(
+                            s.held for s in self._switches.values()
+                        ):
+                            log.warning(
+                                "[facegesture] a camera frame has taken over %g s; open "
+                                "holds were released. The switch carries on when the "
+                                "camera answers.", _FAILED_FRAMES_RELEASE_S,
+                            )
+                            self._drain()
+                except Exception:  # the watchdog must outlive one bad check
+                    log.debug("face-gesture: watchdog check failed", exc_info=True)
+                if finished:
+                    return
+
+        thread = threading.Thread(target=_watch, name="facegesture-watchdog", daemon=True)
+        self._watchdog = thread
+        thread.start()
+        return thread, done
+
+    def _stop_watchdog(self, thread: threading.Thread, done: threading.Event) -> None:
+        done.set()
+        thread.join(_WATCHDOG_JOIN_S)
+        if thread.is_alive():
+            log.debug("face-gesture: watchdog did not exit within %g s", _WATCHDOG_JOIN_S)
+        elif self._watchdog is thread:
+            self._watchdog = None
 
     def _frame_failed(self, failures: _FailedFrames) -> None:
         """One frame raised: after ``_FAILED_FRAMES_RELEASE_S`` of them, end every hold.
@@ -794,14 +889,15 @@ class FaceGestureBackend:
 
     def _feed_face(self, face, now: float) -> None:
         """One shared-camera frame through every watched gesture's detector."""
-        if self._mapper.frame(has_signal=face is not None):
-            self._discard_pending()
-        for name, switch in self._switches.items():
-            reading = gesture_reading(face, name, now_s=now, max_age_s=self._max_age_s)
-            event = switch.update(reading.score, reading.confidence, now_s=now)
-            if event is not None:
-                self._note_end(name, switch, event)
-                self._emit(name, event, reading.confidence)
+        with self._switch_lock:
+            if self._mapper.frame(has_signal=face is not None):
+                self._discard_pending()
+            for name, switch in self._switches.items():
+                reading = gesture_reading(face, name, now_s=now, max_age_s=self._max_age_s)
+                event = switch.update(reading.score, reading.confidence, now_s=now)
+                if event is not None:
+                    self._note_end(name, switch, event)
+                    self._emit(name, event, reading.confidence)
 
     def _note_face_channel(self, face) -> None:
         """Say once, with the real cause, that this switch has nothing to read."""
@@ -930,12 +1026,22 @@ class FaceGestureBackend:
         # Every heavy handle is injected rather than imported here: it keeps the
         # frame plumbing testable with fakes, which is the only way a mistake in
         # the three-deep MediaPipe result shape gets caught before a user's face.
+        stuck = _StuckStep()
+        watchdog, done = self._start_watchdog(stuck)
+        try:
+            return self._steps(landmarker, cap, cv2, mp, policy, stuck)
+        finally:
+            self._stop_watchdog(watchdog, done)
+
+    def _steps(self, landmarker, cap, cv2, mp, policy, stuck: _StuckStep) -> str:
+        """The body of :meth:`_loop`, run while its watchdog thread is up."""
         stall = ReadStall(max_step_s=_STALL_STEP_S)
         failures = _FailedFrames()
         while not self._stop_event.is_set() and not self._asked_to_let_go():
             started = time.monotonic()
             self._delivered = False
             face = False
+            stuck.begin(self._clock())
             try:
                 face = self._step(landmarker, cap, cv2, mp)
             except Exception:
@@ -946,6 +1052,8 @@ class FaceGestureBackend:
                 self._frame_failed(failures)
             else:
                 failures.good()
+            finally:
+                stuck.end()
             if self._delivered:
                 stall.good()
             else:
@@ -970,19 +1078,22 @@ class FaceGestureBackend:
 
         Returns whether a face was seen in the frame (what idle release is decided on).
         """
+        # The read and the model run outside the lock: the watchdog needs it to end a
+        # hold while this read is the thing that hangs (#816).
         shapes = self._blendshapes(landmarker, cap, cv2, mp)
-        # Liveness and suppression first: a gate that has closed releases open holds
-        # before this frame can start a new one, and a stop or re-arm since the last
-        # frame drops every half-made gesture before this frame is counted.
-        if self._mapper.frame(has_signal=shapes is not None):
-            self._discard_pending()
-        now = self._clock()
-        for name, switch in self._switches.items():
-            reading = self._reading_for(shapes, name)
-            event = switch.update(reading.score, reading.confidence, now_s=now)
-            if event is not None:
-                self._note_end(name, switch, event)
-                self._emit(name, event, reading.confidence)
+        with self._switch_lock:
+            # Liveness and suppression first: a gate that has closed releases open holds
+            # before this frame can start a new one, and a stop or re-arm since the last
+            # frame drops every half-made gesture before this frame is counted.
+            if self._mapper.frame(has_signal=shapes is not None):
+                self._discard_pending()
+            now = self._clock()
+            for name, switch in self._switches.items():
+                reading = self._reading_for(shapes, name)
+                event = switch.update(reading.score, reading.confidence, now_s=now)
+                if event is not None:
+                    self._note_end(name, switch, event)
+                    self._emit(name, event, reading.confidence)
         return shapes is not None
 
     def _blendshapes(self, landmarker, cap, cv2, mp) -> dict[str, float] | None:
