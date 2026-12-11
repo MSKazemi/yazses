@@ -17,6 +17,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - For a face-switch or biosignal hold, which holds no key, the take is transcribed and typed at once and the switch's later release does nothing. A new hold that starts while that take is still being transcribed waits for it.
 - Toggle mode already ended a recording at the cap and is unchanged. `[facegesture] max_hold_s` still defaults to 0 (#816).
 
+### Changed — a named resume says when the pause still holds (#1021)
+
+- After a successful `yazses headpointer resume` or `yazses gesture resume`, if your `yazses handsfree pause` is still in force, the command now adds one line: "The pause still holds for the other inputs; `yazses handsfree resume` lifts it." It reads the same status `yazses handsfree status` shows. If the daemon cannot answer, nothing extra is printed and the exit code is unchanged. No IPC or config change.
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).

@@ -519,6 +519,26 @@ def partial_resume_inputs(status: SafetyStatus) -> tuple[str, ...]:
     return tuple(sorted(s.name for s in status.sources if not s.suppressed))
 
 
+#: Printed after a named resume that left the user's pause in force (#1021).
+PAUSE_STILL_HOLDS_HINT = (
+    "The pause still holds for the other inputs; `yazses handsfree resume` lifts it."
+)
+
+
+def pause_still_holds_hint(inputs: PanelInputs) -> str | None:
+    """The line a named resume adds when the user's pause is still in force (#1021). Pure.
+
+    ``None`` unless the daemon answered and its gate reports a live, non-terminal user pause:
+    an unreachable daemon, a gate that is off or a pause that is already lifted say nothing.
+    """
+    status = inputs.facts.safety
+    if not inputs.daemon_reachable or status is None:
+        return None
+    if status.terminal or not status.user_paused or status.state is not SafetyState.PAUSED:
+        return None
+    return PAUSE_STILL_HOLDS_HINT
+
+
 def _hp_active(hp: Mapping[str, Any] | None) -> bool:
     return bool(hp) and bool(hp.get("ok")) and bool(hp.get("active"))  # type: ignore[union-attr]
 
