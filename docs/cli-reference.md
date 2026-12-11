@@ -1358,7 +1358,7 @@ holding for confirmation (the same hold the spoken "confirm" answers) and do not
 waiting. `pause_pointer` pauses every hands-free input when `[handsfree_safety]` is on. With it off it
 pauses a running Head-Pointer only, and `yazses headpointer resume` undoes it; with no Head-Pointer
 running it does what `yazses handsfree pause` does (stops the face switch itself, gaze and the
-microphone inputs), and `yazses handsfree resume` undoes it.
+microphone inputs), and `yazses handsfree resume` undoes it; there is no spoken or camera resume.
 
 ### `yazses eye-eval` — scripted eye-control evaluation
 
@@ -1753,7 +1753,7 @@ Stop, re-arm and inspect every camera-driven hands-free input at once (the same 
 | Command | What it does |
 |---|---|
 | `yazses handsfree status` | State (active, paused or faulted), health of the camera, pointer, calibration and face switch, and what to do next. States, flags and ages only. |
-| `yazses handsfree pause` | Stop all hands-free input. With `[handsfree_safety]` off there is no shared pause, so it stops each input that is running on its own (the Head-Pointer, the face switch, gaze and the microphone inputs; not gesture chords) and names each one. It releases the face switch's and gaze's camera without switching the camera off: `yazses camera on` does not undo it. |
+| `yazses handsfree pause` | Stop all hands-free input. With `[handsfree_safety]` off there is no shared pause, so it stops each input that is running on its own (the Head-Pointer, the face switch, gaze and the microphone inputs; not gesture chords) and names each one. It releases the face switch's and gaze's camera without switching the camera off: `yazses camera on` does not undo it. A paused gaze chooses no window, so dictation goes to the focused one and "close this" can still act on it unless `[gaze] refuse_destructive_fallback` is on. |
 | `yazses handsfree resume` | Explicit re-arm after a pause or a fault. Refused, with the reason, while a source is stale or faulted. With `[handsfree_safety]` on and no input source registered (a Voice Mouse Grid or microphone-only setup), it lifts the pause. When sources exist and none can re-arm, the pause stays in force: the reply says so, names the refused sources and the inputs still paused, and exits with status 1. It never reopens a camera you switched off with `yazses camera off`. |
 | `yazses handsfree enable` | Turn the hands-free preset on: writes only `[handsfree] enabled = true`; the per-feature settings are filled in when the config loads. Needs `--force` (it turns on experimental camera features); refused, naming the key, if your config weakens the safety floor. Installs missing packages first unless you pass `--no-install`. |
 | `yazses handsfree explain` | Print the exact per-feature settings the preset sets, and which are yours, without applying anything. Works whether or not the preset is on. |
