@@ -4,6 +4,10 @@ This pins what the recorder does TODAY when audio keeps arriving long past
 ``max_record_seconds`` and nothing calls ``stop()``. It is a characterisation for #816
 invariant I3 ("bounded hold"), not a statement of what the behaviour should be.
 
+Scope: the "stream stays open past the cap" behaviour is hold-to-talk only. In toggle mode
+``ToggleTurn(max_seconds=cfg.audio.max_record_seconds)`` (``src/yazses/core/daemon.py``,
+the toggle-turn setup) ends the recording at the cap, so a stuck toggle is bounded.
+
 Whether the cap should close the stream, and whether ``[facegesture] max_hold_s`` should
 default to a non-zero value under the hands-free gate, is open maintainer question Q2 in
 ``design/research/2026-11-05-emergency-stop-and-unintended-activation-threat-model.md``.
@@ -13,7 +17,7 @@ today's behaviour so that a future decision shows up as a visible diff here.
 Nothing opens a real audio device and nothing sleeps: ``_callback`` is driven directly with
 synthetic blocks, and ``recorder._sd`` is patched for the one ``start()`` call, as
 ``tests/test_night_n02_recorder_max_seconds_cap.py`` does. The ``max_hold_s`` release itself
-is already covered, at the detector, by ``tests/test_facegesture_stuck_open.py``; only the
+is covered, at the detector, by ``tests/test_facegesture_stuck_open.py``; only the
 default is pinned here.
 """
 from __future__ import annotations
@@ -101,12 +105,3 @@ def test_max_hold_s_is_off_by_default():
     assert FacegestureConfig().max_hold_s == 0.0
     assert GestureSwitch().max_hold_s == 0.0
 
-
-def test_max_hold_s_when_set_releases_a_stuck_hold_once():
-    # A face resting above the release threshold never lets go on its own; with the limit
-    # set the switch releases it exactly once and does not refire. Fuller coverage lives in
-    # tests/test_facegesture_stuck_open.py; this is the same fact in one place beside S4.
-    sw = GestureSwitch(0.5, 0.35, max_hold_s=2.0)
-    events = [sw.update(0.9, now_s=i * 0.1) for i in range(100)]
-    assert [e for e in events if e is not None] == ["start", "end"]
-    assert sw.last_end_reason == "max_hold"
