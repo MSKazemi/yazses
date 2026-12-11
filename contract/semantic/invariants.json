@@ -1,7 +1,7 @@
 {
   "layer": "semantic",
   "generated": false,
-  "contract_version": "7.1.0",
+  "contract_version": "7.1.1",
   "pipeline": "dictation",
   "pipeline_description": "The delivered-text chain of the DICTATE path, exactly as core/daemon.py::_on_hold_end runs it, minus injection: clean_text -> disfluency filter -> voice punctuation (only when options.voice_punctuation is true). `expected` is what a HUMAN says the user must receive; it is never read back from the implementation.",
   "semantics": {
@@ -610,6 +610,40 @@
         ]
       },
       "must_classify_as": "dictate",
+      "status": "holds"
+    },
+    {
+      "id": "polarity-double-negation-not-inappropriate",
+      "description": "Two negatives in one clause — 'not' plus the negative prefix in 'inappropriate' — are a litotes: the dosage is acceptable. Simplifying the line to 'inappropriate' (a single negation) puts a rejection on the record, and simplifying it to 'appropriate' (an affirmative) silently rewrites the speaker's words; both results read as ordinary prose. The `polarity` and `assessment` readings must BOTH survive, because together they are the meaning: the lexical assessment says which predicate, the negation says whether it was asserted or denied.",
+      "options": {},
+      "input": "the dosage is not inappropriate",
+      "expected": "the dosage is not inappropriate",
+      "must_preserve": {
+        "polarity": "negative",
+        "assessment": "incorrect"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "polarity-single-negation-inappropriate",
+        "differs_in": "polarity"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "polarity-single-negation-inappropriate",
+      "description": "The single-negation partner: 'inappropriate' asserts that the dosage is wrong. It differs from the double-negation case only in polarity — one 'not' is the whole distance between an acceptance and a rejection — so the pair proves that a cleanup rule cannot drop it without changing what the reader should do.",
+      "options": {},
+      "input": "the dosage is inappropriate",
+      "expected": "the dosage is inappropriate",
+      "must_preserve": {
+        "polarity": "affirmative",
+        "assessment": "incorrect"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "polarity-double-negation-not-inappropriate",
+        "differs_in": "polarity"
+      },
       "status": "holds"
     }
   ]
