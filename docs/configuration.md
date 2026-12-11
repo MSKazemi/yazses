@@ -58,7 +58,7 @@ This has bitten before: `[injection] fallback_to_clipboard` was documented in se
 |---|---|---|---|---|
 | `sample_rate` | int | `16000` |  |  |
 | `channels` | int | `1` | ⚠️ inert |  |
-| `max_record_seconds` | int | `300` |  | Hard cap on a single hold-to-talk recording. Generous so long dictations aren't cut off mid-sentence; raise further in config for very long takes. |
+| `max_record_seconds` | int | `300` |  | Hard cap on a single recording. Reaching it ends the recording as if the key (or switch) were released: the microphone closes, what was captured is transcribed, and the later release does nothing. 0 = no cap. Generous so long dictations aren't cut off mid-sentence; raise further for very long takes. |
 | `device` | str | `""` |  | Pin the input microphone by name (case-insensitive substring). Empty = follow the OS default input device. Resolved fresh on each recording, so a hotplug that shifts device indices can't break the pin. Set it with `yazses audio use <name>` so a monitor/headset can't silently steal capture. |
 | `device_change_notify` | bool | `true` |  | Desktop-notify (with action buttons where supported) when the OS default input device changes — so a silent switch that breaks dictation is visible. |
 | `silent_streak_notify` | bool | `true` |  | Desktop-notify after a run of consecutive silent-discards (the direct "dictation stopped writing" symptom of a mic that switched to a dead source). |

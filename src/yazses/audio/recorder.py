@@ -128,6 +128,7 @@ class AudioRecorder:
         on_chunk: Callable[[np.ndarray], None] | None = None,
         accumulate: bool = True,
         device: str | int | None = None,
+        on_cap: Callable[[], None] | None = None,
     ) -> None:
         self._sample_rate = sample_rate
         self._max_seconds = max_seconds
@@ -158,6 +159,13 @@ class AudioRecorder:
         # callback that would exceed the cap (which logs one warning per recording),
         # read after ``stop()`` like ``stream_interrupted``, and reset by ``start()``.
         self.truncated = False
+        # Called once per recording, on the stream thread, when ``max_seconds`` starts
+        # dropping audio (#1020). The recorder cannot close its own stream from inside
+        # the callback (PortAudio forbids it, and a stream that stops itself looks like
+        # a lost device to ``stop()``), so it tells its owner, which ends the recording
+        # with ``stop()`` from another thread. Must not block. Without one, a recording
+        # past the cap keeps the stream open and drops what arrives until ``stop()``.
+        self._on_cap = on_cap
         # True when the last ``stop()`` found a stream that had been open for at least
         # ``_STALL_AFTER_S`` and never delivered a block: the device or the audio server
         # stalled. Read after ``stop()``, reset by ``start()``.
@@ -382,6 +390,14 @@ class AudioRecorder:
                     self._max_seconds,
                     self._n_samples / self._sample_rate,
                 )
+                if self._on_cap is not None:
+                    try:
+                        self._on_cap()
+                    except Exception:
+                        # Same reason as ``on_chunk`` below: an exception escaping the
+                        # callback aborts the stream, which ``stop()`` reads as a lost
+                        # device and discards the take.
+                        log.warning("on_cap consumer raised", exc_info=True)
             return
         self._n_samples += frames
         chunk = indata.copy().flatten()

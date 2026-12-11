@@ -585,6 +585,12 @@ class Daemon:
     #: True from a hold-start whose microphone failed to open until the next hold-start.
     #: Read by `_autostop_defer_end`: a tap on a burst that never began must not latch.
     _hold_start_failed: bool = False
+    #: Bumped when a burst starts and when it ends, so a `max_record_seconds` cap that
+    #: fires for one burst cannot end a later one (#1020).
+    _hold_seq: int = 0
+    #: True from a hold-to-talk recording that `max_record_seconds` ended (#1020) until the
+    #: hold's own release arrives (consumed as a no-op) or the next hold starts.
+    _hold_capped: bool = False
     #: Hesitation-hold (ADR-v2-101): the filled-pause judge of a latched turn, or None.
     _hesitation: HesitationMonitor | None = None
     #: `[stt] idle_unload_s` (ADR-029): the engine wrapper that may release the model, or
@@ -2108,6 +2114,7 @@ class Daemon:
             cfg.audio.max_record_seconds,
             on_chunk=self._on_audio_chunk,
             device=cfg.audio.device or None,
+            on_cap=self._on_record_cap,
         )
 
         self._padding_buffer = PreSpeechRingBuffer(
@@ -4794,6 +4801,10 @@ class Daemon:
             proofback.disarm()
         with self._lock:
             self._state.state = TrayState.RECORDING
+            self._hold_seq += 1
+            # A new press means the key or switch of a capped hold came up, even if
+            # its release never reached us: that release must not swallow this one.
+            self._hold_capped = False
         log.info("Recording started (cleaning up %d leaked char(s))", leaked)
         # The eyes-free counterpart of the tray turning green. Non-blocking.
         self._earcon.play("recording_start")
@@ -4997,8 +5008,67 @@ class Daemon:
         if getattr(self, "_hotkey_release_thread", None) is thread:
             self._hotkey_release_thread = None
 
-    def _on_hold_end(self) -> None:
-        if self._autostop is not None and self._autostop_defer_end():
+    def _on_record_cap(self) -> None:
+        """The dictation recording reached `max_record_seconds` (#1020). Stream thread.
+
+        Called once per recording by the recorder's audio callback, which must not block
+        and must not stop its own stream, so the hold is ended on a thread of its own.
+        The burst number is read here, not on that thread, so a cap can only ever end
+        the burst it belongs to.
+        """
+        threading.Thread(
+            target=self._end_capped_hold, args=(self._hold_seq,),
+            daemon=True, name="record-cap",
+        ).start()
+
+    def _end_capped_hold(self, seq: int) -> None:
+        """End a hold-to-talk recording at the cap as if it had been released (#1020).
+
+        The recorder used to keep the microphone open and drop every sample past the cap
+        until the hold ended, which a stuck key or a face resting past its release
+        threshold might never do. Now the take is closed and transcribed here, through
+        the same path as a release, and the hold's own release becomes a no-op.
+
+        A latched toggle recording is left to its cap watcher (`_toggle_watch`), which
+        ends it at the same age; toggle behaviour is unchanged.
+        """
+        toggle = self._toggle
+        if toggle is not None and toggle.latched:
+            return
+        autostop = self._autostop
+        # A tap-latched hands-free turn has no key down, so no release is still to come.
+        release_pending = not (autostop is not None and autostop.latched)
+        with self._lock:
+            if seq != self._hold_seq or self._state.state != TrayState.RECORDING:
+                return  # that burst already ended (released, paused, shut down)
+            self._hold_seq += 1
+            self._hold_capped = release_pending
+        if autostop is not None:
+            autostop.cancel()
+        log.warning(
+            "Hold-to-talk: the recording reached max_record_seconds (%d s) and was "
+            "stopped%s.",
+            int(self._config.audio.max_record_seconds),
+            "; releasing the key or switch now does nothing" if release_pending else "",
+        )
+        self._on_hold_end(from_cap=True)
+
+    def _take_capped_release(self) -> bool:
+        """True, once, for the release of a hold that the cap already ended (#1020)."""
+        with self._lock:
+            capped, self._hold_capped = self._hold_capped, False
+        return capped
+
+    def _on_hold_end(self, *, from_cap: bool = False) -> None:
+        # `from_cap`: called by `_end_capped_hold` (#1020), not by a key or switch release.
+        if not from_cap and self._take_capped_release():
+            # `_end_capped_hold` already stopped and transcribed this hold. Still release
+            # the modifier: the compositor may have missed this key-up as well. In series,
+            # not overlapped: the capped burst may still own `_hotkey_release_thread`.
+            log.info("Hold released after max_record_seconds ended it; nothing to do.")
+            self._release_hotkey_modifier()
+            return
+        if not from_cap and self._autostop is not None and self._autostop_defer_end():
             return  # a tap: keep recording until the speaker stops
         # A release can arrive with no burst in progress: a hands-free switch delivers it even
         # when the safety gate refused the press (facegesture/switches.py), and a microphone
@@ -5007,6 +5077,7 @@ class Daemon:
         # back the previous clip and the last dictation was typed again, three times in a row.
         with self._lock:
             in_burst = self._state.state == TrayState.RECORDING
+            self._hold_seq += 1  # a cap still pending for this burst is now stale
         if in_burst:
             self._earcon.play("recording_stop")
             log.info("Recording stopped, transcribing...")

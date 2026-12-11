@@ -10,6 +10,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
 
+### Fixed — a hold-to-talk recording kept the microphone open past `max_record_seconds` (#1020)
+
+- In hold-to-talk, a recording that reached `[audio] max_record_seconds` (default 300 s) only stopped keeping audio: the microphone stayed open for as long as the key, face switch or other hold stayed down, and nothing was typed until it was released. A stuck key, or a face resting above its release threshold, could keep a live microphone indefinitely. Reaching the cap now ends the recording as if the hold had been released: the microphone closes, the "recording stopped" earcon plays, what was captured is transcribed and typed once, and a warning is logged. The later release of that hold does nothing; the next press starts a new recording as usual. Toggle mode already ended a recording at the cap and is unchanged. `[facegesture] max_hold_s` still defaults to 0 (#816).
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).
