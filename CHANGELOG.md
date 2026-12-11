@@ -10,6 +10,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
 
+### Fixed — a hold-to-talk recording kept the microphone open past `max_record_seconds` (#1020)
+
+- In hold-to-talk, a recording that reached `[audio] max_record_seconds` (default 300 s) only stopped keeping audio: the microphone stayed open for as long as the key, face switch or other hold stayed down. A stuck key, or a face resting above its release threshold, could keep a live microphone indefinitely. Reaching the cap now closes the microphone, plays the "recording stopped" earcon and logs a warning.
+- For a keyboard hold, what was captured is kept and transcribed and typed when the key is released, as on any release, so nothing is typed while the hotkey (a Right Ctrl or Right Alt) is still held. If that key-up never arrives, the next press discards the untyped take with a logged warning rather than type it under the key just pressed.
+- For a face-switch or biosignal hold, which holds no key, the take is transcribed and typed at once and the switch's later release does nothing. A new hold that starts while that take is still being transcribed waits for it.
+- Toggle mode already ended a recording at the cap and is unchanged. `[facegesture] max_hold_s` still defaults to 0 (#816).
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).

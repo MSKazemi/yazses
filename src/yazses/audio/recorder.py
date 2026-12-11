@@ -128,6 +128,7 @@ class AudioRecorder:
         on_chunk: Callable[[np.ndarray], None] | None = None,
         accumulate: bool = True,
         device: str | int | None = None,
+        on_cap: Callable[[], None] | None = None,
     ) -> None:
         self._sample_rate = sample_rate
         self._max_seconds = max_seconds
@@ -158,6 +159,13 @@ class AudioRecorder:
         # callback that would exceed the cap (which logs one warning per recording),
         # read after ``stop()`` like ``stream_interrupted``, and reset by ``start()``.
         self.truncated = False
+        # Called once per recording, on the stream thread, when ``max_seconds`` starts
+        # dropping audio (#1020). The recorder cannot close its own stream from inside
+        # the callback (PortAudio forbids it, and a stream that stops itself looks like
+        # a lost device to ``stop()``), so it tells its owner, which ends the recording
+        # with ``stop()`` from another thread. Must not block. Without one, a recording
+        # past the cap keeps the stream open and drops what arrives until ``stop()``.
+        self._on_cap = on_cap
         # True when the last ``stop()`` found a stream that had been open for at least
         # ``_STALL_AFTER_S`` and never delivered a block: the device or the audio server
         # stalled. Read after ``stop()``, reset by ``start()``.
@@ -382,6 +390,14 @@ class AudioRecorder:
                     self._max_seconds,
                     self._n_samples / self._sample_rate,
                 )
+                if self._on_cap is not None:
+                    try:
+                        self._on_cap()
+                    except Exception:
+                        # Same reason as ``on_chunk`` below: an exception escaping the
+                        # callback aborts the stream, which ``stop()`` reads as a lost
+                        # device and discards the take.
+                        log.warning("on_cap consumer raised", exc_info=True)
             return
         self._n_samples += frames
         chunk = indata.copy().flatten()
@@ -423,55 +439,72 @@ class AudioRecorder:
             self._chunks.append(tail)
             self._n_samples += tail.size
 
-    def stop(self) -> np.ndarray:
-        interrupted = False
-        stalled = False
+    def close_stream(self) -> None:
+        """Close the microphone but keep the clip for a later ``stop()`` (#1020).
+
+        For a recording that has to end before its owner can use what it captured: the
+        daemon closes a hold-to-talk stream at ``max_seconds`` but types the clip only on
+        the key-up, so the text never lands while the hotkey is still held.
+        ``stream_interrupted`` and ``stream_stalled`` are set here, as ``stop()`` would
+        set them, and the later ``stop()`` keeps them.
+        """
+        self._close_open_stream()
+
+    def _close_open_stream(self) -> None:
+        """Stop and close the open stream, if any, and record how it ended."""
         with self._lock:
             self._stop_generation += 1
             stream, self._stream = self._stream, None
             resampler, self._resampler = self._resampler, None
-        if stream is not None:
-            open_s = time.monotonic() - self._opened_at
-            interrupted = _ended_on_its_own(stream)
-            stalled = (
-                not interrupted and not self._callback_seen and open_s >= _STALL_AFTER_S
+        if stream is None:
+            # Nothing to close. What an earlier close found (``close_stream()``, then this
+            # ``stop()``) still describes the clip that is about to be handed over.
+            return
+        open_s = time.monotonic() - self._opened_at
+        interrupted = _ended_on_its_own(stream)
+        stalled = not interrupted and not self._callback_seen and open_s >= _STALL_AFTER_S
+        if stalled:
+            log.warning(
+                "Microphone stream stalled: it was open for %.1f s and delivered no "
+                "audio at all.",
+                open_s,
             )
-            if stalled:
-                log.warning(
-                    "Microphone stream stalled: it was open for %.1f s and delivered no "
-                    "audio at all.",
-                    open_s,
-                )
-            if interrupted:
-                log.warning(
-                    "Microphone stream ended before recording was stopped (input device "
-                    "removed or switched mid-recording?); %.2f s were captured and "
-                    "anything said after that is missing.",
-                    self._n_samples / self._sample_rate,
-                )
-            # stop() and close() are separate on purpose. A stream whose device vanished
-            # mid-recording is the one most likely to make stop() raise, and when both
-            # sat in one `try` that skipped close(): the PortAudio handle leaked on
-            # exactly the path that most needs a clean slate for the next start().
-            try:
-                stream.stop()
-            except Exception as exc:  # never let teardown crash the pipeline
-                log.warning("Error stopping mic stream: %s", exc)
-            try:
-                stream.close()
-            except Exception as exc:
-                log.warning("Error closing mic stream: %s", exc)
-            _devices().release_portaudio(stream)
-            if resampler is not None:
-                self._flush_resampler(resampler)
+        if interrupted:
+            log.warning(
+                "Microphone stream ended before recording was stopped (input device "
+                "removed or switched mid-recording?); %.2f s were captured and "
+                "anything said after that is missing.",
+                self._n_samples / self._sample_rate,
+            )
+        # stop() and close() are separate on purpose. A stream whose device vanished
+        # mid-recording is the one most likely to make stop() raise, and when both
+        # sat in one `try` that skipped close(): the PortAudio handle leaked on
+        # exactly the path that most needs a clean slate for the next start().
+        try:
+            stream.stop()
+        except Exception as exc:  # never let teardown crash the pipeline
+            log.warning("Error stopping mic stream: %s", exc)
+        try:
+            stream.close()
+        except Exception as exc:
+            log.warning("Error closing mic stream: %s", exc)
+        _devices().release_portaudio(stream)
+        if resampler is not None:
+            self._flush_resampler(resampler)
         self.stream_interrupted = interrupted
         self.stream_stalled = stalled
-        if not self._chunks:
+
+    def stop(self) -> np.ndarray:
+        self._close_open_stream()
+        # Hand the clip over once, under the lock, so two stop() calls racing each other
+        # (a release and a cap, #1020) cannot both get it. A second stop() with no start()
+        # between them must not return the previous dictation either: a stray
+        # hold-release once had it typed again.
+        with self._lock:
+            chunks, self._chunks = self._chunks, []
+            self._n_samples = 0
+        if not chunks:
             return np.array([], dtype="float32")
-        audio = np.concatenate(self._chunks)
-        # Hand the clip over once. A second stop() with no start() between them must not
-        # return the previous dictation: a stray hold-release once had it typed again.
-        self._chunks = []
-        self._n_samples = 0
+        audio = np.concatenate(chunks)
         log.debug("Audio captured: %.2f seconds", len(audio) / self._sample_rate)
         return audio
