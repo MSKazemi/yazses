@@ -718,7 +718,7 @@ def stop_routes(inputs: PanelInputs) -> tuple[str, ...]:
         routes.append(
             "The global stop is off, so each of these pauses the Head-Pointer only."
         )
-    if any(_enabled(inputs, slug) for slug, _l, _s in CAMERA_FEATURES):
+    if inputs.stop_chords or any(_enabled(inputs, slug) for slug, _l, _s in CAMERA_FEATURES):
         routes.append(CAMERA_LOSS_SENTENCE)
     return tuple(routes)
 

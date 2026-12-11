@@ -322,3 +322,8 @@ def test_camera_loss_note_is_absent_when_no_camera_input_is_on():
     assert stop_routes(inputs)
     assert not any("camera is lost" in r for r in stop_routes(inputs))
     assert stop_routes(_inputs(hp=False, face=False, safety_cfg=False)) == ()
+
+
+def test_camera_loss_note_is_listed_when_only_a_chord_needs_the_camera():
+    inputs = _inputs(hp=False, face=False, chords=("brow_raise+shake",))
+    assert any("camera is lost" in r for r in stop_routes(inputs))
