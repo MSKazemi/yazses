@@ -82,6 +82,25 @@ saying "confirm" once. The reverse mistake — letting a misheard `rm -rf /` thr
 because the compositor hid the window class — cannot be undone. The costs are
 asymmetric, so the gate fails safe.
 
+**The confirm word is not authentication.** "confirm" is an exact word spoken within a
+short window while a command is held. It proves that the microphone heard those words,
+not who said them. Any voice the microphone picks up (a colleague, a video call, a TV,
+your own aside) can say the exact word and release the held command. The gate removes
+the *mishearing* failure (a misrecognised `rm -rf` runs by itself); it does not defend
+against another speaker. Only an utterance that equals a confirm phrase, after case,
+punctuation and spacing are normalised, releases a command. Near misses and ordinary
+background speech discard it. `tests/test_cmdsafety_confirm_contamination.py` pins both
+halves.
+
+If you share a room or a microphone and want a speaker check, enable `[voiceguard]` with
+an enrolled voiceprint (`yazses features enable voiceguard --force`, after enrolling). Voice
+Guard judges each whole burst before it is transcribed, so a burst that is not your
+voice never reaches the confirm gate. It fails open. If it cannot judge (no
+voiceprint, an unreadable one, no speaker model, or a burst it cannot score), the burst
+is let through and the reason is logged once as a warning. Its match threshold is tuned
+on synthetic signals only, so a cold or a new microphone can lower your own score.
+Treat it as a filter, not a guarantee.
+
 **It is not a sandbox.** It gates what YazSes *types*. It has no view of what you type
 by hand, what a script runs, or what a command does once confirmed.
 
