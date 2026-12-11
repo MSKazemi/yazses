@@ -9,13 +9,16 @@ so the model lives here, in the test, and nothing under ``src/`` changes.
 that the code wires today, each with the set of things it needs, drawn from
 :data:`DEPENDENCIES`. :func:`enabled_routes` says which routes a *loaded* config sets up, using
 the real config loader (so the hands-free preset is expanded exactly as the daemon sees it) and
-the real parsers for face-switch and chord bindings. Every row is anchored to the code by
+the real parsers for face-switch and chord bindings; whether ``handsfree pause`` has anything to
+stop at all is asked of the real ``Daemon._handle_handsfree``. Every row is anchored to the code by
 :func:`test_every_stop_route_is_anchored_to_the_code`, so a route that is renamed or removed fails
 here instead of drifting silently.
 
 **S6 -- what can undo a stop?** After a voice stop the gate is in one of
-:class:`~yazses.handsfree.safety.SafetyState`'s states; :data:`RESUME_ROUTES` lists what can
-re-arm it from each. The S6 tests **pin a deliberate design choice pending co-design question
+:class:`~yazses.handsfree.safety.SafetyState`'s states; :func:`derive_resume_routes` finds what
+can re-arm it by walking the code -- the real CLI tree, every ``.resume(`` call and ``"resume"``
+token under ``src/yazses``, the switch and chord vocabularies, and the spoken grammars -- so a
+new resume route fails a test instead of needing someone to add it to a table. The S6 tests **pin a deliberate design choice pending co-design question
 Q1** (no spoken resume, no tray item: resume is CLI or Settings only, gap G2). They are a
 characterisation of the current design, *not* an endorsement of it: if Q1 is decided the other
 way, these tests are meant to fail, so the change shows up as a visible diff here.
@@ -75,21 +78,66 @@ HANDS = frozenset({"pointer", "keyboard"})
 # =============================================================================== the S1 model
 
 
-def _pausable(cfg: Config) -> bool:
-    """Does `handsfree pause` have anything to stop? Mirrors `Daemon._handle_handsfree`.
+class _LiveRuntime:
+    """Stand-in for a running Head-Pointer: ``active`` and a ``command`` that succeeds."""
 
-    The global gate, a Head-Pointer, or one of the mic-driven inputs it closes. With none of
-    them the handler replies "nothing hands-free is running" and no stop route does anything.
-    ``headpointer.enabled`` stands in for "running" (an upper bound: an enabled pointer with no
-    camera has nothing to pause either).
+    active = True
+
+    def command(self, _action: str, _params: object = None) -> dict:
+        return {"ok": True}
+
+
+class _OpenMicInput:
+    """Stand-in for a mic-driven input (Vocal Joystick, Mouth Switch, Vocal Morse) whose
+    microphone is open: a pause adds it to the scope, as the real ``toggle`` does then."""
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+
+    def toggle(self, _action: str, scope: list[str], _reasons: list[str]) -> bool:
+        scope.append(self.name)
+        return True
+
+
+#: Every attribute ``Daemon._handle_handsfree`` reads off the daemon, and so every one
+#: :func:`_daemon_for` must supply. Checked against the handler's source by
+#: :func:`test_the_handler_reads_only_what_the_stand_in_daemon_supplies`, so a new pausable
+#: input added to the handler fails there instead of silently reading ``None``.
+HANDLER_READS = frozenset({
+    "_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch", "_morsevox",
+    "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
+    "_biosignal_heartbeat",
+})
+
+
+def _daemon_for(cfg: Config) -> types.SimpleNamespace:
+    """The daemon state `handsfree pause` sees under ``cfg``.
+
+    The gate comes from the daemon's own builder (``None`` while ``[handsfree_safety]`` is
+    off). The Head-Pointer and the mic-driven inputs are stand-ins, present when their section
+    is enabled -- an upper bound: an enabled pointer with no camera, or a mouth switch whose
+    microphone is closed, has nothing to pause either.
     """
-    return bool(
-        cfg.handsfree_safety.enabled
-        or cfg.headpointer.enabled
-        or cfg.vocaljoystick.enabled
-        or cfg.mouthswitch.enabled
-        or cfg.morsevox.enabled
-    )
+    d = types.SimpleNamespace(_config=cfg, _biosignal=None)
+    d._handsfree_safety = Daemon._build_handsfree_safety(d, cfg)
+    d._headpointer = _LiveRuntime() if cfg.headpointer.enabled else None
+    d._vocaljoystick = _OpenMicInput("Vocal Joystick") if cfg.vocaljoystick.enabled else None
+    d._mouthswitch = _OpenMicInput("Mouth-Sound Switch") if cfg.mouthswitch.enabled else None
+    d._morsevox = _OpenMicInput("Vocal Morse") if cfg.morsevox.enabled else None
+    return d
+
+
+def _pause_reply(cfg: Config) -> dict:
+    return Daemon._handle_handsfree(_daemon_for(cfg), Request("handsfree", {"action": "pause"}))
+
+
+def _pausable(cfg: Config) -> bool:
+    """Does `handsfree pause` have anything to stop? Asks the real ``Daemon._handle_handsfree``.
+
+    With nothing to pause the handler replies "nothing hands-free is running" and no stop
+    route does anything.
+    """
+    return _pause_reply(cfg)["ok"] is True
 
 
 def _stop_phrase_on(cfg: Config) -> bool:
@@ -278,10 +326,6 @@ def test_every_stop_route_is_anchored_to_the_code():
     # cli_handsfree_pause: the command exists and the panel's terminal spelling matches it.
     assert {"pause", "resume"} <= {c.name for c in handsfree_app.registered_commands}
     assert stop_without_state().cli == "yazses handsfree pause"
-    handler = inspect.getsource(Daemon._handle_handsfree)
-    for attr in ("_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch",
-                 "_morsevox"):
-        assert attr in handler, attr  # what _pausable mirrors
     assert 'server.register("handsfree", self._handle_handsfree)' in inspect.getsource(
         Daemon._start_ipc_server
     )
@@ -313,11 +357,50 @@ def test_every_stop_route_is_anchored_to_the_code():
     assert preset.CHORDS_STOP in chord_engine.parse_chords({preset.CHORDS_STOP: "pause_pointer"})[0]
 
 
+def _attrs_read_off_self(fn: Callable) -> set[str]:
+    """``self.x`` and ``getattr(self, "x", ...)`` names in ``fn``'s body."""
+    tree = ast.parse(textwrap.dedent(inspect.getsource(fn)))
+    names: set[str] = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, ast.Attribute) and isinstance(node.value, ast.Name)
+                and node.value.id == "self"):
+            names.add(node.attr)
+        elif (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)
+              and node.func.id == "getattr" and len(node.args) >= 2
+              and isinstance(node.args[0], ast.Name) and node.args[0].id == "self"
+              and isinstance(node.args[1], ast.Constant)):
+            names.add(str(node.args[1].value))
+    return names
+
+
+def test_the_handler_reads_only_what_the_stand_in_daemon_supplies():
+    """``_pausable`` asks the real handler; this keeps the namespace it asks with complete."""
+    assert _attrs_read_off_self(Daemon._handle_handsfree) <= HANDLER_READS
+    supplied = set(vars(_daemon_for(Config())))
+    # The biosignal helpers are only reached with ``_biosignal`` set, which it never is here.
+    assert HANDLER_READS - supplied == {
+        "_biosignal_check_gate", "_biosignal_release_governor", "_biosignal_heartbeat",
+    }
+
+
 def test_nothing_pausable_means_the_real_handler_refuses():
-    """The ground truth behind ``_pausable`` and the two I4 findings."""
-    d = types.SimpleNamespace(_handsfree_safety=None, _headpointer=None, _config=Config())
-    reply = Daemon._handle_handsfree(d, Request("handsfree", {"action": "pause"}))
+    """The ground truth behind ``_pausable``: an all-default config has nothing to pause."""
+    reply = _pause_reply(Config())
     assert reply["ok"] is False and "nothing hands-free is running" in str(reply["reason"])
+
+
+def test_i4_a_face_switch_with_the_global_stop_off_has_nothing_to_pause(tmp_path):
+    """The I4 finding, from the real handler: a face switch on and ``[handsfree_safety]`` off.
+
+    The switch can hold the microphone open, yet `handsfree pause` -- and so every route that
+    goes through it -- refuses, because no gate exists and no other input is running.
+    """
+    cfg = _load(tmp_path, "face_switch_only")
+    assert cfg.facegesture.enabled and not cfg.handsfree_safety.enabled
+    assert _daemon_for(cfg)._handsfree_safety is None
+    reply = _pause_reply(cfg)
+    assert reply["ok"] is False and "nothing hands-free is running" in str(reply["reason"])
+    assert enabled_routes(cfg) == ()
 
 
 @pytest.mark.parametrize("name", sorted(CONFIGS))
@@ -384,37 +467,224 @@ def test_preset_no_hands_stop_survives_camera_loss(tmp_path):
 # =============================================================================== S6 model
 
 
-@dataclass(frozen=True)
-class ResumeRoute:
-    id: str
-    needs: frozenset[str]
-    where: str
+# The S6 resume routes are *derived from the code*, not listed here. Four enumerations feed
+# :func:`derive_resume_routes`, and each is falsifiable on its own:
+#
+# 1. **CLI** -- every leaf of the real Typer/Click command tree whose name says resume or
+#    re-arm (:func:`_cli_resume_commands`). An unclassified one fails.
+# 2. **Code sites** -- an AST walk over every module under ``src/yazses``
+#    (:func:`_resume_sites`) finds every ``<anything>.resume(...)`` call whatever the receiver
+#    is called, every non-docstring string constant equal to ``"resume"`` (the IPC action
+#    token and the runtimes' command word), every IPC ``.call("<method>", ...)`` to a method
+#    whose handler can resume, and every caller of ``_handle_handsfree``. Each (file, enclosing
+#    function, kind) must be in :data:`RESUME_SITES`, both ways round.
+# 3. **Switch and chord vocabularies** -- any face-switch or chord action whose name says
+#    resume / arm becomes a route needing only the camera.
+# 4. **Spoken grammars** -- any rule of any registered command grammar whose action says
+#    resume / arm, or that classifies a resume phrase as a command, becomes a route needing
+#    only an open microphone.
+#
+# What this does *not* catch: a resume reached through a computed action string (no literal
+# ``"resume"`` anywhere on the path) or an IPC call whose method name is itself computed --
+# the tray's generic ``_call(method)`` is one. :func:`test_q1_the_tray_has_no_hands_free_item`
+# covers the tray's menus separately.
 
-
-RESUME_ROUTES: tuple[ResumeRoute, ...] = (
-    ResumeRoute("cli_handsfree_resume", frozenset({"terminal", "keyboard"}),
-                "cli.py handsfree resume -> Daemon._handle_handsfree -> gate.resume()"),
-    ResumeRoute("cli_headpointer_resume", frozenset({"terminal", "keyboard"}),
-                "cli.py headpointer resume -> HeadPointerController.resume -> gate.resume([hp])"),
-    ResumeRoute("cli_gesture_resume", frozenset({"terminal", "keyboard"}),
-                "cli.py gesture resume -> GestureRuntime.command -> gate.resume([chords])"),
-    ResumeRoute("panel_resume_keyboard", frozenset({"window", "keyboard"}),
-                "handsfree/panel.py Resume / Recover button, Alt+R (Tab on macOS)"),
-    ResumeRoute("panel_resume_click", frozenset({"window", "pointer"}),
-                "handsfree/panel.py Resume / Recover button, clicked"),
-)
-
-#: Which resume routes each gate state admits, read from the code: the gate's resume() is the
-#: only way out of PAUSED or FAULTED (safety.py), and the panel enables Resume in both.
-ADMITS: dict[SafetyState, tuple[str, ...]] = {
-    SafetyState.PAUSED: tuple(r.id for r in RESUME_ROUTES),
-    SafetyState.FAULTED: tuple(r.id for r in RESUME_ROUTES),
+#: The routes a person can start a resume with, and what each needs. Only routes found by
+#: the derivation are used; an entry here that nothing finds fails the pin test.
+RESUME_ROUTE_NEEDS: dict[str, frozenset[str]] = {
+    "cli_handsfree_resume": frozenset({"terminal", "keyboard"}),
+    "cli_headpointer_resume": frozenset({"terminal", "keyboard"}),
+    "cli_gesture_resume": frozenset({"terminal", "keyboard"}),
+    "panel_resume_keyboard": frozenset({"window", "keyboard"}),
+    "panel_resume_click": frozenset({"window", "pointer"}),
 }
 
-#: The files that re-arm the gate (``<gate>.resume(...)``), and the ones that ask for a resume
-#: over IPC. Pinned: a new resume path -- spoken, tray, switch -- must show up here.
-GATE_REARM_CALLERS = {"core/daemon.py", "headpointer/controller.py", "gesture/runtime.py"}
-IPC_RESUME_SENDERS = {"cli.py", "handsfree/panel.py"}
+#: The CLI command paths that resume, by route.
+CLI_RESUME_ROUTES: dict[tuple[str, ...], str] = {
+    ("handsfree", "resume"): "cli_handsfree_resume",
+    ("headpointer", "resume"): "cli_headpointer_resume",
+    ("gesture", "resume"): "cli_gesture_resume",
+}
+
+_PANEL = ("panel_resume_keyboard", "panel_resume_click")
+_CALL, _WORD, _IPC, _HANDLER = ".resume()", '"resume"', "ipc", "_handle_handsfree()"
+
+#: Every resume site under ``src/yazses`` (see 2. above). A tuple value names the routes the
+#: site is the entry point of; a string says why it is not an entry point. A new site --
+#: a spoken resume, a tray item, a switch action wired to the gate -- fails until it is read
+#: and classified here.
+RESUME_SITES: dict[tuple[str, str, str], tuple[str, ...] | str] = {
+    # --- entry points
+    ("cli.py", "handsfree_resume", _WORD): ("cli_handsfree_resume",),
+    ("cli.py", "headpointer_resume", _WORD): ("cli_headpointer_resume",),
+    ("cli.py", "gesture_resume", _WORD): ("cli_gesture_resume",),
+    ("handsfree/panel.py", "_actions", _WORD): _PANEL,
+    # --- hops on the routes above
+    ("cli.py", "_handsfree_call", _IPC): "the CLI's IPC helper (pause and resume)",
+    ("cli.py", "_headpointer_call", _IPC): "the CLI's IPC helper (every headpointer action)",
+    ("cli.py", "_gesture_call", _IPC): "the CLI's IPC helper (every gesture action)",
+    ("core/daemon.py", "Daemon._handle_handsfree", _WORD):
+        "the `handsfree` IPC handler: validates and dispatches the action",
+    ("core/daemon.py", "Daemon._handle_handsfree", _CALL):
+        "the `handsfree` IPC handler re-arming the gate",
+    ("gesture/runtime.py", "GestureRuntime.command", _WORD): "the `gesture` IPC action",
+    ("gesture/runtime.py", "GestureRuntime.command", _CALL): "re-arms the chord source only",
+    ("headpointer/runtime.py", "HeadPointerRuntime.command", _WORD):
+        "the `headpointer` IPC action",
+    ("headpointer/runtime.py", "HeadPointerRuntime.command", _CALL):
+        "calls HeadPointerController.resume",
+    ("headpointer/controller.py", "HeadPointerController.resume", _CALL):
+        "re-arms the Head-Pointer source only",
+    ("handsfree/panel.py", "PanelModel.primary", _WORD): "which panel button is primary",
+    ("settingsui/handsfree_panel.py", "", _WORD): "the Alt+R mnemonic table",
+    ("settingsui/handsfree_panel.py", "HandsFreePanel.__init__", _WORD):
+        "the Qt button for the panel model's Resume action",
+    ("settingsui/handsfree_panel.py", "HandsFreePanel._set_tab_order", _WORD): "tab order",
+    ("settingsui/handsfree_panel.py", "HandsFreePanel.render", _WORD): "button rendering",
+    ("settingsui/handsfree_panel.py", "HandsFreePanel._mark_primary", _WORD): "styling",
+    ("vocaljoystick/runtime.py", "VocalJoystickRuntime.command", _WORD):
+        "reached only through toggle, from Daemon._handle_handsfree",
+    ("vocaljoystick/runtime.py", "VocalJoystickRuntime.toggle", _WORD):
+        "called by Daemon._handle_handsfree",
+    ("mouthswitch/runtime.py", "MouthSwitchRuntime.command", _WORD):
+        "reached only through toggle, from Daemon._handle_handsfree",
+    ("mouthswitch/runtime.py", "MouthSwitchRuntime.toggle", _WORD):
+        "called by Daemon._handle_handsfree",
+    ("morsevox/runtime.py", "MorseRunner.toggle", _WORD): "called by Daemon._handle_handsfree",
+    # --- not a resume at all
+    ("core/daemon.py", "Daemon._try_voice_stop", _HANDLER):
+        "the voice stop: sends {'action': 'pause'} only (test_q1_there_is_no_spoken_resume)",
+    ("cli.py", "handsfree_disable", _IPC): "sends action='pause' after turning the preset off",
+    ("cli.py", "facegesture_status", _IPC): "status only",
+    ("system/doctor.py", "_headpointer_daemon_view", _IPC): "status only",
+    ("core/daemon.py", "Daemon._biosignal_set_accounting", _WORD):
+        "the biosignal exposure clock (pause/resume accounting), not the gate",
+    ("biosignal/fprate.py", "BudgetGovernor.__init__", _WORD):
+        "release_word: display text in explain(), bound to nothing",
+    ("perception/switch.py", "CameraSwitch._resume_one", _CALL):
+        "the camera on/off switch reopening a camera consumer, not re-arming the gate",
+}
+
+#: IPC methods whose handler can resume something (registered in Daemon._start_ipc_server).
+RESUME_CAPABLE_METHODS = frozenset({"handsfree", "headpointer", "gesture", "facegesture"})
+
+_RESUMEISH = re.compile(r"resum|re-?arm|(?:^|_)arm(?:$|_)|unpause", re.IGNORECASE)
+
+
+def _cli_resume_commands() -> set[tuple[str, ...]]:
+    """Every leaf command of the real CLI whose name says resume or re-arm."""
+    import typer
+
+    from yazses.cli import app
+
+    def leaves(cmd, path: tuple[str, ...]):
+        subs = getattr(cmd, "commands", None)
+        if subs:
+            for name, sub in subs.items():
+                yield from leaves(sub, (*path, name))
+        else:
+            yield path
+
+    all_paths = list(leaves(typer.main.get_command(app), ()))
+    assert len(all_paths) > 50, "the CLI walk found too few commands to be the real tree"
+    return {p for p in all_paths if _RESUMEISH.search(p[-1])}
+
+
+def _docstring_nodes(tree: ast.AST) -> set[int]:
+    out: set[int] = set()
+    for node in ast.walk(tree):
+        if (isinstance(node, (ast.Module, ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef))
+                and node.body and isinstance(node.body[0], ast.Expr)
+                and isinstance(node.body[0].value, ast.Constant)):
+            out.add(id(node.body[0].value))
+    return out
+
+
+def _resume_sites(root: Path = SRC) -> set[tuple[str, str, str]]:
+    """(file, enclosing qualname, kind) for every resume site under ``root`` (``src/yazses``)."""
+    found: set[tuple[str, str, str]] = set()
+    for path in sorted(root.rglob("*.py")):
+        rel = path.relative_to(root).as_posix()
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = _docstring_nodes(tree)
+
+        def walk(node: ast.AST, qual: tuple[str, ...], rel=rel, docstrings=docstrings) -> None:
+            for child in ast.iter_child_nodes(node):
+                if isinstance(child, (ast.FunctionDef, ast.AsyncFunctionDef, ast.ClassDef)):
+                    walk(child, (*qual, child.name))
+                    continue
+                where = ".".join(qual)
+                if isinstance(child, ast.Call) and isinstance(child.func, ast.Attribute):
+                    attr = child.func.attr
+                    if attr == "resume":
+                        found.add((rel, where, _CALL))
+                    elif attr == "_handle_handsfree":
+                        found.add((rel, where, _HANDLER))
+                    elif (attr == "call" and child.args
+                          and isinstance(child.args[0], ast.Constant)
+                          and child.args[0].value in RESUME_CAPABLE_METHODS):
+                        found.add((rel, where, _IPC))
+                if (isinstance(child, ast.Constant) and child.value == "resume"
+                        and id(child) not in docstrings):
+                    found.add((rel, where, _WORD))
+                walk(child, qual)
+
+        walk(tree, ())
+    return found
+
+
+def _vocabulary_resume_actions() -> set[str]:
+    return {a for a in (*fg_switches.ACTIONS, *chord_engine.ACTIONS) if _RESUMEISH.search(a)}
+
+
+#: Phrases a spoken resume would plausibly use; each must stay plain dictation.
+SPOKEN_RESUME_PHRASES = (
+    "resume", "resume hands-free", "resume hands free", "re-arm hands-free", "rearm",
+    "unpause", "start hands-free", "继续",
+)
+
+
+def _spoken_resume_rules() -> set[str]:
+    from yazses.commands.grammar import classify
+    from yazses.commands.grammars.registry import get_grammar, registered_languages
+    from yazses.commands.types import IntentType
+
+    hits: set[str] = set()
+    for lang in registered_languages():
+        for rule in get_grammar(lang).rules:
+            if _RESUMEISH.search(rule.action):
+                hits.add(f"{lang}:{rule.action}")
+        for phrase in SPOKEN_RESUME_PHRASES:
+            intent = classify(phrase, language=lang)
+            if intent.intent is not IntentType.DICTATE:
+                hits.add(f"{lang}:{phrase!r}->{intent.action}")
+    return hits
+
+
+def derive_resume_routes() -> dict[str, frozenset[str]]:
+    """Every resume route the code offers, with what it needs. See the comment above."""
+    routes: dict[str, frozenset[str]] = {}
+    for path in sorted(_cli_resume_commands()):
+        assert path in CLI_RESUME_ROUTES, f"unclassified CLI resume command: {path}"
+        rid = CLI_RESUME_ROUTES[path]
+        routes[rid] = RESUME_ROUTE_NEEDS[rid]
+    for site in sorted(_resume_sites()):
+        assert site in RESUME_SITES, f"unclassified resume site: {site}"
+        entry = RESUME_SITES[site]
+        if isinstance(entry, tuple):
+            for rid in entry:
+                routes[rid] = RESUME_ROUTE_NEEDS[rid]
+    for action in sorted(_vocabulary_resume_actions()):
+        routes[f"switch_or_chord:{action}"] = frozenset({"camera"})
+    for rule in sorted(_spoken_resume_rules()):
+        routes[f"spoken:{rule}"] = frozenset({"mic_open"})
+    return routes
+
+
+#: Which gate states a resume route can lift. The gate's resume() is the only way out of
+#: PAUSED or FAULTED (safety.py), and every route above ends in it; the panel's admission is
+#: checked from the real panel model in test_resume_routes_are_anchored_to_the_code.
+RESUMABLE_STATES = frozenset({SafetyState.PAUSED, SafetyState.FAULTED})
 
 
 class _Clock:
@@ -517,26 +787,25 @@ def test_states_reachable_after_a_voice_stop(tmp_path, monkeypatch):
     """Whatever state the gate was in, a voice stop leaves it PAUSED, and it stays there."""
     states = _post_stop_states(tmp_path, monkeypatch)
     assert set(states.values()) == {SafetyState.PAUSED}, states
-    assert set(states.values()) <= set(ADMITS)
+    assert set(states.values()) <= RESUMABLE_STATES
 
 
 def test_resume_routes_are_anchored_to_the_code():
-    from yazses.cli import gesture_app, handsfree_app, headpointer_app
-
-    for typer_app in (handsfree_app, headpointer_app, gesture_app):
-        assert "resume" in {c.name for c in typer_app.registered_commands}
-
     # The panel offers Resume (PAUSED) / Recover (FAULTED), enabled, over the handsfree IPC.
-    for state in ADMITS:
+    for state in RESUMABLE_STATES:
         model = build_panel(_panel_inputs(state))
         resume = model.action("resume")
         assert resume is not None and resume.enabled, state
         assert resume.ipc == IpcCall("handsfree", (("action", "resume"),))
         assert resume.cli == "yazses handsfree resume"
     assert "Alt+R" in window_shortcuts_sentence("linux")
+    # The resume-capable IPC methods are the ones the daemon registers.
+    registrations = inspect.getsource(Daemon._start_ipc_server)
+    for method in RESUME_CAPABLE_METHODS:
+        assert f'server.register("{method}",' in registrations, method
 
-    for route in RESUME_ROUTES:
-        assert route.needs <= DEPENDENCIES, route.id
+    for rid, needs in RESUME_ROUTE_NEEDS.items():
+        assert needs <= DEPENDENCIES, rid
 
 
 def test_the_real_handler_resumes_from_the_post_stop_state(tmp_path, monkeypatch):
@@ -553,71 +822,131 @@ def test_the_real_handler_resumes_from_the_post_stop_state(tmp_path, monkeypatch
     assert gate.status().state is SafetyState.ACTIVE
 
 
-def test_a_single_source_resume_also_lifts_the_global_pause():
-    """What `headpointer resume` / `gesture resume` rely on: one source re-armed ends the pause.
-
-    Characterisation: the other sources stay disarmed until they are resumed themselves.
-    """
-    clock = _Clock()
-    gate = _armed(clock)
-    gate.pause("paused by the user")
-    assert gate.resume([CHORD_SOURCE]).ok
-    assert gate.gate(CHORD_SOURCE).allowed
-    assert not gate.gate(POINTER_SOURCE).allowed
-    assert gate.status().user_paused is False
+def test_q1_resume_routes_derived_from_the_code_are_pinned():
+    """The derivation finds exactly the routes we know of -- no more, no fewer."""
+    assert _cli_resume_commands() == set(CLI_RESUME_ROUTES)
+    assert set(derive_resume_routes()) == set(RESUME_ROUTE_NEEDS)
 
 
 def test_g2_no_resume_route_after_a_voice_stop_avoids_hands(tmp_path, monkeypatch):
     """G2 lockout, pinned. A deliberate design choice pending co-design question Q1, not an
-    endorsement: if a spoken, tray or switch resume is added, this is meant to fail."""
-    by_id = {r.id: r for r in RESUME_ROUTES}
+    endorsement: if a spoken, tray or switch resume is added, this is meant to fail.
+
+    Falsifiable because the routes come from :func:`derive_resume_routes`, not from a table:
+    a switch or chord action that resumes arrives needing only the camera, a grammar rule
+    that resumes arrives needing only the microphone, and a new CLI command or code site
+    fails the derivation until it is classified. What it cannot see is listed in the comment
+    above :data:`RESUME_ROUTE_NEEDS`.
+    """
+    routes = derive_resume_routes()
+    assert routes
     for state in set(_post_stop_states(tmp_path, monkeypatch).values()):
-        admitted = [by_id[i] for i in ADMITS[state]]
-        assert admitted, state
-        hands_free = [r.id for r in admitted if not (r.needs & HANDS)]
+        assert state in RESUMABLE_STATES, state
+        hands_free = sorted(rid for rid, needs in routes.items() if not (needs & HANDS))
         assert hands_free == [], (state, hands_free)
 
 
+def test_g2_the_derivation_would_see_a_hands_free_resume(monkeypatch):
+    """The guard has teeth: a switch action named for resuming shows up as a camera-only route."""
+    monkeypatch.setattr(fg_switches, "ACTIONS", (*fg_switches.ACTIONS, "resume_handsfree"))
+    routes = derive_resume_routes()
+    assert routes["switch_or_chord:resume_handsfree"] == frozenset({"camera"})
+    assert not (routes["switch_or_chord:resume_handsfree"] & HANDS)
+
+
 def test_q1_there_is_no_spoken_resume():
-    """Pinned pending Q1: the voice path can only pause."""
+    """Pinned pending Q1: the voice path can only pause, and no grammar rule resumes."""
     assert not any("resume" in name for name in dir(stopword))
     tree = ast.parse(textwrap.dedent(inspect.getsource(Daemon._try_voice_stop)))
     strings = {n.value for n in ast.walk(tree) if isinstance(n, ast.Constant)
                and isinstance(n.value, str)}
     assert "pause" in strings and "resume" not in strings
+    assert _spoken_resume_rules() == set()
     # No face-switch or chord action can resume or re-arm.
-    for vocabulary in (fg_switches.ACTIONS, chord_engine.ACTIONS):
-        assert not [a for a in vocabulary if "resume" in a or "arm" in a], vocabulary
+    assert _vocabulary_resume_actions() == set()
+
+
+def _tray_modules() -> list[Path]:
+    trays = sorted((SRC / "tray").glob("*.py"))
+    trays += sorted((SRC / "platform").glob("*/tray.py"))
+    assert len(trays) >= 4, trays
+    return trays
+
+
+#: A menu label or IPC token that would offer hands-free pause/resume from the tray.
+_HANDS_FREE_ITEM = re.compile(r"hands[- ]?free|\bresum|re-?arm", re.IGNORECASE)
 
 
 def test_q1_the_tray_has_no_hands_free_item():
-    """Pinned pending Q1 / Q4: the tray can neither pause nor resume hands-free input."""
-    for path in sorted((SRC / "tray").glob("*.py")):
-        text = path.read_text(encoding="utf-8")
-        assert "handsfree" not in text and '"resume"' not in text, path.name
+    """Pinned pending Q1 / Q4: the tray can neither pause nor resume hands-free input.
+
+    Reads code, not text: every string constant outside a docstring (comments are not in the
+    AST) in the shared tray model and the three platform trays -- the menu labels -- and every
+    literal IPC method a tray calls. Then the real menu model, built from a status that says
+    hands-free input is paused, must not mention it either.
+    """
+    from yazses.tray.menu import build_menu_model
+
+    for path in _tray_modules():
+        tree = ast.parse(path.read_text(encoding="utf-8"))
+        docstrings = _docstring_nodes(tree)
+        labels = {
+            n.value for n in ast.walk(tree)
+            if isinstance(n, ast.Constant) and isinstance(n.value, str)
+            and id(n) not in docstrings and _HANDS_FREE_ITEM.search(n.value)
+        }
+        assert labels == set(), (path.name, labels)
+        methods = {
+            n.args[0].value for n in ast.walk(tree)
+            if isinstance(n, ast.Call) and isinstance(n.func, ast.Attribute)
+            and n.func.attr == "call" and n.args and isinstance(n.args[0], ast.Constant)
+        }
+        assert not (methods & RESUME_CAPABLE_METHODS), (path.name, methods)
+
+    # The model reads no hands-free key today; the status carries one anyway, so a model
+    # that starts reading it and grows an item for it is caught here.
+    status = {"state": "idle", "handsfree": {"state": "paused", "user_paused": True}}
+    model = build_menu_model(status, [], "")
+    rendered = repr(model)
+    assert not _HANDS_FREE_ITEM.search(rendered), rendered
 
 
 def test_q1_resume_call_sites_are_pinned():
-    """Every place that re-arms the gate, or asks for a resume over IPC, is a known hands route."""
-    rearm = re.compile(r"\b(?:self\.)?_?(?:safety|gate)\.resume\(")
-    ipc = re.compile(
-        r'_(?:handsfree_call|gesture_call|headpointer_do)\(\s*"resume"'
-        r'|\(\(\s*"action",\s*"resume"\s*\),?\)'
-        r'|action\s*=\s*"resume"'
+    """Every resume site under src/yazses, whatever the receiver is called, is classified.
+
+    Both ways round: a new ``hfs.resume(...)``, ``self._handsfree_safety.resume(...)``, a new
+    ``"resume"`` action token or a new IPC caller fails as unclassified; a site that has gone
+    fails as stale.
+    """
+    found = _resume_sites()
+    assert found - set(RESUME_SITES) == set(), "unclassified resume sites"
+    assert set(RESUME_SITES) - found == set(), "stale RESUME_SITES entries"
+    # The ``.resume()`` calls, pinned on their own: the gate, its two single-source callers,
+    # the Head-Pointer runtime's hop to its controller, and the camera switch.
+    rearms = {(f, q) for f, q, kind in found if kind == _CALL}
+    assert rearms == {
+        ("core/daemon.py", "Daemon._handle_handsfree"),
+        ("gesture/runtime.py", "GestureRuntime.command"),
+        ("headpointer/runtime.py", "HeadPointerRuntime.command"),
+        ("headpointer/controller.py", "HeadPointerController.resume"),
+        ("perception/switch.py", "CameraSwitch._resume_one"),
+    }
+    for entry in RESUME_SITES.values():
+        if isinstance(entry, tuple):
+            assert entry and set(entry) <= set(RESUME_ROUTE_NEEDS), entry
+
+
+def test_the_site_walk_sees_any_receiver_name(tmp_path):
+    """Regression for the old regex, which matched only ``safety`` / ``gate`` receivers."""
+    pkg = tmp_path / "pkg"
+    pkg.mkdir()
+    (pkg / "x.py").write_text(
+        "def spoken(hfs, self):\n"
+        "    hfs.resume()\n"
+        "    self._handsfree_safety.resume(['chords'])\n",
+        encoding="utf-8",
     )
-    found_rearm: set[str] = set()
-    found_ipc: set[str] = set()
-    for path in SRC.rglob("*.py"):
-        rel = path.relative_to(SRC).as_posix()
-        if rel == "handsfree/safety.py":
-            continue  # the gate itself (and its docstring example)
-        text = path.read_text(encoding="utf-8")
-        if rearm.search(text):
-            found_rearm.add(rel)
-        if ipc.search(text):
-            found_ipc.add(rel)
-    assert found_rearm == GATE_REARM_CALLERS
-    assert found_ipc == IPC_RESUME_SENDERS
+    assert _resume_sites(pkg) == {("x.py", "spoken", _CALL)}
 
 
 def test_q1_auto_rearm_is_only_for_staleness_and_only_the_daemon_enables_it():
