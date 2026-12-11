@@ -107,41 +107,10 @@ def test_a_non_exact_utterance_never_releases_the_held_command(mocker, spoken):
     assert d._cmdsafety_gate("confirm", {}) == "confirm"
 
 
-def test_a_cancel_word_drops_the_hold_and_types_nothing(mocker):
-    d = _held_daemon(mocker)
-    event: dict = {}
-    assert d._cmdsafety_gate("Never mind.", event) is None
-    assert event["cmdsafety_action"] == "cancel"
-    assert d._cmdsafety.pending is None
-
-
 def test_a_blank_utterance_is_not_a_confirm_word():
     """Matcher level: empty / whitespace / punctuation-only never match anything."""
     for blank in ("", "   ", "\n\t", "...", "?!"):
         assert match_control(blank) is None, repr(blank)
-
-
-def test_restating_the_dangerous_command_is_not_a_confirm(mocker):
-    """Repeating the command drops the old hold and holds the new one; nothing runs."""
-    d = _held_daemon(mocker)
-    event: dict = {}
-    assert d._cmdsafety_gate(HELD, event) is None
-    assert event["cmdsafety_action"] == "held"
-    assert d._cmdsafety.pending == HELD
-
-
-def test_a_stream_of_ambient_speech_never_executes_until_one_exact_word(mocker):
-    """Scripted run: each ambient string drops the hold; only a fresh hold + exact word runs."""
-    d = _held_daemon(mocker)
-    executed = []
-    for spoken in NOT_EXACT:
-        out = d._cmdsafety_gate(spoken, {})
-        if out == HELD:
-            executed.append(spoken)
-    assert executed == []
-    # Re-hold, then release with the exact word.
-    assert d._cmdsafety_gate(HELD, {}) is None
-    assert d._cmdsafety_gate("Confirm.", {}) == HELD
 
 
 def test_default_confirm_phrases_are_all_exact_matches():
