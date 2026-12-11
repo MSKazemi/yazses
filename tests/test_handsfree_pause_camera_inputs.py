@@ -451,3 +451,44 @@ def test_the_daemon_status_reports_the_held_inputs():
     assert _handsfree_paused_inputs(d._camera_switch) == ("Face switch", "Gaze")
     _call(d, "resume")
     assert _handsfree_paused_inputs(d._camera_switch) == ()
+
+
+_HP_LIVE = {"ok": True, "active": True}
+_HP_PAUSED = {"ok": True, "active": True, "paused": True, "state": "paused"}
+
+
+def test_a_running_pointer_beside_a_paused_face_switch_keeps_pause_enabled():
+    """`handsfree pause` (gate off), then `yazses headpointer resume`: the pointer runs again,
+    so Pause must still be offered, and Resume too, for the face switch still held."""
+    inputs = replace(
+        _panel_inputs(face_built=True, paused_inputs=("Face switch",)), headpointer=_HP_LIVE
+    )
+    model = build_panel(inputs)
+    assert model.banner.state is Overall.UNGATED
+    pause, resume = model.action("pause"), model.action("resume")
+    assert pause is not None and pause.enabled
+    assert resume is not None and resume.enabled
+    assert "Face switch" in model.banner.detail
+
+
+def test_a_paused_pointer_beside_a_running_face_switch_keeps_pause_enabled():
+    """A face `pause_pointer` with the Head-Pointer running pauses the pointer only: the face
+    switch still runs, so the banner must not say everything is paused."""
+    inputs = replace(_panel_inputs(face_built=True), headpointer=_HP_PAUSED)
+    model = build_panel(inputs)
+    assert model.banner.state is Overall.UNGATED
+    pause, resume = model.action("pause"), model.action("resume")
+    assert pause is not None and pause.enabled
+    assert resume is not None and resume.enabled
+
+
+def test_everything_paused_without_the_gate_is_paused():
+    inputs = replace(
+        _panel_inputs(face_built=True, paused_inputs=("Face switch",)), headpointer=_HP_PAUSED
+    )
+    model = build_panel(inputs)
+    assert model.banner.state is Overall.PAUSED
+    assert "Head-Pointer" in model.banner.headline and "Face switch" in model.banner.headline
+    pause, resume = model.action("pause"), model.action("resume")
+    assert pause is not None and not pause.enabled
+    assert resume is not None and resume.enabled

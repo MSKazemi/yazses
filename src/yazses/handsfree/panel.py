@@ -588,7 +588,6 @@ def overall_state(inputs: PanelInputs) -> StateBanner:
         )
     hp = inputs.headpointer
     status = inputs.facts.safety
-    held = inputs.facts.paused_inputs
     if status is not None:
         reason = status.reason
         if status.state is SafetyState.ACTIVE:
@@ -631,28 +630,35 @@ def overall_state(inputs: PanelInputs) -> StateBanner:
                 "Fix the cause shown below, then press Recover. Recovering never replays an "
                 "earlier movement.",
             )
-        if hp.get("paused") or hp_state == "paused":
+    # Without the gate each input pauses on its own, so the banner is PAUSED only when nothing
+    # Pause could still stop is running; otherwise Pause stays enabled (#1017).
+    live = _ungated_live(inputs)
+    paused = _ungated_paused(inputs)
+    if paused and not live:
+        if paused == ("Head-Pointer",):
             return StateBanner(
                 Overall.PAUSED,
                 "Paused — the Head-Pointer will not move or click.",
                 "Press Resume when you are ready. " + _UNGATED_PAUSE_REACH,
             )
-        if held:
-            return _held_banner(held)
-        return StateBanner(
-            Overall.UNGATED,
-            "Running without a global stop.",
-            "The global stop and stale-signal watchdog are off, so a camera that goes quiet "
-            "is not what stops the Head-Pointer. " + _UNGATED_PAUSE_REACH
-            + " Turn the global stop on below.",
+        return _held_banner(paused)
+    if live:
+        partly = (
+            f" Paused now: {', '.join(paused)}; Pause stops the rest and Resume starts "
+            "them all." if paused else ""
         )
-    if held:
-        return _held_banner(held)
-    if inputs.facts.face_built or inputs.facts.gaze_built:
+        if _hp_active(hp):
+            return StateBanner(
+                Overall.UNGATED,
+                "Running without a global stop.",
+                "The global stop and stale-signal watchdog are off, so a camera that goes "
+                "quiet is not what stops the Head-Pointer. " + _UNGATED_PAUSE_REACH + partly
+                + " Turn the global stop on below.",
+            )
         return StateBanner(
             Overall.UNGATED,
             "Running without a global stop.",
-            _UNGATED_PAUSE_REACH + " Turn the global stop on below.",
+            _UNGATED_PAUSE_REACH + partly + " Turn the global stop on below.",
         )
     reason = ""
     if hp is not None and hp.get("reason"):
@@ -669,6 +675,32 @@ _UNGATED_PAUSE_REACH = (
     "The global stop is off, so Pause stops each input that is running on its own: the "
     "Head-Pointer, the face switch, gaze and the microphone inputs."
 )
+
+
+def _hp_paused(inputs: PanelInputs) -> bool:
+    hp = inputs.headpointer
+    if not _hp_active(hp):
+        return False
+    assert hp is not None
+    return bool(hp.get("paused")) or str(hp.get("state", "")) == "paused"
+
+
+def _ungated_paused(inputs: PanelInputs) -> tuple[str, ...]:
+    """With the gate off: the inputs a pause holds now, by name. Pure."""
+    return (("Head-Pointer",) if _hp_paused(inputs) else ()) + tuple(inputs.facts.paused_inputs)
+
+
+def _ungated_live(inputs: PanelInputs) -> bool:
+    """With the gate off: is any input Pause could still stop running unpaused? Pure.
+
+    The microphone inputs are not in the panel's facts, so they are not counted.
+    """
+    held = inputs.facts.paused_inputs
+    return (
+        (_hp_active(inputs.headpointer) and not _hp_paused(inputs))
+        or (bool(inputs.facts.face_built) and "Face switch" not in held)
+        or (bool(inputs.facts.gaze_built) and "Gaze" not in held)
+    )
 
 
 def _held_banner(held: tuple[str, ...]) -> StateBanner:
@@ -827,6 +859,8 @@ def _actions(inputs: PanelInputs, banner: StateBanner) -> tuple[ActionSpec, ...]
 
     if not running:
         resume_why = nothing
+    elif state is Overall.UNGATED and _ungated_paused(inputs):
+        resume_why = ""  # some inputs are paused, others still run (#1017)
     elif state in (Overall.ACTIVE, Overall.UNGATED):
         resume_why = "Already active." if state is Overall.ACTIVE else "Nothing is paused."
     else:
