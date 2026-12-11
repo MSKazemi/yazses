@@ -10475,6 +10475,11 @@ class Daemon:
         the global gate on it pauses every source; with it off it still pauses the
         Head-Pointer, and the reply names the scope so nobody believes the face switch was
         stopped when it was not.
+
+        Resume never says "Resumed" while the gate's pause still holds (#1022): when the gate
+        has sources and could arm none of them, the reply is not ok, names the refused
+        sources, and the inputs that read only the pause flag (Vocal Joystick, Mouth-Sound
+        Switch, Vocal Morse, Voice Mouse Grid) stay paused rather than being restarted under it.
         """
         action = str(request.params.get("action", ""))
         if action not in ("pause", "resume"):
@@ -10501,6 +10506,9 @@ class Daemon:
                     switch.toggle("pause", scope, reasons)  # closes its microphone, ends a scan
                 if (morse := getattr(self, "_morsevox", None)) is not None:
                     morse.toggle("pause", scope, reasons)  # ends Morse mode, closes its mic
+                if gate is not None and getattr(self, "_mousegrid", None) is not None:
+                    # Nothing to close: the grid reads the gate's flag on every open (#1022).
+                    scope.append("Voice Mouse Grid")
                 if not scope:
                     return {
                         "ok": False,
@@ -10518,23 +10526,46 @@ class Daemon:
                 else:
                     ok = False
                     reasons.append(str(result.get("reason") or "Head-Pointer would not re-arm"))
-            if (joystick := getattr(self, "_vocaljoystick", None)) is not None:
-                # Opens its microphone; it is no gate source, so the gate re-arms nothing for it.
-                ok = joystick.toggle("resume", scope, reasons) and ok
-            if (switch := getattr(self, "_mouthswitch", None)) is not None:
-                # Opens its microphone and listens for a pop; no scan starts until one is heard.
-                ok = switch.toggle("resume", scope, reasons) and ok
-            if (morse := getattr(self, "_morsevox", None)) is not None:
-                # Reopens the level stream that listens for the entry hum, if that is on.
-                ok = morse.toggle("resume", scope, reasons) and ok
             if getattr(self, "_biosignal", None) is not None:
                 # One explicit action lifts the false-positive guard's suspension too, and
                 # lets the gate know the source is alive so the resume below can arm it.
                 self._biosignal_release_governor()
                 if gate is not None:
                     self._biosignal_heartbeat(gate)
-            if gate is not None:
-                rearm = gate.resume()
+            rearm = gate.resume() if gate is not None else None
+            # The gate keeps the pause when it has sources and could arm none of them (#1022).
+            # The inputs below read only that flag, so restarting them now would let them act
+            # under a pause the status still reports, and a later gate-only stop (chord, face
+            # switch) would find the flag already set: no edge, so their microphones stay open.
+            held = gate is not None and bool(gate.status().user_paused)
+            held_back: list[str] = []
+            if (joystick := getattr(self, "_vocaljoystick", None)) is not None:
+                if held:
+                    held_back.append("Vocal Joystick")
+                else:
+                    # Opens its microphone; it is no gate source, so the gate arms nothing
+                    # for it.
+                    ok = joystick.toggle("resume", scope, reasons) and ok
+            if (switch := getattr(self, "_mouthswitch", None)) is not None:
+                if held:
+                    held_back.append("Mouth-Sound Switch")
+                else:
+                    # Opens its microphone and listens for a pop; no scan starts until one
+                    # is heard.
+                    ok = switch.toggle("resume", scope, reasons) and ok
+            if (morse := getattr(self, "_morsevox", None)) is not None:
+                if held:
+                    held_back.append("Vocal Morse")
+                else:
+                    # Reopens the level stream that listens for the entry hum, if that is on.
+                    ok = morse.toggle("resume", scope, reasons) and ok
+            if gate is not None and getattr(self, "_mousegrid", None) is not None:
+                # Reads the gate's flag on every open, so it needs no restart (#1022).
+                if held:
+                    held_back.append("Voice Mouse Grid")
+                else:
+                    scope.append("Voice Mouse Grid")
+            if rearm is not None:
                 scope.extend(n for n in rearm.armed if n not in scope)
                 if getattr(self, "_biosignal", None) is not None:
                     # Resume the exposure clock now rather than at the watcher's next tick;
@@ -10546,6 +10577,13 @@ class Daemon:
                         "not ready to re-arm: " + ", ".join(rearm.refused)
                         + (f" ({rearm.reason})" if rearm.reason else "")
                     )
+            if held:
+                # Never "Resumed" while the stop still holds: say so, and what it holds.
+                ok = False
+                reasons.append(
+                    "the pause is still in force, because no input could re-arm"
+                    + (f"; still paused: {', '.join(held_back)}" if held_back else "")
+                )
             if not scope and not reasons:
                 return {"ok": False, "reason": "nothing hands-free is running"}
             reply: dict[str, object] = {"ok": ok and bool(scope), "scope": scope}

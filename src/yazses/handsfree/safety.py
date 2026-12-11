@@ -373,6 +373,16 @@ class HandsFreeSafety:
         only the sources registered so far, and the consumers that are not gate sources (Vocal
         Joystick, Mouth-Sound Switch, Vocal Morse, Voice Mouse Grid) read only
         ``user_paused``, so lifting it on a named resume would quietly re-enable them as well.
+
+        **A resume without names lifts the pause when it arms something, or when the gate has
+        no source at all** (#1022). An empty gate has nothing to hold back: the configuration
+        drives hands-free input only through the consumers above, so keeping the pause would
+        leave them stopped with no command that could lift it. The result is then ``ok`` with
+        nothing armed and the summary reason ``"no input sources"``. When sources exist but
+        every one is refused (faulted or stale), the pause **keeps holding** -- that is the gate
+        doing its job -- and the result names the refused sources. A source that registers
+        later (the face switch registers on its first sample) starts disarmed whether or not
+        the pause was lifted, so lifting it here arms nothing.
         """
         with self._lock:
             if self._terminal:
@@ -396,11 +406,12 @@ class HandsFreeSafety:
                 entry.epoch += 1
                 self._epoch += 1
                 armed.append(name)
-            if armed and sources is None:
+            empty_gate = sources is None and not names
+            if sources is None and (armed or empty_gate):
                 self._user_paused = False
                 self._pause_reason = ""
             state, reason = self._state_locked()
-            ok = bool(armed) and not refused
+            ok = (bool(armed) or empty_gate) and not refused
             return RearmResult(ok, tuple(armed), tuple(refused), reason, state)
 
     # ---------------------------------------------------------------- the hot path
