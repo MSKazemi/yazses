@@ -10,7 +10,10 @@ that the code wires today, each with the set of things it needs, drawn from
 :data:`DEPENDENCIES`. :func:`enabled_routes` says which routes a *loaded* config sets up, using
 the real config loader (so the hands-free preset is expanded exactly as the daemon sees it) and
 the real parsers for face-switch and chord bindings; whether ``handsfree pause`` has anything to
-stop at all is asked of the real ``Daemon._handle_handsfree``. Every row is anchored to the code by
+stop at all is asked of the real ``Daemon._handle_handsfree``, and what ``camera off`` releases is
+asked of the real ``Daemon._register_camera_consumers``. ``camera off`` is not a gate pause, but a
+camera input with no camera stops, so it counts. ``yazses stop`` is listed as a last resort (it
+ends dictation too) and is not counted towards I4. Every row is anchored to the code by
 :func:`test_every_stop_route_is_anchored_to_the_code`, so a route that is renamed or removed fails
 here instead of drifting silently.
 
@@ -38,6 +41,7 @@ desktop notification (feedback, not what is checked) is replaced.
 from __future__ import annotations
 
 import ast
+import functools
 import inspect
 import re
 import textwrap
@@ -166,6 +170,55 @@ def fg_switches_wired(cfg: Config) -> tuple[str, ...]:
     return wired_switch_actions(cfg.handsfree_safety.enabled, cfg.headpointer.enabled)
 
 
+class _CameraOwner:
+    """Stand-in for a camera owner with its own capture (the face switch, the gaze targeter):
+    the attributes ``Daemon._register_camera_consumers`` reads, and a ``pause_camera`` that
+    records it was called."""
+
+    camera_held = True
+    camera_failure = ""
+    camera_index = 0
+
+    def __init__(self, name: str) -> None:
+        self.name = name
+        self.paused = 0
+
+    def pause_camera(self) -> None:
+        self.paused += 1
+
+    def resume_camera(self) -> None:
+        pass
+
+
+def _camera_daemon_for(cfg: Config) -> types.SimpleNamespace:
+    """The daemon state ``Daemon._register_camera_consumers`` sees under ``cfg``.
+
+    The shared camera comes from the daemon's own builder (lazy: it opens nothing). The face
+    switch and the gaze targeter are stand-ins, present under the conditions their builders
+    check first (``_build_face_gesture_source``, ``_build_gaze_targeter``; pinned by the
+    anchor test) -- an upper bound, as in :func:`_daemon_for`: a gaze targeter with no
+    calibration is never built.
+    """
+    from yazses.perception.switch import CameraSwitch
+
+    d = types.SimpleNamespace(_config=cfg, _saved_camera=None, _gaze_camera_start_note="")
+    d._perception = Daemon._build_perception_source(d, cfg)
+    d._extra_activations = [_CameraOwner("facegesture")] if cfg.facegesture.enabled else []
+    gaze_built = cfg.gaze.enabled and (cfg.gaze.route_dictation or cfg.gaze.deixis)
+    d._gaze_targeter = _CameraOwner("gaze") if gaze_built else None
+    d._camera_switch = CameraSwitch()
+    d._describe_cameras = lambda *_a: None
+    d._start_cover_watch = lambda *_a: None
+    Daemon._register_camera_consumers(d)
+    return d
+
+
+def _camera_consumers(cfg: Config) -> tuple[str, ...]:
+    """What `yazses camera off` would release under ``cfg``: the consumers the daemon's real
+    registration code puts on a real :class:`~yazses.perception.switch.CameraSwitch`."""
+    return tuple(c.name for c in _camera_daemon_for(cfg)._camera_switch._consumers)
+
+
 @dataclass(frozen=True)
 class StopRoute:
     id: str
@@ -173,6 +226,9 @@ class StopRoute:
     enabled: Callable[[Config], bool]
     #: Where in the code this route is decided (checked by the anchor test).
     where: str
+    #: A stop that also ends dictation. Listed so the table is complete, but not counted
+    #: towards I4: a stop that takes everything down is not a hands-free stop.
+    last_resort: bool = False
 
 
 STOP_ROUTES: tuple[StopRoute, ...] = (
@@ -212,6 +268,19 @@ STOP_ROUTES: tuple[StopRoute, ...] = (
         and bool(cfg.handsfree_safety.enabled or cfg.headpointer.enabled),
         "gesture/runtime.py pause_pointer handler (gate, else a live Head-Pointer)",
     ),
+    StopRoute(
+        # Not a gate pause: it releases every camera consumer, and a camera input with no
+        # camera stops -- the face switch's capture loop ends any open hold (``_drain``).
+        "camera_off", frozenset({"terminal", "keyboard"}),
+        lambda cfg: bool(_camera_consumers(cfg)),
+        "cli.py camera off -> IPC camera -> Daemon._handle_camera -> CameraSwitch.set(False), "
+        "over the consumers Daemon._register_camera_consumers registers",
+    ),
+    StopRoute(
+        "daemon_stop", frozenset({"terminal", "keyboard"}), lambda _cfg: True,
+        "cli.py stop: stops the daemon, and dictation with it",
+        last_resort=True,
+    ),
 )
 
 
@@ -224,9 +293,17 @@ def _routes(ids: tuple[str, ...]) -> list[StopRoute]:
     return [r for r in STOP_ROUTES if r.id in ids]
 
 
-def avoiding(cfg: Config, failed: frozenset[str]) -> tuple[str, ...]:
-    """Enabled routes whose dependencies exclude every component in ``failed``."""
-    return tuple(r.id for r in _routes(enabled_routes(cfg)) if not (r.needs & failed))
+def avoiding(
+    cfg: Config, failed: frozenset[str], *, last_resort: bool = False
+) -> tuple[str, ...]:
+    """Enabled routes whose dependencies exclude every component in ``failed``.
+
+    Last-resort routes (``yazses stop``) count only when ``last_resort`` is set.
+    """
+    return tuple(
+        r.id for r in _routes(enabled_routes(cfg))
+        if not (r.needs & failed) and (last_resort or not r.last_resort)
+    )
 
 
 # =========================================================================== configs (S1)
@@ -259,46 +336,46 @@ EXPECTED_ROUTES: dict[str, tuple[str, ...]] = {
     "preset": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
         "voice_stop_via_hotkey", "voice_stop_via_face_switch", "chord_pause",
+        "camera_off", "daemon_stop",
     ),
     "preset_stop_phrase_off": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click", "chord_pause",
+        "camera_off", "daemon_stop",
     ),
     "preset_no_chords": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
-        "voice_stop_via_hotkey", "voice_stop_via_face_switch",
+        "voice_stop_via_hotkey", "voice_stop_via_face_switch", "camera_off", "daemon_stop",
     ),
     "preset_no_chords_no_stop_phrase": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
+        "camera_off", "daemon_stop",
     ),
     "preset_switch_only": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
-        "voice_stop_via_hotkey", "voice_stop_via_face_switch",
+        "voice_stop_via_hotkey", "voice_stop_via_face_switch", "camera_off", "daemon_stop",
     ),
-    "face_switch_only": (),
+    # `handsfree pause` refuses here (no gate, nothing else running); `camera off` does not.
+    "face_switch_only": ("camera_off", "daemon_stop"),
     "face_switch_with_gate": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
+        "camera_off", "daemon_stop",
     ),
     "face_switch_mapped_to_pause_with_gate": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click", "face_switch_pause",
+        "camera_off", "daemon_stop",
     ),
-    "gaze_only": (),
+    "gaze_only": ("camera_off", "daemon_stop"),
     "headpointer_only": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
+        "camera_off", "daemon_stop",
     ),
 }
 
-#: Configs that violate I4 today. Each is a finding, recorded rather than fixed (freeze).
-I4_FINDINGS: dict[str, str] = {
-    "face_switch_only": (
-        "#816 S1: a face switch alone ([handsfree_safety] off, no Head-Pointer) has no stop "
-        "route at all -- `handsfree pause` answers 'nothing hands-free is running' and "
-        "pause_pointer stays unwired -- although the switch can hold the microphone open"
-    ),
-    "gaze_only": (
-        "#816 S1: gaze alone with the global stop off has no stop route; `handsfree pause` "
-        "has nothing to pause (whether gaze routing needs one is open)"
-    ),
-}
+#: Configs that violate I4 today. Each is a finding, recorded rather than fixed (freeze), and
+#: marks its case of :func:`test_i4_some_stop_route_avoids_camera_and_pointer` as a strict
+#: xfail. Empty: every config below has a non-last-resort stop that needs neither the camera
+#: nor the pointer -- for a face switch or gaze alone, that is `yazses camera off`.
+I4_FINDINGS: dict[str, str] = {}
 
 
 def _load(tmp_path: Path, name: str) -> Config:
@@ -356,6 +433,39 @@ def test_every_stop_route_is_anchored_to_the_code():
     assert "pause_pointer" in chord_engine.ACTIONS
     assert preset.CHORDS_STOP in chord_engine.parse_chords({preset.CHORDS_STOP: "pause_pointer"})[0]
 
+    # camera_off: the command, the IPC registration, and the handler switching every
+    # consumer off ...
+    from yazses.cli import camera_app
+
+    assert "off" in {c.name for c in camera_app.registered_commands}
+    assert 'server.register("camera", self._handle_camera)' in inspect.getsource(
+        Daemon._start_ipc_server
+    )
+    assert "switch.set(False)" in inspect.getsource(Daemon._handle_camera)
+    # ... the stand-ins in _camera_daemon_for exist under the builders' own conditions ...
+    assert "not cfg.facegesture.enabled" in inspect.getsource(Daemon._build_face_gesture_source)
+    assert "cfg.gaze.enabled and (cfg.gaze.route_dictation or cfg.gaze.deixis)" in (
+        inspect.getsource(Daemon._build_gaze_targeter)
+    )
+    # ... and have the method the registration looks for ...
+    from yazses.facegesture.backend import FaceGestureBackend
+    from yazses.gaze.targeter import GazeTargeter
+
+    for real in (FaceGestureBackend, GazeTargeter):
+        assert callable(getattr(real, "pause_camera", None)), real
+    # ... and the face switch's capture loop, once paused, ends every open hold.
+    run = inspect.getsource(FaceGestureBackend.run)
+    assert "self._paused.is_set()" in run and "self._drain()" in run
+    assert "self._paused.set()" in inspect.getsource(FaceGestureBackend.pause_camera)
+    assert "switch.reset()" in inspect.getsource(FaceGestureBackend._drain)
+    # A default install owns no camera, so there is nothing for `camera off` to release.
+    assert _camera_consumers(Config()) == ()
+
+    # daemon_stop: the command exists.
+    from yazses.cli import app
+
+    assert "stop" in {c.name or c.callback.__name__ for c in app.registered_commands}
+
 
 def _attrs_read_off_self(fn: Callable) -> set[str]:
     """``self.x`` and ``getattr(self, "x", ...)`` names in ``fn``'s body."""
@@ -389,18 +499,31 @@ def test_nothing_pausable_means_the_real_handler_refuses():
     assert reply["ok"] is False and "nothing hands-free is running" in str(reply["reason"])
 
 
-def test_i4_a_face_switch_with_the_global_stop_off_has_nothing_to_pause(tmp_path):
-    """The I4 finding, from the real handler: a face switch on and ``[handsfree_safety]`` off.
+@pytest.mark.parametrize(("name", "owner"), [
+    ("face_switch_only", "facegesture"), ("gaze_only", "gaze"),
+])
+def test_with_the_global_stop_off_handsfree_pause_refuses_but_camera_off_stops(
+    tmp_path, name, owner
+):
+    """A face switch (or gaze) on and ``[handsfree_safety]`` off.
 
-    The switch can hold the microphone open, yet `handsfree pause` -- and so every route that
-    goes through it -- refuses, because no gate exists and no other input is running.
+    `handsfree pause` -- and so every route that goes through it -- refuses, because no
+    gate exists and no other input is running. `yazses camera off` still stops the input:
+    the daemon's real registration puts it on the camera switch, and switching off pauses
+    it (for the face switch, its capture loop then ends any open hold).
     """
-    cfg = _load(tmp_path, "face_switch_only")
-    assert cfg.facegesture.enabled and not cfg.handsfree_safety.enabled
+    cfg = _load(tmp_path, name)
+    assert getattr(cfg, owner).enabled and not cfg.handsfree_safety.enabled
     assert _daemon_for(cfg)._handsfree_safety is None
     reply = _pause_reply(cfg)
     assert reply["ok"] is False and "nothing hands-free is running" in str(reply["reason"])
-    assert enabled_routes(cfg) == ()
+
+    d = _camera_daemon_for(cfg)
+    owners = [*d._extra_activations, *([d._gaze_targeter] if d._gaze_targeter else [])]
+    assert [o.name for o in owners] == [owner]
+    assert d._camera_switch.set(False) is True
+    assert owners[0].paused == 1
+    assert enabled_routes(cfg) == ("camera_off", "daemon_stop")
 
 
 @pytest.mark.parametrize("name", sorted(CONFIGS))
@@ -446,10 +569,11 @@ def test_preset_no_hands_stop_routes_all_need_the_camera(tmp_path):
     """For a user with no usable hands, every stop the preset gives them runs through the camera.
 
     Characterisation: the routes avoiding pointer *and* keyboard are exactly the face-switch
-    voice stop and the chord, both camera-dependent.
+    voice stop and the chord, both camera-dependent. `camera off` and `yazses stop` are typed
+    commands, so they need the keyboard and are not among them even counting the last resort.
     """
     cfg = _load(tmp_path, "preset")
-    no_hands = avoiding(cfg, HANDS)
+    no_hands = avoiding(cfg, HANDS, last_resort=True)
     assert no_hands == ("voice_stop_via_face_switch", "chord_pause")
     assert all("camera" in r.needs for r in _routes(no_hands))
 
@@ -457,11 +581,12 @@ def test_preset_no_hands_stop_routes_all_need_the_camera(tmp_path):
 @pytest.mark.xfail(strict=True, reason=(
     "#816 S1: under the preset a user with no hands has no stop once the camera is lost -- the "
     "voice stop needs a burst, and the only hands-free burst opener is the face switch (camera); "
+    "`camera off`, `handsfree pause` and `yazses stop` all need a keyboard; "
     "the note's section 8 'Camera lost -> voice stop' holds only with the dictation key"
 ))
 def test_preset_no_hands_stop_survives_camera_loss(tmp_path):
     cfg = _load(tmp_path, "preset")
-    assert avoiding(cfg, HANDS | {"camera"})
+    assert avoiding(cfg, HANDS | {"camera"}, last_resort=True)
 
 
 # =============================================================================== S6 model
@@ -487,7 +612,9 @@ def test_preset_no_hands_stop_survives_camera_loss(tmp_path):
 # What this does *not* catch: a resume reached through a computed action string (no literal
 # ``"resume"`` anywhere on the path) or an IPC call whose method name is itself computed --
 # the tray's generic ``_call(method)`` is one. :func:`test_q1_the_tray_has_no_hands_free_item`
-# covers the tray's menus separately.
+# covers the tray's menus separately. Nor a *second* ``.resume()`` call or ``"resume"`` token
+# inside a function already listed: sites are grouped per (file, function, kind), so a new
+# resume added next to an existing one in, say, ``Daemon._handle_handsfree`` adds no new key.
 
 #: The routes a person can start a resume with, and what each needs. Only routes found by
 #: the derivation are used; an entry here that nothing finds fails the pin test.
@@ -600,8 +727,12 @@ def _docstring_nodes(tree: ast.AST) -> set[int]:
     return out
 
 
-def _resume_sites(root: Path = SRC) -> set[tuple[str, str, str]]:
-    """(file, enclosing qualname, kind) for every resume site under ``root`` (``src/yazses``)."""
+@functools.lru_cache(maxsize=None)
+def _resume_sites(root: Path = SRC) -> frozenset[tuple[str, str, str]]:
+    """(file, enclosing qualname, kind) for every resume site under ``root`` (``src/yazses``).
+
+    Cached: it parses every module, and the source does not change during a run.
+    """
     found: set[tuple[str, str, str]] = set()
     for path in sorted(root.rglob("*.py")):
         rel = path.relative_to(root).as_posix()
@@ -630,7 +761,7 @@ def _resume_sites(root: Path = SRC) -> set[tuple[str, str, str]]:
                 walk(child, qual)
 
         walk(tree, ())
-    return found
+    return frozenset(found)
 
 
 def _vocabulary_resume_actions() -> set[str]:
@@ -661,15 +792,34 @@ def _spoken_resume_rules() -> set[str]:
     return hits
 
 
+def _unclassified_message(sites: set[tuple[str, str, str]]) -> str:
+    return (
+        f"classify {sorted(sites)} in RESUME_SITES ({__file__}): for each, a tuple of route "
+        "ids (from RESUME_ROUTE_NEEDS) if it is an entry point a person can start a resume "
+        "from, else a reason string saying why it is not"
+    )
+
+
+def _stale_message(sites: set[tuple[str, str, str]]) -> str:
+    return (
+        f"remove {sorted(sites)} from RESUME_SITES ({__file__}): the walk no longer finds them "
+        "-- if the code moved, re-key the entry to its new (file, function, kind); if it was "
+        "deleted, drop the entry"
+    )
+
+
 def derive_resume_routes() -> dict[str, frozenset[str]]:
     """Every resume route the code offers, with what it needs. See the comment above."""
     routes: dict[str, frozenset[str]] = {}
     for path in sorted(_cli_resume_commands()):
-        assert path in CLI_RESUME_ROUTES, f"unclassified CLI resume command: {path}"
+        assert path in CLI_RESUME_ROUTES, (
+            f"classify the CLI command {path} in CLI_RESUME_ROUTES ({__file__}): "
+            "map it to a route id in RESUME_ROUTE_NEEDS"
+        )
         rid = CLI_RESUME_ROUTES[path]
         routes[rid] = RESUME_ROUTE_NEEDS[rid]
     for site in sorted(_resume_sites()):
-        assert site in RESUME_SITES, f"unclassified resume site: {site}"
+        assert site in RESUME_SITES, _unclassified_message({site})
         entry = RESUME_SITES[site]
         if isinstance(entry, tuple):
             for rid in entry:
@@ -787,7 +937,6 @@ def test_states_reachable_after_a_voice_stop(tmp_path, monkeypatch):
     """Whatever state the gate was in, a voice stop leaves it PAUSED, and it stays there."""
     states = _post_stop_states(tmp_path, monkeypatch)
     assert set(states.values()) == {SafetyState.PAUSED}, states
-    assert set(states.values()) <= RESUMABLE_STATES
 
 
 def test_resume_routes_are_anchored_to_the_code():
@@ -838,12 +987,14 @@ def test_g2_no_resume_route_after_a_voice_stop_avoids_hands(tmp_path, monkeypatc
     fails the derivation until it is classified. What it cannot see is listed in the comment
     above :data:`RESUME_ROUTE_NEEDS`.
     """
+    # The routes do not depend on the state, but every post-stop state must be one they
+    # can lift -- else the question would be moot, not answered.
+    post_stop = set(_post_stop_states(tmp_path, monkeypatch).values())
+    assert post_stop <= RESUMABLE_STATES, post_stop
     routes = derive_resume_routes()
     assert routes
-    for state in set(_post_stop_states(tmp_path, monkeypatch).values()):
-        assert state in RESUMABLE_STATES, state
-        hands_free = sorted(rid for rid, needs in routes.items() if not (needs & HANDS))
-        assert hands_free == [], (state, hands_free)
+    hands_free = sorted(rid for rid, needs in routes.items() if not (needs & HANDS))
+    assert hands_free == [], hands_free
 
 
 def test_g2_the_derivation_would_see_a_hands_free_resume(monkeypatch):
@@ -919,8 +1070,10 @@ def test_q1_resume_call_sites_are_pinned():
     fails as stale.
     """
     found = _resume_sites()
-    assert found - set(RESUME_SITES) == set(), "unclassified resume sites"
-    assert set(RESUME_SITES) - found == set(), "stale RESUME_SITES entries"
+    unclassified = found - set(RESUME_SITES)
+    assert not unclassified, _unclassified_message(unclassified)
+    stale = set(RESUME_SITES) - found
+    assert not stale, _stale_message(stale)
     # The ``.resume()`` calls, pinned on their own: the gate, its two single-source callers,
     # the Head-Pointer runtime's hop to its controller, and the camera switch.
     rearms = {(f, q) for f, q, kind in found if kind == _CALL}
