@@ -229,7 +229,9 @@ def test_running_without_the_global_stop_is_not_called_active():
     assert model.banner.state is Overall.UNGATED
     assert "without a global stop" in model.banner.headline
     pause = model.action("pause")
-    assert pause.enabled and "Head-Pointer" in pause.help and "does not reach" in pause.help
+    # #1017: without the gate Pause stops each running input on its own, the face switch too.
+    assert pause.enabled and "Head-Pointer" in pause.help and "face switch" in pause.help
+    assert "global stop is off" in pause.help
     assert any("global stop is off" in n for n in model.notes)
 
 
@@ -462,7 +464,9 @@ def test_a_staged_change_is_visible_before_it_is_applied():
 # ------------------------------------------------------------------ switch mapping
 
 
-def test_the_mapping_shows_every_gesture_and_marks_actions_that_do_nothing():
+def test_the_mapping_shows_every_gesture_and_says_what_pause_does_without_the_gate():
+    # #1017: with the global stop off and no Head-Pointer, `pause_pointer` runs `handsfree
+    # pause`, which stops the face switch itself, gaze and the microphone inputs.
     inputs = replace(
         _inputs(facegesture=True, safety_cfg=False),
         switches=({"gesture": "smile", "intent": "pause_pointer"},),
@@ -472,7 +476,8 @@ def test_the_mapping_shows_every_gesture_and_marks_actions_that_do_nothing():
     jaw = next(r for r in mapping.rows if r.gesture == "jaw_open")
     assert jaw.action == "hold_to_talk" and jaw.note == ""
     smile = next(r for r in mapping.rows if r.gesture == "smile")
-    assert smile.action == "pause_pointer" and "does nothing" in smile.note.lower()
+    assert smile.action == "pause_pointer"
+    assert "face switch" in smile.note and "gaze" in smile.note and "global stop" in smile.note
     brow = next(r for r in mapping.rows if r.gesture == "brow_raise")
     assert brow.action_label == "Not mapped"
 
@@ -485,7 +490,7 @@ def test_choices_mark_unwired_actions_with_the_reason():
     # when they cannot act they say why in `yazses facegesture status`, not by being hidden.
     for action in ("select", "confirm", "cancel"):
         assert choices[action] == (True, "")
-    assert choices["pause_pointer"][0] is False and "global stop" in choices["pause_pointer"][1]
+    assert choices["pause_pointer"] == (True, ""), "always wired since #1017"
     on = build_panel(_inputs(facegesture=True, safety_cfg=True)).mapping.choices
     assert {k: ok for k, _l, ok, _w in on}["pause_pointer"] is True
 
@@ -493,11 +498,10 @@ def test_choices_mark_unwired_actions_with_the_reason():
 _HP_RUNNING = {"ok": True, "active": True}
 
 
-def test_a_running_head_pointer_is_enough_for_pause_pointer_with_the_global_stop_off():
-    # The daemon pauses the Head-Pointer alone in that case (as `handsfree pause` does), so
-    # the panel offers it -- and says the scope, so nobody thinks dictation stopped too.
-    assert "pause_pointer" in wired_switch_actions(False, pointer_running=True)
-    assert "pause_pointer" not in wired_switch_actions(False, pointer_running=False)
+def test_with_a_running_head_pointer_pause_pointer_says_it_pauses_the_pointer_only():
+    # The daemon pauses the Head-Pointer alone in that case (as a chord's `pause_pointer`
+    # does), so the panel says the scope, so nobody thinks the face switch stopped too.
+    assert "pause_pointer" in wired_switch_actions()
     inputs = replace(
         _inputs(facegesture=True, headpointer=True, safety_cfg=False, hp=_HP_RUNNING),
         switches=({"gesture": "smile", "intent": "pause_pointer"},),
@@ -509,12 +513,17 @@ def test_a_running_head_pointer_is_enough_for_pause_pointer_with_the_global_stop
     assert plan_mapping(inputs, "brow_raise", "pause_pointer").ok
 
 
-def test_an_enabled_head_pointer_that_is_not_running_does_not_count():
-    # Saved `enabled = true` with no camera or pointer backend: nothing to pause.
+def test_an_enabled_head_pointer_that_is_not_running_does_not_narrow_the_scope():
+    # Saved `enabled = true` with no camera or pointer backend: nothing of the pointer's to
+    # pause, so the gesture runs `handsfree pause` (#1017) and the note says what that stops.
     for hp in (None, {"ok": True, "active": False}, {"ok": False, "active": True}):
-        inputs = _inputs(facegesture=True, headpointer=True, safety_cfg=False, hp=hp)
-        plan = plan_mapping(inputs, "smile", "pause_pointer")
-        assert not plan.ok and "Head-Pointer" in plan.reason, hp
+        inputs = replace(
+            _inputs(facegesture=True, headpointer=True, safety_cfg=False, hp=hp),
+            switches=({"gesture": "smile", "intent": "pause_pointer"},),
+        )
+        assert plan_mapping(inputs, "brow_raise", "pause_pointer").ok, hp
+        smile = next(r for r in build_panel(inputs).mapping.rows if r.gesture == "smile")
+        assert "Head-Pointer only" not in smile.note and "face switch" in smile.note, hp
 
 
 def test_invalid_mappings_are_rejected_with_a_reason_and_never_coerced():
@@ -522,7 +531,6 @@ def test_invalid_mappings_are_rejected_with_a_reason_and_never_coerced():
     for gesture, action, fragment in [
         ("wink", "hold_to_talk", "not a gesture"),
         ("smile", "launch_missiles", "not an action"),
-        ("smile", "pause_pointer", "global stop"),
     ]:
         plan = plan_mapping(inputs, gesture, action)
         assert not plan.ok and fragment in plan.reason and plan.action is None
@@ -599,7 +607,7 @@ def test_the_panel_offers_exactly_the_switch_actions_the_daemon_wires():
                 daemon._handsfree_safety = HandsFreeSafety(("facegesture",))
             source = daemon._build_face_gesture_source(cfg)[0]
             does_something = action not in source._mapper.unwired()
-            assert does_something == (action in wired_switch_actions(safety_on)), (action, safety_on)
+            assert does_something == (action in wired_switch_actions()), (action, safety_on)
 
 
 def test_the_panel_and_the_daemon_agree_when_only_a_running_head_pointer_can_be_paused():
@@ -623,7 +631,7 @@ def test_the_panel_and_the_daemon_agree_when_only_a_running_head_pointer_can_be_
         assert daemon._headpointer.active is True
         source = daemon._build_face_gesture_source(cfg)[0]
         does_something = action not in source._mapper.unwired()
-        offered = action in wired_switch_actions(False, pointer_running=True)
+        offered = action in wired_switch_actions()
         assert does_something == offered, action
 
 

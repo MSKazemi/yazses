@@ -26,6 +26,12 @@ at the owners' indexes, and while :meth:`CameraSwitch.same_camera` says that cha
 is not followed to another index: that is left to ``camera on``. An index nobody could be
 named at when the cover began is judged by the index alone.
 
+A **withheld** owner (#1017) is a third reason: :meth:`CameraSwitch.withhold` releases named
+owners for ``handsfree pause`` with the global stop off, and :meth:`CameraSwitch.restore` ends
+that. The three reasons are independent: an owner holds its camera only while the switch is ON,
+its camera is not covered and it is not withheld, so ``camera on`` does not undo a hands-free
+pause and ``handsfree resume`` does not undo ``camera off``.
+
 Pure: no OpenCV, no threads, no I/O. Each camera owner registers a
 :class:`CameraConsumer` -- how to let go of the device, how to take it back, and
 who holds it right now -- and the switch drives them. A consumer that raises is
@@ -36,7 +42,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
 from dataclasses import dataclass, field
 
 __all__ = ["BeforeOpen", "CameraConsumer", "CameraStatus", "CameraSwitch", "Identify"]
@@ -171,6 +177,9 @@ class CameraSwitch:
         self._before_open: BeforeOpen | None = None
         self._before_probe: BeforeOpen | None = None
         self._probes_ended = False
+        #: Owners released for a reason of their own, by name: a ``handsfree pause`` with
+        #: the global stop off (#1017). A third reason beside OFF and a cover.
+        self._withheld: set[str] = set()
 
     @property
     def is_on(self) -> bool:
@@ -193,6 +202,12 @@ class CameraSwitch:
         """Covered cameras that can no longer be read (sorted)."""
         with self._lock:
             return tuple(sorted(self._unreadable))
+
+    @property
+    def withheld(self) -> tuple[str, ...]:
+        """Names of the owners :meth:`withhold` released and :meth:`restore` has not (sorted)."""
+        with self._lock:
+            return tuple(sorted(self._withheld))
 
     @property
     def generation(self) -> int:
@@ -325,8 +340,8 @@ class CameraSwitch:
         a cover. *prober* is only pointed: pausing and resuming it would wait on the calling
         thread itself.
 
-        False means do not open: the switch is OFF, the prober's camera is released for a
-        cover, another camera is released for a cover and the prober's index no longer
+        False means do not open: the switch is OFF, the prober is withheld
+        (:meth:`withhold`), the prober's camera is released for a cover, another camera is released for a cover and the prober's index no longer
         holds the camera it did (:meth:`same_camera`), :meth:`end_probes` was called
         (before or during the check), or a transition is in progress. It never waits for
         one, because that transition may be waiting for the calling thread.
@@ -335,7 +350,8 @@ class CameraSwitch:
             return False
         try:
             with self._lock:
-                if self._probes_ended or not self._on or _index_of(prober) in self._covered:
+                if (self._probes_ended or not self._on or prober.name in self._withheld
+                        or _index_of(prober) in self._covered):
                     return False
                 may_move = not self._covered
             self._reestablish(may_move=may_move, prober=prober)
@@ -392,13 +408,15 @@ class CameraSwitch:
         with self._lock:
             consumers = [c for c in self._consumers if c.set_index is not None]
             on = self._on
+            withheld = set(self._withheld)
             if active is not None:
                 self._active = dict(active)
                 self._start_note = ""  # superseded by what the hook found now
         if not may_move or {_index_of(c) for c in consumers} <= {int(index)}:
             return
         movers = [c for c in consumers if _index_of(c) != int(index)]
-        cycled = [c for c in movers if c is not prober] if on else []
+        # A withheld owner is released already and must stay so: it is only pointed.
+        cycled = [c for c in movers if c is not prober and c.name not in withheld] if on else []
         for consumer in reversed(cycled):
             if abandoned():
                 return
@@ -448,7 +466,8 @@ class CameraSwitch:
         with self._transition:
             with self._lock:
                 self._consumers.append(consumer)
-                off = not self._on or _index_of(consumer) in self._covered
+                off = (not self._on or consumer.name in self._withheld
+                       or _index_of(consumer) in self._covered)
             if off:
                 self._pause_one(consumer)
 
@@ -489,10 +508,11 @@ class CameraSwitch:
             self._checking.clear()
             self._unreadable.clear()
             self._forget_seen()
+            withheld = set(self._withheld)
             if on == self._on:
                 retry = [
                     c for c in self._consumers
-                    if self._failed(c) or _index_of(c) in covered
+                    if c.name not in withheld and (self._failed(c) or _index_of(c) in covered)
                 ] if on else []
                 changed = False
             else:
@@ -511,10 +531,12 @@ class CameraSwitch:
             log.info("Camera switched ON: resuming camera features.")
         else:
             log.info("Camera switched OFF: releasing the camera for other applications.")
-        # Let go in reverse registration order, take back in registration order.
+        # Let go in reverse registration order, take back in registration order. A withheld
+        # owner is not taken back: ON does not undo a `handsfree pause` (#1017).
         for consumer in consumers if on else reversed(consumers):
             if on:
-                self._resume_one(consumer)
+                if consumer.name not in withheld:
+                    self._resume_one(consumer)
             else:
                 self._pause_one(consumer)
         return True
@@ -669,12 +691,61 @@ class CameraSwitch:
                 self._unreadable.discard(index)
                 if not self._covered:
                     self._forget_seen()
-                owners = [c for c in self._consumers if _index_of(c) == index]
+                owners = [
+                    c for c in self._consumers
+                    if _index_of(c) == index and c.name not in self._withheld
+                ]
             self._reestablish(may_move=False)
             for consumer in owners:
                 self._resume_one(consumer)
         self.note_holders()
         return True
+
+    def withhold(self, names: Iterable[str]) -> tuple[str, ...]:
+        """Release the named owners for a reason of their own, until :meth:`restore` (#1017).
+
+        For ``handsfree pause`` with the global stop off: it stops the face switch and gaze
+        through the same ``pause`` that ``camera off`` uses, without touching the user's
+        ON/OFF state or a cover. While an owner is withheld, ``on``, ``use``, an uncover, a
+        retry and an idle probe all leave it released, so neither ``camera on`` nor a cover
+        coming off undoes the pause. Owners that are already released are paused again, which
+        is harmless. Returns the names of the registered owners among *names* (sorted,
+        de-duplicated): those are now withheld. Never raises.
+        """
+        wanted = set(names)
+        with self._transition:
+            with self._lock:
+                targets = [c for c in self._consumers if c.name in wanted]
+                self._withheld.update(c.name for c in targets)
+            for consumer in reversed(targets):
+                self._pause_one(consumer)
+        self.note_holders()
+        return tuple(sorted({c.name for c in targets}))
+
+    def restore(self, names: Iterable[str]) -> tuple[str, ...]:
+        """End :meth:`withhold` for the named owners. Returns the names it ended (sorted).
+
+        An owner is reopened only where nothing else releases it: the switch is ON and its
+        camera is not released for a cover. Otherwise it stays released, and the ``camera
+        on`` or the uncover that would have reopened it does so then. So a ``camera off``
+        is never undone here. Never raises.
+        """
+        wanted = set(names)
+        with self._transition:
+            with self._lock:
+                lifted = [
+                    c for c in self._consumers if c.name in wanted and c.name in self._withheld
+                ]
+                self._withheld.difference_update(c.name for c in lifted)
+                reopen = [
+                    c for c in lifted if self._on and _index_of(c) not in self._covered
+                ]
+            if reopen:
+                self._reestablish(may_move=False)
+            for consumer in reopen:
+                self._resume_one(consumer)
+        self.note_holders()
+        return tuple(sorted({c.name for c in lifted}))
 
     def held_indices(self) -> tuple[int, ...]:
         """Camera indexes some owner holds right now (sorted)."""
