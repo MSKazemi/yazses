@@ -16,7 +16,7 @@ as they went in.
 `_HOME` is pointed at a fake path per case rather than at the real `Path.home()`, so the
 test never depends on -- or writes into -- the developer's own account. That is the same
 reason the end-to-end file uses `tmp_path`, and the reason the fixtures here hold
-`/Users/example`, `/home/example` and `C:\\Users\\example` and never a real username.
+`/Users/example`, `/home/example` and `C:\\Users\\user` and never a real username.
 """
 from __future__ import annotations
 
@@ -32,7 +32,7 @@ from yazses.system import report as report_mod
 _HOMES = [
     ("macos", "/Users/example", "/"),
     ("linux", "/home/example", "/"),
-    ("windows", r"C:\Users\example", "\\"),
+    ("windows", r"C:\Users\user", "\\"),
 ]
 
 #: Paths that are absolute but not under home. They identify no account and are the
