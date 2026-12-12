@@ -84,6 +84,7 @@ __all__ = [
     "StateBanner",
     "build_panel",
     "merge_facts",
+    "pause_pointer_scope",
     "plan_mapping",
     "render_text",
     "stop_routes",
@@ -166,20 +167,36 @@ def _seconds(frames: int, fps: int) -> str:
     return f"{frames / min(60, max(1, int(fps))):.1f} s"
 
 
-def wired_switch_actions(
-    safety_configured: bool, pointer_running: bool = False
-) -> tuple[str, ...]:
-    """The switch actions that actually do something, given what can be paused. Pure.
+def wired_switch_actions() -> tuple[str, ...]:
+    """The switch actions that actually do something. Pure.
 
-    ``pause_pointer`` needs something to pause: the global gate (``[handsfree_safety]`` on,
-    which pauses every hands-free input) or, with the gate off, a running Head-Pointer (which
-    it pauses alone, as ``handsfree pause`` and a chord's ``pause_pointer`` do). With neither
-    the daemon leaves it unwired. ``pointer_running`` is the daemon's own ``headpointer
-    status`` answer, not the saved ``[headpointer] enabled``: an enabled pointer with no camera
-    or no pointer backend has nothing to pause either.
+    All of them, ``pause_pointer`` included: the face switch it is bound on is always
+    something to pause (#1017). What it pauses depends on the configuration -- see
+    :func:`pause_pointer_scope` -- exactly as the daemon wires it in
+    ``core/daemon.py::_build_face_gesture_source``.
     """
-    pausable = safety_configured or pointer_running
-    return WIRED_SWITCH_ACTIONS + (("pause_pointer",) if pausable else ())
+    return WIRED_SWITCH_ACTIONS + ("pause_pointer",)
+
+
+#: What ``pause_pointer`` stops with the global stop off and no Head-Pointer running: it runs
+#: ``handsfree pause``, which stops each running input on its own (#1017).
+PAUSE_ALL_SCOPE = "this face switch, gaze and the microphone inputs"
+
+
+def pause_pointer_scope(safety_configured: bool, pointer_running: bool = False) -> str:
+    """What a face switch's ``pause_pointer`` pauses, as the daemon wires it. Pure.
+
+    With the global gate (``[handsfree_safety]`` on): every hands-free input. With the gate
+    off and a running Head-Pointer: the Head-Pointer alone, as a chord's ``pause_pointer``
+    does. With neither: ``handsfree pause``, which stops the face switch itself, gaze and the
+    microphone inputs. ``pointer_running`` is the daemon's own ``headpointer status`` answer,
+    not the saved ``[headpointer] enabled``.
+    """
+    if safety_configured:
+        return "every hands-free input"
+    if pointer_running:
+        return "the Head-Pointer only"
+    return PAUSE_ALL_SCOPE
 
 
 # ----------------------------------------------------------------------------- the inputs
@@ -502,6 +519,8 @@ def merge_facts(static: HandsFreeFacts, live: HandsFreeFacts | None) -> HandsFre
         # Only the daemon knows what a face-switch action last did; dropping it here left
         # `doctor` (which merges) without the row `yazses status` (which does not) printed.
         switch_actions=live.switch_actions or static.switch_actions,
+        # Only the daemon holds them; a static probe never pauses anything.
+        paused_inputs=live.paused_inputs,
     )
 
 
@@ -611,19 +630,35 @@ def overall_state(inputs: PanelInputs) -> StateBanner:
                 "Fix the cause shown below, then press Recover. Recovering never replays an "
                 "earlier movement.",
             )
-        if hp.get("paused") or hp_state == "paused":
+    # Without the gate each input pauses on its own, so the banner is PAUSED only when nothing
+    # Pause could still stop is running; otherwise Pause stays enabled (#1017).
+    live = _ungated_live(inputs)
+    paused = _ungated_paused(inputs)
+    if paused and not live:
+        if paused == ("Head-Pointer",):
             return StateBanner(
                 Overall.PAUSED,
                 "Paused — the Head-Pointer will not move or click.",
-                "Press Resume when you are ready. The global stop is off, so this pauses "
-                "the Head-Pointer only.",
+                "Press Resume when you are ready. " + _UNGATED_PAUSE_REACH,
+            )
+        return _held_banner(paused)
+    if live:
+        partly = (
+            f" Paused now: {', '.join(paused)}; Pause stops the rest and Resume starts "
+            "them all." if paused else ""
+        )
+        if _hp_active(hp):
+            return StateBanner(
+                Overall.UNGATED,
+                "Running without a global stop.",
+                "The global stop and stale-signal watchdog are off, so a camera that goes "
+                "quiet is not what stops the Head-Pointer. " + _UNGATED_PAUSE_REACH + partly
+                + " Turn the global stop on below.",
             )
         return StateBanner(
             Overall.UNGATED,
             "Running without a global stop.",
-            "The global stop and stale-signal watchdog are off, so Pause here stops the "
-            "Head-Pointer only, and a camera that goes quiet is not what stops it. "
-            "Turn the global stop on below.",
+            _UNGATED_PAUSE_REACH + partly + " Turn the global stop on below.",
         )
     reason = ""
     if hp is not None and hp.get("reason"):
@@ -632,6 +667,49 @@ def overall_state(inputs: PanelInputs) -> StateBanner:
         Overall.NOT_RUNNING,
         "Camera controls are switched on, but none is running." + reason,
         "Run `yazses doctor` to see why. Pause and Resume have nothing to act on.",
+    )
+
+
+#: What Pause reaches with the global stop off (``Daemon._handle_handsfree``, #1017).
+_UNGATED_PAUSE_REACH = (
+    "The global stop is off, so Pause stops each input that is running on its own: the "
+    "Head-Pointer, the face switch, gaze and the microphone inputs."
+)
+
+
+def _hp_paused(inputs: PanelInputs) -> bool:
+    hp = inputs.headpointer
+    if not _hp_active(hp):
+        return False
+    assert hp is not None
+    return bool(hp.get("paused")) or str(hp.get("state", "")) == "paused"
+
+
+def _ungated_paused(inputs: PanelInputs) -> tuple[str, ...]:
+    """With the gate off: the inputs a pause holds now, by name. Pure."""
+    return (("Head-Pointer",) if _hp_paused(inputs) else ()) + tuple(inputs.facts.paused_inputs)
+
+
+def _ungated_live(inputs: PanelInputs) -> bool:
+    """With the gate off: is any input Pause could still stop running unpaused? Pure.
+
+    The microphone inputs are not in the panel's facts, so they are not counted.
+    """
+    held = inputs.facts.paused_inputs
+    return (
+        (_hp_active(inputs.headpointer) and not _hp_paused(inputs))
+        or (bool(inputs.facts.face_built) and "Face switch" not in held)
+        or (bool(inputs.facts.gaze_built) and "Gaze" not in held)
+    )
+
+
+def _held_banner(held: tuple[str, ...]) -> StateBanner:
+    """PAUSED for camera inputs a gate-off ``handsfree pause`` holds (#1017)."""
+    return StateBanner(
+        Overall.PAUSED,
+        f"Paused — {', '.join(held)} will not act.",
+        "Press Resume when you are ready. Nothing restarts by itself, and `yazses camera on` "
+        "does not undo this pause.",
     )
 
 
@@ -723,20 +801,22 @@ def stop_routes(inputs: PanelInputs) -> tuple[str, ...]:
     if _enabled(inputs, "facegesture"):
         bindings, _problems = _current_bindings(inputs)
         pausing = [g for g in GESTURES if bindings.get(g) == "pause_pointer"]
-        if pausing and "pause_pointer" in wired_switch_actions(inputs.safety_configured):
+        if pausing:
             names = ", ".join(_gesture_label(g) for g in pausing)
             routes.append(f"Face switch: {names} pauses (needs the camera).")
-        elif not pausing:
+        else:
             routes.append(
                 "Face switch: no gesture is mapped to “Pause hands-free input” — map one "
                 "under Face switch mapping."
             )
-        # Mapped but unwired: not a route. The mapping row already says why it does nothing.
     for chord in inputs.stop_chords:
         routes.append(f"Gesture chord: {chord} pauses (needs the camera).")
     if not inputs.safety_configured:
         routes.append(
-            "The global stop is off, so each of these pauses the Head-Pointer only."
+            "The global stop is off, so each of these pauses the inputs that are running, one "
+            "by one: the Head-Pointer, the face switch, gaze and the microphone inputs. While "
+            "the Head-Pointer runs, a face-switch gesture or a chord pauses the Head-Pointer "
+            "only."
         )
     if inputs.stop_chords or any(_enabled(inputs, slug) for slug, _l, _s in CAMERA_FEATURES):
         routes.append(CAMERA_LOSS_SENTENCE)
@@ -769,8 +849,9 @@ def _actions(inputs: PanelInputs, banner: StateBanner) -> tuple[ActionSpec, ...]
             "Stops every hands-free input from moving the pointer, clicking or opening "
             "the microphone. Takes no pointer position."
             if gated
-            else "Stops the Head-Pointer from moving or clicking. The global stop is off, so "
-            "this does not reach the face switch."
+            else "Stops each input that is running on its own: the Head-Pointer, the face "
+            "switch, gaze and the microphone inputs. The global stop is off. Takes no pointer "
+            "position."
         ),
         ipc=_PAUSE_IPC,
         cli=_PAUSE_CLI,
@@ -778,6 +859,8 @@ def _actions(inputs: PanelInputs, banner: StateBanner) -> tuple[ActionSpec, ...]
 
     if not running:
         resume_why = nothing
+    elif state is Overall.UNGATED and _ungated_paused(inputs):
+        resume_why = ""  # some inputs are paused, others still run (#1017)
     elif state in (Overall.ACTIVE, Overall.UNGATED):
         resume_why = "Already active." if state is Overall.ACTIVE else "Nothing is paused."
     else:
@@ -873,8 +956,8 @@ def _safety_toggle(inputs: PanelInputs) -> ActionSpec:
             label="Turn the global stop off",
             kind="adjust",
             enabled=True,
-            help="Removes the shared pause and the stale-signal watchdog. Pause then reaches "
-            "the Head-Pointer only. Saved now; applies after `yazses restart`.",
+            help="Removes the shared pause and the stale-signal watchdog. Pause then stops "
+            "each running input on its own. Saved now; applies after `yazses restart`.",
             config=(ConfigSet("handsfree_safety", "enabled", False),),
             needs_restart=True,
         )
@@ -1116,7 +1199,7 @@ def _current_bindings(inputs: PanelInputs) -> tuple[dict[str, str], list[str]]:
 
 
 def _wired(inputs: PanelInputs) -> tuple[str, ...]:
-    return wired_switch_actions(inputs.safety_configured, _hp_active(inputs.headpointer))
+    return wired_switch_actions()
 
 
 def _mapping(inputs: PanelInputs) -> MappingModel:
@@ -1127,12 +1210,7 @@ def _mapping(inputs: PanelInputs) -> MappingModel:
         action = bindings.get(gesture, "")
         note = ""
         if action and action not in wired:
-            note = (
-                "Does nothing in this build."
-                if action != "pause_pointer"
-                else "Does nothing while the global stop is off and the Head-Pointer is "
-                "not running."
-            )
+            note = "Does nothing in this build."
         elif action and gesture == "eyes_closed":
             floor = eyes_closed_min_hold_frames(inputs.fps)
             if inputs.min_hold_frames < floor:
@@ -1141,11 +1219,10 @@ def _mapping(inputs: PanelInputs) -> MappingModel:
                     f"ordinary blink can trigger it. Press Set to raise the hold to "
                     f"{_seconds(floor, inputs.fps)}."
                 )
-        pointer_only = action in wired and not inputs.safety_configured
-        if not note and action == "pause_pointer" and pointer_only:
-            # Wired through the running Head-Pointer alone: say the scope, so nobody believes
-            # the gesture stops the face switch or dictation too (the `handsfree pause` rule).
-            note = "Pauses the Head-Pointer only — the global stop is off."
+        if not note and action == "pause_pointer" and not inputs.safety_configured:
+            # Say the scope, so nobody believes the gesture stops more, or less, than it does.
+            scope = pause_pointer_scope(False, _hp_active(inputs.headpointer))
+            note = f"Pauses {scope} — the global stop is off."
         rows.append(MappingRow(
             gesture, _gesture_label(gesture), action,
             ACTION_LABELS.get(action, "Not mapped") if action else "Not mapped", note,
@@ -1154,12 +1231,6 @@ def _mapping(inputs: PanelInputs) -> MappingModel:
     for action in (*SWITCH_ACTIONS, UNMAP):
         if action == UNMAP or action in wired:
             choices.append((action, ACTION_LABELS[action], True, ""))
-        elif action == "pause_pointer":
-            choices.append((
-                action, ACTION_LABELS[action], False,
-                "Turn the global stop on, or start the Head-Pointer, first — there is "
-                "nothing for it to pause otherwise.",
-            ))
         else:
             choices.append((
                 action, ACTION_LABELS[action], False,

@@ -89,17 +89,17 @@ def test_a_stop_phrase_is_listed_verbatim_with_its_limits():
     assert "no stop phrase" not in text
 
 
-def test_a_face_switch_mapped_to_pause_is_listed_only_when_it_is_wired():
+def test_a_face_switch_mapped_to_pause_is_a_route_with_the_gate_on_or_off():
     smile = ({"gesture": "smile", "intent": "pause_pointer"},)
     on = _inputs(face=True, switches=smile, safety_cfg=True)
-    assert "pause_pointer" in wired_switch_actions(True)
+    assert "pause_pointer" in wired_switch_actions()
     assert "Face switch: Smile pauses (needs the camera)." in stop_routes(on)
 
-    # Gate off: the daemon leaves pause_pointer unwired on this build, so it is not a route --
-    # and the panel must not claim "no gesture is mapped" either, because one is.
+    # Gate off: the daemon wires pause_pointer to `handsfree pause` (#1017), so it is a
+    # route there too, and the panel does not claim "no gesture is mapped".
     off = _inputs(face=True, switches=smile, safety_cfg=False)
     text = _joined(off)
-    assert "Smile pauses" not in text
+    assert "Face switch: Smile pauses (needs the camera)." in text
     assert "no gesture is mapped" not in text
 
 
@@ -123,8 +123,9 @@ def test_each_pause_chord_is_its_own_route():
 
 def test_with_the_global_stop_off_the_scope_is_said_once():
     text = _joined(_inputs(safety_cfg=False))
-    assert text.count("pauses the Head-Pointer only") == 1
-    assert "Head-Pointer only" not in _joined(_inputs(safety_cfg=True))
+    assert text.count("The global stop is off, so each of these pauses") == 1
+    assert "the face switch, gaze and the microphone inputs" in text
+    assert "The global stop is off" not in _joined(_inputs(safety_cfg=True))
 
 
 # ------------------------------------------------------------------ the banner and the terminal

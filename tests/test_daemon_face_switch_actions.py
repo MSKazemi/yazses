@@ -394,15 +394,16 @@ def test_with_the_global_stop_on_pause_pointer_pauses_the_gate(monkeypatch):
     assert gate.status().user_paused is True
 
 
-def test_pause_pointer_with_nothing_to_pause_stays_unwired_and_names_the_remedy(
-    monkeypatch, caplog
-):
+def test_pause_pointer_with_no_gate_and_no_pointer_runs_handsfree_pause(monkeypatch, caplog):
+    # #1017: the face switch it is bound on is always something to pause, so it is wired to
+    # `handsfree pause` (which stops the face switch itself) and no start-up warning is logged.
     rig = Rig(monkeypatch, extra=_PAUSE)
     rig.d._headpointer = HeadPointerRuntime(reason="Head-Pointer is off")
     with caplog.at_level(logging.WARNING):
         source = rig.d._build_face_gesture_source(rig.d._config)[0]
-    assert source._mapper.unwired() == ["pause_pointer"]
-    assert "[handsfree_safety]" in caplog.text and "[headpointer]" in caplog.text
+    assert source._mapper.unwired() == []
+    assert source._mapper._handlers["pause_pointer"].press == rig.d._switch_pause_all
+    assert "pause_pointer has nothing to pause" not in caplog.text
 
 
 def test_a_pause_the_pointer_refuses_is_logged_and_never_raises(caplog):
