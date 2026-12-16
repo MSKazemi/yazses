@@ -191,6 +191,30 @@ _BIOSIGNAL_FRESH_S = 1.0
 _BIOSIGNAL_REARM_AFTER_MS = 1500.0
 #: How often the biosignal watcher feeds and polls the hands-free gate.
 _BIOSIGNAL_GUARD_POLL_S = 0.1
+#: The camera inputs `handsfree pause` stops through the camera switch while the global stop
+#: is off (#1017): camera-consumer name -> the name the reply and the panel use. With the
+#: gate on, `handsfree pause` pauses the gate and does not touch them, as before.
+_HANDSFREE_CAMERA_INPUTS: dict[str, str] = {"facegesture": "Face switch", "gaze": "Gaze"}
+#: Shown by `yazses camera status` while `handsfree pause` holds a camera input.
+_HANDSFREE_CAMERA_NOTE = (
+    "Paused by `yazses handsfree pause`: {names}. `yazses camera on` does not reopen them; "
+    "`yazses handsfree resume` does."
+)
+
+
+def _handsfree_paused_inputs(switch) -> tuple[str, ...]:
+    """The user-facing names of the camera inputs `handsfree pause` holds now (#1017)."""
+    if switch is None:
+        return ()
+    return tuple(
+        _HANDSFREE_CAMERA_INPUTS[name] for name in switch.withheld
+        if name in _HANDSFREE_CAMERA_INPUTS
+    )
+
+
+def _handsfree_camera_note(switch) -> str:
+    names = _handsfree_paused_inputs(switch)
+    return _HANDSFREE_CAMERA_NOTE.format(names=", ".join(names)) if names else ""
 
 
 class _BiosignalGuarded:
@@ -3009,11 +3033,13 @@ class Daemon:
             # state that does not exist. When present, a gesture can pause it, and is
             # suppressed by it.
             safety = getattr(self, "_handsfree_safety", None)
-            # `pause_pointer` does the most it can in every configuration, exactly as the
-            # `handsfree pause` IPC, the panel's Pause and a chord's `pause_pointer`
-            # (gesture/runtime.py) already do: with the global gate it pauses every source;
-            # with the gate off it still pauses a running Head-Pointer. Only with neither is
-            # there nothing to pause, and then it stays unwired and is called out at start-up.
+            # `pause_pointer` does the most it can in every configuration: with the global
+            # gate it pauses every source; with the gate off it pauses a running Head-Pointer
+            # alone, as a chord's `pause_pointer` (gesture/runtime.py) does; with neither it
+            # runs `handsfree pause`, which then stops this face switch itself, gaze and the
+            # microphone inputs (#1017). So it is always wired: the face switch it is bound on
+            # is always something to pause. `handsfree/panel.py` `wired_switch_actions` says
+            # the same.
             pointer = getattr(self, "_headpointer", None)
             if safety is not None:
                 actions["pause_pointer"] = SwitchAction(
@@ -3023,6 +3049,8 @@ class Daemon:
                 actions["pause_pointer"] = SwitchAction(
                     press=lambda: self._switch_pause_pointer(pointer)
                 )
+            else:
+                actions["pause_pointer"] = SwitchAction(press=self._switch_pause_all)
             # ADR-v2-145: lease the shared camera when sharing is correct (a source exists
             # and both sections name the same device); otherwise exactly the own-capture
             # path the backend has always run. Taking the lease opens nothing -- the
@@ -3057,14 +3085,6 @@ class Daemon:
                     # (ADR-v2-148 amendment, handsfree/safety.py). Pause still needs Resume.
                     safety.allow_auto_rearm(SAFETY_SOURCE, REARM_AFTER_MS)
             self._switch_bound = frozenset(source.bound_actions)
-            if "pause_pointer" in self._switch_bound and "pause_pointer" not in actions:
-                # The backend's generic "nothing implements it" is true but not actionable;
-                # this is the one unwired action whose remedy is a setting, so name it.
-                log.warning(
-                    "[facegesture] pause_pointer has nothing to pause: turn on "
-                    "[handsfree_safety] (pauses every hands-free input) or a running "
-                    "[headpointer] (pauses the pointer). That gesture does nothing until then."
-                )
             self._face_on_shared_source = lease is not None
         except Exception:
             log.warning("Face-gesture activation source init failed; continuing "
@@ -3119,6 +3139,31 @@ class Daemon:
         else:
             log.info("Face switch pause_pointer: the Head-Pointer did not pause (%s).",
                      reply.get("reason") or "no reason given")
+
+    def _switch_pause_all(self) -> None:
+        """``pause_pointer`` with the global stop off and no running Head-Pointer (#1017).
+
+        Runs ``handsfree pause``, which stops this face switch too, with gaze and the
+        microphone inputs; ``handsfree resume`` (Settings → Hands-free, the CLI) undoes it.
+        On a thread of its own: the press arrives on the camera thread, and the pause waits
+        for that thread to let go of the camera. Never raises into the camera thread.
+        """
+
+        def _pause() -> None:
+            try:
+                reply = self._handle_handsfree(Request("handsfree", {"action": "pause"}))
+            except Exception:
+                log.exception("Face switch pause_pointer: the pause raised")
+                return
+            if reply.get("ok"):
+                scope = reply.get("scope")
+                log.info("Face switch pause_pointer: paused %s (the global stop is off).",
+                         ", ".join(str(s) for s in scope) if isinstance(scope, list) else "")
+            else:
+                log.info("Face switch pause_pointer: did not pause (%s).",
+                         reply.get("reason") or "no reason given")
+
+        threading.Thread(target=_pause, name="switch-pause", daemon=True).start()
 
     def _switch_limiter(self):
         limiter = getattr(self, "_switch_select_limiter", None)
@@ -3401,6 +3446,9 @@ class Daemon:
                 probes = getattr(owner, "set_before_probe", None)
                 if probes is not None:
                     probes(functools.partial(switch.prepare_probe, consumer))
+            if owners:
+                # `camera status` says why `camera on` leaves an input closed (#1017).
+                switch.add_note(functools.partial(_handsfree_camera_note, switch))
             self._describe_cameras(switch, saved)
             if owned:
                 self._start_cover_watch(switch, perception, shared_index)
@@ -10672,6 +10720,9 @@ class Daemon:
                 safety=_gate_status(getattr(self, "_handsfree_safety", None)),
                 # What the face switch's select / confirm / cancel last did, one line each.
                 switch_actions=_switch_action_lines(self),
+                # What `handsfree pause` holds through the camera switch (gate off, #1017),
+                # so the panel can show it paused and offer Resume. Names only.
+                paused_inputs=_handsfree_paused_inputs(getattr(self, "_camera_switch", None)),
             )
             return as_payload(facts)
         except Exception:  # pragma: no cover - defensive
@@ -10684,9 +10735,11 @@ class Daemon:
         The emergency stop and the explicit re-arm behind the settings panel, the CLI and any
         voice/switch/tray path. Neither takes a pointer position: a user who cannot aim must
         be able to stop the pointer. Pause does the most it can in every configuration: with
-        the global gate on it pauses every source; with it off it still pauses the
-        Head-Pointer, and the reply names the scope so nobody believes the face switch was
-        stopped when it was not.
+        the global gate on it pauses every source; with it off it pauses each input that is
+        running on its own -- the Head-Pointer, the microphone inputs, and the face switch
+        and gaze (#1017), which it releases through the camera switch exactly as `camera off`
+        does but on their own account, so neither `camera on` nor this resume undoes the
+        other. The reply names the scope, so nobody believes an input stopped that did not.
 
         Resume never says "Resumed" while the gate's pause still holds (#1022): when the gate
         has sources and could arm none of them, the reply is not ok, names the refused
@@ -10711,7 +10764,7 @@ class Daemon:
                 if runtime is not None:
                     runtime.command("pause")
                     if gate is None:
-                        scope.append("Head-Pointer only")
+                        scope.append("Head-Pointer")
                 if (joystick := getattr(self, "_vocaljoystick", None)) is not None:
                     joystick.toggle("pause", scope, reasons)  # closes its microphone
                 if (switch := getattr(self, "_mouthswitch", None)) is not None:
@@ -10721,6 +10774,12 @@ class Daemon:
                 if gate is not None and getattr(self, "_mousegrid", None) is not None:
                     # Nothing to close: the grid reads the gate's flag on every open (#1022).
                     scope.append("Voice Mouse Grid")
+                camera = getattr(self, "_camera_switch", None)
+                if gate is None and camera is not None:
+                    # No gate to stop them (#1017): release them as `camera off` would; the
+                    # face switch ends any open hold as it lets go.
+                    held = camera.withhold(_HANDSFREE_CAMERA_INPUTS)
+                    scope.extend(_HANDSFREE_CAMERA_INPUTS[name] for name in held)
                 if not scope:
                     return {
                         "ok": False,
@@ -10777,6 +10836,17 @@ class Daemon:
                     held_back.append("Voice Mouse Grid")
                 else:
                     scope.append("Voice Mouse Grid")
+            if (camera := getattr(self, "_camera_switch", None)) is not None and not held:
+                # Only what a gate-off pause withheld (#1017): with the gate on nothing is, and
+                # a held pause restores nothing. A camera the user switched off stays off, and
+                # the scope says so.
+                camera_on = camera.is_on
+                for name in camera.restore(_HANDSFREE_CAMERA_INPUTS):
+                    label = _HANDSFREE_CAMERA_INPUTS[name]
+                    scope.append(
+                        label if camera_on
+                        else f"{label} (the camera is off; `yazses camera on` reopens it)"
+                    )
             if rearm is not None:
                 scope.extend(n for n in rearm.armed if n not in scope)
                 if getattr(self, "_biosignal", None) is not None:
