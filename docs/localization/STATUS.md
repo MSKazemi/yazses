@@ -31,7 +31,7 @@ language fixes it.
 | Nederlands (`nl`) | [docs/nl/index.md](https://mskazemi.com/yazses/nl/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#347](https://github.com/MSKazemi/yazses/issues/347) |
 | Tiếng Việt (`vi`) | [docs/vi/index.md](https://mskazemi.com/yazses/vi/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#357](https://github.com/MSKazemi/yazses/issues/357) |
 | bahasa Indonesia (`id`) | [docs/id/index.md](https://mskazemi.com/yazses/id/index.html) | partial | [@Ptraaah](https://github.com/Ptraaah) | `3baacb8` | active | re-check against English when the README changes materially |
-| français (`fr`) | [docs/fr/index.md](https://mskazemi.com/yazses/fr/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#341](https://github.com/MSKazemi/yazses/issues/341) |
+| français (`fr`) | [docs/fr/index.md](https://mskazemi.com/yazses/fr/index.html) | partial | [@vortsghost2025](https://github.com/vortsghost2025) | `8090680` | active | re-check against English when the README changes materially |
 | italiano (`it`) | [docs/it/index.md](https://mskazemi.com/yazses/it/index.html) | partial | [@mrCabez](https://github.com/mrCabez) | `3baacb8` | active | re-check against English when the README changes materially |
 | polski (`pl`) | [docs/pl/index.md](https://mskazemi.com/yazses/pl/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#348](https://github.com/MSKazemi/yazses/issues/348) |
 | português do Brasil (`pt-BR`) | [docs/pt-BR/index.md](https://mskazemi.com/yazses/pt-BR/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#349](https://github.com/MSKazemi/yazses/issues/349) |
