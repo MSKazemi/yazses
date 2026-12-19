@@ -8758,6 +8758,31 @@ def _headpointer_call(action: str, **params: object) -> dict:
     return result if isinstance(result, dict) else {"ok": False, "reason": "bad reply"}
 
 
+def _echo_pause_still_holds() -> None:
+    """After a named resume, say so when the user's pause still holds for the rest (#1021).
+
+    One extra read of the same status `yazses handsfree status` shows. Best effort: if it
+    fails or the daemon cannot answer, nothing is printed and the exit code stays as it was.
+    """
+    try:
+        from yazses.config import load_config
+        from yazses.handsfree.panel import pause_still_holds_hint
+        from yazses.handsfree.panel_io import gather_panel_inputs
+
+        platform = get_platform()
+        cfg = load_config(platform.paths.config_file)
+        client = platform.ipc_client_factory(platform.paths.ipc_socket)
+
+        def _ipc(method: str, params: dict) -> object:
+            return client.call(method, **params)
+
+        hint = pause_still_holds_hint(gather_panel_inputs(cfg, platform, _ipc))
+    except Exception:
+        return
+    if hint:
+        typer.echo(hint)
+
+
 def _headpointer_do(action: str, done: str, **params: object) -> None:
     result = _headpointer_call(action, **params)
     if result.get("ok"):
@@ -8832,6 +8857,7 @@ def headpointer_pause() -> None:
 def headpointer_resume() -> None:
     """Resume after a pause or a fault. The first frame afterwards never moves or clicks."""
     _headpointer_do("resume", "Head-Pointer resumed.")
+    _echo_pause_still_holds()
 
 
 @headpointer_app.command(
@@ -9151,6 +9177,7 @@ def gesture_resume() -> None:
         typer.echo(f"Gesture Chords: {result.get('reason') or 'failed'}", err=True)
         raise typer.Exit(1)
     typer.echo("Gesture Chords resumed.")
+    _echo_pause_still_holds()
 
 
 biosignal_app = typer.Typer(

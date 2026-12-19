@@ -109,7 +109,7 @@ class _OpenMicInput:
 #: input added to the handler fails there instead of silently reading ``None``.
 HANDLER_READS = frozenset({
     "_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch", "_morsevox",
-    "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
+    "_mousegrid", "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
     "_biosignal_heartbeat",
 })
 
@@ -128,6 +128,8 @@ def _daemon_for(cfg: Config) -> types.SimpleNamespace:
     d._vocaljoystick = _OpenMicInput("Vocal Joystick") if cfg.vocaljoystick.enabled else None
     d._mouthswitch = _OpenMicInput("Mouth-Sound Switch") if cfg.mouthswitch.enabled else None
     d._morsevox = _OpenMicInput("Vocal Morse") if cfg.morsevox.enabled else None
+    # The Voice Mouse Grid only reads the gate's flag; any object stands in for it (#1022).
+    d._mousegrid = object() if cfg.mousegrid.enabled else None
     return d
 
 

@@ -693,7 +693,7 @@ def test_an_existing_install_builds_the_same_single_binding():
     d = _daemon()
     source = d._build_face_gesture_source(d._config)[0]
     assert source._mapper.bindings == {"jaw_open": "hold_to_talk"}
-    assert source._on_hold_start == d._on_hold_start
+    assert source._on_hold_start == d._on_switch_hold_start  # no key is down (#1020)
 
 
 def test_both_hold_actions_are_available_whatever_the_legacy_mode():

@@ -6,10 +6,35 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
+
+- `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
+
+### Fixed — a hold-to-talk recording kept the microphone open past `max_record_seconds` (#1020)
+
+- In hold-to-talk, a recording that reached `[audio] max_record_seconds` (default 300 s) only stopped keeping audio: the microphone stayed open for as long as the key, face switch or other hold stayed down. A stuck key, or a face resting above its release threshold, could keep a live microphone indefinitely. Reaching the cap now closes the microphone, plays the "recording stopped" earcon and logs a warning.
+- For a keyboard hold, what was captured is kept and transcribed and typed when the key is released, as on any release, so nothing is typed while the hotkey (a Right Ctrl or Right Alt) is still held. If that key-up never arrives, the next press discards the untyped take with a logged warning rather than type it under the key just pressed.
+- For a face-switch or biosignal hold, which holds no key, the take is transcribed and typed at once and the switch's later release does nothing. A new hold that starts while that take is still being transcribed waits for it.
+- Toggle mode already ended a recording at the cap and is unchanged. `[facegesture] max_hold_s` still defaults to 0 (#816).
+
+### Changed — a named resume says when the pause still holds (#1021)
+
+- After a successful `yazses headpointer resume` or `yazses gesture resume`, if your `yazses handsfree pause` is still in force, the command now adds one line: "The pause still holds for the other inputs; `yazses handsfree resume` lifts it." It reads the same status `yazses handsfree status` shows. If the daemon cannot answer, nothing extra is printed and the exit code is unchanged. No IPC or config change.
+
+### Documentation — the command-safety confirm word is not authentication (#1019)
+
+- The Command Safety Gate guide and the `cmdsafety` module docstring now say plainly that "confirm" is an exact word within a short window, not authentication: any voice the microphone hears can say it while a command is held. They also say that `[voiceguard]` with an enrolled voiceprint is the speaker check, that it runs before the confirm gate, and that it fails open when it cannot judge. No behaviour change.
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).
 - A camera read that hangs and never returns no longer keeps a hold open either: a small watchdog thread beside the face switch's own capture ends every open hold once a camera read has blocked for over 1 s, or a whole frame (read, face model, frame observer) has been frozen for over 10 s, logs a warning, and sends one "end" per stuck frame. The tight bound covers only the camera read; the face model is held to the loose one, so a slow frame on a busy CPU (while a transcription runs, say) does not end a hold, but a model that freezes outright no longer keeps the microphone open. When the camera answers again the switch carries on as usual. On the shared camera a hung read already ended the hold, because a sample that stops being fresh counts toward release (#816).
+
+### Fixed — `yazses handsfree resume` could leave the pause in force and still say "Resumed" (#1022)
+
+- With `[handsfree_safety]` on and no camera source registered (a Voice Mouse Grid, Vocal Joystick, Mouth-Sound Switch or Vocal Morse config without the Head-Pointer or chords), `yazses handsfree resume` never lifted the pause, so those inputs stayed stopped until the daemon restarted. A resume without names now lifts the pause when the gate has no source at all.
+- When sources exist but none can re-arm (every camera stale or faulted), the pause still holds, as before. The reply now says so ("the pause is still in force"), names the refused sources and the inputs still paused, and exits non-zero instead of printing "Resumed". The Vocal Joystick, Mouth-Sound Switch and Vocal Morse are no longer restarted under that pause, so a later chord or face-switch stop still closes their microphones.
+- The Voice Mouse Grid is now named by `yazses handsfree pause` and `resume` when the global stop is on, so a grid-only config is no longer told "nothing hands-free is running".
 
 ### Fixed — resuming one hands-free input lifted the pause for others (#816)
 
