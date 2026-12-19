@@ -309,6 +309,25 @@
           ]
         }
       ]
+    },
+    "repetition_form": {
+      "kind": "scalar",
+      "default": "absent",
+      "description": "Is a repetition in the delivered text a disfluent false start or a doubled word the speaker intended? A rule that cannot tell them apart either leaves a stutter in the note or silently deletes a word that carries the sentence's structure. The lexicon lists only the forms the cases cite, per the file's rule.",
+      "values": [
+        {
+          "value": "stuttered",
+          "patterns": [
+            "\\b[a-z][a-z]?-[a-z][a-z]?-[a-z]"
+          ]
+        },
+        {
+          "value": "repeated",
+          "patterns": [
+            "\\bis is\\b"
+          ]
+        }
+      ]
     }
   }
 }

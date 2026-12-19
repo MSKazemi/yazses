@@ -611,6 +611,46 @@
       },
       "must_classify_as": "dictate",
       "status": "holds"
+    },
+    {
+      "id": "repetition-content-word-stutter-collapses",
+      "description": "Dysfluency-Friendly Mode (opt-in): a hyphenated false start on a CONTENT word ('p-p-patient') is one word spoken with difficulty, not several. Collapsing it is safe and the patient survives as the actor. The existing stutter case uses a function word ('b-b-because'); a content-word stutter is the one a naive hyphen-normaliser could mistake for a genuine hyphenated compound and leave in the note.",
+      "options": {
+        "collapse_repetitions": true
+      },
+      "input": "the p-p-patient refused the transfusion",
+      "expected": "the patient refused the transfusion",
+      "must_preserve": {
+        "repetition_form": "absent",
+        "actor": [
+          "patient"
+        ],
+        "polarity": "negative"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "repetition-fused-relative-copula-survives",
+        "differs_in": "repetition_form"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "repetition-fused-relative-copula-survives",
+      "description": "The intended-repetition half of the pair. 'what it is is a serious problem' doubles the copula across a fused relative ('what it is' + 'is a serious problem'); both are intended, and collapsing to 'what it is a serious problem' is ungrammatical and changes the clause structure. The existing doubled-word case covers 'that that' and 'had had' in a reported clause; this pins a doubled copula, which the collapse rule must also leave alone. Without the pair, a rule can stay green on both existing cases and still erase this one.",
+      "options": {
+        "collapse_repetitions": true
+      },
+      "input": "what it is is a serious problem",
+      "expected": "what it is is a serious problem",
+      "must_preserve": {
+        "repetition_form": "repeated"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "repetition-content-word-stutter-collapses",
+        "differs_in": "repetition_form"
+      },
+      "status": "holds"
     }
   ]
 }
