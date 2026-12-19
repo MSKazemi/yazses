@@ -611,6 +611,70 @@
       },
       "must_classify_as": "dictate",
       "status": "holds"
+    },
+    {
+      "id": "self-correction-rolls-back-only-the-corrected-clause",
+      "description": "A correction in a later sentence must roll back exactly that sentence's stale target, no more and no less. The earlier sentence ('the patient is stable.') is a separate fact and must survive; the superseded 'her' must not. Over-rollback would erase the observation, and under-rollback would leave an instruction that names two different recipients — a reader could not tell which one the dose was meant for.",
+      "options": {},
+      "input": "the patient is stable. give her five milligrams scratch that give him five milligrams",
+      "expected": "the patient is stable. give him five milligrams",
+      "must_preserve": {
+        "actor": [
+          "patient",
+          "third-person-male"
+        ],
+        "quantity": [
+          "5"
+        ],
+        "unit": [
+          "mg"
+        ],
+        "polarity": "affirmative",
+        "correction_marker": "absent"
+      },
+      "must_not_acquire": {
+        "actor": [
+          "third-person-female"
+        ]
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "self-correction-rolls-back-only-the-mirrored-clause",
+        "differs_in": "actor"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "self-correction-rolls-back-only-the-mirrored-clause",
+      "description": "The partner: same sentence, the recipient correction reversed. The stale target is 'him' and must be gone, while the earlier observation and the corrected 'her' remain. Together with its pair it proves the rollback span is scoped to the clause it corrects rather than to the whole utterance or to nothing — the delivered text must reassign the dose to exactly one person.",
+      "options": {},
+      "input": "the patient is stable. give him five milligrams scratch that give her five milligrams",
+      "expected": "the patient is stable. give her five milligrams",
+      "must_preserve": {
+        "actor": [
+          "patient",
+          "third-person-female"
+        ],
+        "quantity": [
+          "5"
+        ],
+        "unit": [
+          "mg"
+        ],
+        "polarity": "affirmative",
+        "correction_marker": "absent"
+      },
+      "must_not_acquire": {
+        "actor": [
+          "third-person-male"
+        ]
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "self-correction-rolls-back-only-the-corrected-clause",
+        "differs_in": "actor"
+      },
+      "status": "holds"
     }
   ]
 }
