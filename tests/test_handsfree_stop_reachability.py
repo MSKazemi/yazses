@@ -110,7 +110,7 @@ class _OpenMicInput:
 HANDLER_READS = frozenset({
     "_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch", "_morsevox",
     "_mousegrid", "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
-    "_biosignal_heartbeat",
+    "_biosignal_heartbeat", "_camera_switch",
 })
 
 
@@ -120,9 +120,12 @@ def _daemon_for(cfg: Config) -> types.SimpleNamespace:
     The gate comes from the daemon's own builder (``None`` while ``[handsfree_safety]`` is
     off). The Head-Pointer and the mic-driven inputs are stand-ins, present when their section
     is enabled -- an upper bound: an enabled pointer with no camera, or a mouth switch whose
-    microphone is closed, has nothing to pause either.
+    microphone is closed, has nothing to pause either. The camera switch is the one the
+    daemon's real registration fills (:func:`_camera_daemon_for`): with the gate off the
+    handler stops the face switch and gaze through it (#1017).
     """
     d = types.SimpleNamespace(_config=cfg, _biosignal=None)
+    d._camera_switch = _camera_daemon_for(cfg)._camera_switch
     d._handsfree_safety = Daemon._build_handsfree_safety(d, cfg)
     d._headpointer = _LiveRuntime() if cfg.headpointer.enabled else None
     d._vocaljoystick = _OpenMicInput("Vocal Joystick") if cfg.vocaljoystick.enabled else None
@@ -168,8 +171,9 @@ def _chord_bindings(cfg: Config) -> dict[str, str]:
 
 
 def fg_switches_wired(cfg: Config) -> tuple[str, ...]:
-    """The face-switch actions the daemon wires; ``pause_pointer`` only if something pauses."""
-    return wired_switch_actions(cfg.handsfree_safety.enabled, cfg.headpointer.enabled)
+    """The face-switch actions the daemon wires: all of them, ``pause_pointer`` included,
+    since the face switch it is bound on is always something to pause (#1017)."""
+    return wired_switch_actions()
 
 
 class _CameraOwner:
@@ -356,8 +360,11 @@ EXPECTED_ROUTES: dict[str, tuple[str, ...]] = {
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
         "voice_stop_via_hotkey", "voice_stop_via_face_switch", "camera_off", "daemon_stop",
     ),
-    # `handsfree pause` refuses here (no gate, nothing else running); `camera off` does not.
-    "face_switch_only": ("camera_off", "daemon_stop"),
+    # #1017: with no gate, `handsfree pause` stops a face switch or gaze running alone.
+    "face_switch_only": (
+        "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
+        "camera_off", "daemon_stop",
+    ),
     "face_switch_with_gate": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
         "camera_off", "daemon_stop",
@@ -366,7 +373,10 @@ EXPECTED_ROUTES: dict[str, tuple[str, ...]] = {
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click", "face_switch_pause",
         "camera_off", "daemon_stop",
     ),
-    "gaze_only": ("camera_off", "daemon_stop"),
+    "gaze_only": (
+        "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
+        "camera_off", "daemon_stop",
+    ),
     "headpointer_only": (
         "cli_handsfree_pause", "panel_pause_keyboard", "panel_pause_click",
         "camera_off", "daemon_stop",
@@ -376,7 +386,8 @@ EXPECTED_ROUTES: dict[str, tuple[str, ...]] = {
 #: Configs that violate I4 today. Each is a finding, recorded rather than fixed (freeze), and
 #: marks its case of :func:`test_i4_some_stop_route_avoids_camera_and_pointer` as a strict
 #: xfail. Empty: every config below has a non-last-resort stop that needs neither the camera
-#: nor the pointer -- for a face switch or gaze alone, that is `yazses camera off`.
+#: nor the pointer -- for a face switch or gaze alone, `yazses handsfree pause` (since #1017)
+#: and `yazses camera off`.
 I4_FINDINGS: dict[str, str] = {}
 
 
@@ -423,13 +434,16 @@ def test_every_stop_route_is_anchored_to_the_code():
     assert {"key", "mode"} <= set(HotkeyConfig.__dataclass_fields__)
     assert fg_switches.legacy_action("full_text") in fg_switches.HOLD_ACTIONS
 
-    # face_switch_pause: a vocabulary action that bypasses the gate, wired only if pausable.
+    # face_switch_pause: a vocabulary action that bypasses the gate, wired in every
+    # configuration -- with neither the gate nor a running Head-Pointer it runs the handler.
     assert "pause_pointer" in fg_switches.ACTIONS
     assert "pause_pointer" in fg_switches.SAFE_ACTIONS
     gated = Config()
     gated.handsfree_safety.enabled = True
     assert "pause_pointer" in fg_switches_wired(gated)
-    assert "pause_pointer" not in fg_switches_wired(Config())
+    assert "pause_pointer" in fg_switches_wired(Config())
+    assert '{"action": "pause"}' in inspect.getsource(Daemon._switch_pause_all)
+    assert "self._switch_pause_all" in inspect.getsource(Daemon._build_face_gesture_source)
 
     # chord_pause: the chord action exists and the preset binds it.
     assert "pause_pointer" in chord_engine.ACTIONS
@@ -501,31 +515,34 @@ def test_nothing_pausable_means_the_real_handler_refuses():
     assert reply["ok"] is False and "nothing hands-free is running" in str(reply["reason"])
 
 
-@pytest.mark.parametrize(("name", "owner"), [
-    ("face_switch_only", "facegesture"), ("gaze_only", "gaze"),
+@pytest.mark.parametrize(("name", "owner", "label"), [
+    ("face_switch_only", "facegesture", "Face switch"), ("gaze_only", "gaze", "Gaze"),
 ])
-def test_with_the_global_stop_off_handsfree_pause_refuses_but_camera_off_stops(
-    tmp_path, name, owner
+def test_with_the_global_stop_off_handsfree_pause_and_camera_off_both_stop(
+    tmp_path, name, owner, label
 ):
-    """A face switch (or gaze) on and ``[handsfree_safety]`` off.
+    """A face switch (or gaze) on and ``[handsfree_safety]`` off (#1017).
 
-    `handsfree pause` -- and so every route that goes through it -- refuses, because no
-    gate exists and no other input is running. `yazses camera off` still stops the input:
-    the daemon's real registration puts it on the camera switch, and switching off pauses
-    it (for the face switch, its capture loop then ends any open hold).
+    `handsfree pause` -- and so every route that goes through it -- stops the input through
+    the camera switch the daemon's real registration fills, and names it. `yazses camera
+    off` still stops it too. (For the face switch, the pause ends any open hold:
+    ``tests/test_handsfree_pause_camera_inputs.py``.)
     """
     cfg = _load(tmp_path, name)
     assert getattr(cfg, owner).enabled and not cfg.handsfree_safety.enabled
-    assert _daemon_for(cfg)._handsfree_safety is None
-    reply = _pause_reply(cfg)
-    assert reply["ok"] is False and "nothing hands-free is running" in str(reply["reason"])
+    d = _daemon_for(cfg)
+    assert d._handsfree_safety is None
+    switch = d._camera_switch
+    reply = Daemon._handle_handsfree(d, Request("handsfree", {"action": "pause"}))
+    assert reply == {"ok": True, "scope": [label]}
+    assert switch.withheld == (owner,) and switch.is_on
 
     d = _camera_daemon_for(cfg)
     owners = [*d._extra_activations, *([d._gaze_targeter] if d._gaze_targeter else [])]
     assert [o.name for o in owners] == [owner]
     assert d._camera_switch.set(False) is True
     assert owners[0].paused == 1
-    assert enabled_routes(cfg) == ("camera_off", "daemon_stop")
+    assert enabled_routes(cfg) == EXPECTED_ROUTES[name]
 
 
 @pytest.mark.parametrize("name", sorted(CONFIGS))
@@ -683,6 +700,8 @@ RESUME_SITES: dict[tuple[str, str, str], tuple[str, ...] | str] = {
     # --- not a resume at all
     ("core/daemon.py", "Daemon._try_voice_stop", _HANDLER):
         "the voice stop: sends {'action': 'pause'} only (test_q1_there_is_no_spoken_resume)",
+    ("core/daemon.py", "Daemon._switch_pause_all._pause", _HANDLER):
+        "a face switch's pause_pointer with the gate off: sends {'action': 'pause'} only",
     ("cli.py", "handsfree_disable", _IPC): "sends action='pause' after turning the preset off",
     ("cli.py", "facegesture_status", _IPC): "status only",
     ("system/doctor.py", "_headpointer_daemon_view", _IPC): "status only",

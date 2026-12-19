@@ -686,11 +686,19 @@ class FaceGestureBackend:
 
         Waits (bounded) for an open in progress to finish and for the loop to let go,
         so the device is free when this returns. A read that blocks longer keeps it
-        until the read returns. A no-op on the shared-camera path, where the shared
-        source is suspended instead.
+        until the read returns. On the shared-camera path there is no device of its own
+        (``camera off`` suspends the shared source): every open hold ends now, and no
+        frame is read until :meth:`resume_camera` -- which is how ``handsfree pause``
+        stops a face switch on the shared camera without taking it from its other
+        consumers (#1017).
         """
         self._paused.set()
         self._pauses += 1  # after the flag: see _open_unless_paused
+        if self._lease is not None:
+            # After the flag: `_feed_face` checks it under the same lock, so a frame fed
+            # concurrently either lands before this drain (and is ended by it) or not at all.
+            self._drain()
+            return
         deadline = time.monotonic() + _PAUSE_WAIT_S
         if self._opening.acquire(timeout=_PAUSE_WAIT_S):
             self._opening.release()
@@ -922,8 +930,13 @@ class FaceGestureBackend:
             self._feed_face(None, now)
 
     def _feed_face(self, face, now: float) -> None:
-        """One shared-camera frame through every watched gesture's detector."""
+        """One shared-camera frame through every watched gesture's detector.
+
+        Dropped while :meth:`pause_camera` holds: a paused switch reads nothing.
+        """
         with self._switch_lock:
+            if self._paused.is_set():
+                return
             if self._mapper.frame(has_signal=face is not None):
                 self._discard_pending()
             for name, switch in self._switches.items():

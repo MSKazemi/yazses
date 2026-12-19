@@ -25,6 +25,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The Command Safety Gate guide and the `cmdsafety` module docstring now say plainly that "confirm" is an exact word within a short window, not authentication: any voice the microphone hears can say it while a command is held. They also say that `[voiceguard]` with an enrolled voiceprint is the speaker check, that it runs before the confirm gate, and that it fails open when it cannot judge. No behaviour change.
 
+### Fixed — `handsfree pause` did not reach a face switch or gaze without the global stop (#1017)
+
+- With `[handsfree_safety]` off (the default) and a face switch or gaze running with nothing else, `yazses handsfree pause` refused with "nothing hands-free is running", and so did the Settings Pause button and the spoken stop phrase. It now stops the face switch and gaze too, and names them ("Paused: Face switch, Gaze."). A face-switch hold that is open ends at once. `yazses handsfree resume` starts them again.
+- A paused gaze no longer chooses a window: dictation goes to the focused window, as with `yazses camera off`. A deixis command ("close this") can then still act on the focused window, unless `[gaze] refuse_destructive_fallback` is on.
+- The pause releases their camera through the camera switch, as `yazses camera off` does, but on its own account: `yazses camera on` does not undo it (`yazses camera status` says why), and `yazses handsfree resume` does not reopen a camera you switched off.
+- **A face switch bound to `pause_pointer` now acts without the global stop.** With no Head-Pointer running it used to do nothing; it now does what `yazses handsfree pause` does, which pauses the face switch itself. There is no spoken or camera resume: run `yazses handsfree resume` (or Resume on the Hands-free page). With a running Head-Pointer it still pauses the Head-Pointer only. The start-up warning that the gesture had nothing to pause is gone.
+- `yazses handsfree disable` sends the same pause, so without the global stop it now also stops the face switch and gaze until `yazses restart` (or `yazses handsfree resume`).
+- `yazses camera off` now ends an open face-switch hold at once on the shared camera too; before, the hold ended only when the shared camera's frames went stale.
+- Without the global stop, the reply names a paused Head-Pointer "Head-Pointer" (it was "Head-Pointer only"). The Hands-free page shows a face switch or gaze running alone as running and offers Pause; it shows "Paused" only when nothing Pause could still stop is running, and offers Resume while anything is paused. The `status` reply's hands-free facts carry a new `paused_inputs` list for that.
+- With the global stop on nothing changes.
+
 ### Fixed — a face-gesture hold stayed open while every camera frame failed
 
 - If the face model (or the camera read, or the shared camera) failed on every frame while you held a face gesture, the hold never ended (or, for a failing camera read, only after 5 s) and the microphone stayed open. After 1 s of failing frames in a row the switch now releases every open hold, logs a warning, and keeps watching; a gesture after the next good frame starts a new hold. A model outage of about a second during a hold now ends that dictation, so one utterance can become two transcripts. One bad frame, or a short burst of them, still leaves a hold alone (#816).
