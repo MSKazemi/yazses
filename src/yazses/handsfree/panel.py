@@ -835,8 +835,11 @@ def _actions(inputs: PanelInputs, banner: StateBanner) -> tuple[ActionSpec, ...]
     # camera signal: a stop that needs a healthy camera is not a stop.
     if not running:
         pause_why = nothing
-    elif state is Overall.PAUSED:
+    elif state is Overall.PAUSED and gated:
         pause_why = "Already paused."
+    # With the gate off the panel sees the camera inputs only, not the microphone ones, so a
+    # "Paused" banner cannot show that nothing still runs. Never disable a stop on incomplete
+    # facts: Pause may be a no-op there (#1036).
     else:
         pause_why = ""
     pause = ActionSpec(

@@ -490,5 +490,21 @@ def test_everything_paused_without_the_gate_is_paused():
     assert model.banner.state is Overall.PAUSED
     assert "Head-Pointer" in model.banner.headline and "Face switch" in model.banner.headline
     pause, resume = model.action("pause"), model.action("resume")
-    assert pause is not None and not pause.enabled
+    # Still offered: the microphone inputs are not in the panel's facts (#1036).
+    assert pause is not None and pause.enabled
     assert resume is not None and resume.enabled
+
+
+def test_pause_stays_enabled_while_paused_with_the_gate_off_because_mic_inputs_are_unseen():
+    """#1036: the panel has no facts about the microphone inputs, so with the gate off a
+    "Paused" banner cannot prove none of them runs (a per-input resume may have started one).
+    A stop is never disabled on incomplete facts; at worst Pause is a no-op."""
+    for inputs in (
+        replace(_panel_inputs(), headpointer=_HP_PAUSED),
+        _panel_inputs(face_built=True, paused_inputs=("Face switch",)),
+    ):
+        model = build_panel(inputs)
+        assert model.banner.state is Overall.PAUSED
+        pause = model.action("pause")
+        assert pause is not None and pause.enabled and not pause.why_disabled
+
