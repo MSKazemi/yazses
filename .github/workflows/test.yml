@@ -714,6 +714,22 @@ jobs:
             hb_loop &
             hb_pid=$!
             trap hb_stop EXIT
+            # --- tmpfs for pytest (#987) ---
+            # The guest kernel panicked in UFS soft updates (`flush_newblk_dep: Bad
+            # newblk`) under the suite's temp-file churn, and a later boot found the
+            # damage under pytest's temp tree. So that churn goes to memory instead.
+            # The suite keeps about 560 MiB there (measured on Linux, 4 workers); the
+            # cap leaves room without letting it take the whole guest. Mode 1777 is
+            # /tmp's own. The path stays short because Unix socket paths are limited.
+            # A failed mount only warns: the run then behaves as it did before.
+            mkdir -p /tmp/ymem
+            if mount -t tmpfs -o size=2g,mode=1777 tmpfs /tmp/ymem; then
+              export TMPDIR=/tmp/ymem
+              echo "TMPDIR is a tmpfs (#987)"
+            else
+              echo "WARNING: tmpfs mount failed; temp files stay on the root filesystem (#987)"
+            fi
+            # --- end tmpfs (#987) ---
             # `set -e` is off for this one line only, so the advisory dmesg below still
             # runs when pytest fails; the script then exits with pytest's status.
             set +e
@@ -773,6 +789,9 @@ jobs:
             found=1
             echo "${log##*/}: $(wc -c < "$log") bytes, last written $(date -u -r "$log" +%H:%M:%S)Z"
             tail -c 16384 "$log" | clean | tail -n 80
+            # A panic scrolls out of the tail once the guest has rebooted.
+            echo "--- panic lines from the whole serial log ---"
+            grep -a -A 12 '^panic:' "$log" | head -n 40 | clean
           done
           [ -n "$found" ] || echo "no serial log found"
 
