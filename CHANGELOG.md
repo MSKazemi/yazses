@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — the Settings Pause button stays enabled with the global stop off (#1036)
 
-- With `[handsfree_safety]` off the hands-free page cannot see the microphone inputs (Vocal Joystick, Mouth-Sound Switch, Vocal Morse), so a "Paused" banner could disable Pause while one of them had been resumed on its own. Pause now stays enabled in that state; at worst it is a no-op. With the global stop on nothing changes. No config key, IPC method or flag changed.
+- With `[handsfree_safety]` off the hands-free page cannot see the microphone inputs (Vocal Joystick, Mouth-Sound Switch, Vocal Morse), so it could disable Pause while one of them was still running. With the gate off, Pause now stays enabled whenever YazSes is running; at worst it finds nothing to stop. With the global stop on, Pause also stays enabled while a source resumed by name can act during a pause. No config key, IPC method or flag changed.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

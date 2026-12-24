@@ -508,3 +508,33 @@ def test_pause_stays_enabled_while_paused_with_the_gate_off_because_mic_inputs_a
         pause = model.action("pause")
         assert pause is not None and pause.enabled and not pause.why_disabled
 
+
+
+def test_pause_stays_enabled_with_the_gate_off_when_no_camera_control_is_running():
+    """#1036: "no camera control runs" says nothing about the microphone inputs, so the
+    NOT_RUNNING and OFF states must not disable Pause or claim it has nothing to act on."""
+    not_running = build_panel(_panel_inputs())
+    off = build_panel(PanelInputs(daemon_reachable=True))
+    assert not_running.banner.state is Overall.NOT_RUNNING
+    assert off.banner.state is Overall.OFF
+    for model in (not_running, off):
+        pause = model.action("pause")
+        assert pause is not None and pause.enabled
+    assert "nothing to act on" not in not_running.banner.detail
+
+
+def test_pause_is_disabled_when_the_daemon_cannot_be_reached():
+    pause = build_panel(PanelInputs(daemon_reachable=False)).action("pause")
+    assert pause is not None and not pause.enabled
+    assert pause.why_disabled == "YazSes is not running."
+
+
+def test_a_disabled_resume_with_the_gate_off_says_how_to_resume_the_microphone_inputs():
+    """#1036 offers Pause in these states, and Pause stops the unseen microphone inputs. Resume
+    stays disabled (it would start inputs this page cannot see), so it must not claim nothing
+    is running: it names the command that undoes the pause."""
+    for model in (build_panel(_panel_inputs()), build_panel(PanelInputs(daemon_reachable=True))):
+        resume = model.action("resume")
+        assert resume is not None and not resume.enabled
+        assert "`yazses handsfree resume`" in resume.why_disabled
+        assert "Nothing hands-free is running" not in resume.why_disabled

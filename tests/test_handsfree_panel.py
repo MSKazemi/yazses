@@ -252,7 +252,8 @@ def test_switched_on_but_nothing_running_does_not_claim_a_state():
     )
     assert model.banner.state is Overall.NOT_RUNNING
     assert "none is running" in model.banner.headline and "Wayland" in model.banner.headline
-    assert not model.action("pause").enabled
+    # The gate is off and the microphone inputs are unseen, so the stop stays offered (#1036).
+    assert model.action("pause").enabled
 
 
 # ------------------------------------------------------------------ honesty of the rows
@@ -668,3 +669,15 @@ def test_the_plain_text_rendering_carries_the_same_words_as_the_model():
     assert model.banner.headline in text
     assert "yazses handsfree resume" in text and "yazses headpointer recenter" in text
     assert "[OK] Pointer output" in text
+
+
+def test_pause_stays_enabled_while_a_source_resumed_by_name_can_act():
+    """The gate's pause disarms every source re-armed by name, so it is a real stop there."""
+    status = _safety(
+        SafetyState.PAUSED, "paused by the user — re-armed: headpointer",
+        sources=[_source("headpointer", armed=True), _source("chords", armed=False)],
+    )
+    model = build_panel(_inputs(safety=status, headpointer=True, hp=_hp()))
+    pause = model.action("pause")
+    assert pause is not None and pause.enabled and not pause.why_disabled
+    assert model.primary is model.action("resume")

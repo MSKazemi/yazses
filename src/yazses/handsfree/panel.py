@@ -663,10 +663,12 @@ def overall_state(inputs: PanelInputs) -> StateBanner:
     reason = ""
     if hp is not None and hp.get("reason"):
         reason = f" ({hp['reason']})"
+    # Every gated case returned above, so the gate is off here and the microphone inputs may
+    # run unseen by this page (#1036).
     return StateBanner(
         Overall.NOT_RUNNING,
         "Camera controls are switched on, but none is running." + reason,
-        "Run `yazses doctor` to see why. Pause and Resume have nothing to act on.",
+        "Run `yazses doctor` to see why. " + _UNGATED_PAUSE_REACH,
     )
 
 
@@ -833,13 +835,18 @@ def _actions(inputs: PanelInputs, banner: StateBanner) -> tuple[ActionSpec, ...]
 
     # Stop. Enabled in every state in which something is running, and never gated on a
     # camera signal: a stop that needs a healthy camera is not a stop.
-    if not running:
+    # With the gate off the panel sees the camera inputs only, not the microphone ones, so no
+    # state can show that nothing runs. Never disable a stop on incomplete facts: Pause may be
+    # a no-op there (#1036). With the gate on, a pause also stops any source resumed by name.
+    safety = inputs.facts.safety
+    if not reachable:
         pause_why = nothing
-    elif state is Overall.PAUSED and gated:
+    elif safety is None:
+        pause_why = ""
+    elif not running:
+        pause_why = nothing
+    elif state is Overall.PAUSED and not partial_resume_inputs(safety):
         pause_why = "Already paused."
-    # With the gate off the panel sees the camera inputs only, not the microphone ones, so a
-    # "Paused" banner cannot show that nothing still runs. Never disable a stop on incomplete
-    # facts: Pause may be a no-op there (#1036).
     else:
         pause_why = ""
     pause = ActionSpec(
@@ -860,7 +867,14 @@ def _actions(inputs: PanelInputs, banner: StateBanner) -> tuple[ActionSpec, ...]
         cli=_PAUSE_CLI,
     )
 
-    if not running:
+    if not running and reachable and not gated:
+        # Resume starts inputs, so it stays off where they cannot be seen; say how to undo
+        # a Pause pressed here (#1036).
+        resume_why = (
+            "No camera control is running, and this page cannot see the microphone inputs. "
+            "`yazses handsfree resume` resumes them."
+        )
+    elif not running:
         resume_why = nothing
     elif state is Overall.UNGATED and _ungated_paused(inputs):
         resume_why = ""  # some inputs are paused, others still run (#1017)
