@@ -70,10 +70,22 @@ def rewrite_selection(
     """
     started = time.monotonic()
     try:
-        original = (read_selection() or "").strip()
+        selected = read_selection() or ""
     except Exception as exc:
         log.debug("selection read failed: %s", exc, exc_info=True)
-        original = ""
+        selected = ""
+    original = selected.strip()
+    # The model sees the trimmed text, but typing replaces the whole selection, so
+    # its indentation and trailing spaces have to be put back. Line breaks are not:
+    # typing one presses Enter, which sends a chat message or runs a command.
+    lead = tail = ""
+    if original:
+        indent = selected[: len(selected) - len(selected.lstrip(" \t"))]
+        if not selected[len(indent):].startswith(("\r", "\n")):
+            lead = indent
+        tail = selected[len(selected.rstrip(" \t")):]
+    else:
+        selected = ""
     if not original:
         original = (fallback_text or "").strip()
     if not original:
@@ -82,7 +94,7 @@ def rewrite_selection(
     # Before the risky step, never after it.
     if save_original is not None:
         try:
-            save_original(original)
+            save_original(selected or original)
         except Exception:
             log.debug("could not save the original to the clipboard", exc_info=True)
 
@@ -101,7 +113,7 @@ def rewrite_selection(
         log.info("Rewrite rejected (%s): %s", intent.action, rejection)
         return RewriteOutcome(False, intent.action, str(rejection), original=original)
 
-    text = candidate.strip()
+    text = lead + candidate.strip() + tail
     try:
         inject(text)
     except Exception as exc:

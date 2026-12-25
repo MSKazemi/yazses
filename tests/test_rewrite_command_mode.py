@@ -153,6 +153,19 @@ def test_the_original_is_saved_even_when_the_rewrite_is_refused():
     assert saved == [SELECTION], "the undo path must survive a refusal"
 
 
+def test_the_selection_keeps_its_indentation_and_the_undo_copy_is_exact():
+    selection = "    " + SELECTION + " "
+    outcome, typed, saved = _run("make this shorter", selection=selection)
+    assert outcome.ok
+    assert typed == ["    The fox jumped the dog and ran off. "]
+    assert saved == [selection]
+
+
+def test_a_selected_line_break_is_never_typed_back():
+    _, typed, _ = _run("make this shorter", selection="\n" + SELECTION + "\n")
+    assert typed == ["The fox jumped the dog and ran off."]
+
+
 def test_an_injection_failure_is_reported_rather_than_swallowed():
     def bad_injector(text):
         raise RuntimeError("no window")
