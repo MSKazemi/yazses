@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the AUR package lacked a dependency, the `ydotoold` unit and a menu entry
+
+- The PKGBUILD did not depend on `python-jeepney`, a base Linux dependency that Wayland injection through the desktop portal imports.
+- Its post-install text says to run `systemctl --user enable --now ydotoold.service`, but the package did not install that unit (Arch's `ydotool` names its own `ydotool.service`). It now does.
+- It now installs the Settings application-menu entry and icons, as the `.deb` does.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
