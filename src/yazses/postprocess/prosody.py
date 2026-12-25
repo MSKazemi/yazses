@@ -21,7 +21,9 @@ upstream filters instead of re-deriving content from raw Whisper tokens.
 """
 from __future__ import annotations
 
+import difflib
 import logging
+import re
 import time
 from dataclasses import dataclass
 
@@ -75,6 +77,11 @@ def _end_sentence(prev: str) -> str:
     return prev + "."
 
 
+def _is_asked_for(space: str) -> bool:
+    """Whitespace holding a line break or a tab is content, not word spacing."""
+    return "\n" in space or "\t" in space
+
+
 def format_prosody(
     words: list[str],
     marks: list[ProsodyMark],
@@ -82,6 +89,7 @@ def format_prosody(
     paragraph_pause_s: float = 0.6,
     sentence_pause_s: float = 0.0,
     style: str = "markdown",
+    separators: list[str] | None = None,
 ) -> str:
     """Render words with prosody-driven formatting.
 
@@ -90,6 +98,10 @@ def format_prosody(
     (ADR-v2-002), a gap at/above it but below the paragraph threshold ends the
     previous word with a period (and paragraph breaks also close the sentence).
     ``style="none"`` returns the plain space-joined text (extraction effectively off).
+
+    ``separators[i]`` is the whitespace that stood before word ``i``. One holding a line
+    break or a tab is kept as it is, and no pause mark is added across it: it was asked
+    for ("new line", "tab key", a list) by an earlier transform.
     """
     if style == "none" or not words:
         return " ".join(words)
@@ -99,8 +111,11 @@ def format_prosody(
     for i, word in enumerate(words):
         mark = marks[i] if i < len(marks) else ProsodyMark()
         token = f"**{word}**" if mark.emphasized else word
+        sep = separators[i] if separators and i < len(separators) else ""
         if i == 0:
             out.append(token)
+        elif _is_asked_for(sep):
+            out.append(sep + token)
         elif mark.pause_before_s >= paragraph_pause_s:
             if add_periods and out:
                 out[-1] = _end_sentence(out[-1])
@@ -111,6 +126,43 @@ def format_prosody(
         else:
             out.append(" " + token)
     return "".join(out)
+
+
+def _match_key(text: str) -> str:
+    return re.sub(r"\W+", "", text).casefold()
+
+
+def _align(tokens: list[str], words: list[Word]) -> list[int | None]:
+    """The index of the timed word behind each token, or ``None`` where there is none.
+
+    Earlier transforms remove and replace words ("new line", a filler, "twenty three" to
+    "23"), so a token's position says nothing about which word timing is its own. Tokens
+    are matched by their letters; a run replaced one for one is paired in order, and any
+    other replaced run gives its first word to its first token.
+    """
+    out: list[int | None] = [None] * len(tokens)
+    matcher = difflib.SequenceMatcher(
+        None,
+        [_match_key(t) for t in tokens],
+        [_match_key(w.text) for w in words],
+        autojunk=False,
+    )
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal" or (op == "replace" and i2 - i1 == j2 - j1):
+            out[i1:i2] = range(j1, j2)
+        elif op == "replace":
+            out[i1] = j1
+    return out
+
+
+def _pause_before(i: int, aligned: list[int | None], words: list[Word]) -> float:
+    """The silence before token ``i``, including any around words removed just before it."""
+    j = aligned[i]
+    if i == 0 or j is None or j == 0:
+        return 0.0
+    prev = aligned[i - 1]
+    first = j if prev is None else prev + 1
+    return max(0.0, *(words[k].start - words[k - 1].end for k in range(first, j + 1)))
 
 
 def _prominence_scores(
@@ -174,8 +226,8 @@ def annotate(
     ``config.emphasis_enabled`` — it scores acoustic prominence via parselmouth and
     bolds words at/above ``emphasis_sensitivity``. Content always comes from
     ``text`` (post clean_text + disfluency); ``words`` supply timing/emphasis only,
-    aligned by index, so a token-count mismatch degrades to plain spacing rather
-    than raising. ``latency_ms`` is measured for the spec's latency valve.
+    matched to the tokens by :func:`_align`, so a token with no word of its own gets
+    plain spacing rather than another word's pause. ``latency_ms`` is measured for the spec's latency valve.
 
     Text holding Chinese or Japanese is returned untouched: its word timings are not
     whitespace tokens, so a pause would be attached to the wrong place (#501).
@@ -183,9 +235,16 @@ def annotate(
     t0 = time.monotonic()
     if contains_cjk(text):
         return ProsodyResult(text=text, paragraph_breaks=0, emphasized=0, latency_ms=0.0)
-    tokens = text.split()
+    matches = list(re.finditer(r"\S+", text))
+    tokens = [m.group() for m in matches]
     if not tokens:
-        return ProsodyResult(text="", paragraph_breaks=0, emphasized=0, latency_ms=0.0)
+        # A burst that is only "new line" or "tab key" has no words, and must still type.
+        kept = text if _is_asked_for(text) else ""
+        return ProsodyResult(text=kept, paragraph_breaks=0, emphasized=0, latency_ms=0.0)
+    separators = [""] + [
+        text[a.end():b.start()] for a, b in zip(matches, matches[1:])
+    ]
+    lead, trail = text[:matches[0].start()], text[matches[-1].end():]
 
     pause_threshold_s = config.pause_paragraph_ms / 1000.0
     renderable = config.format == "markdown"
@@ -197,13 +256,18 @@ def annotate(
         else [0.0] * len(words)
     )
 
+    aligned = _align(tokens, words)
     marks: list[ProsodyMark] = []
-    for i in range(len(tokens)):
-        pause_before = 0.0
-        if 0 < i < len(words):
-            pause_before = max(0.0, words[i].start - words[i - 1].end)
-        emphasized = want_emphasis and i < len(scores) and scores[i] >= config.emphasis_sensitivity
-        marks.append(ProsodyMark(pause_before_s=pause_before, emphasized=emphasized))
+    for i, j in enumerate(aligned):
+        emphasized = (
+            want_emphasis
+            and j is not None
+            and j < len(scores)
+            and scores[j] >= config.emphasis_sensitivity
+        )
+        marks.append(
+            ProsodyMark(pause_before_s=_pause_before(i, aligned, words), emphasized=emphasized)
+        )
 
     # Always render with the bold-capable formatter so pause→¶ (universal
     # whitespace) is emitted even for format="none"; emphasis is governed purely
@@ -213,8 +277,16 @@ def annotate(
         paragraph_pause_s=pause_threshold_s,
         sentence_pause_s=config.pause_sentence_ms / 1000.0,
         style="markdown",
+        separators=separators,
     )
-    breaks = rendered.count("\n\n")
+    # Stripped: the outer breaks are not in ``rendered`` yet.
+    breaks = max(0, rendered.count("\n\n") - text.strip().count("\n\n"))
+    # Outer spaces are trimmed as before; outer line breaks and tabs are content.
+    rendered = (
+        (lead if _is_asked_for(lead) else "")
+        + rendered
+        + (trail if _is_asked_for(trail) else "")
+    )
     emphasized_count = sum(1 for m in marks if m.emphasized)
     latency_ms = (time.monotonic() - t0) * 1000.0
     return ProsodyResult(

@@ -958,7 +958,9 @@ entry — fully offline.
 | `yazses cliphistory recall <query>` | Print the entry a reference points to. |
 
 `recall` understands `url`/`link`, `email`, ordinals (`last`, `second`, …),
-`first`/`oldest`, and `number N`; it defaults to the most recent entry.
+`first`/`oldest`, and `number N`; it defaults to the most recent entry. `url`/`link` and
+`email` narrow the history first, so "second link" is the second newest link. "last but one" is
+the second newest entry, and "second oldest" counts from the oldest end.
 
 ```bash
 yazses cliphistory add "https://example.com"
