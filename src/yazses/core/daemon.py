@@ -3629,8 +3629,10 @@ class Daemon:
                                                  target_ok=self._state.target_ok)
                 except PartialEraseError as exc:
                     return self._erase_uncertain(exc)
-                if self._state.target_ok is not False and self._timeline is not None:
-                    self._timeline.replace_last(last, "")
+                if self._state.target_ok is not False and last:
+                    self._sendto_last_burst = ""  # retracted: not for "send to"
+                    if self._timeline is not None:
+                        self._timeline.replace_last(last, "")
                 return outcome
 
             def said(outcome) -> str:
@@ -6841,7 +6843,9 @@ class Daemon:
                                     self._ledger.scratch_last()
                         else:
                             self._timeline.redo()
-                            self._ledger.record(op.insert)
+                            # Off, nothing later is recorded, so this entry would go stale.
+                            if self._config.revise.enabled:
+                                self._ledger.record(op.insert)
                         applied += 1
                     event["intent_type"] = action
                     event["timeline_scope"] = scope
