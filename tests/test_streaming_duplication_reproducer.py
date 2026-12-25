@@ -189,15 +189,13 @@ def test_the_model_types_twice_under_a_fixed_timeout(x11_linux_injector, monkeyp
     assert screen.text == "KEEP THIS. " + final[:833] + final
 
 
-def test_a_timed_out_selection_is_not_replayed_into_the_users_text(
+def test_a_timed_out_erase_is_not_replayed_into_the_users_text(
     x11_linux_injector, monkeypatch
 ):
-    """A `shift+Left` pass killed part-way must not be sent again from the start.
+    """A BackSpace run killed part-way must not be sent again from the start.
 
-    `LinuxInjector` used to replay the *whole* sequence through the clipboard path,
-    so the selection ran past the start of the partials into "KEEP THIS. " and the
-    next keystroke deleted it. Now the timeout surfaces: the selection stops where
-    xdotool stopped and nothing is typed over it.
+    A replay through the clipboard path would delete that many characters again, past
+    the start of the partials and into "KEEP THIS. ". Instead the timeout surfaces.
     """
     injector, screen = x11_linux_injector
     partials, final = _sentence_partials(40)
@@ -210,6 +208,4 @@ def test_a_timed_out_selection_is_not_replayed_into_the_users_text(
     with pytest.raises(subprocess.TimeoutExpired):
         stream.commit(final)
 
-    assert screen.text == typed
-    assert screen.anchor == len(typed)
-    assert screen.cursor == len(typed) - 833
+    assert screen.text == typed[:-833]

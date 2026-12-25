@@ -30,13 +30,14 @@ def test_inject_partial_calls_injector():
     inj.inject.assert_called_once_with("hi")
 
 
-def test_commit_issues_shift_left_then_injects():
+def test_commit_backspaces_then_injects():
     inj = make_mock_injector()
     si = StreamingInjector(inj)
     si.inject_partial("hel")  # 3 chars
     si.inject_partial("lo")   # 2 more = 5 chars total
     si.commit("hello world")
-    inj.inject_key_sequence.assert_called_once_with(["shift+Left"] * 5)
+    inj.inject_backspaces.assert_called_once_with(5)
+    inj.inject_key_sequence.assert_not_called()
     inj.inject.assert_called_with("hello world")
 
 

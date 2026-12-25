@@ -10,6 +10,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - On macOS, `yazses autostart disable` keeps a copy of the removed login item in the data directory. The privacy statement now lists that file.
 
+### Fixed — streaming could type over text that was there before (#796)
+
+- With `[streaming] enabled = true`, the correction on release selected one Shift+Left per character, so an emoji, a combining mark or Indic or Arabic text in the preview could select and overwrite your own text before it. It now erases with BackSpace and presses no more than needed, so a few preview characters may be left to delete by hand. Moving the focus or the caret during a hold can still affect other text. Not tested in real editors.
+
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
 - With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.

@@ -105,13 +105,12 @@ def test_a_full_staged_buffer_takes_back_the_typed_partials(mocker):
 
 
 def test_a_staged_commit_still_types_the_text(mocker):
-    """No regression: a real commit selects the partials and types the buffer over them."""
+    """No regression: a real commit erases the partials and types the buffer in their place."""
     d = _daemon(mocker, staged=True, text="commit that")
     d._config.staged.spoken_commit = True
     d._staged.stage("buffered words")
     d._on_hold_end()
-    d._injector.inject_key_sequence.assert_called_once_with(["shift+Left"] * len(PARTIAL))
-    d._injector.inject_backspaces.assert_not_called()
+    d._injector.inject_backspaces.assert_called_once_with(len(PARTIAL))
     typed = [c.args[0] for c in d._injector.inject.call_args_list]
     assert any("buffered words" in t for t in typed)
 
@@ -119,7 +118,7 @@ def test_a_staged_commit_still_types_the_text(mocker):
 def test_ordinary_dictation_without_staged_leaves_the_text_typed(mocker):
     d = _daemon(mocker, staged=False)
     d._on_hold_end()
-    d._injector.inject_key_sequence.assert_called()
+    d._injector.inject_backspaces.assert_called()
     typed = [c.args[0] for c in d._injector.inject.call_args_list]
     assert any("world" in t for t in typed)
 
