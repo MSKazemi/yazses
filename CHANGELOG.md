@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — releasing held text said it was running a command
+
+- Confirming, cancelling or discarding held dictation or a held number no longer says a command was run or not run. The notification says command only when the held item is one.
+
 ### Fixed — with `[checkdigit]` on alone, saying "confirm" typed the word
 
 - With `[cmdsafety]` off, a number held by `[checkdigit]` could not be released by voice: `confirm` was typed and the number stayed held. It releases the number now, on the dictation key and the command key, and `cancel` or other speech discards it.
