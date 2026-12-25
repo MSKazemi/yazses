@@ -335,7 +335,9 @@ def _run_tray(monkeypatch, tmp_path, reply: dict, *, client=None,
     monkeypatch.setattr(app, "get_platform", lambda: plat)
     monkeypatch.setattr(app, "start_addon_refetch", lambda *a, **k: None)
     monkeypatch.setattr(app, "_POLL_INTERVAL_S", 0.0)
-    monkeypatch.setattr(app, "_launch_restart", launched.append)
+    monkeypatch.setattr(
+        app, "_launch_restart", lambda argv, report=None: launched.append(argv)
+    )
     monkeypatch.setattr(app, "_restart_command", lambda: ["yazses", "restart"])
     monkeypatch.setattr(app, "_tray_version", lambda: _MINE)
     app.run()

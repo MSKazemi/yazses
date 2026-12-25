@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import io
+import subprocess
 import threading
 from pathlib import Path
 
 import pytest
 
 from yazses import cli
+from yazses.tray import app as tray_app
 from yazses.tray import fix as tray_fix
 from yazses.tray.controller import TrayController
 
@@ -126,3 +128,20 @@ def test_a_launch_that_fails_closes_the_error_file():
     result = tray_fix.restart_daemon(_boom, lambda t, b: None)
 
     assert not result["ok"] and files[0].closed
+
+
+def test_the_stale_daemon_restart_reports_a_refusal(monkeypatch, tmp_path):
+    shown: list[tuple[str, str]] = []
+    launcher = _Launcher(1, _REFUSAL)
+    monkeypatch.setattr(subprocess, "Popen", launcher)
+    replacer = tray_app.StaleDaemonReplacer(
+        tmp_path,
+        mine="2.53.0",
+        command=lambda: ["yazses", "restart"],
+        notify=lambda title, body: shown.append((title, body)),
+    )
+
+    assert replacer.check({"state": "idle", "version": "2.43.1"}) == "older"
+    _join_watchers()
+
+    assert any("YazSes did not restart." in body for _title, body in shown)

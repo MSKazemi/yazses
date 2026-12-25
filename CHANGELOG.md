@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — tray: a refused or failed restart was never shown
 
-- **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error.
+- **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error; on macOS and Windows this includes the restart it makes by itself for an out-of-date daemon. A tray that the daemon itself launched is closed when that daemon stops, so a failure after that point (the new daemon not starting) is shown only by a tray that was started on its own.
 
 ### Fixed — `yazses restart` did not say why a daemon could not be stopped
 
