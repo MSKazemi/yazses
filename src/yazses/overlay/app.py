@@ -15,9 +15,12 @@ is the thin Qt shell around it.
 from __future__ import annotations
 
 import logging
+import os
 import sys
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 
 from yazses.config import OverlayConfig, load_config
 from yazses.overlay.animation import Ripple, SonarModel
@@ -52,6 +55,10 @@ def _missing_pyside_message() -> str:
 
 # State-only mode shows a steady, strong pulse while recording.
 _STATE_ONLY_INTENSITY = 0.8
+
+# How often a running overlay looks for a newer one, and how long the newer one waits.
+_TAKEOVER_CHECK_MS = 500
+_TAKEOVER_WAIT_S = 5.0
 
 
 @dataclass(frozen=True)
@@ -130,6 +137,46 @@ def compute_frame(
     )
 
 
+def _claim_overlay_slot(data_dir: Path) -> Callable[[], bool] | None:
+    """Make this process the only overlay; the newest one wins.
+
+    A daemon that crashed or was killed leaves its overlay running with the code and
+    config it started with, and no later daemon can stop it. If the newcomer simply
+    exited, a restart could never apply a new ``[overlay]``, ``[mousegrid]`` or
+    ``[mouthswitch]`` setting. So the newcomer writes its token and waits for the lock,
+    and the holder, seeing another token, exits. The OS frees the lock when it does.
+
+    Returns a check for "a newer overlay wants the slot", or ``None`` if the holder
+    did not let go in time.
+    """
+    from yazses.system.single_instance import SingleInstanceLock, locks_unsupported
+
+    token = f"{os.getpid()}-{time.time_ns()}"
+    request = data_dir / "overlay.takeover"
+
+    def superseded() -> bool:
+        try:
+            latest = request.read_text(encoding="utf-8")
+        except (OSError, ValueError):
+            return False
+        return latest not in ("", token)  # empty: caught in the middle of a write
+
+    lock = SingleInstanceLock(data_dir / "overlay.lock")
+    try:
+        data_dir.mkdir(parents=True, exist_ok=True)
+        request.write_text(token, encoding="utf-8")
+        deadline = time.monotonic() + _TAKEOVER_WAIT_S
+        while not lock.acquire():
+            if locks_unsupported(lock.error):
+                break
+            if time.monotonic() >= deadline:
+                return None
+            time.sleep(0.1)
+    except OSError as exc:  # an unwritable data directory must not cost the overlay
+        log.warning("Cannot tell whether an overlay is already running: %s", exc)
+    return superseded
+
+
 def run() -> None:  # pragma: no cover - thin Qt shell around compute_frame
     """GUI-script entry point for ``yazses-overlay``."""
     # No console on Windows for a GUI script, so sys.stderr is None and
@@ -155,18 +202,8 @@ def run() -> None:  # pragma: no cover - thin Qt shell around compute_frame
     cfg = full_cfg.overlay
     platform = get_platform()
 
-    # One overlay only. A daemon that crashed or was killed leaves its overlay
-    # running, and the next daemon starts another: every ring is then drawn twice.
-    # The OS frees the lock when its holder exits.
-    from yazses.system.single_instance import SingleInstanceLock
-
-    lock = SingleInstanceLock(platform.paths.data_dir / "overlay.lock")
-    try:
-        acquired = lock.acquire()
-    except OSError as exc:  # an unwritable data directory must not cost the overlay
-        log.warning("Cannot tell whether an overlay is already running: %s", exc)
-        acquired = True
-    if not acquired:
+    superseded = _claim_overlay_slot(platform.paths.data_dir)
+    if superseded is None:
         log.info("A YazSes overlay is already running; exiting.")
         return
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
@@ -245,6 +282,15 @@ def run() -> None:  # pragma: no cover - thin Qt shell around compute_frame
     timer = QTimer()
     timer.timeout.connect(_tick)
     timer.start(max(1, int(1000 / max(1, cfg.fps))))
+
+    def _yield_to_newer() -> None:
+        if superseded():
+            log.info("A newer YazSes overlay has started; exiting.")
+            app.quit()
+
+    takeover_timer = QTimer()
+    takeover_timer.timeout.connect(_yield_to_newer)
+    takeover_timer.start(_TAKEOVER_CHECK_MS)
 
     log.info(
         "YazSes overlay running (style=%s, position=%s, reduced_motion=%s).",

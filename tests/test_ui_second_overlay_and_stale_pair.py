@@ -32,6 +32,7 @@ def test_a_second_overlay_exits_without_polling(monkeypatch, tmp_path):
     )
     monkeypatch.setattr("yazses.platform.get_platform", lambda: platform)
     monkeypatch.setattr(overlay_app, "load_config", Config)
+    monkeypatch.setattr(overlay_app, "_TAKEOVER_WAIT_S", 0.0)
 
     held = SingleInstanceLock(tmp_path / "overlay.lock")
     assert held.acquire()
@@ -40,6 +41,29 @@ def test_a_second_overlay_exits_without_polling(monkeypatch, tmp_path):
     finally:
         held.release()
     assert clients == []
+
+
+def test_a_newer_overlay_takes_over_from_a_left_over_one(monkeypatch, tmp_path):
+    locks: list = []
+    real_acquire = SingleInstanceLock.acquire
+
+    def _acquire(self):
+        locks.append(self)
+        return real_acquire(self)
+
+    monkeypatch.setattr(SingleInstanceLock, "acquire", _acquire)
+    older = overlay_app._claim_overlay_slot(tmp_path)
+    assert older is not None and not older()
+    older_lock = locks[0]
+
+    def _older_exits(_seconds):
+        # The older overlay's timer sees the request; its exit frees the lock.
+        assert older()
+        older_lock.release()
+
+    monkeypatch.setattr(overlay_app.time, "sleep", _older_exits)
+    newer = overlay_app._claim_overlay_slot(tmp_path)
+    assert newer is not None and not newer()
 
 
 class _Box:
