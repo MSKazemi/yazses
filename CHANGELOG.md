@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — commands reported a saved setting that an unreadable `config.toml` discards
+
+- With a `config.toml` that does not parse, `features enable`/`disable`, `hotkey set`/`command`, `audio use`, `inject-backend` and `handsfree enable`/`disable` wrote into it and reported success, although YazSes uses defaults for the whole file, and `camera use --save`/`--clear` ended in a traceback. All of them now name the problem, change nothing and exit 1. `handsfree disable` still pauses the running inputs first.
+
 ### Fixed — `meeting relabel --rename` with an unknown speaker said nothing
 
 - A mistyped speaker id (`speaker_9`, `Speaker_0`) renamed nobody while the command reported a normal re-render. It now names the ids that matched nothing and lists the ones the meeting has, as `yazses transcribe` does.

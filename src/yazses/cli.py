@@ -2642,9 +2642,32 @@ def features_info(
     _echo_feature_card(found, full=True, cfg=cfg)
 
 
+def _require_readable_config(config_file) -> None:
+    """Refuse to edit a config.toml the loader cannot read.
+
+    ``load_config`` answers such a file with defaults throughout, so a key written into it
+    takes no effect, and the command would report a change that never happens.
+    """
+    from yazses import tomlio
+
+    path = Path(config_file)
+    if not path.exists():
+        return
+    try:
+        tomlio.loads(path.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError) as exc:
+        typer.echo(
+            f"Nothing was changed: {path} could not be read ({exc}), so YazSes is using the "
+            "defaults for every setting. Fix that file, then run this again.",
+            err=True,
+        )
+        raise typer.Exit(1) from None
+
+
 def _apply_feature_writes(config_file, writes) -> None:
     from yazses.system.configedit import set_config_key
 
+    _require_readable_config(config_file)
     for section, key, value, quote in writes:
         set_config_key(config_file, section, key, value, quote=quote)
 
@@ -4590,6 +4613,7 @@ def audio_use(
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
+    _require_readable_config(platform.paths.config_file)
     if clear:
         set_config_key(platform.paths.config_file, "audio", "device", "")
         typer.echo("Unpinned — capture will follow the OS default input device.")
@@ -4787,6 +4811,7 @@ def hotkey_set(
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
+    _require_readable_config(platform.paths.config_file)
     set_config_key(platform.paths.config_file, "hotkey", "key", key)
     typer.echo(f"Hold-to-talk key set to {key!r}. Apply it:  yazses restart")
 
@@ -4816,6 +4841,7 @@ def hotkey_command(
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
+    _require_readable_config(platform.paths.config_file)
     if key.lower() in {"off", "none", "clear", "disable"}:
         set_config_key(platform.paths.config_file, "hotkey", "command_key", "")
         typer.echo("Command key removed (commands auto-detected on the dictation key).")
@@ -5796,6 +5822,8 @@ def inject_backend(
     if allow_portal and deny_portal:
         typer.echo("Pick one of --allow-portal or --deny-portal.")
         raise typer.Exit(2)
+    if allow_portal or deny_portal or name.strip():
+        _require_readable_config(config_file)
     if allow_portal or deny_portal:
         value = "allow" if allow_portal else "deny"
         set_config_key(config_file, "injection", "portal_consent", value, quote=True)
@@ -7153,6 +7181,7 @@ def _camera_save(target: str) -> None:
     changes += [ConfigChange(sec, "camera_index", dev.index)
                 for sec in ("gaze", "facegesture", "perception")]
     paths = get_platform().paths
+    _require_readable_config(paths.config_file)
     set_config_keys_atomic(paths.config_file, changes)
     typer.echo(f"Saved camera {dev.name!r} (index {dev.index}) to the config file.")
     if stable == dev.name and sum(1 for d in devices if d.name == dev.name) > 1:
@@ -7243,7 +7272,9 @@ def _camera_clear() -> None:
 
     changes = [ConfigChange("camera", "device", ""), ConfigChange("camera", "index", -1)]
     changes += [ConfigChange(sec, "camera_index", 0) for sec in ("gaze", "facegesture", "perception")]
-    set_config_keys_atomic(get_platform().paths.config_file, changes)
+    config_file = get_platform().paths.config_file
+    _require_readable_config(config_file)
+    set_config_keys_atomic(config_file, changes)
     typer.echo("Cleared the saved camera. Each camera feature uses its own camera_index again "
                "(reset to 0 in [gaze], [facegesture] and [perception]). Applies at the next start.")
 
@@ -9070,6 +9101,7 @@ def handsfree_enable(
         if blocked is not None:
             typer.echo(f"Can't enable the hands-free preset: {feat.name}: {blocked}", err=True)
             raise typer.Exit(1)
+    _require_readable_config(platform.paths.config_file)
     set_config_key(platform.paths.config_file, "handsfree", "enabled", True)
     typer.echo("Enabled the hands-free preset. Its values are provisional starting points.")
     # Installed in turn, and every one attempted even after a failure: the camera
@@ -9105,8 +9137,7 @@ def handsfree_disable() -> None:
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
-    set_config_key(platform.paths.config_file, "handsfree", "enabled", False)
-    typer.echo("Disabled the hands-free preset.")
+    # The pause comes first: stopping the inputs must not depend on a readable config.
     try:
         client = platform.ipc_client_factory(platform.paths.ipc_socket)
         result = client.call("handsfree", action="pause")
@@ -9115,6 +9146,9 @@ def handsfree_disable() -> None:
     if isinstance(result, dict) and result.get("ok"):
         scope = ", ".join(str(x) for x in result.get("scope") or []) or "hands-free input"
         typer.echo(f"Paused now: {scope}.")
+    _require_readable_config(platform.paths.config_file)
+    set_config_key(platform.paths.config_file, "handsfree", "enabled", False)
+    typer.echo("Disabled the hands-free preset.")
     typer.echo("Apply it (releases the camera):  yazses restart")
 
 
