@@ -31,6 +31,7 @@ which is how the guide tells a new install from an existing one
 from __future__ import annotations
 
 import logging
+import os
 import tempfile
 from pathlib import Path
 
@@ -82,10 +83,12 @@ def ensure_recommended_config(path: Path | None = None) -> bool:
     if p.exists():
         return False
 
-    p.parent.mkdir(parents=True, exist_ok=True)
+    # A symlink whose target does not exist yet (a dotfiles checkout) stays a link.
+    target = Path(os.path.realpath(p))
+    target.parent.mkdir(parents=True, exist_ok=True)
     # Built aside and moved into place whole: a failure part-way would otherwise leave a
     # config that exists, so no later start would ever finish seeding it.
-    with tempfile.TemporaryDirectory(dir=p.parent, prefix=".seed-") as staging:
+    with tempfile.TemporaryDirectory(dir=target.parent, prefix=".seed-") as staging:
         seed = Path(staging) / p.name
         # A header so the generated file reads as intentional, not stray output.
         seed.write_text(
@@ -96,7 +99,7 @@ def ensure_recommended_config(path: Path | None = None) -> bool:
         )
         for section, key, value, quote in default_enabled_writes():
             set_config_key(seed, section, key, value, quote=quote)
-        install_file(seed, p, None)
+        install_file(seed, target, None)
     # A marker already there means the guide was dealt with: a deleted config is a reset,
     # not a new person.
     if not setup_marker_path(p).exists():
@@ -152,6 +155,7 @@ def migrate_legacy_config(
         legacy.rename(target)
     except OSError:
         import shutil
+        import stat
 
         from yazses.system.configedit import install_file
 
@@ -159,6 +163,9 @@ def migrate_legacy_config(
         with tempfile.TemporaryDirectory(dir=target.parent, prefix=".migrate-") as staging:
             copy = Path(staging) / target.name
             shutil.copy2(legacy, copy)
-            install_file(copy, target, None)
+            before = copy.stat()
+            # install_file opens the copy for writing, then restores the old mode.
+            os.chmod(copy, before.st_mode | stat.S_IWUSR)
+            install_file(copy, target, before)
         legacy.unlink()
     return True

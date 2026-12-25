@@ -372,6 +372,8 @@ def replace_text_atomic(path, text: str) -> None:
         before = _writable_stat(target) if target.exists() else None
         temp = _temp_beside(target)
         try:
+            if before is None:
+                temp.unlink()  # mkstemp made it 0600; a new file gets the usual mode
             temp.write_text(text, encoding="utf-8")
             install_file(temp, target, before)
         finally:
