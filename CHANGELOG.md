@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Remote Desktop portal: the "comment" voice command did nothing
+
+- On the `portal` typing backend, the "comment" command (Ctrl+/) was skipped without an error, because the key name `slash` was not known. It and the other named punctuation keys are now sent. Tested with a fake session; not checked on a real compositor.
+
 ### Fixed — Windows: blocked keyboard input was reported as typed
 
 - When Windows accepted only part of the keystrokes, or none (another program blocking input, or the secure desktop), the typing backend logged a warning and reported success: the words were recorded as typed and no notice was shown, and a voice edit could type its new text over words that had not been erased. Typing, backspaces and key commands now fail, so the usual notice and recovery run. Tested with a fake `SendInput`; not checked on Windows.
