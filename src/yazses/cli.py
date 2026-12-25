@@ -10012,6 +10012,9 @@ def transcribe(
                 err=True)
             raise typer.Exit(2)
 
+    # A --rename without "=" was dropped without a word. Refused before the model loads.
+    rename_map = _parse_pairs(rename)
+
     # get_paths(), not get_platform(): transcribing a file needs a config
     # location and nothing else from the platform layer. Routing it through the
     # backend made it raise UnsupportedPlatformError on an OS without one —
@@ -10125,11 +10128,6 @@ def transcribe(
 
     # Speaker naming: parse explicit maps; load the enrolled voiceprint (→ "You").
     name_list = [n.strip() for n in names.split(",")] if names else None
-    rename_map: dict = {}
-    for item in rename or []:
-        if "=" in item:
-            key, val = item.split("=", 1)
-            rename_map[key.strip()] = val.strip()
     embedder, profiles = None, None
     if want_diarize and eff.name_from_voiceprints:
         embedder, profiles = _load_voiceprints(cfg, paths)

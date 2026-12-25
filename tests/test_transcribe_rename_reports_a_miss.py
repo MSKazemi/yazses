@@ -93,3 +93,15 @@ def test_the_cli_reports_it() -> None:
     source = inspect.getsource(cli)
     assert "unmatched_renames" in source, "the CLI never asks which renames missed"
     assert "matched no speaker" in source, "the CLI computes the misses and says nothing"
+
+
+def test_a_rename_without_an_equals_sign_is_refused(tmp_path) -> None:
+    from typer.testing import CliRunner
+
+    from yazses.cli import app
+
+    audio = tmp_path / "a.wav"
+    audio.write_bytes(b"x")
+    result = CliRunner().invoke(app, ["transcribe", str(audio), "--rename", "speaker_0"])
+    assert result.exit_code == 2
+    assert "KEY=VALUE" in result.output
