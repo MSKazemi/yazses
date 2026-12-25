@@ -18,17 +18,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With `[selfrepair]` on, "make that" after "just" is now left as spoken.
 
-### Fixed \u2014 "version twenty one" was typed as "v20 one"
+### Fixed — "version twenty one" was typed as "v20 one"
 
 - With `[itn]` on, compound numbers in a spoken version are now read whole ("v21", "v2.35"). A version followed by "hundred" or "thousand" is left as spoken rather than read in part.
 
-### Fixed \u2014 Smart-Paste put the full stop inside the link
+### Fixed — Smart-Paste put the full stop inside the link
 
-- In Markdown and rich-text apps, "see https://x.com." became `see <https://x.com.>`. Trailing punctuation, quotes and unpaired closing brackets now stay outside the `<\u2026>`.
+- In Markdown and rich-text apps, "see https://x.com." became `see <https://x.com.>`. Trailing punctuation, quotes and unpaired closing brackets now stay outside the `<…>`.
 
-### Fixed \u2014 case transform dropped accented letters and split apostrophes
+### Fixed — case transform dropped accented letters and split apostrophes
 
-- The case transform turned "na\u00efve caf\u00e9 don't" into `na_ve_caf_don_t`. Letters and combining marks of any script are now kept, and an apostrophe no longer splits a word: it is removed in identifiers (`na\u00efve_caf\u00e9_dont`) and kept in title and sentence case.
+- The case transform turned "naïve café don't" into `na_ve_caf_don_t`. Letters and combining marks of any script are now kept, and an apostrophe no longer splits a word: it is removed in identifiers (`naïve_café_dont`) and kept in title and sentence case.
 
 ### Fixed — voice timer set the wrong duration
 
