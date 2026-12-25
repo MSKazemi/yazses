@@ -327,9 +327,11 @@ def read_meta(meeting_dir: str | Path) -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        meta = json.loads(p.read_text(encoding="utf-8"))
     except (ValueError, OSError):
         return {}
+    # Valid JSON that is not an object is as unreadable as a torn file.
+    return meta if isinstance(meta, dict) else {}
 
 
 def list_meetings(config) -> list[dict]:

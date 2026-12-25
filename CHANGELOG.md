@@ -6,6 +6,16 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses cite` could print another entry's key
+
+- An entry closed on its last field line (`year={2017}}`), or written on one line, was merged with the entry after it, so a match printed the wrong `\\cite{}` key or found nothing.
+- A bare value (`year = 2015`) was ignored, and a value with inner braces (`M{\\"u}ller`) was cut at the first one.
+- LaTeX accents are now read as letters, and a surname matches with or without its accent. A braced name such as `{World Health Organization}` is printed whole.
+
+### Fixed — one damaged `meeting.json` stopped `yazses meeting list`
+
+- A file holding valid JSON that is not an object raised a traceback. That meeting is now listed like one with no metadata.
+
 ### Fixed — `yazses cite` dropped surname particles
 
 - `--style apa` and `plain` printed "Berg (2020)" for "van der Berg, Jan". The whole family name is now printed, in both the "Family, Given" and "Given Family" forms.
