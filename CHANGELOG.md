@@ -13,6 +13,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - An install wrote back the `state.json` it had read before downloading, dropping the record of another add-on installed meanwhile; that add-on was then not downloaded again after an update. The file is now re-read before each write.
 - `yazses packs remove` and `verify` reported success when files in use could not be deleted or moved. They now say so, and a partly deleted add-on is no longer loaded.
 - A damaged `state.json` naming a build folder such as `..` can no longer make old-build cleanup delete outside the add-on folder.
+- `yazses packs remove --all` deleted a running install's download and half-unpacked tree. It now leaves them and says so, and `yazses packs clean` no longer answers "Nothing to clean." when it left them.
 
 ### Fixed — verbatim mode swallowed sentences that mentioned a mode phrase
 

@@ -17,6 +17,7 @@ from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+from typer.testing import CliRunner
 
 from tests.packs_fixtures import OTHER_BUILD_ID, base, build_pack
 from yazses.packs import manage
@@ -470,3 +471,32 @@ def test_clean_leaves_a_running_installs_files(tmp_path) -> None:
     assert layout.downloads.is_dir() and layout.staging.is_dir()
     layout.lock("parakeet").unlink()
     assert manage.clean(_ctx(layout)) == ["staging", "downloads"]
+
+
+def test_remove_all_keeps_a_running_installs_files(tmp_path) -> None:
+    layout = PackLayout.under(tmp_path)
+    layout.downloads.mkdir(parents=True)
+    layout.staging.mkdir()
+    layout.pack_dir("b-x", "parakeet").mkdir(parents=True)
+    layout.lock("parakeet").write_text("1 0\n", encoding="utf-8")
+    assert manage.remove(_ctx(layout), None) == ["b-x"]
+    assert manage.leftovers(_ctx(layout), None) == []
+    assert layout.downloads.is_dir() and layout.staging.is_dir()
+    assert manage.kept_for_install(_ctx(layout)) == [layout.staging, layout.downloads]
+    layout.lock("parakeet").unlink()
+    assert manage.remove(_ctx(layout), None) == ["downloads", "staging"]
+
+
+def test_the_commands_say_an_install_is_running(tmp_path, monkeypatch) -> None:
+    import yazses.cli as cli
+
+    layout = PackLayout.under(tmp_path)
+    layout.downloads.mkdir(parents=True)
+    layout.lock("parakeet").write_text("1 0\n", encoding="utf-8")
+    monkeypatch.setattr(cli, "_packs_context", lambda: _ctx(layout))
+    cleaned = CliRunner().invoke(cli.app, ["packs", "clean"])
+    assert cleaned.exit_code == 0
+    assert "install is running" in cleaned.output and "Nothing to" not in cleaned.output
+    removed = CliRunner().invoke(cli.app, ["packs", "remove", "--all"])
+    assert removed.exit_code == 1
+    assert "install is running" in removed.output and "Nothing to" not in removed.output

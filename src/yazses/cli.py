@@ -3102,7 +3102,7 @@ def packs_remove(
     all_: bool = typer.Option(False, "--all", help="Remove every add-on of every build."),
 ) -> None:
     """Delete an installed add-on. Features that need it then read *waiting for add-on*."""
-    from yazses.packs.manage import leftovers, remove
+    from yazses.packs.manage import install_running, leftovers, remove
 
     if (name is None) == (not all_):
         typer.echo("Name one add-on, or pass --all.", err=True)
@@ -3111,14 +3111,22 @@ def packs_remove(
     target = None if all_ else name
     removed = remove(pctx, target)
     left = leftovers(pctx, target)
-    if removed or not left:
+    running = all_ and install_running(pctx)
+    if removed or not (left or running):
         typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to remove.")
+    if running:
+        typer.echo(
+            "An add-on install is running: its files were left, and it may still "
+            "finish installing. Run this again when it is done.",
+            err=True,
+        )
     if left:
         typer.echo(
             f"Could not delete every file in {', '.join(str(p) for p in left)}. Quit "
             "YazSes (the tray too) and run this again.",
             err=True,
         )
+    if left or running:
         raise typer.Exit(1)
 
 
@@ -3127,10 +3135,19 @@ def packs_remove(
 )
 def packs_clean() -> None:
     """Delete set-aside, half-finished and old builds' add-ons (keeps what rollback needs)."""
-    from yazses.packs.manage import clean
+    from yazses.packs.manage import clean, kept_for_install
 
-    removed = clean(_packs_context())
-    typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to clean.")
+    pctx = _packs_context()
+    removed = clean(pctx)
+    kept = kept_for_install(pctx)
+    if removed or not kept:
+        typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to clean.")
+    if kept:
+        typer.echo(
+            f"An add-on install is running, so {' and '.join(p.name for p in kept)} "
+            "were left alone. Run this again when it finishes.",
+            err=True,
+        )
 
 
 @packs_app.command(
