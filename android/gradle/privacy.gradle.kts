@@ -124,6 +124,8 @@ val bannedArtefacts = listOf(
     "com.google.firebase:firebase-crashlytics",
     "com.crashlytics", "io.sentry", "com.amplitude", "com.mixpanel",
     "com.appsflyer", "com.facebook.android:facebook-core",
+    // Play Services, any artefact (ADR-MOB-007, ADR-MOB-009): :model included.
+    "com.google.android.gms",
 )
 
 /** Modules permitted to reach the network. Exactly one. */
@@ -183,7 +185,7 @@ val checkDependencyPolicy by tasks.registering {
         resolved.forEach { (path, artefacts) ->
             artefacts.forEach { artefact ->
                 if (bannedArtefacts.any { artefact.startsWith(it) }) {
-                    problems += "$path depends on $artefact — analytics and crash reporting are never allowed"
+                    problems += "$path depends on $artefact — analytics, crash reporting and Play Services are never allowed"
                 }
                 if (path !in networkAllowedModules &&
                     networkArtefacts.any { artefact.startsWith(it) }

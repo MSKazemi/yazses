@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — two Android build hardening gaps
+
+- The dependency gate (`checkDependencyPolicy`) now bans `com.google.android.gms` (Google Play Services) in every module, `:model` included, as ADR-MOB-007 and ADR-MOB-009 already require. Before, such a library passed the gate.
+- `gradle-wrapper.properties` now sets `distributionSha256Sum`, so the wrapper rejects a downloaded Gradle 8.10.2 distribution that does not match Gradle's published checksum. A Gradle upgrade must update both lines together.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
