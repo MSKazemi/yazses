@@ -3626,16 +3626,15 @@ class Daemon:
                 if not self._config.revise.enabled:
                     return "not applied: [revise] is off"
                 last = self._ledger.last_text()
-                bursts = len(self._ledger)
                 try:
                     outcome = scratch_last_burst(self._ledger, self._active_injector(),
                                                  target_ok=self._state.target_ok)
                 except PartialEraseError as exc:
                     return self._erase_uncertain(exc)
-                if len(self._ledger) < bursts:
+                if self._state.target_ok is not False and last:
                     self._sendto_last_burst = ""  # retracted: not for "send to"
-                if self._state.target_ok is not False and self._timeline is not None:
-                    self._timeline.replace_last(last, "")
+                    if self._timeline is not None:
+                        self._timeline.replace_last(last, "")
                 return outcome
 
             def said(outcome) -> str:
@@ -6866,7 +6865,9 @@ class Daemon:
                                     self._ledger.scratch_last()
                         else:
                             self._timeline.redo()
-                            self._ledger.record(op.insert)
+                            # Off, nothing later is recorded, so this entry would go stale.
+                            if self._config.revise.enabled:
+                                self._ledger.record(op.insert)
                         applied += 1
                     if applied:
                         # The last burst is no longer what is on screen.

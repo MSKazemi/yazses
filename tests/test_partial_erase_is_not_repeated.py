@@ -134,6 +134,16 @@ def test_scratch_that_after_redo_takes_the_redone_word():
     assert d._injector.text == OWN + BURST.rsplit(" ", 1)[0]
 
 
+def test_redo_leaves_no_ledger_record_while_revise_is_off():
+    d = _daemon()
+    d._config.revise.enabled = False
+    _say(d, BURST)
+    _say(d, "undo the last word")
+    _say(d, "redo")
+
+    assert d._ledger.last_text() == ""
+
+
 def test_the_hummed_undo_reports_a_partial_erase():
     d = _daemon()
     _say(d, BURST)
