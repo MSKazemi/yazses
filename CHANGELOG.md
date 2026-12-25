@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: a cancelled recording's text could replace the next one
+
+- In the Android session logic, a decode that was cancelled and reported late, while the next recording was decoding, was delivered as that recording's text, and the real text was then refused. A late failure dropped the next recording in the same way. Each decode is now numbered and an earlier one is ignored when the caller passes the number back.
+
 ### Fixed — Android: filler removal and voice punctuation changed text they should not
 
 - The Android port had both faults described below: removing a filler deleted spaces before `,` `;` `:` elsewhere (and a leading dot), and voice punctuation rewrote words inside hyphenated compounds. It now behaves like the desktop.

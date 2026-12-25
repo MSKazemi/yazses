@@ -47,8 +47,11 @@ public sealed interface SessionEffect {
      */
     public data object StopCapture : SessionEffect
 
-    /** Transcribe [samples]; report the outcome with onDecoded or onDecodeFailed. */
-    public class Decode(public val samples: FloatArray) : SessionEffect
+    /**
+     * Transcribe [samples]; report the outcome with onDecoded or onDecodeFailed, passing
+     * [burst] back so that a result which outlived a cancel cannot be taken for a later one.
+     */
+    public class Decode(public val samples: FloatArray, public val burst: Long) : SessionEffect
 
     /** Insert [text] into the focused field; report the outcome with onDelivered. */
     public class Deliver(public val text: String) : SessionEffect
@@ -104,6 +107,9 @@ public class HoldSession(
      * onDecodeFailed or onDelivered. Every path that can start a capture reads it.
      */
     private var fieldSecure = false
+
+    /** The number of the latest [SessionEffect.Decode]. */
+    private var decodeBurst = 0L
 
     private enum class Kind { PRESS, RELEASE }
 
@@ -177,13 +183,22 @@ public class HoldSession(
      * A result that arrives while the session is [SessionState.Idle] (for example after a
      * [cancel]) is a stray and is ignored silently. A result during any other non-decoding
      * burst state is still refused with [DeliveryGuard.Refusal.NOT_DECODING].
+     *
+     * [burst] is [SessionEffect.Decode.burst] of the decode that produced [text]. A result
+     * for an earlier burst is ignored, even while a newer burst is decoding. Without it
+     * (null) the session cannot tell the two apart and takes [text] for the current burst.
      */
-    public fun onDecoded(text: String, fieldIsSecure: Boolean, nowMs: Long): List<SessionEffect> {
+    public fun onDecoded(
+        text: String,
+        fieldIsSecure: Boolean,
+        nowMs: Long,
+        burst: Long? = null,
+    ): List<SessionEffect> {
         // Observe the field first: a stray result that reports a secure field while a new burst
         // is recording aborts that burst, exactly as a tick would (no audio is decoded).
         val aborted = observe(fieldIsSecure)
         if (aborted.isNotEmpty()) return aborted + pump(nowMs)
-        if (state == SessionState.Idle) return pump(nowMs)
+        if (state == SessionState.Idle || isStale(burst)) return pump(nowMs)
         val out = mutableListOf<SessionEffect>()
         when (val decision = DeliveryGuard.decide(state, text, fieldIsSecure)) {
             is DeliveryGuard.Decision.Deliver -> {
@@ -198,11 +213,15 @@ public class HoldSession(
         return out + pump(nowMs)
     }
 
-    /** The decoder failed on this burst. */
-    public fun onDecodeFailed(nowMs: Long, fieldIsSecure: Boolean? = null): List<SessionEffect> {
+    /** The decoder failed on this burst. A failure for an earlier [burst] is ignored. */
+    public fun onDecodeFailed(
+        nowMs: Long,
+        fieldIsSecure: Boolean? = null,
+        burst: Long? = null,
+    ): List<SessionEffect> {
         val out = mutableListOf<SessionEffect>()
         out += observe(fieldIsSecure)
-        if (state == SessionState.Decoding) {
+        if (state == SessionState.Decoding && !isStale(burst)) {
             state = SessionState.Idle
             out += SessionEffect.DecodeFailed
         }
@@ -310,8 +329,11 @@ public class HoldSession(
             return listOf(SessionEffect.StopCapture, SessionEffect.NothingHeard)
         }
         state = SessionState.Decoding
-        return listOf(SessionEffect.StopCapture, SessionEffect.Decode(samples))
+        decodeBurst++
+        return listOf(SessionEffect.StopCapture, SessionEffect.Decode(samples, decodeBurst))
     }
+
+    private fun isStale(burst: Long?): Boolean = burst != null && burst != decodeBurst
 
     /**
      * Replays queued key events, stamped at [nowMs]. The desktop stamps a queued event

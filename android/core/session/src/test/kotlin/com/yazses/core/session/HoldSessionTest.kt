@@ -240,6 +240,25 @@ class HoldSessionTest {
     }
 
     @Test
+    fun `a cancelled decode that reports late cannot take the place of the next burst`() {
+        val session = session()
+        session.onPress(0L)
+        session.onTick(debounce)
+        val first = assertIs<SessionEffect.Decode>(session.onRelease(900L, LOUD).last())
+        session.cancel(1_000L)
+        session.onPress(2_000L)
+        session.onTick(2_000L + debounce)
+        val second = assertIs<SessionEffect.Decode>(session.onRelease(3_000L, LOUD).last())
+
+        assertEquals(emptyList(), session.onDecodeFailed(3_100L, burst = first.burst))
+        assertEquals(emptyList(), session.onDecoded("old words", false, 3_200L, first.burst))
+        assertEquals(SessionState.Decoding, session.state)
+
+        val effects = session.onDecoded("new words", false, 3_300L, second.burst)
+        assertEquals("new words", assertIs<SessionEffect.Deliver>(effects.single()).text)
+    }
+
+    @Test
     fun `cancel returns to idle from delivering and from holding without any effect`() {
         val delivering = session()
         runToDecoding(delivering)
