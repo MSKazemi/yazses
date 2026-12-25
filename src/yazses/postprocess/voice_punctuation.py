@@ -56,8 +56,12 @@ _PAUSE_MARKS = frozenset(",;:")
 
 _SYMBOL_FOR = {phrase.lower(): sym for phrase, sym in _ATTACH_LEFT}
 
+# Whitespace before a phrase, entered only at the start of its run. A bare ``\s*`` was
+# retried from every position inside a long run of spaces, which is quadratic.
+_GAP = r"(?:(?<!\s)\s+)?"
+
 _ATTACH_RE = re.compile(
-    rf"(?P<pre>[{re.escape(_ASR_MARKS)}])?\s*"
+    rf"(?P<pre>[{re.escape(_ASR_MARKS)}])?{_GAP}"
     rf"(?<![\w-])(?P<phrase>{'|'.join(re.escape(p) for p, _ in _ATTACH_LEFT)})(?![\w-])"
     rf"[{re.escape(_ASR_MARKS)}]*",
     flags=re.IGNORECASE,
@@ -66,7 +70,7 @@ _ATTACH_RE = re.compile(
 _FORMATTING_RES: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
-            rf"\s*(?<![\w-]){re.escape(phrase)}(?![\w-])[{re.escape(_ASR_MARKS)}]*\s*",
+            rf"{_GAP}(?<![\w-]){re.escape(phrase)}(?![\w-])[{re.escape(_ASR_MARKS)}]*\s*",
             flags=re.IGNORECASE,
         ),
         repl,

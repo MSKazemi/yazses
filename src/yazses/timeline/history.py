@@ -8,6 +8,8 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+from yazses.inject.erase import backspace_count
+
 
 @dataclass(frozen=True)
 class UndoOp:
@@ -95,7 +97,8 @@ class InjectionTimeline:
         if not self._events:
             return None
         last = self._events[-1]
-        return UndoOp(backspaces=self._trailing_count(last, scope), insert="")
+        fragment = last[len(last) - self._trailing_count(last, scope):]
+        return UndoOp(backspaces=backspace_count(fragment), insert="")
 
     def peek_redo(self):
         """The :class:`UndoOp` that :meth:`redo` would return — **without mutating**."""
@@ -120,7 +123,7 @@ class InjectionTimeline:
         else:
             self._events.pop()
         self._redo.append(fragment)
-        return UndoOp(backspaces=len(fragment), insert="")
+        return UndoOp(backspaces=backspace_count(fragment), insert="")
 
     def redo(self):
         """Re-insert the last undone fragment; returns an :class:`UndoOp`, or ``None``. Pure state."""
