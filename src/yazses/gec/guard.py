@@ -16,6 +16,9 @@ _CONSONANT_SOUND = frozenset(
 )
 # Consonant-letter words with a vowel onset → take "an".
 _VOWEL_SOUND = frozenset(["hour", "honest", "honor", "honour", "heir", "heiress", "honestly"])
+# No article is ever followed by one of these, so the "a" before it is a label or a letter
+# ("plan A is ready", "between a and b") and must stay as said.
+_NOT_A_NOUN = frozenset("and or is are if of in on at as it also isn".split())
 
 
 def is_minimal_edit(src: str, out: str, min_keep_ratio: float = 0.6, max_edit_ratio: float = 0.4) -> bool:
@@ -47,6 +50,8 @@ def fix_articles(text: str) -> str:
     """Fix a/an agreement before the following word (heuristic + exceptions). Pure."""
     def repl(m: re.Match) -> str:
         art, word = m.group(1), m.group(2)
+        if word.lower() in _NOT_A_NOUN:
+            return m.group(0)
         if word.isupper():
             # An all-caps token's article depends on how it is SAID, which its spelling
             # does not reveal: "FBI" is spelled out ("an eff-bee-eye") while "NATO" is a
