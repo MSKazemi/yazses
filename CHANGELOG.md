@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a renamed meeting folder kept its old id
+
+- `meeting list` showed the id recorded in `meeting.json`, which the other `meeting` commands could not find once the folder had been renamed, and `meeting summary` tried to write to the old folder. The folder name is now the id.
+
 ### Fixed — `yazses transcribe` output files and subtitles
 
 - An interrupted write or a full disk could leave an existing transcript truncated. The new file is now written beside it and renamed into place, keeping its permissions.

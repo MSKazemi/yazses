@@ -344,7 +344,10 @@ def list_meetings(config) -> list[dict]:
         if not d.is_dir():
             continue
         meta = read_meta(d)
-        meta.setdefault("id", d.name)
+        # The folder name is the id: every command resolves an id to that folder. The
+        # one recorded in meeting.json goes stale when a folder is renamed, and using it
+        # as a path component would point somewhere else.
+        meta["id"] = d.name
         meta["dir"] = str(d)
         # A meeting that never reached a clean finalize leaves one or both of two
         # artefacts, and they are not equally good. `live.jsonl` is the rolling
