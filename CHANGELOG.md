@@ -13,6 +13,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — a sandbox could silently use the real runtime directory
 
 - platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.
+### Security — the APT repository takes packages only from this repository's own release builds
+
+- The job that signs and publishes the APT repository started after any successful workflow named "Release", including one run by a pull request from a fork, and would have signed that run's `.deb` files. It now accepts only this repository's own tag pushes and manual re-publishes of a tag. No past release run came from a pull request.
+- Release automation no longer treats a failed GitHub or Snap Store query as success: a checksum or channel job keeps waiting, and a forced snap upload fails if it adds no new revision, or if the store cannot be queried for the previous one before uploading.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
