@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses transcribe --rename` without `=` was ignored
+
+- `--rename speaker_0 Alice` or `--rename speaker_0` was silently dropped. It is now an error, as in `yazses meeting relabel`.
+
 ### Fixed — `yazses transcribe` output files and subtitles
 
 - An interrupted write or a full disk could leave an existing transcript truncated. The new file is now written beside it and renamed into place, keeping its permissions.
