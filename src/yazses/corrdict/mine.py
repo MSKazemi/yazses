@@ -8,18 +8,6 @@ from __future__ import annotations
 import difflib
 import re
 from collections import Counter, defaultdict
-from collections.abc import Callable
-
-
-def _literal(value: str) -> Callable[[re.Match[str]], str]:
-    """A ``re.sub`` replacement that emits ``value`` verbatim.
-
-    Binding the value in a factory rather than a lambda default argument keeps the
-    per-iteration capture correct *and* stays inferable, and it preserves the reason
-    a function replacement is used at all: literal backslashes in a correction must
-    not be re-interpreted as group references.
-    """
-    return lambda _m: value
 
 
 def _shape(value: str) -> str:
@@ -62,6 +50,13 @@ def similarity(wrong: str, right: str) -> float:
 MIN_SIMILARITY = 0.6
 
 
+def _bare(phrase: str) -> str:
+    """``phrase`` without the sentence punctuation and quotes around it. Pure."""
+    return phrase.lstrip("\"'([{\u201c\u2018\u00ab").rstrip(
+        ".,!?;:\"')]}\u2026\u201d\u2019\u00bb\u060c\u061b\u061f\u3002\uff0c\uff01\uff1f"
+    )
+
+
 def pairs_from_texts(
     wrong_text: str,
     right_text: str,
@@ -96,7 +91,15 @@ def pairs_from_texts(
             continue
         if (i2 - i1) > max_span or (j2 - j1) > max_span:
             continue
-        wrong, correct = " ".join(left[i1:i2]), " ".join(right[j1:j2])
+        # Sentence punctuation is not part of the mistake. Kept, a pair differing only
+        # by a comma would add that comma after the word in every later sentence.
+        wrong = _bare(" ".join(left[i1:i2]))
+        correct = _bare(" ".join(right[j1:j2]))
+        if not wrong or not correct or wrong == correct:
+            continue
+        # A one- or two-letter word ("a", "to", "of") is too common to rewrite everywhere.
+        if wrong.isascii() and len(_shape(wrong)) < 3:
+            continue
         if similarity(wrong, correct) < min_similarity:
             continue
         pairs.append((wrong, correct))
@@ -129,17 +132,33 @@ def mine_substitutions(events, min_support: int = 3) -> dict:
 
 
 def apply_corrections(text: str, table: dict) -> str:
-    """Apply a correction ``table`` to ``text``, longest key first, boundary-guarded. Pure."""
+    """Apply a correction ``table`` to ``text``, longest key first, boundary-guarded. Pure.
+
+    One pass over the original text, so a replacement is never rewritten by another entry:
+    with both "affect" -> "effect" and "effect" -> "affect" mined, applying them one after
+    the other turned every one of either word into "affect".
+    """
     if not table or not text:
         return text or ""
-    out = text
+    alternatives = []
     for key in sorted(table, key=len, reverse=True):
-        repl = table[key]
-        # \b only helps when the key edges are word chars; fall back to a plain replace otherwise.
+        # \b only helps when the key edges are word chars; fall back to a plain match otherwise.
         # ZWNJ (U+200C) is not a \w character, so a bare \b matches inside a Persian compound:
         # "کتاب‌ها" is one word, and a correction for "کتاب" must not rewrite its first half.
-        # Both guards are inert for English, which never contains ZWNJ.
-        left = r"(?<!\u200c)\b" if key[:1].isalnum() else ""
-        right = r"\b(?!\u200c\w)" if key[-1:].isalnum() else ""
-        out = re.sub(f"{left}{re.escape(key)}{right}", _literal(repl), out)
-    return out
+        # An apostrophe likewise: an entry for "can" must leave "can't" alone.
+        left = r"(?<!\u200c)(?<!\w['\u2019])\b" if key[:1].isalnum() else ""
+        right = r"\b(?!\u200c\w)(?!['\u2019](?!s\b)\w)" if key[-1:].isalnum() else ""
+        alternatives.append(f"{left}{re.escape(key)}{right}")
+
+    def _replace(match: re.Match[str]) -> str:
+        key, repl = match.group(), table[match.group()]
+        # "code" -> "VS Code" must not turn an existing "VS Code" into "VS VS Code".
+        offset = repl.lower().find(key.lower())
+        while offset >= 0:
+            start = match.start() - offset
+            if start >= 0 and match.string[start : start + len(repl)] == repl:
+                return key
+            offset = repl.lower().find(key.lower(), offset + 1)
+        return repl
+
+    return re.sub("|".join(alternatives), _replace, text)

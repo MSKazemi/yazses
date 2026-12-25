@@ -415,7 +415,7 @@ class CorpusStore:
     def mark_wrong(self, event_id: int | None = None, correction: str | None = None) -> bool:
         """Flag an event as a misrecognition. Defaults to the most recent event."""
         if event_id is None:
-            event_id = self.last_event_id()
+            event_id = self._last_spoken_event_id()
         if event_id is None:
             return False
         cur = self._conn.execute(
@@ -440,7 +440,7 @@ class CorpusStore:
                 final_text = self._dec(r["final_text_enc"])
             except unreadable:
                 continue  # left as it is; `events()` reports these
-            if final_text == injected_text:
+            if final_text.strip() == injected_text.strip():
                 self._conn.execute(
                     "UPDATE events SET correction_text_enc = ?, edit_signal = ? WHERE id = ?",
                     (self._enc(corrected_text), signal, int(r["id"])),
@@ -469,6 +469,24 @@ class CorpusStore:
     def last_event_id(self) -> int | None:
         row = self._conn.execute("SELECT MAX(id) AS m FROM events").fetchone()
         return int(row["m"]) if row and row["m"] is not None else None
+
+    def _last_spoken_event_id(self) -> int | None:
+        """The newest event with a transcript, else the newest event.
+
+        An accidental tap of the hotkey writes a silent event, and a correction filed
+        against it is never read.
+        """
+        rows = self._conn.execute(
+            "SELECT id, raw_text_enc FROM events ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+        unreadable = _decrypt_errors()
+        for r in rows:
+            try:
+                if self._dec(r["raw_text_enc"]).strip():
+                    return int(r["id"])
+            except unreadable:
+                break  # the newest may be this one; do not reach past it
+        return self.last_event_id()
 
     def events(self) -> list[EventRecord]:
         """Every event that can be decrypted, oldest first.

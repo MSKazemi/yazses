@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — learned corrections could damage later dictation
+
+- The correction dictionary applied its entries one after another, so two opposite ones ("affect" and "effect") turned both words into one. It now makes a single pass, leaves "can't" alone for an entry about "can", and no longer learns punctuation or one- and two-letter words.
+- `yazses tune` no longer treats a "scratch that" follow-up as the corrected version of the line before it (its missing words could be proposed as fillers), counts silent clips towards a model upgrade, splits accented words into fragments, or appends the same few-shot example twice.
+- `yazses mark-wrong` no longer files the correction against a silent tap made after the dictation. Editor capture no longer records the rest of the editor line as a correction.
+- `yazses coach` counts words in non-Latin and accented text.
+
 ### Fixed — config writers did not all protect the file the same way
 
 - Settings that write several keys or a table (`yazses camera use --save`, `language set`, the Settings window's switch list) replaced a read-only `config.toml`, gave it a new owner under `sudo` and did not retry on Windows. All config writers now share one atomic write, which the acronym glossary, word goal, face-gesture calibration and first-run seeding use too.
