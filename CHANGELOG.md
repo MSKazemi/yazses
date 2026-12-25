@@ -174,6 +174,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — `yazses transcribe` output files and subtitles
 
+- A transcript holding characters that cannot be encoded ended in a traceback and was lost. It is now printed, like any transcript that cannot be written.
 - An interrupted write or a full disk could leave an existing transcript truncated. The new file is now written beside it and renamed into place, keeping its permissions.
 - In a diarized `srt`/`vtt` file, a short word that no speaker turn covered became an unlabelled caption in the middle of a speaker's sentence. It now stays with that speaker, as in `txt` and `md`.
 - `srt`/`vtt` files (from `transcribe` and Meeting Mode) no longer get captions holding only punctuation or `[BLANK_AUDIO]`, which the other formats already dropped.

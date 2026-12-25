@@ -10209,12 +10209,14 @@ def transcribe(
     text = render_transcript(result, fmt)
     try:
         write_transcript(out_path, text)
-    except OSError as exc:
+    except (OSError, UnicodeError) as exc:
         # The decode may have taken an hour. Put the text where it can still be saved.
         typer.echo(
             f"Could not write {out_path}: {exc}. The transcript follows on standard "
             "output so it is not lost.", err=True)
-        typer.echo(text, nl=False)
+        # As bytes: a redirected stream's own encoding (cp1252, C locale) may not
+        # hold the text, and failing here would lose it.
+        typer.echo(text.encode("utf-8", "replace"), nl=False)
         raise typer.Exit(1)
     n_spk = len({u.speaker for u in result.utterances if u.speaker})
     summary = f" ({n_spk} speaker{'s' if n_spk != 1 else ''})" if result.diarized else ""
