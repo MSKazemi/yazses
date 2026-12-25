@@ -469,7 +469,7 @@ class _Run:
     events: list[BioEvent]
     duration_s: float
     n_blocks: int
-    t_first: float
+    t_end: float        # source-clock time the last block ends
 
 
 def _drive(source: Any, runner_like: Runnable, *, max_seconds: float | None,
@@ -484,6 +484,7 @@ def _drive(source: Any, runner_like: Runnable, *, max_seconds: float | None,
     events: list[BioEvent] = []
     t_first: float | None = None
     t_end = 0.0
+    signal_s = 0.0      # what the blocks hold; a gap between them is not signal
     n_blocks = 0
     blocks = _blocks(source)
     try:
@@ -492,16 +493,15 @@ def _drive(source: Any, runner_like: Runnable, *, max_seconds: float | None,
                 t_first = block.t0
             events.extend(_events_of(runner.process(block)))
             t_end = block.t0 + block.duration
+            signal_s += block.duration
             n_blocks += 1
-            if max_seconds is not None and t_end - t_first >= max_seconds:
+            if max_seconds is not None and signal_s >= max_seconds - _EPS:
                 break
     finally:
         close = getattr(blocks, "close", None)
         if callable(close):
             close()   # runs iter_blocks' finally: source.stop()
-    duration = 0.0 if t_first is None else max(0.0, t_end - t_first)
-    return _Run(events=events, duration_s=duration, n_blocks=n_blocks,
-                t_first=0.0 if t_first is None else t_first)
+    return _Run(events=events, duration_s=signal_s, n_blocks=n_blocks, t_end=t_end)
 
 
 def evaluate(
@@ -534,7 +534,7 @@ def evaluate(
         if not callable(getter):
             raise ValueError("no truth given and the source has no ground_truth()")
         truth = getter()
-    t_limit = None if max_seconds is None else (run.t_first + run.duration_s)
+    t_limit = None if max_seconds is None else run.t_end
     truth_list = [ev for ev in truth if t_limit is None or ev.t <= t_limit + _EPS]
     matching = match_events(run.events, truth_list, tolerance_s=tolerance_s, kinds=kinds)
     return _build_report(matching, run.duration_s, run.n_blocks)
