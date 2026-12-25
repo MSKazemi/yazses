@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — spoken notes-to-self could be lost
+
+- With `[recall] scratch`, "Note to self, buy milk" (punctuation after the trigger, as Whisper
+  writes it) was not recognised and the note was discarded.
+- With voice timers also on, "remind me that ... 20 minutes" set a timer and the note was not saved.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.

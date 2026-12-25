@@ -123,7 +123,7 @@ def _snippets(entries: dict) -> SpokenHandler:
     return prefixed("snippets", ("insert", "expand", "snippet"), convert)
 
 
-def _voicetimer() -> SpokenHandler:
+def _voicetimer(notes: bool = False) -> SpokenHandler:
     """A timer reports itself and types nothing, so ``types=False``.
 
     The whole utterance is handed to `parse_timer_command`, which owns its own
@@ -132,10 +132,17 @@ def _voicetimer() -> SpokenHandler:
     timer" and "set a timer for 25 minutes" do not share one. That grammar anchors
     the command to the start of the utterance itself, so an edit or a sentence
     that only mentions a timer or a break is left to the later handlers.
+
+    With ``notes`` on (`[recall] scratch`), a note-to-self is left to the scratch
+    pad: "remind me that the build takes 20 minutes" is a note, and reading it as
+    a timer lost the words.
     """
+    from yazses.recall.scratch import parse_scratch
     from yazses.voicetimer.parse import format_duration, parse_timer_command
 
     def match(text: str) -> SpokenResult | None:
+        if notes and parse_scratch(text or "") is not None:
+            return None
         parsed = parse_timer_command(text or "")
         if parsed is None:
             return None
@@ -347,7 +354,8 @@ def _specs(config):
         ("spokenregex", config.spokenregex.enabled, _spokenregex),
         ("snippets", config.snippets.enabled,
          lambda: _snippets(dict(config.snippets.entries or {}))),
-        ("voicetimer", config.voicetimer.enabled, _voicetimer),
+        ("voicetimer", config.voicetimer.enabled,
+         lambda: _voicetimer(bool(config.recall.scratch))),
         ("condense", config.condense.enabled,
          lambda: _condense(int(config.condense.max_sentences))),
         ("diagramvox", config.diagramvox.enabled,
