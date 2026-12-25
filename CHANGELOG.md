@@ -63,6 +63,21 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — an unplugged or missing biosignal device was reported as running
 
 - A biosignal source that could not open its device (busy, unplugged, missing optional package), or lost it mid-stream, records the reason and reports itself unavailable without raising. The runner did not read that: it logged "Biosignal source streaming", stayed `running` with an empty `last_error` for the rest of the daemon's life, and never said the switches were dead. It now stops, releases any held squeeze and puts the source's reason in `last_error` and the log. No config, IPC or CLI change.
+### Fixed — spoken or model-written text could change the structure of the notes (#803)
+
+- Meeting minutes (`notes.md`), Markdown transcripts (`-f md`, including after `meeting relabel` and from the Settings export) and `live-transcript.md` wrote transcript and model text verbatim, so something said in a meeting could add a heading, raw HTML or a remote image that is fetched when the file is previewed. That text is now escaped; ordinary names, technical terms and punctuation read as before, and the other formats are unchanged. Bare URLs are left as they are. `summary.md` can no longer be broken out of its code block by a speaker name. Files already on disk are not rewritten until they are re-rendered.
+
+### Fixed — `meeting relabel --rename` with an unknown speaker said nothing
+
+- A mistyped speaker id (`speaker_9`, `Speaker_0`) renamed nobody while the command reported a normal re-render. It now names the ids that matched nothing and lists the ones the meeting has, as `yazses transcribe` does.
+
+### Fixed — `yazses transcribe --language ""` did not auto-detect
+
+- The empty value was treated as "not given", so the configured `[recimport] language` (default `en`) was used and other languages were decoded as that one. It now auto-detects, as the flag's help says.
+
+### Fixed — `meeting list` and `meeting summary` ignored a later relabel or notes run
+
+- `yazses meeting relabel` re-rendered the transcript but left `meeting.json` and `summary.md` as they were, so merged or renamed speakers still showed under their old names and count. `yazses meeting notes` wrote `notes.md` but the meeting still read as having no notes. Both now update the meeting's record.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

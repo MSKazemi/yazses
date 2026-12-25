@@ -1026,6 +1026,17 @@ def meeting_relabel(
         except (OSError, ValueError, KeyError) as exc:
             typer.echo(f"Could not relabel {meeting_id}: {exc}", err=True)
             raise typer.Exit(1)
+        utterances = store.load_result_view(d).utterances
+    # As `yazses transcribe` does: a --rename naming nobody must not look like success.
+    from yazses.recimport.naming import unmatched_renames
+
+    if stray := unmatched_renames(utterances, renames):
+        present = sorted({u.speaker for u in utterances if u.speaker})
+        typer.echo(
+            f"Note: --rename {', '.join(stray)} matched no speaker in this meeting"
+            + (f"; it has {', '.join(present)}." if present else "; it is not diarized."),
+            err=True,
+        )
     typer.echo(f"Re-rendered {meeting_id}:")
     for name, path in written.items():
         typer.echo(f"  {name}: {path}")
@@ -1272,6 +1283,7 @@ def meeting_notes(
         except OSError as exc:
             typer.echo(f"Could not write the notes: {exc}", err=True)
             raise typer.Exit(1)
+        store.record_edit(d, {"has_notes": True})
         if previous:
             typer.echo(f"Previous notes kept in {previous}")
         typer.echo(f"Wrote {out}")
@@ -9849,7 +9861,8 @@ def transcribe(
         min_speakers=min_speakers or ri.min_speakers,
         output_format=fmt,
         model=model or ri.model,
-        language=language or ri.language,
+        # `is None`, not `or`: `--language ""` is the documented way to auto-detect.
+        language=ri.language if language is None else language,
     )
 
     # `--min-speakers` is read only by recimport/pyannote_backend.py, which ships
