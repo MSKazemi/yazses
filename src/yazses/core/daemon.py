@@ -3232,7 +3232,7 @@ class Daemon:
             # Staged mode: dictation types only on a commit, confirmed or not. The
             # commit asks the target and password-field checks.
             event: dict = {}
-            self._stage_or_commit(text, event)
+            self._stage_or_commit(text, event, confirmed=True)
             if event.get("staged_action") == "stage":
                 self._notify_staged("Confirmed and staged; commit to type it.")
             return
@@ -6691,7 +6691,10 @@ class Daemon:
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
                     taken: list[str] = []
-                    staged_text = self._stage_or_commit(text, event, taken)
+                    staged_text = self._stage_or_commit(
+                        text, event, taken,
+                        confirmed=event.get("cmdsafety_action") == "confirm",
+                    )
                     if staged_text is None:
                         event["injected"] = False  # held in the buffer, not typed
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -8138,7 +8141,8 @@ class Daemon:
             )
 
     def _stage_or_commit(
-        self, text: str, event: dict, taken: list[str] | None = None
+        self, text: str, event: dict, taken: list[str] | None = None,
+        *, confirmed: bool = False,
     ) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.
 
@@ -8180,7 +8184,9 @@ class Daemon:
             return result.text
 
         # Ordinary dictation: stage it. A runaway buffer is a bug, not a workflow.
-        if len(self._staged.chunks) >= max(1, self._config.staged.max_chunks):
+        # Not a just-confirmed item: it has left the held slot, so refusing it here
+        # would lose it.
+        if not confirmed and len(self._staged.chunks) >= max(1, self._config.staged.max_chunks):
             self._notify_staged(
                 f"Staged buffer is full ({self._config.staged.max_chunks} bursts) — "
                 "commit or discard it."
