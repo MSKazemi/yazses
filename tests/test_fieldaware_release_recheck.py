@@ -64,9 +64,11 @@ def test_partials_are_not_erased_from_a_password_field():
     injector = _Injector()
     stream = StreamingInjector(injector, may_erase=d._may_erase_partials)
     stream.inject_partial("hello ")
+    d._ledger.record("earlier words")
     d._target_detector.role = _PASSWORD
     stream.cancel()
     assert injector.backspaces == 0
+    assert not d._ledger.last_text()  # "scratch that" would count over the partials
 
 
 def test_morse_is_not_typed_into_a_password_field():
@@ -74,6 +76,15 @@ def test_morse_is_not_typed_into_a_password_field():
     d._injector = _Injector()
     d._morse_inject("sos")
     assert d._injector.typed == []
+
+
+def test_refused_morse_letters_notify_once(monkeypatch):
+    d = _daemon("", _PASSWORD)
+    notes: list[str] = []
+    monkeypatch.setattr(d, "_notify_spoken", notes.append)
+    for letter in "sos":
+        d._morse_inject(letter)
+    assert len(notes) == 1
 
 
 def test_paced_typing_stops_when_focus_moves_to_a_password_field(monkeypatch):

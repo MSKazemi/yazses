@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a password field focused after the hold began was typed into
 
-- With `[fieldaware]` on, the field focused when you started speaking was the only one checked, so moving into a password field before the text was typed sent it there. Every typing path now checks the focused field again just before typing (including between paced clauses, after a "rewrite", and Vocal Morse), and refuses if either field is a password field. Live partials already typed elsewhere are left in place instead of being erased with keys sent to the password field.
+- With `[fieldaware]` on, the field focused when you started speaking was the only one checked, so moving into a password field before the text was typed sent it there. Every typing path now checks the focused field again just before typing (including between paced clauses, after a "rewrite", and Vocal Morse), and refuses if either field is a password field. Live partials already typed elsewhere are left in place instead of being erased with keys sent to the password field, and "scratch that" does not reach back past them. A refused "rewrite" and a run of refused Vocal Morse letters each notify once.
 - With `[injection] target_guard = "off"`, `[fieldaware]` did nothing. It now reads the field role itself without turning the target guard on, and logs a warning when AT-SPI is unavailable and it cannot protect password fields.
 
 ### Fixed — live streaming partials were typed into password fields
