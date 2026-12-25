@@ -41,10 +41,12 @@ written down):
 **Unverified, and said so:** whether each client pre-fills without submitting has not been
 observed on a real Claude or Codex install on any platform (ADR-031 §5 requires a
 validation row per client and OS). On Linux, "handed off" means the portal answered
-``Response`` 0 or had not answered after a few seconds (an app chooser may be open), or,
-on the fallback, ``xdg-open`` exited 0 or was still running after a few seconds; a
-cancelled chooser, a portal error, or an ``xdg-open`` status such as 4 (no program
-registered for the scheme) is reported as a failed hand-off.
+``Response`` 0 or, on the fallback, ``xdg-open`` exited 0. A portal that has not
+answered after a few seconds (an app chooser may be open), an unpredicted Request handle
+and an ``xdg-open`` still running are *pending*: reported as unconfirmed, and the staged
+buffer is kept, because they can still fail. A cancelled chooser, a portal error, or an
+``xdg-open`` status such as 4 (no program registered for the scheme) that arrives in time
+is reported as a failed hand-off.
 """
 from __future__ import annotations
 
@@ -52,11 +54,13 @@ import logging
 from collections.abc import Callable
 from dataclasses import dataclass
 
+from yazses.platform.base import URL_OPEN_PENDING
 from yazses.sendto.targets import TARGETS, Plan, Refusal, plan_handoff
 
 log = logging.getLogger(__name__)
 
-Opener = Callable[[str], bool]
+#: Truthy when the URL was handed off; :data:`URL_OPEN_PENDING` when that is unconfirmed.
+Opener = Callable[[str], "bool | str"]
 
 #: Shown when `[sendto] enabled` is false. Names the switch and the key it writes, so a
 #: user who edits config.toml by hand is told the same thing.
@@ -71,7 +75,7 @@ DISABLED_MESSAGE = (
 _TARGET_SCHEMES: frozenset[str] = frozenset(t.scheme for t in TARGETS.values())
 
 
-def default_opener(url: str) -> bool:
+def default_opener(url: str) -> bool | str:
     """Hand *url* to the program registered for its scheme, through the platform seam.
 
     Refuses (returns False, opens nothing) a URL whose scheme is not one of the closed
@@ -86,7 +90,8 @@ def default_opener(url: str) -> bool:
         return False
     from yazses.platform.factory import get_url_opener
 
-    get_url_opener().open_url(url)
+    if get_url_opener().open_url(url) == URL_OPEN_PENDING:
+        return URL_OPEN_PENDING
     return True
 
 
@@ -100,6 +105,9 @@ class HandoffResult:
     chars: int
     reason: str = ""     # a Refusal value, "open_failed" or "disabled"; "" on success
     message: str = ""    # one sentence for the user
+    #: ``ok``, but the desktop has not confirmed it, so the caller keeps its copy of
+    #: the text. In-process only: not part of :meth:`as_dict` (the IPC shape).
+    pending: bool = False
 
     def as_dict(self) -> dict[str, object]:
         return {"ok": self.ok, "target": self.target, "label": self.label,
@@ -148,7 +156,8 @@ def hand_off(
     label = plan.target.label
     open_fn = opener if opener is not None else default_opener
     try:
-        handed = bool(open_fn(plan.url))
+        outcome = open_fn(plan.url)
+        handed = bool(outcome)
     except Exception as exc:  # noqa: BLE001 — never let the text reach a traceback
         log.warning("Send to %s: the opener failed (%s), %d character(s); nothing sent.",
                     plan.target.slug, type(exc).__name__, plan.chars)
@@ -162,6 +171,16 @@ def hand_off(
             message=(f"Could not open {label} — is the {label} desktop app installed? "
                      "Nothing was sent."),
         )
+    if outcome == URL_OPEN_PENDING:
+        log.info("Send to %s: %d character(s) handed to the desktop, not yet confirmed.",
+                 plan.target.slug, plan.chars)
+        message = (f"Asked the desktop to open {label} with {plan.chars:,} characters; "
+                   "it has not confirmed yet. YazSes did not send it.")
+        if staged:
+            message += (" The text is still in the staged buffer: run "
+                        "`yazses staged discard` once it has arrived.")
+        return HandoffResult(ok=True, target=plan.target.slug, label=label,
+                             chars=plan.chars, message=message, pending=True)
     log.info("Send to %s: handed off %d character(s), pre-filled and not sent.",
              plan.target.slug, plan.chars)
     return HandoffResult(
