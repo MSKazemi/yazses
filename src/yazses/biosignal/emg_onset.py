@@ -967,6 +967,11 @@ class EmgOnsetDetector:
         alpha = 1.0 - math.exp(-1.0 / (self._fs * self._tau))
         b0 = self._th.baseline
         lo, hi = self._limits
+        if e < lo * b0:
+            # Quieter than the quietest floor accepted: a flat or disconnected input, not
+            # relaxed muscle. Learning it would drop the on level under the real noise, so
+            # the returning signal would read as a squeeze.
+            return
         self._baseline = min(max(self._baseline + alpha * (e - self._baseline), lo * b0), hi * b0)
 
     def _dwell_s(self) -> float:

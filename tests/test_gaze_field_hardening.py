@@ -32,6 +32,7 @@ from typer.testing import CliRunner
 import yazses.cli as cli
 from yazses.config import Config
 from yazses.eyeeval import LocalIdentifiers, Provenance, privacy_problems
+from yazses.eyeeval import gaze_field
 from yazses.eyeeval.gaze_field import (
     MIN_CONFIDENCE_SAMPLES,
     MIN_ROUTING_ATTEMPTS,
@@ -372,3 +373,10 @@ def test_an_unchanged_layout_throughout_is_reported_valid(monkeypatch, tmp_path)
     assert _invoke(out).exit_code == 0
     cal = json.loads(out.read_text(encoding="utf-8"))["metrics"]["calibration"]
     assert cal["topology_validity"] == "valid"
+
+
+@pytest.mark.parametrize("protocol", ["x", [1], 7])
+def test_a_protocol_that_is_not_an_object_is_a_problem_not_a_crash(protocol):
+    text = json.dumps({"schema_version": "1.0", "protocol": protocol})
+    problems = gaze_field.report_problems_text(text)
+    assert any(p.startswith("protocol.task:") for p in problems)

@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a flat EMG stretch could make the returning signal read as a squeeze
+
+- The EMG onset detector learned its baseline from a flat or disconnected input too. With a low calibrated contraction, the ordinary noise that came back could then count as a squeeze, last until the 20 s hold limit and leave the switch stuck. Samples below the quietest accepted floor are no longer learned.
+- `yazses.eyeeval.gaze_field.report_problems` crashed on a report whose `protocol` was not an object. It now lists it as a problem.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
