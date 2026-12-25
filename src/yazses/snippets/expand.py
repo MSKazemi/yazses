@@ -6,14 +6,28 @@ trigger first. Pure and deterministic.
 """
 from __future__ import annotations
 
-import re
+import unicodedata
 
 _LEADING_VERBS = ("insert", "expand", "snippet", "paste snippet")
 
 
+def words_only(text: str) -> str:
+    """*text* with everything but words turned into spaces. Pure.
+
+    A combining mark stays with the letter before it: ``\\w`` does not match one, and
+    without it Hindi "पता" and "पति" are the same word.
+    """
+    out: list[str] = []
+    in_word = False
+    for ch in unicodedata.normalize("NFC", text):
+        in_word = ch.isalnum() or (in_word and unicodedata.category(ch).startswith("M"))
+        out.append(ch if in_word else " ")
+    return "".join(out)
+
+
 def _norm(text: str) -> str:
     # Unicode-aware: an ASCII class reduced "امضا 1" and "آدرس 1" to the same "1".
-    return re.sub(r"\s+", " ", re.sub(r"[^\w ]|_", " ", (text or "").lower())).strip()
+    return " ".join(words_only((text or "").lower()).split())
 
 
 def _strip_verb(norm: str) -> str:

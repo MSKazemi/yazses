@@ -7,6 +7,7 @@ without disturbing the rest of the file or its comments.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -179,28 +180,29 @@ def set_config_key(path, section: str, key: str, value, *, quote: bool | None = 
     """
 
     p = Path(path)
-    lock = _lock_config(p)
+    # A symlinked config.toml (a dotfiles checkout) stays a link: its target is replaced.
+    # The lock is the target's, the one the other writers here take.
+    target = Path(os.path.realpath(p))
+    lock = _lock_config(target)
     temp_path: Path | None = None
     try:
-        # A symlinked config.toml (a dotfiles checkout) stays a link: its target is replaced.
-        target = Path(os.path.realpath(p))
         target.parent.mkdir(parents=True, exist_ok=True)
         fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
         os.close(fd)
         temp_path = Path(name)
         existed = target.exists()
-        mode = None
+        before = None
         if existed:
+            before = _writable_stat(target)
             temp_path.write_bytes(target.read_bytes())
-            mode = target.stat().st_mode & 0o777
         else:
             temp_path.unlink()
         try:
             description = _set_config_key_unlocked(temp_path, section, key, value, quote=quote)
         except ConfigEditValidationError as exc:
             raise ConfigEditValidationError(str(exc).replace(str(temp_path), str(p))) from None
-        if mode is not None:
-            os.chmod(temp_path, mode)
+        if before is not None:
+            _keep_owner_and_mode(temp_path, before)
         with temp_path.open("r+b") as fh:
             os.fsync(fh.fileno())
         replace_file(temp_path, target)
@@ -216,23 +218,41 @@ def set_config_key(path, section: str, key: str, value, *, quote: bool | None = 
         lock.release()
 
 
+def _writable_stat(path: Path) -> os.stat_result:
+    """``stat`` of a file about to be replaced, refusing one marked read-only.
+
+    A rename goes over a read-only file on POSIX, where writing into it would not.
+    """
+    if not os.access(path, os.W_OK):
+        raise PermissionError(errno.EACCES, "file is read-only", str(path))
+    return path.stat()
+
+
+def _keep_owner_and_mode(temp: Path, before: os.stat_result) -> None:
+    """Give the replacement the old file's owner (best effort) and mode."""
+    chown = getattr(os, "chown", None)
+    if chown is not None:
+        try:
+            chown(temp, before.st_uid, before.st_gid)
+        except OSError:
+            pass  # only root can give a file away; then it is already ours
+    os.chmod(temp, before.st_mode & 0o777)
+
+
 def replace_text_atomic(path, text: str) -> None:
     """Replace *path* with *text* all at once, keeping its mode and any symlink to it."""
 
     target = Path(os.path.realpath(path))
     target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        mode = target.stat().st_mode & 0o777
-    except OSError:
-        mode = None
+    before = _writable_stat(target) if target.exists() else None
     fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
-        if mode is not None:
-            os.chmod(name, mode)
+        if before is not None:
+            _keep_owner_and_mode(Path(name), before)
         replace_file(name, target)
     finally:
         Path(name).unlink(missing_ok=True)
