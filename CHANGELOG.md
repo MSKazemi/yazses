@@ -16,6 +16,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   upgrade no longer disables the service, and a dangling link no longer fails it.
 - AUR: the post-install note no longer says to enable a `ydotoold.service` the package
   does not ship.
+- Re-running `install.sh` no longer removes the packages of optional features from an
+  existing uv install. Set `YAZSES_KEEP_EXTRAS=0` to install without them.
+- macOS: `yazses autostart enable` and `yazses start` now report a login item that
+  `launchctl bootstrap` refused, instead of saying it was enabled.
 
 ### Fixed — the checksum workflow passed an artifact that had no checksum
 

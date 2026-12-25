@@ -126,10 +126,22 @@ class MacosLifecycle:
         )
         self._plist_path.write_text(plist, encoding="utf-8")
         uid = os.getuid()
-        subprocess.run(
+        result = subprocess.run(
             ["launchctl", "bootstrap", f"gui/{uid}", str(self._plist_path)],
             check=False,
+            capture_output=True,
+            text=True,
         )
+        # bootstrap also fails when the agent is already loaded, so ask launchd before
+        # calling it a failure. Callers report the exception; a silent return here made
+        # `yazses autostart enable` claim success for an agent launchd had refused.
+        if result.returncode != 0 and not self.is_autostart_installed():
+            detail = (result.stderr or result.stdout or "").strip().splitlines()
+            raise RuntimeError(
+                "launchctl bootstrap failed: "
+                f"{detail[-1] if detail else f'exit status {result.returncode}'} "
+                f"(the login item was written to {self._plist_path} but is not loaded)"
+            )
 
     def uninstall_autostart(self) -> None:
         uid = os.getuid()

@@ -593,7 +593,9 @@ def pinned_install_hint(method: str, command: list[str] | None) -> str:
         "uv": (
             "An install pinned to an exact version will not upgrade itself. Reinstall it "
             "unpinned, keeping your extras:\n"
-            "    uv tool install 'yazses[desktop]@latest'"
+            "    uv tool install 'yazses[desktop]@latest'\n"
+            "That reinstall drops packages added by `yazses features enable`; run it again "
+            "for each optional feature you use."
         ),
         "pipx": (
             "pipx upgrades from the source it recorded when you installed. If that was a "
