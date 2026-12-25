@@ -265,10 +265,12 @@ yazses send-to claude-code                     # the same, as a Claude Code sess
 yazses send-to codex "explain the failing test"  # this text instead
 ```
 
-Without TEXT, the running daemon hands over the staged buffer when staged mode is on
-(and clears it only if the app opened), otherwise the last burst it typed. While
-dictating, the whole utterance "send to Claude", "send to Claude Code" or "send to
-Codex" does the same, and the phrase itself is not typed.
+Without TEXT, the running daemon hands over the staged buffer when staged mode is on,
+otherwise the last burst it typed. It clears the staged bursts it handed over only once
+the hand-off is confirmed: if the app did not open, or on Linux if the desktop has not
+answered yet, they stay staged. While dictating, the whole utterance "send to Claude",
+"send to Claude Code" or "send to Codex" does the same, and the phrase itself is not
+typed.
 
 - **Only these three apps**, through their own `claude://` and `codex://` links. There is
   no web fallback and no setting that changes the address: a web address would send the

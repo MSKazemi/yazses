@@ -7199,9 +7199,10 @@ class Daemon:
 
         The text is chosen by `sendto.targets.choose_text`: the staged buffer when
         staged mode is on — "send to Claude" is then a commit target beside typing it —
-        otherwise the last burst this daemon typed. The buffer is cleared only after
-        a successful hand-off; every refusal (too long, nothing staged, the client did
-        not open) leaves it exactly as it was.
+        otherwise the last burst this daemon typed. Only the bursts that were handed
+        over are cleared, and only after a confirmed hand-off: every refusal (too
+        long, nothing staged, the client did not open) and an unconfirmed one (the
+        desktop has not answered yet) keep them, as is anything staged meanwhile.
 
         Returns a dict with no text in it: target, label, character count, the reason
         on refusal and the user-facing message. `sendto.handoff` logs the target and
@@ -7209,16 +7210,19 @@ class Daemon:
         """
         from yazses.sendto.handoff import hand_off
         from yazses.sendto.targets import choose_text
+        from yazses.staged.buffer import join_chunks
 
+        # A copy: dictation can stage more while the desktop is still answering.
+        sent_chunks = list(self._staged.chunks)
         choice = choose_text(
             staged_enabled=self._config.staged.enabled,
-            staged_text=self._staged.text,
+            staged_text=join_chunks(sent_chunks),
             last_burst=self._sendto_last_burst,
         )
         result = hand_off(target, choice.text, opener=self._sendto_opener,
                           staged=choice.source == "staged")
-        if result.ok and choice.source == "staged":
-            self._staged.discard()
+        if result.ok and not result.pending and choice.source == "staged":
+            self._staged.discard_sent(sent_chunks)
         self._notify_sendto(result.message)
         return {**result.as_dict(), "source": choice.source}
 

@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `send to` could discard staged text that never arrived
+
+- Bursts staged while a hand-off was still in progress were discarded with the ones handed over. Only the handed-over bursts are now removed.
+- On Linux and the BSDs, a hand-off the desktop had not confirmed (no portal answer within 5 seconds, for example with an app chooser open, or `xdg-open` still running) cleared the staged buffer, so a later cancel or failure lost the text. The buffer is now kept and the notification says the hand-off is unconfirmed; run `yazses staged discard` once it has arrived. Nothing is ever sent automatically.
+
 ### Fixed — a failed commit or final decode could lose dictated text (#796)
 
 - A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
