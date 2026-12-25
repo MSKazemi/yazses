@@ -133,8 +133,10 @@ def test_verify_builds_its_engine_through_the_factory():
 
 def test_the_daemon_still_uses_the_factory():
     """The other half of the same comparison; it is what makes the first one mean anything."""
-    daemon = (SRC / "core" / "daemon.py").read_text(encoding="utf-8")
-    assert "build_engine(cfg.stt)" in daemon
+    daemon = SRC / "core" / "daemon.py"
+    # The start-up build runs on a side thread, so that a stop does not wait for it.
+    assert "_build_engine_unless_stopped" in _called_names(daemon, "_build_pipeline")
+    assert "build_engine" in _called_names(daemon, "_build_engine_unless_stopped")
 
 
 # --- what the decoder ends up pinned to -----------------------------------------
