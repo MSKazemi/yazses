@@ -147,6 +147,7 @@ def test_the_spoken_capability_path_hands_the_gate_the_assembled_text() -> None:
         _config=config,
         _spoken_handlers=list(build_handlers(config)),
         _cmdsafety_gate=lambda text, event: seen.append(text),  # returns None -> held
+        _fieldaware_refuses=lambda event, role=None: False,
         _active_injector=lambda: SimpleNamespace(inject=typed.append),
     )
 
