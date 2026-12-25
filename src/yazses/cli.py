@@ -776,6 +776,8 @@ def meeting_stop() -> None:
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
         result = client.call("meeting_stop")
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         # A timeout and an absent daemon raise the same error, and stopping a
         # meeting routinely outlasts the 2 s IPC timeout: it waits for the
@@ -3960,6 +3962,8 @@ def _staged_call(action: str) -> dict | None:
         return client.call("staged", wait_s=wait_s, action=action)
     except IpcTimeoutError:
         raise  # slow, not starting: it may already have typed or dropped the buffer
+    except IpcUntrustedError:
+        raise  # not starting either: the root group says why
     except IpcUnreachableError:
         typer.echo("YazSes is starting up — try again in a moment.")
         return None
@@ -4052,6 +4056,8 @@ def _send_to_call(client: str) -> dict | None:
             "may still have opened — check before running this again."
         )
         return None
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         typer.echo("YazSes is starting up — try again in a moment.")
         return None
@@ -4851,6 +4857,8 @@ def audio_status() -> None:
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
         info = client.call("status", consume_notifications=False)
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         typer.echo("Daemon:        starting up")
         return
@@ -5094,6 +5102,8 @@ def status(
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
         info = client.call("status", consume_notifications=False)
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         if json_output:
             typer.echo(_json.dumps({"running": True, "state": "starting", "pid": pid, "ready": False}))
@@ -7199,6 +7209,8 @@ def _camera_call(action: str, **params: object) -> dict:
             err=True,
         )
         raise typer.Exit(1)
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         typer.echo("Daemon is not running. Start it with: yazses start", err=True)
         raise typer.Exit(1)
