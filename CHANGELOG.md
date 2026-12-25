@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: the benchmark counted case and width differences as character errors
+
+- The benchmark module's character error rate did not fold case or full-width characters, and kept no-break spaces, so "iPhone" against "iphone" counted as an error where the desktop benchmark's normalized view counted none. It now follows that view. Not compiled or tested; no published number came from it.
+
 ### Tests — the suite can no longer touch the real desktop or user files
 
 - A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory, the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
