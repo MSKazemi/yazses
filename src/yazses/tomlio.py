@@ -24,6 +24,12 @@ interpreter's recursion limit (`x = [[[[...]]]]`, a few thousand levels) raises
 loader that promises it never raises did raise. It is reported here as a
 `TOMLDecodeError`, the error every caller already handles: the file is unreadable in
 the same sense a syntax error makes it unreadable, and is reported the same way.
+
+One value is translated too. `tomllib` accepts an integer of any size (a long `0xfff...`
+literal gets past the interpreter's digit limit), and such a number then raises where it
+is used: `float()` overflows and printing it in a message exceeds the digit limit. TOML
+integers are 64-bit, so one outside that range reads as `inf` / `-inf`, which every
+consumer already refuses as a bad value for that one key.
 """
 
 from __future__ import annotations
@@ -32,6 +38,8 @@ import codecs
 import tomllib
 from pathlib import Path
 from typing import Any
+
+_INT64_MIN, _INT64_MAX = -(2**63), 2**63 - 1
 
 __all__ = ["NestingTooDeepError", "loads", "read"]
 
@@ -50,9 +58,20 @@ class NestingTooDeepError(tomllib.TOMLDecodeError):
         ValueError.__init__(self, _NESTING_MESSAGE)
 
 
+def _bounded(value: Any) -> Any:
+    """Replace every integer outside TOML's 64-bit range with an infinity of its sign."""
+    if isinstance(value, dict):
+        return {key: _bounded(item) for key, item in value.items()}
+    if isinstance(value, list):
+        return [_bounded(item) for item in value]
+    if isinstance(value, int) and not _INT64_MIN <= value <= _INT64_MAX:
+        return float("inf") if value > 0 else float("-inf")
+    return value
+
+
 def _parse(text: str) -> dict[str, Any]:
     try:
-        return tomllib.loads(text)
+        return _bounded(tomllib.loads(text))
     except RecursionError:
         # Caught after the parser's own frames have unwound, so the stack has room
         # again. `from None`: the thousand-frame chain names nothing a user can act on.

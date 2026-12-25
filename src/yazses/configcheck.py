@@ -118,9 +118,13 @@ def coerce_value(value, tp):
             return True, int(value), "should be a whole number"
         if isinstance(value, str):
             try:
-                return True, int(value.strip()), f'should be a bare number, not "{value}"'
+                number = int(value.strip())
             except ValueError:
                 pass
+            else:
+                if -(2**63) <= number < 2**63:  # the range a bare TOML integer has
+                    return True, number, f'should be a bare number, not "{value}"'
+                return False, None, "is too large a number"
         return False, None, f"should be a whole number, got {_name(value)}"
     if inner is float:
         if isinstance(value, bool):
@@ -510,6 +514,8 @@ def build_section(cls, raw, section: str, problems: list[ConfigProblem]):
             and negative_is_impossible(fields[key])
         ):
             ok, note = False, f"cannot be negative (got {coerced})"
+        if ok and typing.get_origin(inner) is dict and typing.get_args(inner) == (str, str):
+            coerced = _text_table(coerced, section, key, problems)
         if ok and (bound := out_of_bounds(fields[key], coerced)):
             ok, note = False, bound
         if ok and (bad := invalid_regexes(section, key, coerced)):
@@ -534,6 +540,9 @@ def build_section(cls, raw, section: str, problems: list[ConfigProblem]):
                     ["or leave it empty"] if "" in allowed else []
                 )
                 note = f"is not one of {', '.join(shown)} (got {coerced!r})"
+            else:
+                # Consumers compare these exactly, so `mode = "Mask"` must become "mask".
+                coerced = coerced.strip().lower()
         if ok:
             if note:
                 problems.append(
@@ -552,6 +561,25 @@ def build_section(cls, raw, section: str, problems: list[ConfigProblem]):
             ConfigProblem(section, "", f"could not be applied ({exc}); using defaults", False)
         )
         return cls()
+
+
+def _text_table(
+    table: dict, section: str, key: str, problems: list[ConfigProblem]
+) -> dict[str, str]:
+    """The entries of a ``dict[str, str]`` setting that are text, reporting the others. Pure.
+
+    Entry by entry, so one bad line does not cost the user the rest of the table. A number
+    is taken as text, as for any other text setting.
+    """
+    out: dict[str, str] = {}
+    for name, value in table.items():
+        ok, text, note = coerce_value(value, str)
+        if ok:
+            out[name] = text
+        problem = f"{name!r} {note}; {'used it anyway' if ok else 'ignored'}" if note else ""
+        if problem:
+            problems.append(ConfigProblem(section, key, problem, ok))
+    return out
 
 
 def _name(value) -> str:

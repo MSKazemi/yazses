@@ -135,11 +135,25 @@ def _statements(text: str) -> list[tuple[int, int]]:
     return spans
 
 
-def _header_pattern(section: str) -> re.Pattern[str]:
-    """Every spelling of ``[section]``: indented, spaced, quoted or with a comment."""
+def _header_pattern(section: str, *, array: bool = False) -> re.Pattern[str]:
+    """Every spelling of ``[section]``: indented, spaced, quoted or with a comment.
+
+    ``array`` matches the ``[[section]]`` form instead.
+    """
     parts = (rf"""(?:{p}|"{p}"|'{p}')""" for p in map(re.escape, section.split(".")))
     name = r"[ \t]*\.[ \t]*".join(parts)
-    return re.compile(rf"[ \t]*\[[ \t]*{name}[ \t]*\][ \t]*(?:#.*)?")
+    opening, closing = (r"\[\[", r"\]\]") if array else (r"\[", r"\]")
+    return re.compile(rf"[ \t]*{opening}[ \t]*{name}[ \t]*{closing}[ \t]*(?:#.*)?")
+
+
+def _trailing_comment(statement: str) -> str:
+    """The comment after a ``key = value`` statement, with its leading space, or ``""``."""
+    for match in re.finditer("#", statement):
+        head = statement[: match.start()].rstrip(" \t")
+        # A "#" inside a string or an open array leaves a head that does not parse.
+        if _parses(head):
+            return statement[len(head):]
+    return ""
 
 
 def _parses(text: str) -> bool:
@@ -208,7 +222,8 @@ def _set_config_key_unlocked(path, section: str, key: str, value, *, quote: bool
         if text[start:end].lstrip(" \t").startswith("["):
             break
         if key_re.match(text, start, end):
-            _write_edit(p, text, text[:start] + line + text[end:])
+            comment = _trailing_comment(text[start:end])
+            _write_edit(p, text, text[:start] + line + comment + text[end:])
             return f"updated [{section}] {line}"
 
     # Section exists but the key doesn't — insert right after the header.
@@ -507,16 +522,26 @@ def _replace_table_array(text: str, name: str, entries: Iterable[Iterable[tuple[
     """
     if text and not text.endswith("\n"):
         text += "\n"
-    header = re.escape(name)
-    # A block is its header plus every key line that follows, with any blank or comment lines
-    # *between* key lines (they belong to the entry). Trailing blank and comment lines are
-    # not consumed: they sit above whatever comes next and are not ours to delete.
-    key_line = r"[ \t]*[A-Za-z0-9_\-\"'.]+[ \t]*=[^\n]*\n"
-    filler = r"(?:[ \t]*(?:#[^\n]*)?\n)*?"
-    block = re.compile(
-        rf"(?m)^[ \t]*\[\[{header}\]\][ \t]*(?:#[^\n]*)?\n(?:{filler}{key_line})*"
-    )
-    kept = block.sub("", text)
+    header_re = _header_pattern(name, array=True)
+    # By statement, not by line: a multi-line value belongs to its block, and a
+    # "[[name]]" inside a multi-line string is not a header. A block is its header and
+    # the key statements under it; blank and comment lines *between* keys belong to it,
+    # trailing ones sit above whatever comes next and are not ours to delete.
+    doomed: list[tuple[int, int]] = []
+    inside = False
+    for start, end in _statements(text):
+        statement = text[start:end]
+        bare = statement.strip()
+        if header_re.fullmatch(statement):
+            doomed.append((start, end + 1))
+            inside = True
+        elif bare.startswith("["):
+            inside = False
+        elif inside and bare and not bare.startswith("#"):
+            doomed[-1] = (doomed[-1][0], end + 1)
+    kept = text
+    for start, end in reversed(doomed):
+        kept = kept[:start] + kept[end:]
     kept = kept.rstrip("\n")
     rendered = []
     for entry in entries:

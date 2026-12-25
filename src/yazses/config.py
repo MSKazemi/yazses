@@ -1423,7 +1423,7 @@ class SnippetsConfig:
     ``entries`` maps a spoken trigger phrase to a template string. OFF by default.
     """
     enabled: bool = False
-    entries: dict = field(default_factory=dict)
+    entries: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
