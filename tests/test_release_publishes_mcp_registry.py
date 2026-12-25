@@ -168,7 +168,9 @@ def test_it_logs_in_with_oidc_and_publishes_the_rendered_file() -> None:
     run = _steps()[_run_containing("mcp-publisher publish")]["run"]
     assert "set -euo pipefail" in run
     assert run.index("./mcp-publisher login github-oidc") < run.index("./mcp-publisher publish")
-    assert f"./mcp-publisher publish {SERVER_JSON}" in run
+    # Re-running the job after an accepted write must not fail, and the flag has to come
+    # before the file: the publisher stops reading flags at the first positional.
+    assert f"./mcp-publisher publish --skip-existing {SERVER_JSON}" in run
 
 
 def test_no_other_job_publishes_to_the_registry() -> None:
