@@ -62,3 +62,10 @@ def test_a_failing_release_does_not_stop_the_typing(monkeypatch):
     monkeypatch.setattr(subprocess, "run", run)
     XdotoolInjector().inject("hello")
     assert seen == ["keyup", "type"]
+
+
+def test_a_key_the_x11_grab_listens_on_is_not_released(calls, monkeypatch):
+    """XGrabKey sees a synthetic key-up as the user letting go, which ends the recording."""
+    monkeypatch.setattr("yazses.inject.xdotool.grabbed_keycodes", {108})
+    XdotoolInjector().inject("hello")
+    assert calls[0] == [code for code in _RELEASE if code != "108"]

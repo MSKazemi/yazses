@@ -10,6 +10,8 @@ import threading
 import time
 from collections.abc import Callable
 
+from yazses.inject.xdotool import grabbed_keycodes
+
 log = logging.getLogger(__name__)
 
 _KEY_SYM_MAP: dict[str, str] = {
@@ -81,6 +83,7 @@ class X11GrabHotkey:
         root.grab_key(keycode, X.AnyModifier, True, X.GrabModeAsync, X.GrabModeAsync)
         root.change_attributes(event_mask=X.KeyPressMask | X.KeyReleaseMask)
         d.flush()
+        grabbed_keycodes.add(keycode)
         log.info("X11GrabHotkey: listening on key=%s keycode=%d", self._key_sym_str, keycode)
 
         try:
@@ -104,6 +107,7 @@ class X11GrabHotkey:
                 else:
                     self._stop_event.wait(timeout=0.01)
         finally:
+            grabbed_keycodes.discard(keycode)
             self._cancel_timer()
             try:
                 root.ungrab_key(keycode, X.AnyModifier)

@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — X11: a modifier could stay stuck after live typing
 
-`xdotool --clearmodifiers` releases the held modifiers, types, then presses them again even if you have let go meanwhile. With streaming partials, typed while the hold-to-talk key (Right Alt by default) is down, releasing the key during a partial could leave Alt logically held, turning later keys into shortcuts. YazSes now releases Shift, Ctrl, Alt and Super before each xdotool command, so there is nothing to press back. A modifier you are physically holding at that moment reads as released until you press it again. Found by reading the xdotool and X server sources; not reproduced on a real X11 session.
+`xdotool --clearmodifiers` releases the held modifiers, types, then presses them again even if you have let go meanwhile. With streaming partials, typed while the hold-to-talk key (Right Alt by default) is down, releasing the key during a partial could leave Alt logically held, turning later keys into shortcuts. YazSes now releases Shift, Ctrl, Alt and Super before each xdotool command, so there is nothing to press back. A modifier you are physically holding at that moment reads as released until you press it again. Where the hotkey is an X11 key grab (the snap on X11), the hotkey itself is not released this way, because the grab would take that for you letting go and end the recording; the old behaviour, including this problem, remains for that key there. Found by reading the xdotool and X server sources; not reproduced on a real X11 session.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

@@ -18,10 +18,15 @@ _SECONDS_PER_KEYSTROKE = 0.03
 # X keycodes (evdev code + 8) of both Shift, Ctrl, Alt/AltGr and Super keys. By number,
 # not keysym: the right Alt key is `Alt_R` on one layout and `ISO_Level3_Shift` on another.
 _MODIFIER_KEYCODES = tuple(
-    str(KEYCODES[f"KEY_{side}{name}"] + 8)
+    KEYCODES[f"KEY_{side}{name}"] + 8
     for name in ("SHIFT", "CTRL", "ALT", "META")
     for side in ("LEFT", "RIGHT")
 )
+
+# Keycodes an XGrabKey hotkey is listening on, kept by `X11GrabHotkey.run`. A synthetic
+# key-up reaches that grab as the user letting go and would end the recording, with no
+# press-back to start it again, so these keys are not pre-released.
+grabbed_keycodes: set[int] = set()
 
 
 def release_modifiers() -> None:
@@ -36,10 +41,13 @@ def release_modifiers() -> None:
 
     Best-effort: the command that follows reports its own failure, and raising here
     would only replace that error.
+
+    Keys in :data:`grabbed_keycodes` are skipped and left to ``--clearmodifiers``.
     """
+    codes = [str(code) for code in _MODIFIER_KEYCODES if code not in grabbed_keycodes]
     try:
         subprocess.run(
-            ["xdotool", "keyup", "--delay", "0", *_MODIFIER_KEYCODES],
+            ["xdotool", "keyup", "--delay", "0", *codes],
             check=False,
             timeout=5,
         )
