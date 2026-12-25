@@ -154,6 +154,21 @@ def run() -> None:  # pragma: no cover - thin Qt shell around compute_frame
     full_cfg = load_config()
     cfg = full_cfg.overlay
     platform = get_platform()
+
+    # One overlay only. A daemon that crashed or was killed leaves its overlay
+    # running, and the next daemon starts another: every ring is then drawn twice.
+    # The OS frees the lock when its holder exits.
+    from yazses.system.single_instance import SingleInstanceLock
+
+    lock = SingleInstanceLock(platform.paths.data_dir / "overlay.lock")
+    try:
+        acquired = lock.acquire()
+    except OSError as exc:  # an unwritable data directory must not cost the overlay
+        log.warning("Cannot tell whether an overlay is already running: %s", exc)
+        acquired = True
+    if not acquired:
+        log.info("A YazSes overlay is already running; exiting.")
+        return
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
 
     poller = StatusPoller(client)
