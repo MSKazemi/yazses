@@ -115,9 +115,14 @@ jobs:
             busy=""
             for wf in $producers; do
               # `branch` filters on head_branch, which for a tag push is the tag name.
-              states=$(gh api \
+              # A query that failed says nothing about the build, so it counts as
+              # busy. Reading it as "no runs" would end the wait on one API error.
+              if ! states=$(gh api \
                 "repos/$GH_REPO/actions/workflows/$wf/runs?branch=$TAG&per_page=30" \
-                --jq '.workflow_runs[].status' 2>/dev/null || true)
+                --jq '.workflow_runs[].status'); then
+                busy="$busy $wf(query-failed)"
+                continue
+              fi
               if grep -qE '^(queued|in_progress|requested|waiting|pending)$' <<<"$states"; then
                 busy="$busy $wf"
               fi
