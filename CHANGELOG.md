@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `.deb` upgrade run without a user name failed, and installers did not say to restart
+
+- When neither `SUDO_USER` nor `USER` was set (an upgrade started by a system service), the published `.deb` postinst ran `su - ""` and left the package half-configured. It now skips the per-user step.
+- `install-pipx.sh` and both postinsts now say that a YazSes already running keeps the old version until `yazses restart`.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.

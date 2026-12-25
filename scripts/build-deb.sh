@@ -98,7 +98,7 @@ if [ "$1" = "configure" ]; then
     # Install yazses Python package via pipx for each user who runs this
     # (or system-wide via pip if pipx is unavailable)
     if command -v pipx &>/dev/null; then
-        CALLER="${SUDO_USER:-$USER}"
+        CALLER="${SUDO_USER:-${USER:-root}}"
         if [ "$CALLER" != "root" ]; then
             # stderr is deliberately NOT discarded. This step compiles `evdev` from
             # source (it publishes no wheels), so it is the step most likely to fail on
@@ -127,7 +127,7 @@ if [ "$1" = "configure" ]; then
 
     # Enable ydotoold for the installing user on Wayland (only reliable injector
     # on GNOME/KDE Wayland). May only start after the next login (input group).
-    CALLER="${SUDO_USER:-$USER}"
+    CALLER="${SUDO_USER:-${USER:-root}}"
     if [ "$CALLER" != "root" ]; then
         su - "$CALLER" -c 'systemctl --user daemon-reload 2>/dev/null || true'
         su - "$CALLER" -c 'systemctl --user enable ydotoold.service 2>/dev/null || true'
@@ -135,6 +135,7 @@ if [ "$1" = "configure" ]; then
 
     echo ""
     echo "YazSes installed."
+    echo "A YazSes that is already running keeps the old version until: yazses restart"
     echo ""
     echo "Finish setup in one command (installs deps, joins input group, sets up ydotoold):"
     echo "  yazses setup"
