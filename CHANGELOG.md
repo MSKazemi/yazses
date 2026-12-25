@@ -14,6 +14,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.
 
+### Fixed — a second switch or key could restart and end another one's recording
+
+- While you were dictating with the hotkey, a face switch, `[emg]` squeeze, biosignal switch or the command key restarted the recording, losing what you had said, and its release ended your dictation. The reverse happened too. A hold now belongs to whatever started it: a press or release from any other source is ignored until it ends. A tapped auto-stop turn, with nothing held down, can still be stopped from another source, and a toggle dictation is still stopped by the hotkey. No config key, IPC method or flag changed.
+
+### Fixed — a paused face switch could end a keyboard dictation
+
+- With `[facegesture]` hold-to-talk and hands-free input paused, the face switch refused the press but still delivered the release when the face relaxed. If you were dictating with the hotkey at that moment (talking moves the jaw), your recording ended early. A release is now dropped when its press was refused, or when the hold had already been closed.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
