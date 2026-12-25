@@ -238,6 +238,15 @@ def _drop_all_filler_hyphen_tokens(text: str, fillers: frozenset[str]) -> str:
     return ' '.join(kept)
 
 
+# Stand-ins `_remove_fillers` leaves where it took a filler out, so the punctuation
+# repair below acts at that seam only. `_SEAM` marks an ordinary removal. `_KEPT_TOKEN`
+# marks one whose following punctuation starts the next word (".env", ":wq"), which
+# therefore stays exactly where it was.
+_SEAM = "\x00"
+_KEPT_TOKEN = "\x01"
+_STARTS_WITH_PUNCTUATION = re.compile(r"[.,;:!?…]+(?=[^\s.,;:!?…])")
+
+
 def _tidy_orphaned_punctuation(text: str) -> str:
     """Repair punctuation left stranded by removing a filler.
 
@@ -248,12 +257,15 @@ def _tidy_orphaned_punctuation(text: str) -> str:
     both read as a bug in the tool rather than as speech.
 
     Only ever applied when the filler pass actually removed something, so text
-    nobody touched keeps whatever punctuation was dictated.
+    nobody touched keeps whatever punctuation was dictated. The space before a
+    separator is closed only where a filler was removed (``_SEAM``): a space the
+    user dictated elsewhere ("add a :hover rule") is theirs.
     """
     # ", ," -> ","  (filler sat between two commas)
     text = re.sub(r",\s*,", ",", text)
     # " ," -> ","   (the word before the comma was the one removed)
-    text = re.sub(r"\s+([,;:])", r"\1", text)
+    text = re.sub(rf"(?:\s*{_SEAM})+\s*(?=[,;:])", "", text)
+    text = text.replace(_SEAM, "").replace(_KEPT_TOKEN, "")
     # a clause separator with nothing left after it (ASCII or full-width)
     text = re.sub(r"[,;:，、；：]\s*$", "", text)
     return text
@@ -335,17 +347,23 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
                 or not _is_unambiguous_filler(m.group(1).lower())
             ):
                 return matched
-        if at_start:
+        # Punctuation that follows after a space and runs straight into a word is
+        # the start of that word, not something the filler left behind.
+        own_token = matched[-1].isspace() and _STARTS_WITH_PUNCTUATION.match(text, m.end())
+        if at_start and not own_token:
             removed_leading = True
         # When the match swallowed the parenthetical's opening comma it also
         # swallowed the space in front of it, so returning nothing would glue the
         # neighbours together ("the tests, you know, are slow" -> "the testsare
         # slow"). One space; the collapse pass at the end tidies any doubling.
-        return ' ' if matched.lstrip().startswith(',') else ''
+        mark = _KEPT_TOKEN if own_token else _SEAM
+        return (' ' if matched.lstrip().startswith(',') else '') + mark
 
     out = pattern.sub(_replacer, text)
     if removed_leading:
-        out = out.lstrip(_TRAILING_PUNCTUATION + _CJK_CLAUSE_PUNCTUATION + _CJK_SENTENCE_END + ' ')
+        out = out.lstrip(
+            _TRAILING_PUNCTUATION + _CJK_CLAUSE_PUNCTUATION + _CJK_SENTENCE_END + _SEAM + ' '
+        )
     if out != text:
         out = _tidy_orphaned_punctuation(out)
     return out

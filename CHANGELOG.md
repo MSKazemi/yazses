@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — removing a filler changed punctuation elsewhere in the sentence
+
+- When the disfluency filter removed any filler, it also deleted the space before every `,` `;` `:` in the burst, so "um add a :hover rule" was typed as "add a:hover rule" and "uh type :wq" as "type:wq". A filler at the start could also take the dot of the next word ("um .env" became "env"). The punctuation repair now acts only where a filler was removed.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
