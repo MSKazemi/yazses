@@ -893,6 +893,9 @@ first occurrence (`Full Name (ACR)`) and contracted afterwards — fully offline
 | `yazses acronyms remove <ACR>` | Drop an entry. |
 | `yazses acronyms expand [text]` | Expand acronyms in TEXT (or stdin) on first use. |
 
+`add` exits with status 1 when it rejects the entry, and `remove` when the acronym is not in
+the glossary.
+
 ```bash
 yazses acronyms add API "Application Programming Interface"
 yazses acronyms expand "The API and the API"
@@ -1027,7 +1030,9 @@ dedicated modifier so it doesn't collide with normal typing.
 `right_option` / `left_option` are the macOS names for the alt keys and mean the
 same physical key, so one config file behaves the same on every OS. The command
 key accepts everything except `auto`, which means "the platform's default
-*dictation* key" and would land on the dictation key itself.
+*dictation* key" and would land on the dictation key itself. The two keys must differ, so
+`hotkey set` refuses the command key too: remove it with `yazses hotkey command off` first,
+or pick another key.
 
 The same list is a dropdown in [the Settings window](settings-gui.md).
 

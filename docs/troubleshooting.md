@@ -34,7 +34,9 @@ Two details worth knowing:
 - **The same problem is announced once every five minutes, not once per attempt.** A
   microphone that will not open fails on every burst, and repeat toasts would only teach
   you to dismiss them. The state is still in `yazses status` and the tray tooltip
-  throughout.
+  throughout. A lost dictation is the exception: every time the words you dictated are not
+  typed, the notification says *What you just said was not typed*, or *may not have been
+  fully typed* when part of it can already be on screen.
 - **When YazSes cannot work out what went wrong**, the notification carries a *Prepare a
   bug report* button. It assembles the same redacted bundle `yazses report` writes and
   opens GitHub's issue form with it **filled in** — you read it there, in your own
@@ -502,6 +504,15 @@ yazses hotkey set right_ctrl     # hold-to-talk key
 yazses audio use "<mic name>"    # input device
 yazses mic-level --set           # measure and write vad_threshold
 ```
+
+## A settings command says nothing was changed
+
+Commands that write `config.toml` (`features`, `audio use`, `hotkey`, `inject backend`,
+`camera`, `handsfree`) change nothing and exit with status 1 when the file cannot be read.
+YazSes is then using the defaults for every setting, so fix the file that the message names
+and run the command again. A read-only file, a full disk or an edit that would leave the
+file unreadable is also reported with status 1. `yazses handsfree disable` pauses
+hands-free input before it saves, so it stops the input even if the save fails.
 
 ## Dictation still works, but it behaves differently than it used to
 
