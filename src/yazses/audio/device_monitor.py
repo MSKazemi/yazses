@@ -88,6 +88,9 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     # phrase decoded well enough to match a grammar — everything that failed is
     # downstream of capture.
     "window_action_failed",
+    # An undo or "scratch that" was decoded and its backspaces then failed part-way:
+    # an injection failure, downstream of capture.
+    "erase_failed",
     "deixis_no_target",
     # A deixis command said while hands-free input is paused: heard, decoded and parsed,
     # then refused by the pause, downstream of capture.
