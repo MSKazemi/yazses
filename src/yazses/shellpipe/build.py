@@ -42,16 +42,18 @@ def parse_stages(text: str):
 _SEARCH = re.compile(
     r"(?:grep|search|filter|find|matching)"
     r"(?:\s+(?:for|in|on|lines|matching|containing|with))*"
-    r"\s+(.+)$"
+    r"\s+(.+)$",
+    re.IGNORECASE,
 )
 
 
 def _stage_cmd(phrase: str):
-    p = (phrase or "").lower().strip()
+    p = (phrase or "").strip()
     m = _SEARCH.match(p)
     if m:
+        # grep is case-sensitive, so the pattern keeps the case it was given.
         return f"grep {shlex.quote(m.group(1).strip())}"
-    return _STAGE.get(p)
+    return _STAGE.get(p.lower())
 
 
 def render_pipeline(stages):

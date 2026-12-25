@@ -54,9 +54,11 @@ def _leading_marker(low: str) -> str | None:
     in the bullet.
     """
     candidates = (
-        *_BULLET_MARKERS, *_leading_fillers(), "action item", "action",
+        *_BULLET_MARKERS, *_leading_fillers(), "action items", "action item", "action",
     )
-    hits = [m for m in candidates if low.startswith(m)]
+    # A marker is a whole word: "like" must not cut "Likewise" or "like-minded", nor
+    # "er" cut "Errors".
+    hits = [m for m in candidates if re.match(rf"{re.escape(m)}(?![\w'’-])", low)]
     if not hits:
         return None
     return max(hits, key=len)
@@ -83,7 +85,7 @@ def reflow(text: str) -> str:
     lines: list[str] = []
     for s in sentences:
         low = s.lower()
-        is_action = any(m in low for m in _ACTION_MARKERS)
+        is_action = any(re.search(rf"\b{m}s?\b", low) for m in _ACTION_MARKERS)
         body = s
         # Strip leading discourse/filler/action markers. Repeated, because real speech
         # stacks them -- "so um basically we should" opens with three.

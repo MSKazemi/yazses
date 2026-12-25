@@ -68,6 +68,19 @@ def _surnames(authors: str):
     return out
 
 
+def _family_name(author: str) -> str:
+    """One author's family name, particles included ("van der Berg"). Pure.
+
+    "Family, Given" keeps everything before the comma. "Given Family" follows BibTeX: the
+    family name starts at the first lowercase word, else it is the last word.
+    """
+    if "," in author:
+        return author.split(",")[0].strip()
+    words = author.split()
+    start = next((i for i, w in enumerate(words[:-1]) if w[0].islower()), len(words) - 1)
+    return " ".join(words[start:])
+
+
 def resolve_citation(query: str, entries):
     """Return the entry best matching a spoken "author year" query, or ``None``. Pure."""
     q = (query or "").lower()
@@ -104,10 +117,10 @@ def format_citation(entry: Entry, style: str = "latex") -> str:
         )
     if style == "latex":
         return f"\\cite{{{entry.key}}}"
-    surnames = list(_surnames(entry.authors))
-    label = entry.authors.split(",")[0].split(" and ")[0].strip() if entry.authors else entry.key
-    lead = label.split()[-1] if label and "," not in label else (label.split(",")[0] if label else entry.key)
-    who = f"{lead} et al." if len(surnames) > 1 else lead
+    # Count people, not surname words: "van der Berg, Jan" is one author.
+    people = [a for a in re.split(r"\s+and\s+", entry.authors) if a.strip()]
+    lead = (_family_name(people[0].strip()) if people else "") or entry.key
+    who = f"{lead} et al." if len(people) > 1 else lead
     # "plain" is accepted and prints what it always printed (the APA form) until its own
     # format is decided; see CHANGELOG.
     return f"{who} ({entry.year})"
