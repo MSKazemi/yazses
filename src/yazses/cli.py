@@ -6336,11 +6336,11 @@ def slotfill(
 
     slots = []
     for spec in slot:
-        if ":" not in spec or "=" not in spec:
+        name, colon, rest = spec.partition(":")
+        kind, equals, raw = rest.partition("=")
+        if not colon or not equals:
             typer.echo(f"Bad --slot {spec!r}. Use NAME:after=... or NAME:choices=...", err=True)
             raise typer.Exit(1)
-        name, rest = spec.split(":", 1)
-        kind, raw = rest.split("=", 1)
         values = tuple(v.strip() for v in raw.split(",") if v.strip())
         kind = kind.strip().lower()
         if kind == "after":

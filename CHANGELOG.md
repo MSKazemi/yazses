@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses slotfill --slot 'a=b:c'` ended in a traceback
+
+- A `--slot` spec with its only `=` before its `:` raised `ValueError`. It now gets the same "Bad --slot" message and exit code 1 as other malformed specs.
+
 ### Fixed — `send to` could discard staged text that never arrived
 
 - Bursts staged while a hand-off was still in progress were discarded with the ones handed over. Only the handed-over bursts are now removed.
