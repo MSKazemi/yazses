@@ -114,7 +114,8 @@ if [ "$1" = "configure" ]; then
             CALLER_HOME="$(getent passwd "$CALLER" | cut -d: -f6)"
             for bin in yazses yazses-daemon; do
                 if [ -x "$CALLER_HOME/.local/bin/$bin" ] && [ ! -e "/usr/bin/$bin" ]; then
-                    ln -s "$CALLER_HOME/.local/bin/$bin" "/usr/bin/$bin"
+                    # -f: a link left dangling by an earlier install must not fail configure.
+                    ln -sfn "$CALLER_HOME/.local/bin/$bin" "/usr/bin/$bin"
                 fi
             done
         fi
@@ -152,9 +153,31 @@ chmod 755 "$STAGING/DEBIAN/postinst"
 cat > "$STAGING/DEBIAN/prerm" <<'EOF'
 #!/bin/bash
 set -e
-if [ "$1" = "remove" ]; then
-    systemctl --user disable --now yazses.service 2>/dev/null || true
-fi
+case "$1" in
+    remove|deconfigure)
+        # Not on upgrade: nothing re-enables the service afterwards.
+        # Maintainer scripts run as root, so each logged-in user's own service
+        # manager has to be addressed through its bus; `su -` sets no
+        # XDG_RUNTIME_DIR and `systemctl --user` then reaches nothing.
+        for runtime in /run/user/*; do
+            [ -S "$runtime/bus" ] || continue
+            uid="${runtime##*/}"
+            [ "$uid" != "0" ] || continue
+            user="$(id -nu "$uid" 2>/dev/null)" || continue
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" \
+                systemctl --user disable --now yazses.service >/dev/null 2>&1 || true
+        done
+        # The links postinst made; dpkg does not own them.
+        for bin in yazses yazses-daemon; do
+            if [ -L "/usr/bin/$bin" ]; then
+                case "$(readlink "/usr/bin/$bin")" in
+                    */.local/bin/"$bin") rm -f "/usr/bin/$bin" ;;
+                esac
+            fi
+        done
+        ;;
+esac
 EOF
 chmod 755 "$STAGING/DEBIAN/prerm"
 

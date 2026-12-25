@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Windows: uninstalling now closes the tray first. It used to restart the daemon the
+  uninstaller had just stopped, leaving both running. The sign-in entry written by
+  `yazses start` is removed too.
+- `.deb`: `apt remove` now stops and disables each logged-in user's service (it ran
+  `systemctl --user` where it reached nothing) and removes the `/usr/bin` links; an
+  upgrade no longer disables the service, and a dangling link no longer fails it.
+- AUR: the post-install note no longer says to enable a `ydotoold.service` the package
+  does not ship.
+
 ### Fixed — the checksum workflow passed an artifact that had no checksum
 
 - The last step of `checksums.yml` only compared timestamps, so an installer attached while the checksum file was being made, or one whose download failed, could be missing from `SHA256SUMS.txt` in a green run. The step now runs `scripts/verify-release-assets.py`, which also fails and names it.

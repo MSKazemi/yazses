@@ -14,7 +14,8 @@ case "$1" in
             CALLER_HOME="$(getent passwd "$CALLER" | cut -d: -f6)"
             for bin in yazses yazses-daemon; do
                 if [ -x "$CALLER_HOME/.local/bin/$bin" ] && [ ! -e "/usr/bin/$bin" ]; then
-                    ln -s "$CALLER_HOME/.local/bin/$bin" "/usr/bin/$bin"
+                    # -f: a link left dangling by an earlier install must not fail configure.
+                    ln -sfn "$CALLER_HOME/.local/bin/$bin" "/usr/bin/$bin"
                 fi
             done
         fi

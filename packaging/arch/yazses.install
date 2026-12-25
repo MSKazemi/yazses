@@ -23,8 +23,9 @@ YazSes is installed. Two manual steps remain — it will not hear you without th
   2. Start the daemon:
         systemctl --user enable --now yazses.service
 
-On Wayland, text injection also needs ydotoold running:
-        systemctl --user enable --now ydotoold.service
+On Wayland, text injection also needs ydotoold. This package ships no unit
+for it; `yazses setup` writes and enables one:
+        yazses setup
 
 Then hold the hotkey, speak, release. Config: ~/.config/yazses/config.toml
 Verify everything with:  yazses doctor
