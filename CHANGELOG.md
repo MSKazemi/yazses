@@ -1049,6 +1049,10 @@ enormous outline `level` no longer end in a traceback.
 - More test files reached the developer's real directories or devices: daemons that created or read files in the real data directory, `quickstart` tests that queried a running daemon's socket, and doctor tests that opened `/dev/input` devices. They now use sandboxed paths and an empty device list. Tests only.
 - One test fixture (the dormant-features daemon) used the platform's real user directories. With `[learning]` enabled it opened the real corpus, where the writer thread applies the default retention limits on start. The fixture now uses sandboxed paths, and a test checks that. Tests only; the application is unchanged.
 
+### Fixed — `yazses meeting stop` pointed Windows and macOS users at a Linux folder
+
+- When the daemon was still finalizing a meeting, the message said the results land in `~/.local/share/yazses/meetings/`. It now prints the real meetings folder for this OS, or `[meeting] output_dir` when set.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

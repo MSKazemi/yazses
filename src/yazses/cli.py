@@ -791,7 +791,7 @@ def meeting_stop() -> None:
                 "finalizing this meeting (stopping waits for the current decode)."
             )
             typer.echo("  Check progress: yazses meeting status")
-            typer.echo("  Results land in: ~/.local/share/yazses/meetings/")
+            typer.echo(f"  Results land in: {_meeting_dir('')}")
             raise typer.Exit(0)
         typer.echo("Daemon is not running.", err=True)
         raise typer.Exit(1)
