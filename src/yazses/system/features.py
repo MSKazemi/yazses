@@ -2072,17 +2072,15 @@ def enable_caveat(slug: str, cfg) -> str | None:
                 "enabling it now changes nothing. Turn on capture first: "
                 "`yazses features enable learning`."
             )
-    if slug in ("smartpaste", "focusprofile", "fieldaware"):
-        # All three key off what the no-text-target detector resolves — the focused
-        # application for two of them, the focused widget's role for `fieldaware`.
-        # With the guard off the detector is never built, so nothing ever sets
-        # either, and all three are silently inert rather than merely less accurate.
+    if slug in ("smartpaste", "focusprofile"):
+        # Both key off the focused application the no-text-target detector resolves.
+        # With the guard off nothing ever sets it, so both are silently inert rather
+        # than merely less accurate. (`fieldaware` builds its own role reader.)
         guard = (getattr(getattr(cfg, "injection", None), "target_guard", "") or "").strip().lower()
         if guard == "off":
-            what = ("the role of the focused field" if slug == "fieldaware"
-                    else "which application has focus")
             return (
-                f"Heads up: this keys off {what}, and [injection] target_guard is "
+                "Heads up: this keys off which application has focus, and "
+                "[injection] target_guard is "
                 "\"off\", so the detector that resolves it is never built — enabling "
                 "it now changes nothing. Set target_guard back to \"clipboard\" or "
                 "\"warn\" first."

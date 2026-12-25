@@ -8,6 +8,7 @@ from yazses.commands.dispatch import DEFAULT_KEYMAP, dispatch, types_text
 from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.config import Config
 from yazses.core.daemon import Daemon
+from yazses.ipc.protocol import Request
 from yazses.platform import get_platform
 
 _PASSWORD = "password text"
@@ -166,3 +167,16 @@ def test_vocal_morse_is_refused_in_a_password_field(role, typed):
     d, injector = _daemon(role)
     d._morse_inject("a")
     assert injector.typed == typed
+
+
+@pytest.mark.parametrize("role, typed", [(_PASSWORD, []), ("entry", ["not a password"])])
+def test_staged_commit_is_refused_in_a_password_field(role, typed):
+    d, injector = _daemon(role)
+    d._staged.stage("not a password")
+
+    reply = d._handle_staged(Request(method="staged", params={"action": "commit"}, id=1))
+
+    assert reply["committed"] is bool(typed)
+    assert injector.typed == typed
+    # A refused commit keeps the text for later.
+    assert d._staged.chunks == ([] if typed else ["not a password"])
