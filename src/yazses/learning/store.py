@@ -239,12 +239,12 @@ _LOCK_RETRY_S = 0.05
 
 
 @contextlib.contextmanager
-def corpus_lock(data_dir: Path) -> Iterator[bool]:
+def corpus_lock(data_dir: Path, wait: float | None = None) -> Iterator[bool]:
     """Keep the daemon and `corpus destroy` from working on the database at once.
 
     Without it, an open that started just before a destroy creates the database again
     just after it. Yields ``False`` when someone else still holds the lock after
-    ``_LOCK_WAIT_S``. Where no lock can be taken at all (no data folder, a filesystem
+    ``wait`` seconds (``_LOCK_WAIT_S``). Where no lock can be taken at all (no data folder, a filesystem
     without locks, an unopenable lock file) it yields ``True``.
     """
     path = data_dir / _LOCK_FILE
@@ -252,7 +252,7 @@ def corpus_lock(data_dir: Path) -> Iterator[bool]:
         yield True
         return
     lock = SingleInstanceLock(path)
-    deadline = time.monotonic() + _LOCK_WAIT_S
+    deadline = time.monotonic() + (_LOCK_WAIT_S if wait is None else wait)
     held = True
     try:
         while not lock.acquire():

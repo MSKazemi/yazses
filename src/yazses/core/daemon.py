@@ -169,6 +169,9 @@ _RUNS_WHILE_STAGED = frozenset({
 #: How often a latched toggle recording (`[hotkey] mode = "toggle"`, #869) is checked
 #: against the `max_record_seconds` cap and for having ended some other way.
 _TOGGLE_POLL_S = 0.1
+#: How long a burst waits for the corpus lock before mining it at a later burst instead.
+#: A start-up prune or a `corpus destroy` can hold it, and the words are waiting.
+_CORPUS_MINE_WAIT_S = 2.0
 #: States in which a toggle-mode press neither starts nor stops anything: the previous
 #: dictation is still being transcribed or typed, or the microphone belongs to enrollment.
 #: READBACK and MEETING are absent on purpose: a press there starts dictation (and barges
@@ -9036,8 +9039,13 @@ class Daemon:
             from yazses.learning.capture import read_events
             from yazses.personalize.prompt_builder import mine_personal
             events = read_events(
-                self._platform.paths.data_dir, self._config.meeting.participants_dir
+                self._platform.paths.data_dir,
+                self._config.meeting.participants_dir,
+                wait=_CORPUS_MINE_WAIT_S,
             )
+            if events is None:
+                self._personal_bias = None  # busy: mine at the next burst
+                return []
             texts = [e.final_text for e in events if e.final_text]
             self._personal_bias = mine_personal(
                 texts[-500:], max_terms=pc.max_prompt_terms
@@ -9083,10 +9091,15 @@ class Daemon:
             from yazses.learning.capture import read_events
 
             events = read_events(
-                self._platform.paths.data_dir, self._config.meeting.participants_dir
-            )[-500:]
+                self._platform.paths.data_dir,
+                self._config.meeting.participants_dir,
+                wait=_CORPUS_MINE_WAIT_S,
+            )
+            if events is None:
+                self._correction_table_cache = None  # busy: mine at the next burst
+                return {}
             self._correction_table_cache = build_table(
-                events, min_support=self._config.corrdict.min_support
+                events[-500:], min_support=self._config.corrdict.min_support
             )
             if self._correction_table_cache:
                 log.info(
@@ -10667,6 +10680,8 @@ class Daemon:
             events = read_events(
                 self._platform.paths.data_dir, self._config.meeting.participants_dir
             )
+            if events is None:
+                return {"ok": False, "reason": "the corpus is busy, try again"}
             records = [(e.final_text, e.ts) for e in events if e.final_text]
             hits = rank_events(records, query, limit=self._config.recall.max_hits)
             return {

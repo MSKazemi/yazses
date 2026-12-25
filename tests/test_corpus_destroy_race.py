@@ -10,11 +10,14 @@ the lock it waits for the writer; without it, it finishes before the database is
 from __future__ import annotations
 
 import threading
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
 
-from yazses.config import LearningConfig
+from yazses.config import Config, LearningConfig
+from yazses.core import daemon
+from yazses.core.daemon import Daemon
 from yazses.learning import capture, store
 from yazses.learning.capture import build_writer, read_events
 from yazses.learning.store import corpus_lock, destroy_files
@@ -104,6 +107,29 @@ def test_a_lock_that_stays_held_skips_the_write_but_not_the_destroy(tmp_path, mo
     with corpus_lock(tmp_path) as held:
         assert held
         assert writer.mark_last_wrong("x") is False
-        assert read_events(tmp_path) == []
+        assert read_events(tmp_path) is None
         destroy_files(tmp_path)
     assert _left_behind(tmp_path) == []
+
+
+def test_a_busy_lock_is_not_mistaken_for_an_empty_corpus(tmp_path, writer):
+    """The dictation path waits briefly, and `None` makes it mine again later."""
+    with corpus_lock(tmp_path) as held:
+        assert held
+        assert read_events(tmp_path, wait=0.0) is None
+    assert len(read_events(tmp_path, wait=0.0)) == 1
+
+
+def test_a_busy_corpus_is_mined_at_a_later_burst(tmp_path, monkeypatch, writer):
+    cfg = Config()
+    cfg.learning.enabled = True
+    fake = SimpleNamespace(
+        _config=cfg,
+        _correction_table_cache=None,
+        _drop_forgotten_caches=lambda: None,
+        _platform=SimpleNamespace(paths=SimpleNamespace(data_dir=tmp_path)),
+    )
+    monkeypatch.setattr(daemon, "_CORPUS_MINE_WAIT_S", 0.0)
+    with corpus_lock(tmp_path):
+        assert Daemon._correction_table(fake) == {}
+    assert fake._correction_table_cache is None

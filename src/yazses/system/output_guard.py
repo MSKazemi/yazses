@@ -18,7 +18,7 @@ from pathlib import Path
 _STORE_NAMES = frozenset({
     "acronyms.json", "biosignal_calibration.json", "biosignal_ledger.json",
     "cliphistory.json", "config.toml", "corpus.db", "corpus.db-shm", "corpus.db-wal",
-    "corpus.lock",    "corpus.key", "daemon_replacements.json", "facegesture_baseline.json",
+    "corpus.lock", "corpus.key", "daemon_replacements.json", "facegesture_baseline.json",
     "facegesture_levels.json", "few_shots.toml", "gaze_calibration.json",
     "gaze_calibration.previous.json", "live.jsonl", "live-transcript.md", "macros.toml",
     "meeting.json", "outline.json", "portal_remote_desktop_token", "scratch.jsonl",
