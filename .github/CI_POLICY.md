@@ -369,8 +369,9 @@ Rules:
 7. OIDC is preferred where the external service supports it.
 8. Third-party actions remain commit-SHA pinned.
 9. A `workflow_run` workflow that consumes the triggering run's artifacts must require
-   `event == 'push'` and `head_repository` equal to this repository. The trigger matches a
-   workflow by name, so a fork pull request can otherwise supply the artifacts.
+   `head_repository` equal to this repository and an `event` that needs write access
+   (`push`, or `workflow_dispatch` of a tag). The trigger matches a workflow by name, so a
+   fork pull request can otherwise supply the artifacts.
 
 A faster workflow is not an improvement if it broadens the token or secret boundary.
 

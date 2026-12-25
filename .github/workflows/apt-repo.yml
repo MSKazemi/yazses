@@ -33,11 +33,14 @@ jobs:
     # This job signs whatever .debs the run uploaded and publishes them. `workflow_run`
     # matches a workflow by *name*, so a fork pull request that adds `pull_request` to
     # release.yml (or adds its own workflow called "Release") reaches this trigger too.
-    # Only a push to this repository may supply artifacts: keep all three conditions.
+    # Only a run of this repository's own code may supply artifacts: a tag push, or a
+    # manual re-publish of a tag (which needs write access). Keep the repository check.
     if: >-
       github.event_name == 'workflow_dispatch' ||
       (github.event.workflow_run.conclusion == 'success' &&
-      github.event.workflow_run.event == 'push' &&
+      (github.event.workflow_run.event == 'push' ||
+      (github.event.workflow_run.event == 'workflow_dispatch' &&
+      startsWith(github.event.workflow_run.head_branch, 'v'))) &&
       github.event.workflow_run.head_repository.full_name == github.repository)
     permissions:
       contents: write
@@ -70,9 +73,9 @@ jobs:
             echo "id=$EVENT_ID" >> $GITHUB_OUTPUT
           else
             # Auto-detect: find latest successful run with a deb-package artifact.
-            # Pushes to this repository only, for the reason given on the job's `if:`.
-            RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${WF_FILE}/runs?status=completed&event=push&per_page=10" \
-              --jq '.workflow_runs[] | select(.conclusion=="success" and .head_repository.full_name==env.GITHUB_REPOSITORY) | .id' \
+            # The same runs the job's `if:` accepts, for the reason given there.
+            RUN_ID=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/${WF_FILE}/runs?status=completed&per_page=10" \
+              --jq '.workflow_runs[] | select(.conclusion=="success" and .head_repository.full_name==env.GITHUB_REPOSITORY and (.event=="push" or .event=="workflow_dispatch") and (.head_branch|startswith("v"))) | .id' \
               | head -1)
             echo "id=$RUN_ID" >> $GITHUB_OUTPUT
             echo "Auto-detected run ID from ${WF_FILE}: $RUN_ID"
