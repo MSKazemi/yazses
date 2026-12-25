@@ -389,7 +389,7 @@ def _run_fix(action: str | None, meeting_active: bool = False) -> None:
             except Exception:
                 log.debug("tray notification failed", exc_info=True)
 
-        extra = {"meeting_active": True} if meeting_active else {}
+        extra: dict[str, Any] = {"meeting_active": True} if meeting_active else {}
         _show(*run_fix_action(action, report=_show, **extra))
 
     threading.Thread(target=_work, name="tray-fix", daemon=True).start()
