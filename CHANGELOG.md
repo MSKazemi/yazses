@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — stopping a meeting
+
+- When the live transcript was far behind, `meeting stop` gave up waiting after 30 s and left it decoding beside the post-pass. It was missing from the transcript quality check and could still write into the meeting folder after it was reported finished. The post-pass now waits for it.
+- A meeting that could not be stopped cleanly (an unreadable recording, out of memory) sent no notification, so an automatic stop at `max_minutes` failed silently. It now says the recording was kept and how to recover it.
+
 ### Fixed — a slow background answer could overwrite a newer one
 
 - A focused-window check that answered after the next burst had started replaced that burst's result: the text-target verdict, the application used for per-app profiles, and the field role, including the password field Field-Aware Dictation refuses. A late answer is now ignored.

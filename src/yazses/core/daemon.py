@@ -9863,6 +9863,8 @@ class Daemon:
             log.exception("Meeting stop/capture failed")
             if meeting_lock is not None:
                 meeting_lock.release()
+            # The reply below reaches nobody when `max_minutes` stopped the meeting.
+            self._notify_meeting_failure(controller.meeting_id, controller.dir)
             self._end_meeting_post_pass()
             return {"ok": False, "reason": f"could not stop meeting: {exc}"}
 
