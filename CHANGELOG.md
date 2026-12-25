@@ -13,10 +13,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — a sandbox could silently use the real runtime directory
 
 - platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.
+
 ### Security — the APT repository takes packages only from this repository's own release builds
 
 - The job that signs and publishes the APT repository started after any successful workflow named "Release", including one run by a pull request from a fork, and would have signed that run's `.deb` files. It now accepts only this repository's own tag pushes and manual re-publishes of a tag. No past release run came from a pull request.
 - Release automation no longer treats a failed GitHub or Snap Store query as success: a checksum or channel job keeps waiting, and a forced snap upload fails if it adds no new revision, or if the store cannot be queried for the previous one before uploading.
+
 ### Fixed — a password field focused after the hold began was typed into
 
 - With `[fieldaware]` on, the field focused when you started speaking was the only one checked, so moving into a password field before the text was typed sent it there. Every typing path now checks the focused field again just before typing (including between paced clauses, after a "rewrite", and Vocal Morse), and refuses if either field is a password field. Live partials already typed elsewhere are left in place instead of being erased with keys sent to the password field, and "scratch that" does not reach back past them. A refused "rewrite" and a run of refused Vocal Morse letters each notify once.
@@ -74,6 +76,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
 - With `[streaming] enabled`, a decoder error on the final decode was treated as an empty transcription: the live partials were erased, nothing was said, and it counted as a silent clip. It is now reported as a failure, and in plain dictation the partials stay where they were typed. They are still removed in staged mode, for a command-key burst and with `[cmdsafety]` on.
+
 ### Fixed — reading the focused window and the clipboard
 
 - Voice Pilot: a held click is now refused if another window has focus when you say "confirm". Before, a "Send" or "Delete" held in one window could click the same-named button in another.
@@ -118,12 +121,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — local LLM cleanup or rewrite could drop the end of your text
 
 - When the model reached `[filters.disfluency] llm_max_tokens` (default 256) before finishing, the partial answer could pass the length and token checks and be typed in place of the whole dictation or selection. A cut-off answer is now discarded, the original text is kept and a warning is logged.
+
 ### Fixed — local LLM cleanup and spoken rewrite
 
 - With `http_proxy` set (or a system proxy), cleanup sent the dictated text for a
   `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
 - An HTTP redirect from the cleanup endpoint was followed, so a local server could make
   YazSes contact another host and type its answer. Redirects are now refused.
+
 ### Fixed — saved settings, the dictionary, macros, recall and snippets
 
 - A full disk or a crash during `yazses vocab add`, `remove` or `import`, or while a single
