@@ -3390,6 +3390,7 @@ class Daemon:
             shared_index: list[int] = []
             if perception is not None:
                 shared_index.append(self._config.perception.camera_index)
+                self._shared_camera_index = shared_index  # follows `camera use`
 
                 def _set_shared_index(index: int, src=perception) -> None:
                     src.set_camera_index(index)
@@ -3956,6 +3957,10 @@ class Daemon:
                 log.warning("Gaze routing enabled but gaze deps unavailable; dormant.")
                 return None
             self._gaze_on_shared_source = choice.source is not None
+            # L2CS opens its own capture; it must not be a camera's second owner.
+            owner_check = getattr(backend, "set_camera_owner_check", None)
+            if owner_check is not None:
+                owner_check(self._gaze_camera_owner)
             guard = None
             if provider is not None:
                 guard = SessionTopologyGuard(
@@ -4012,6 +4017,30 @@ class Daemon:
         except Exception:
             log.debug("Gaze targeter init failed; skipping", exc_info=True)
             return None
+
+    def _gaze_camera_owner(self, index: int) -> str:
+        """The other camera features that own camera *index*, in words, or ``""``.
+
+        Asked at each use rather than at build time: the other features are built after
+        gaze, and `camera use` moves every owner to one index while running.
+        """
+        face_shares = getattr(self, "_face_on_shared_source", False)
+        leasing = [
+            name for name, running in (
+                ("the Head-Pointer", getattr(self._headpointer, "active", False)),
+                ("Gesture Chords", getattr(self._gesture, "active", False)),
+                ("the face switch", face_shares),
+            ) if running
+        ]
+        moved = getattr(self, "_shared_camera_index", None)
+        shared_index = moved[0] if moved else self._config.perception.camera_index
+        owners = leasing if shared_index == index else []
+        if not face_shares and any(
+            hasattr(src, "pause_camera") and getattr(src, "camera_index", None) == index
+            for src in getattr(self, "_extra_activations", ())
+        ):
+            owners.append("the face switch")
+        return " and ".join(owners)
 
     def _build_gaze_refinement(self, cfg):
         """Start implicit gaze calibration, or None with the reason logged (#398).

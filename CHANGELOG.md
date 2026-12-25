@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the `l2cs` gaze backend could open a camera another feature already owned
+
+- With `[gaze] backend = "l2cs"`, gaze opened its own capture even when the Head-Pointer, Gesture Chords or the face switch used the same camera index, giving one camera two owners (ADR-v2-145). L2CS needs raw frames, which the shared source does not hand out, so gaze now stays off such a camera: dictation goes to the focused window, and the daemon log and `yazses camera status` say why. No config key, IPC method or flag changed.
+
+### Fixed — the camera/gaze comparison split check ignored the device
+
+- `check_split` in `scripts/hci_gaze_compare.py` now also rejects a device that appears in both the development and evaluation partitions, as section 7 of the comparison protocol requires (#695). Every record must name its `device`.
+
 ### Fixed — `handsfree pause` did not stop gaze routing or "close this" with the global stop on
 
 - With `[handsfree_safety]` on, a pause stopped the camera-driven pointer and switches but not gaze: the next key hold could still move focus to the window you looked at, and "close this", "focus that" or "minimize that" could still act. While paused, a hold now takes no gaze sample and changes no focus, and those phrases are refused with a notification (they are not typed). A "Close it" button shown before the pause no longer acts during it. `yazses handsfree resume` restores both. With the global stop off nothing changes here (#1017). No config key, IPC method or flag changed.

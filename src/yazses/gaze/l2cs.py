@@ -72,11 +72,39 @@ class L2csGazeBackend:
     _lost = ""
     #: The covered-camera check (#923): measures own-capture frames, keeps none.
     _frame_observer: Callable[[int, object], None] | None = None
+    #: Names the other feature that owns a camera index, or ``""``; set by the daemon.
+    _camera_owner: Callable[[int], str] | None = None
+
+    def set_camera_owner_check(self, owner_of: Callable[[int], str]) -> None:
+        """Ask ``owner_of(camera_index)`` before using a camera (ADR-v2-145).
+
+        L2CS needs raw frames and the shared source hands out derived signals only,
+        so it cannot lease a camera another feature owns. It stays off it instead.
+        """
+        self._camera_owner = owner_of
+
+    def _refuse_owned_camera(self) -> bool:
+        """Release and report when another feature owns the camera. Lock held."""
+        owner = "" if self._camera_owner is None else self._camera_owner(self._camera_index)
+        if not owner:
+            return False
+        reason = (
+            f"camera {self._camera_index} is already owned by {owner}, and the l2cs gaze "
+            "backend cannot share it; use [gaze] backend = \"mediapipe\", turn that feature "
+            "off, or give gaze another camera"
+        )
+        if reason != self._camera_failure:  # once, not on every hold
+            log.warning("Gaze stays off the camera: %s.", reason)
+        self.close()
+        self._camera_failure = reason
+        return True
 
     def _ensure_camera(self):
         with self._camera_lock:
             if self._camera_off:
                 return None  # switched off at runtime (perception/switch.py): hold nothing
+            if self._refuse_owned_camera():
+                return None
             if self._cap is None:
                 if time.monotonic() < self._open_retry_at:
                     return None  # it failed a moment ago: do not retry on every frame
