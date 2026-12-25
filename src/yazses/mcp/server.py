@@ -20,7 +20,7 @@ import os
 import queue
 import sys
 import threading
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
 from typing import Any, TextIO
 
 from yazses.mcp.protocol import ToolSpec, handle
@@ -280,45 +280,101 @@ def serve(config, stdin: TextIO | None = None, stdout: TextIO | None = None) -> 
     sink = stdout if stdout is not None else sys.stdout
     tools = build_tools(config)
 
-    # A cancellation can only be acted on if it is read while a call is running. Only
-    # `ask_human` needs that: it speaks and opens the microphone, so a queued question
-    # the client has already withdrawn must not be asked. Without it the loop stays
-    # single-threaded.
-    threaded = any(t.name == "ask_human" for t in tools)
-    if threaded and stdin is None:
+    # Input is read on a thread while a call runs, for two reasons: a `ping` must be
+    # answered promptly even during a long `transcribe`, and a queued `ask_human`
+    # question the client has already withdrawn must not be asked.
+    if stdin is None:
         source = _private_stdin() or source
-    frames = _frames(source)
-    inbox = _Inbox(frames) if threaded else None
-    for request, error in inbox if inbox is not None else frames:
-        if request is None:
-            _write(sink, error)
-            continue
-        if inbox is not None and inbox.cancelled(request):
-            inbox.done(request)
-            continue
+    # Two threads write (this one, and the reader for pings): one lock, whole frames.
+    write_lock = threading.Lock()
 
-        try:
-            reply = handle(request, tools)
-        except Exception as exc:  # noqa: BLE001 - one bad frame must not end the session
-            # The client cannot restart this process mid-session. Fixed text on the
-            # wire (nothing from the frame or the exception is reflected back) and
-            # one concise line on stderr, never a traceback. A notification has no
-            # id to answer, so it stays silent on stdout as the protocol requires.
-            log.error("mcp: internal error handling a request (%s)", type(exc).__name__)
-            reply = (
-                {"jsonrpc": "2.0", "id": request["id"],
-                 "error": {"code": -32603, "message": "Internal error."}}
-                if request.get("id") is not None
-                else None
-            )
-        if inbox is not None:
-            # 2025-06-18 "Cancellation": no response for a cancelled request.
-            if inbox.cancelled(request):
-                reply = None
-            inbox.done(request)
-        if reply is not None:
-            _write(sink, reply)
+    def send(payload: _Payload) -> None:
+        with write_lock:
+            _write(sink, payload)
+
+    inbox = _Inbox(_frames(source), send)
+    version = None  # the negotiated protocol revision
+    for message, error in inbox:
+        if message is None:
+            send(error)
+        elif isinstance(message, list):
+            if version == _BATCH_VERSION:
+                replies = _answer_batch(message, tools, inbox)
+                if replies:
+                    send(replies)
+            else:
+                for member in message:
+                    if isinstance(member, dict):
+                        inbox.done(member)
+                send(_invalid_request("Request must be an object."))
+        else:
+            reply = _answer(message, tools, inbox)
+            if reply is None:
+                continue
+            if message.get("method") == "initialize" and "result" in reply:
+                version = reply["result"]["protocolVersion"]
+            send(reply)
     return 0
+
+
+#: The one revision that has JSON-RPC batching: 2025-03-26 "Base Protocol / Batching"
+#: says implementations MUST support receiving batches. 2025-06-18 removed it.
+_BATCH_VERSION = "2025-03-26"
+
+#: What goes on one output line: a reply, or a batch of replies.
+_Payload = dict[str, Any] | list[dict[str, Any]]
+
+
+def _invalid_request(message: str, rid: object = None) -> dict[str, Any]:
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32600, "message": message}}
+
+
+def _answer(
+    request: dict[str, Any], tools: tuple[ToolSpec, ...], inbox: _Inbox
+) -> dict[str, Any] | None:
+    """The reply to one request, or None when none is to be sent."""
+    if inbox.cancelled(request):
+        inbox.done(request)
+        return None
+    try:
+        reply = handle(request, tools)
+    except Exception as exc:  # noqa: BLE001 - one bad frame must not end the session
+        # The client cannot restart this process mid-session. Fixed text on the
+        # wire (nothing from the frame or the exception is reflected back) and
+        # one concise line on stderr, never a traceback. A notification has no
+        # id to answer, so it stays silent on stdout as the protocol requires.
+        log.error("mcp: internal error handling a request (%s)", type(exc).__name__)
+        reply = (
+            {"jsonrpc": "2.0", "id": request["id"],
+             "error": {"code": -32603, "message": "Internal error."}}
+            if request.get("id") is not None
+            else None
+        )
+    # 2025-06-18 "Cancellation": no response for a cancelled request.
+    if inbox.cancelled(request):
+        reply = None
+    inbox.done(request)
+    return reply
+
+
+def _answer_batch(
+    batch: list[Any], tools: tuple[ToolSpec, ...], inbox: _Inbox
+) -> _Payload | None:
+    """The replies to a JSON-RPC batch: an array, or None if nothing is owed."""
+    if not batch:
+        return _invalid_request("Empty batch.")
+    replies: list[dict[str, Any]] = []
+    for member in batch:
+        if not isinstance(member, dict):
+            replies.append(_invalid_request("Request must be an object."))
+        elif member.get("method") == "initialize" and member.get("id") is not None:
+            # 2025-03-26 "Lifecycle": initialize MUST NOT be part of a batch.
+            replies.append(_invalid_request("initialize cannot be batched.", member["id"]))
+        else:
+            reply = _answer(member, tools, inbox)
+            if reply is not None:
+                replies.append(reply)
+    return replies or None
 
 
 def _private_stdin() -> TextIO | None:
@@ -342,8 +398,8 @@ def _private_stdin() -> TextIO | None:
     return open(private, encoding="utf-8", errors="replace")
 
 
-#: One line of input: a request to handle, or else the error reply it earned.
-_Frame = tuple[dict[str, Any] | None, dict[str, Any]]
+#: One line of input: a request or a batch to handle, or else the error reply it earned.
+_Frame = tuple[dict[str, Any] | list[Any] | None, dict[str, Any]]
 
 
 def _frames(source: TextIO) -> Iterator[_Frame]:
@@ -376,7 +432,7 @@ def _frames(source: TextIO) -> Iterator[_Frame]:
             yield bad_json
             continue
 
-        if not isinstance(request, dict):
+        if not isinstance(request, (dict, list)):
             yield (None, {"jsonrpc": "2.0", "id": None,
                           "error": {"code": -32600, "message": "Request must be an object."}})
             continue
@@ -392,13 +448,15 @@ def _request_key(rid: object) -> str | None:
 
 
 class _Inbox:
-    """Frames read ahead on a thread, so a cancellation is seen while a tool runs.
+    """Frames read ahead on a thread, so a ping or a cancellation is seen while a
+    tool runs. A ping is answered from that thread and not queued.
 
     The call already running is not stopped (the daemon has no method for that);
     its reply is dropped. A call still waiting its turn is never started.
     """
 
-    def __init__(self, frames: Iterator[_Frame]) -> None:
+    def __init__(self, frames: Iterator[_Frame], send: Callable[[_Payload], None]) -> None:
+        self._send = send
         self._queue: queue.SimpleQueue[_Frame | BaseException | None] = queue.SimpleQueue()
         self._lock = threading.Lock()
         self._pending: set[str] = set()
@@ -410,8 +468,18 @@ class _Inbox:
     def _read(self, frames: Iterator[_Frame]) -> None:
         try:
             for frame in frames:
-                if frame[0] is not None:
-                    self._note(frame[0])
+                message = frame[0]
+                if isinstance(message, dict):
+                    if message.get("method") == "ping" and message.get("id") is not None:
+                        pong = handle(message, ())
+                        if pong is not None:
+                            self._send(pong)
+                        continue
+                    self._note(message)
+                elif isinstance(message, list):
+                    for member in message:
+                        if isinstance(member, dict):
+                            self._note(member)
                 self._queue.put(frame)
         except BaseException as exc:  # noqa: BLE001 - re-raised by the main loop
             self._queue.put(exc)
@@ -471,7 +539,7 @@ def _reconfigure(stream: object, **settings: Any) -> None:
         log.debug("mcp: could not reconfigure a standard stream", exc_info=True)
 
 
-def _write(sink: TextIO, payload: dict[str, Any]) -> None:
+def _write(sink: TextIO, payload: _Payload) -> None:
     """One frame, flushed. Without the flush a pipe buffers the reply and the
     client waits for a response that has already been written."""
     sink.write(json.dumps(payload) + "\n")

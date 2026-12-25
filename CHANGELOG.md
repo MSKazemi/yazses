@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — MCP batches were rejected, and `ping` waited for a running tool
+
+- `yazses mcp-server` accepted protocol 2025-03-26 and then rejected JSON-RPC batches, which that revision requires a server to receive. A session negotiated as 2025-03-26 now gets one array of replies for a batch; other revisions still refuse an array.
+- A `ping` sent while a tool call was running was answered only after the call ended, so a client could take the server for dead. It is now answered at once. A `ping` inside a batch is answered with the rest of the batch.
+
 ### Fixed — a cancelled spoken question was still asked
 
 - `yazses mcp-server` did not read its input while a tool was running, so an `ask_human` call that the client cancelled while it waited behind another call was still spoken aloud and opened the microphone. A cancelled call that has not started is now skipped, and no reply is sent for a cancelled one. A question already being asked still runs until it is answered or times out. The thread that reads ahead takes the client's pipe off standard input first, so that on Windows its pending read cannot stall a library that `transcribe` loads on first use.
