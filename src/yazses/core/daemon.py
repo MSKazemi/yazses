@@ -86,6 +86,7 @@ from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
+from yazses.core.inflight import InFlight
 from yazses.inject.erase import backspace_count
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
@@ -448,13 +449,19 @@ _RECAL_LEAD_S = 1.5
 # How long a newly started daemon waits for an older one it asked to stop to give up the
 # lock. An idle daemon tears down in ~0.5 s (measured: the IPC accept loop's 0.5 s poll
 # dominates). But `_shutdown` now releases the lock LAST, so the wait covers every step's
-# bounded join: voice-health 2 s, streaming decoder up to 4 s, device monitor 1 s,
+# bounded join: a dictation in flight up to 8 s, voice-health 2 s, streaming decoder up to 4 s, device monitor 1 s,
 # perception 2 s (+2 s lease), each hands-free mic stream 2 s, remote tunnel 5 s, IPC 2 s,
 # and -- if a meeting is being recorded -- the live-transcript drain, up to 30 s. A wait
 # shorter than that sum makes the successor give up and exit while the old daemon also
 # exits, leaving no daemon at all, so this errs long: it costs nothing when the old
 # daemon is quick, because the loop returns the moment the lock is free.
 _TAKEOVER_WAIT_S = 45.0
+
+# How long teardown waits for a dictation another thread is still transcribing or typing.
+# Inside the 10 s that `yazses restart` and the Windows `stop` give a daemon to exit
+# before they force it, and far inside systemd's stop timeout (the unit sets no
+# TimeoutStopSec, so it is the manager's default, normally 90 s).
+_INFLIGHT_WAIT_S = 8.0
 
 # How long a starting daemon keeps asking an unreachable lock holder for its status. The
 # holder takes the lock a moment before it opens its socket, so a first miss is not yet
@@ -502,6 +509,17 @@ _PROMPT_REFUSES_LINES = re.compile(
 def _prompt_wants_lines(prompt: str) -> bool:
     """True if a user-written cleanup prompt asks for output made of lines. Pure."""
     return _PROMPT_WANTS_LINES.search(_PROMPT_REFUSES_LINES.sub(" ", prompt)) is not None
+
+
+def _in_flight(method: Callable[..., None]) -> Callable[..., None]:
+    """Mark a `Daemon` method as dictation work that shutdown waits for."""
+
+    @functools.wraps(method)
+    def wrapper(self: Daemon, *args: Any, **kwargs: Any) -> None:
+        with self._bursts_in_flight().track():
+            method(self, *args, **kwargs)
+
+    return wrapper
 
 
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
@@ -589,6 +607,16 @@ def _switch_action_lines(daemon) -> tuple[str, ...]:
     if outcomes is None:
         return ()
     return outcomes.lines(getattr(daemon, "_switch_bound", frozenset()))
+
+
+#: How often the start-up thread looks for a stop while the model loads, and how long it
+#: then still gives the load before leaving it behind.
+_LOAD_POLL_S = 0.1
+_LOAD_STOP_GRACE_S = 1.0
+
+
+class _LoadAbandoned(Exception):
+    """A stop arrived while the speech model was still loading."""
 
 
 class Daemon:
@@ -1153,6 +1181,7 @@ class Daemon:
             return reply if isinstance(reply, dict) else None
 
     def run(self) -> None:
+        self._load_abandoned = False
         self._configure_logging()
         # Refuse to start a duplicate daemon (prevents double-typing).
         if not self._acquire_instance_lock():
@@ -1188,6 +1217,9 @@ class Daemon:
                 # red with the reason and `yazses status` can answer, rather than the
                 # daemon vanishing and leaving "not running" as the only clue.
                 self._await_shutdown_in_error(exc)
+                return
+            except _LoadAbandoned:
+                log.info("Shutdown was requested while the speech model was loading.")
                 return
             # A stop that arrived while the model was loading (SIGTERM, IPC `shutdown`,
             # `yazses stop`) found no hotkey to stop -- `shutdown()` only sets the event.
@@ -1249,6 +1281,8 @@ class Daemon:
                 self._await_shutdown_without_hotkey(exc)
         finally:
             self._shutdown()
+            if self._load_abandoned:
+                self._exit_abandoning_load()
 
     def _await_shutdown_in_error(self, exc: ModelUnavailableError) -> None:
         """Report a fixable startup failure and stay up until asked to stop.
@@ -2250,11 +2284,54 @@ class Daemon:
 
     # ---- Build phase -------------------------------------------------------
 
+    def _build_engine_unless_stopped(self, stt: Any) -> SttEngine:
+        """`build_engine` on a side thread, so that a stop does not wait for it.
+
+        The first run downloads the model inside that call, for minutes, and nothing
+        can interrupt it: the SIGTERM handler only sets an event, which the thread
+        doing the load never got to look at. So this thread waits for the load *or*
+        the stop. Raises `_LoadAbandoned` when the stop wins; whatever the load
+        raises is raised here unchanged.
+        """
+        engines: list[SttEngine] = []
+        errors: list[BaseException] = []
+        done = threading.Event()
+
+        def _load() -> None:
+            try:
+                engines.append(build_engine(stt))
+            except BaseException as exc:  # noqa: BLE001 — re-raised by the waiter
+                errors.append(exc)
+            finally:
+                done.set()
+
+        threading.Thread(target=_load, daemon=True, name="stt-load").start()
+        while not done.wait(_LOAD_POLL_S):
+            # A load that is nearly over finishes normally, with an ordinary exit.
+            if self._stop_event.is_set() and not done.wait(_LOAD_STOP_GRACE_S):
+                self._load_abandoned = True
+                raise _LoadAbandoned
+        if errors:
+            raise errors[0]
+        return engines[0]
+
+    def _exit_abandoning_load(self) -> None:
+        """End the process while a model load is still running. Call after `_shutdown`.
+
+        Returning is not enough: huggingface_hub downloads on a thread pool that the
+        interpreter joins on the way out, so the process would stay for the rest of
+        the download. Killing it is safe for the cache, because the hub links a file
+        into the snapshot only once it is whole.
+        """
+        log.info("Exiting without waiting for the model load.")
+        logging.shutdown()
+        os._exit(0)  # 0: `Restart=on-failure` must not bring a stopped daemon back
+
     def _build_pipeline(self) -> None:
         cfg = self._config
         log.info("Loading STT engine %r (model %r)...", cfg.stt.engine, cfg.stt.model)
         self._announce_model_download(cfg)
-        self._engine = self._with_idle_unload(build_engine(cfg.stt))
+        self._engine = self._with_idle_unload(self._build_engine_unless_stopped(cfg.stt))
         self._remember_engine_info()
         self._prime_speech_detector()
 
@@ -4892,6 +4969,9 @@ class Daemon:
             with self._lock:
                 recording = self._state.state == TrayState.RECORDING
                 level = self._state.audio_level
+            if self._stop_event.is_set():
+                turn.cancel()  # shutting down: a take still open is not typed
+                return
             if not recording:
                 turn.cancel()  # the recording ended another way (mic lost, paused, shutdown)
                 return
@@ -5104,6 +5184,9 @@ class Daemon:
     def _on_hold_start(self, leaked: int) -> None:
         # A face switch or biosignal hold, not a key (#1020): see `_keyless_hold`.
         keyless = self._is_keyless_hold()
+        stopping = getattr(self, "_stop_event", None)
+        if stopping is not None and stopping.is_set() is True:
+            return  # shutting down: a new recording could never be typed
         # Bursts stay ordered: a capped burst still being transcribed on its own thread
         # finishes before this one opens the microphone.
         self._join_cap_thread()
@@ -5400,6 +5483,12 @@ class Daemon:
         if thread is not None and thread is not threading.current_thread():
             thread.join()
 
+    def _bursts_in_flight(self) -> InFlight:
+        # Created on first use, so a partly built daemon has one too. `setdefault` is
+        # atomic: two threads ending their first bursts cannot each keep their own.
+        return self.__dict__.setdefault("_bursts", InFlight())
+
+    @_in_flight
     def _end_capped_hold(self, seq: int) -> None:
         """End a hold-to-talk recording that reached `max_record_seconds` (#1020).
 
@@ -5459,6 +5548,7 @@ class Daemon:
             capped, self._hold_capped = self._hold_capped, False
         return capped
 
+    @_in_flight
     def _on_hold_end(self, *, from_cap: bool = False) -> None:
         # `from_cap`: called by `_end_capped_hold` (#1020), not by a key or switch release.
         # A face switch's or biosignal's release, not a key's: see `_keyless_hold`.
@@ -11989,6 +12079,12 @@ class Daemon:
                 biosignal.stop()
             except Exception:
                 log.exception("Biosignal source stop raised")
+        # A burst being transcribed or typed on another thread would die with the
+        # process. Waited for here, while the injector, the streaming engine, the corpus
+        # writer and the instance lock it uses are all still up. It starts nothing.
+        if not self._bursts_in_flight().wait_idle(_INFLIGHT_WAIT_S):
+            log.warning("A dictation was still being transcribed or typed after %d s; "
+                        "stopping without waiting for the rest of it.", int(_INFLIGHT_WAIT_S))
         if self._voicehealth:
             try:
                 self._voicehealth.close()

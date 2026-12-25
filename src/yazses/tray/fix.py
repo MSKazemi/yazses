@@ -93,6 +93,14 @@ _FAILURE_OPENINGS = (
 )
 _REASON_LIMIT = 400
 
+#: Shown in place of "Restarting…" / "Stopping…" when a meeting is recording. The trays
+#: say it at the click: the daemon closes a tray it launched as it shuts down, so nothing
+#: reported afterwards is sure to be seen.
+MEETING_ENDS = (
+    "The recording meeting ends without notes. The recording is kept: run "
+    "`yazses meeting list`, then `yazses meeting recover <id>`."
+)
+
 
 def restart_failure(code: int, errors: str) -> tuple[str, str]:
     """The ``(title, body)`` for a ``yazses restart`` that exited *code*. Pure."""
@@ -204,6 +212,7 @@ def run_fix_action(
     launcher: Callable[..., object] | None = None,
     running: Callable[[], bool] | None = None,
     report: Callable[[str, str], object] | None = None,
+    meeting_active: bool = False,
 ) -> tuple[str, str]:
     """Do *action* and return the ``(title, body)`` to show. Never raises.
 
@@ -218,4 +227,6 @@ def run_fix_action(
         result = call_recalibrate(client)
     else:  # pragma: no cover - caller bug
         result = {"ok": False, "reason": f"{action!r} is not a fix."}
+    if action == RESTART and result.get("ok") and meeting_active:
+        return "YazSes", MEETING_ENDS
     return describe(action, result)

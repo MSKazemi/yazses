@@ -87,6 +87,7 @@ def daemon(monkeypatch, tmp_path):
             return state["client"]
 
     monkeypatch.setattr(cli, "get_platform", lambda: _Platform())
+    monkeypatch.setattr(cli, "_wait_for_daemon_exit", lambda *_a, **_k: True)
     return state
 
 
