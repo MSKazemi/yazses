@@ -9,7 +9,7 @@ android {
     compileSdk = libs.versions.compileSdk.get().toInt()
 
     defaultConfig {
-        applicationId = "com.yazses.android"
+        applicationId = "com.yazses.bench"
         versionCode = 1
         versionName = "0.1.0"
         minSdk = libs.versions.minSdk.get().toInt()

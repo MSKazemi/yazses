@@ -4,9 +4,11 @@ import android.annotation.SuppressLint
 import android.media.AudioFormat
 import android.media.AudioRecord
 import android.media.MediaRecorder
+import android.os.Build
 import com.yazses.core.audio.CaptureLoop
 import com.yazses.core.audio.CaptureStopReason
 import com.yazses.core.audio.PcmStream
+import com.yazses.core.audio.refusedStartReason
 
 /**
  * Thin `AudioRecord` shim: 16 kHz mono PCM16 on a dedicated thread.
@@ -22,17 +24,22 @@ import com.yazses.core.audio.PcmStream
  * another dispatcher. A capture thread stalled behind a decode drops audio, and
  * dropped audio is a missing word the user has no way to know about.
  *
- * **It stops cleanly when the microphone is taken away.** Permission revoked
- * mid-session and another app grabbing the mic both look like read errors, and
- * both must end with a stop and a reason rather than a crash inside an IME — an
+ * **A failure ends the capture cleanly.** A failed read or a `SecurityException`
+ * must end with a stop and a reason rather than a crash inside an IME — an
  * ANR in a keyboard takes the user's ability to type with it.
+ *
+ * **Losing the microphone to another app is not a read error.** From Android 10 the
+ * recorder keeps reading and receives silence; [onSilenced] reports it, and the caller
+ * has to warn that words are missing. Before Android 10 the second recorder fails to
+ * start ([CaptureStopReason.PREEMPTED]).
  */
 public class MicrophoneCapture(
     private val sampleRate: Int = 16_000,
     onChunk: (FloatArray) -> Unit,
     onStopped: (CaptureStopReason) -> Unit = {},
+    onSilenced: () -> Unit = {},
 ) {
-    private val loop = CaptureLoop(::openStream, onChunk, onStopped)
+    private val loop = CaptureLoop(::openStream, onChunk, onStopped, onSilenced = onSilenced)
 
     public val isRunning: Boolean get() = loop.isRunning
 
@@ -88,6 +95,16 @@ private class AudioRecordStream(
     override val bufferSamples: Int,
 ) : PcmStream {
 
+    override val startRefusalReason: CaptureStopReason
+        get() = refusedStartReason(Build.VERSION.SDK_INT)
+
+    // Polled rather than registered as an AudioRecordingCallback: this is the recorder's own
+    // configuration, and the sharing-audio-input guide says the callback runs only while the
+    // app is receiving audio. A failed query must not end a working capture.
+    override val isSilenced: Boolean
+        get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q &&
+            runCatching { record.activeRecordingConfiguration?.isClientSilenced }.getOrNull() == true
+
     override fun start(): Boolean {
         record.startRecording()
         return record.recordingState == AudioRecord.RECORDSTATE_RECORDING
@@ -95,13 +112,9 @@ private class AudioRecordStream(
 
     override fun read(into: ShortArray): Int {
         val read = record.read(into, 0, into.size)
-        // Every negative code ends the capture, including the generic AudioRecord.ERROR.
-        // A dead object is the platform telling us the session is gone.
-        return when {
-            read >= 0 -> read
-            read == AudioRecord.ERROR_DEAD_OBJECT -> PcmStream.READ_DEAD
-            else -> PcmStream.READ_FAILED
-        }
+        // Every negative code ends the capture. That includes ERROR_DEAD_OBJECT, which means
+        // only that this AudioRecord is no longer valid; the next capture opens a new one.
+        return if (read >= 0) read else PcmStream.READ_FAILED
     }
 
     override fun release() {

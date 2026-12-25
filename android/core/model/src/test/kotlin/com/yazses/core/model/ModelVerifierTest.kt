@@ -16,12 +16,12 @@ class ModelVerifierTest {
     private val abcSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
     private val hello = ModelEntry(
-        id = "synthetic-hello", displayName = "Synthetic hello", engine = "whisper.cpp",
+        id = "synthetic-hello", displayName = "Synthetic hello", engine = "whisper-cpp",
         sizeBytes = 5, sha256 = helloSha, licence = "MIT", url = "https://example.invalid/hello.bin",
     )
     private val catalogue = ModelCatalogue.parse(
         """{"schemaVersion": 1, "models": [{"id": "synthetic-hello", "displayName": "Synthetic hello",
-           "engine": "whisper.cpp", "sizeBytes": 5, "sha256": "$helloSha", "licence": "MIT",
+           "engine": "whisper-cpp", "sizeBytes": 5, "sha256": "$helloSha", "licence": "MIT",
            "url": "https://example.invalid/hello.bin"}]}""",
     )
 

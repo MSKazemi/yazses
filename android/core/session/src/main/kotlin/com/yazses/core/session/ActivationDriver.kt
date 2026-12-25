@@ -99,12 +99,19 @@ public class ActivationDriver(
     }
 
     /** The decoder produced [text]. Passed through to [HoldSession.onDecoded]. */
-    public fun onDecoded(text: String, fieldIsSecure: Boolean, nowMs: Long): List<SessionEffect> =
-        call { session.onDecoded(text, fieldIsSecure, nowMs) }
+    public fun onDecoded(
+        text: String,
+        fieldIsSecure: Boolean,
+        nowMs: Long,
+        burst: Long? = null,
+    ): List<SessionEffect> = call { session.onDecoded(text, fieldIsSecure, nowMs, burst) }
 
     /** The decoder failed. Passed through to [HoldSession.onDecodeFailed]. */
-    public fun onDecodeFailed(nowMs: Long, fieldIsSecure: Boolean? = null): List<SessionEffect> =
-        call { session.onDecodeFailed(nowMs, fieldIsSecure) }
+    public fun onDecodeFailed(
+        nowMs: Long,
+        fieldIsSecure: Boolean? = null,
+        burst: Long? = null,
+    ): List<SessionEffect> = call { session.onDecodeFailed(nowMs, fieldIsSecure, burst) }
 
     /** The text was inserted, or went to the clipboard. Passed through to [HoldSession.onDelivered]. */
     public fun onDelivered(inserted: Boolean, nowMs: Long, fieldIsSecure: Boolean? = null): List<SessionEffect> =
