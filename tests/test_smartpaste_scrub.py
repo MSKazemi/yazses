@@ -26,6 +26,25 @@ def test_adapt_markdown_bullet_and_url():
     assert adapt("see https://x.com now", "markdown") == "see <https://x.com> now"
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("see https://x.com.", "see <https://x.com>."),
+        ("see https://x.com/a, then", "see <https://x.com/a>, then"),
+        ("[see https://x.com]", "[see <https://x.com>]"),
+        ("(see https://x.com).", "(see <https://x.com>)."),
+        ('"https://x.com"', '"<https://x.com>"'),
+        ("**https://x.com**", "**<https://x.com>**"),
+        ("https://e.org/A_(b)", "<https://e.org/A_(b)>"),
+        ("(at https://e.org/A_(b))", "(at <https://e.org/A_(b)>)"),
+        ("https://x.com/?q=1.5", "<https://x.com/?q=1.5>"),
+        ("the https://. prefix", "the https://. prefix"),
+    ],
+)
+def test_adapt_autolink_leaves_trailing_punctuation_outside(text, expected):
+    assert adapt(text, "markdown") == expected
+
+
 def test_adapt_code_and_terminal_untouched():
     assert adapt("* not a bullet", "code") == "* not a bullet"
     assert adapt("see https://x.com", "terminal") == "see https://x.com"
@@ -75,3 +94,22 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "smartpaste" in slugs and "scrub" in slugs
     assert Config().smartpaste.enabled is False and Config().scrub.enabled is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[https://a.com](https://a.com)",
+        "see [docs](https://a.com/x) now",
+        "![shot](https://a.com/x.png)",
+        '[wiki](https://w.org/Foo_(bar) "Foo")',
+    ],
+)
+def test_adapt_leaves_markdown_links_alone(text):
+    assert adapt(text, "markdown") == text
+
+
+def test_adapt_autolinks_a_url_beside_a_markdown_link():
+    assert adapt("[a](https://a.com) https://b.com", "markdown") == (
+        "[a](https://a.com) <https://b.com>"
+    )
