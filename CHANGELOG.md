@@ -13,6 +13,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writing "an union" or "a x-ray", rewriting a label such as "Appendix A" or dropping a
   line break after "a"; self-repair reading "let me make that clear" as a correction;
   diacritics added inside URLs, paths and addresses; auto-pairing closing an inch mark.
+- The default filler filter no longer deletes words that carry the sentence: "do you know
+  him", "what i mean", "is it okay so far", all-caps "ER" / "AH", and, when `[stt] language`
+  is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
 
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 

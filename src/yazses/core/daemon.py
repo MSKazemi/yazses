@@ -6563,7 +6563,8 @@ class Daemon:
             # burst was discarded before the revise or staged layer could act on it.
             if (self._config.filters.disfluency.enabled
                     and not self._is_control_phrase(text)):
-                result = filter_transcript(text, self._config.filters.disfluency)
+                result = filter_transcript(
+                    text, self._config.filters.disfluency, self._config.stt.language)
                 text = result.text
                 event["filtered_text"] = text
                 if not text:
