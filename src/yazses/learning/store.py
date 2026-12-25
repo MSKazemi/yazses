@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from yazses.learning.crypto import BadKeyError, Cipher
+from yazses.learning.crypto import BadKeyError, Cipher, MissingKeyError
 from yazses.system.private_files import (
     ensure_private_file,
     private_dir,
@@ -254,8 +254,20 @@ def destroy_files(data_dir: Path) -> None:
     if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
         clips.rmdir()
     for name in (*_DB_FILES, FEW_SHOTS_FILE):
-        (data_dir / name).unlink(missing_ok=True)
+        _unlink_when_free(data_dir / name)
     mark_forgotten(data_dir)
+
+
+def _unlink_when_free(path: Path, attempts: int = 20) -> None:
+    """Delete *path*, waiting out the daemon's brief open of it (Windows refuses)."""
+    for attempt in range(1, attempts + 1):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            time.sleep(0.1)
 
 
 def mark_forgotten(data_dir: Path) -> None:
@@ -310,6 +322,8 @@ def damage_advice(exc: BaseException) -> str | None:
             "damaged. Nothing was deleted: restore corpus.key from a backup to read them. "
             "`yazses corpus destroy --i-mean-it` deletes them and the audio clips."
         )
+    if isinstance(exc, MissingKeyError):
+        return str(exc)
     if isinstance(exc, BadKeyError):
         return (
             f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "

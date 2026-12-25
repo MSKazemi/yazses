@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import contextlib
 import logging
+import os
 import queue
 import re
 import threading
@@ -24,7 +25,7 @@ from pathlib import Path
 import numpy as np
 
 from yazses.config import LearningConfig
-from yazses.learning.crypto import Cipher, has_key, load_or_create_key
+from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
 from yazses.learning.store import (
     PRUNE_EVERY_EVENTS,
     CorpusStore,
@@ -120,18 +121,13 @@ class CorpusWriter:
             ):
                 yield None
                 return
-            if (self._data_dir / "corpus.db").exists() and not has_key(self._data_dir):
-                # A new key here would leave one corpus under two keys, and take the
-                # place a backup of the old one has to be restored to.
-                log.warning(
-                    "corpus.key is missing from %s; nothing is being written to the "
-                    "corpus. Restore it, or run `yazses corpus destroy --i-mean-it`.",
-                    self._data_dir,
-                )
+            # Opened now, so the key is the one on disk now.
+            try:
+                store = self._reopen()
+            except MissingKeyError as exc:
+                log.warning("Nothing is being written to the corpus: %s", exc)
                 yield None
                 return
-            # Opened now, so the key is the one on disk now.
-            store = self._reopen()
             try:
                 yield store
             finally:
@@ -251,18 +247,35 @@ class CorpusWriter:
         return out
 
 
-def open_store(data_dir: Path, redact_patterns: tuple[str, ...] = ()) -> CorpusStore:
+def open_store(
+    data_dir: Path,
+    redact_patterns: tuple[str, ...] = (),
+    participants_dir: str = "",
+    *,
+    without_text: bool = False,
+) -> CorpusStore:
     """Open the corpus store directly (for CLI read/maintenance commands).
 
     ``redact_patterns`` matters on this path too: `yazses tune --retranscribe` writes
     `retx_text` through a store opened here, and that text is a re-transcription of the
     same audio the patterns were added to scrub.
+
+    ``without_text`` is for callers that neither read nor write transcripts (`status`,
+    `forget`): they still work when the key is missing.
     """
-    cipher = Cipher(load_or_create_key(data_dir))
+    try:
+        key = load_or_create_key(data_dir, participants_dir)
+    except MissingKeyError:
+        if not without_text:
+            raise
+        key = os.urandom(32)  # never stored, and nothing is encrypted with it
+    cipher = Cipher(key)
     return CorpusStore(data_dir, cipher, redact_patterns)
 
 
-def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
+def build_writer(
+    data_dir: Path, cfg: LearningConfig, participants_dir: str = ""
+) -> CorpusWriter | None:
     """Construct a writer when learning is enabled, else ``None`` (dormant)."""
     if not cfg.enabled:
         return None
@@ -295,7 +308,7 @@ def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
         return None
     # Capture is optional; whatever is wrong with its files, dictation still starts.
     def reopen() -> CorpusStore:
-        return open_store(data_dir, tuple(cfg.redact_patterns))
+        return open_store(data_dir, tuple(cfg.redact_patterns), participants_dir)
 
     try:
         reopen().close()

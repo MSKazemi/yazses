@@ -9,11 +9,16 @@ attacker who already has the user's read access.
 
 Encryption is AES-256-GCM (authenticated): a fresh 12-byte nonce is generated
 per message and prepended to the ciphertext, so tampering is detected on decrypt.
+
+A key is only created while nothing on disk is encrypted with an earlier one. Making one
+over existing data would leave that data unreadable and take the place the old key has to
+be restored to.
 """
 from __future__ import annotations
 
 import logging
 import os
+import sqlite3
 import tempfile
 from pathlib import Path
 
@@ -24,14 +29,56 @@ _KEY_BYTES = 32  # AES-256
 _NONCE_BYTES = 12  # GCM standard nonce size
 
 
-def load_or_create_key(data_dir: Path) -> bytes:
+def encrypted_data(data_dir: Path, participants_dir: str = "") -> list[str]:
+    """What on disk was encrypted with the key: the corpus and enrolled voiceprints.
+
+    ``participants_dir`` is ``[meeting] participants_dir``; the default directory under
+    ``data_dir`` is always looked at. A database that cannot be read counts as data.
+    """
+    found = []
+    if _has_events(data_dir / "corpus.db"):
+        found.append("corpus.db")
+    if any((data_dir / "clips").glob("*.wav.enc")):
+        found.append("clips/")
+    if (data_dir / "voiceprint.enc").exists():
+        found.append("voiceprint.enc")
+    directories = [data_dir / "participants"]
+    if participants_dir:
+        directories.append(Path(participants_dir).expanduser())
+    found += [f"{d}{os.sep}*.vp" for d in directories if any(d.glob("*.vp"))]
+    return found
+
+
+def _has_events(db: Path) -> bool:
+    try:
+        if not db.stat().st_size:
+            return False
+    except FileNotFoundError:
+        return False
+    try:
+        conn = sqlite3.connect(f"{db.resolve().as_uri()}?mode=ro", uri=True)
+        try:
+            table = conn.execute(
+                "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = 'events'"
+            ).fetchone()
+            return bool(table and conn.execute("SELECT 1 FROM events LIMIT 1").fetchone())
+        finally:
+            conn.close()
+    except sqlite3.Error:
+        return True
+
+
+def load_or_create_key(data_dir: Path, participants_dir: str = "") -> bytes:
     """Return the corpus key, creating it (and ``data_dir``) on first use.
 
     The directory is created ``0700`` and the key file ``0600``. The key appears under its
     name only once it is complete, and an existing key is never overwritten, so a crash or
     a second process creating it cannot leave a short key or replace one already in use.
-    An empty key file (what an interrupted first run used to leave) is replaced: nothing
-    can have been encrypted with it, and it stopped every later start.
+    An empty key file (what an interrupted first run used to leave) is replaced, since it
+    stopped every later start.
+
+    Raises :class:`MissingKeyError` instead of creating a key when
+    :func:`encrypted_data` finds something an earlier key encrypted.
     """
     data_dir.mkdir(parents=True, exist_ok=True)
     # Tighten perms even if the directory already existed with looser bits.
@@ -42,6 +89,13 @@ def load_or_create_key(data_dir: Path) -> bytes:
         existing = key_file.read_bytes()
         if existing:
             return existing
+
+    if found := encrypted_data(data_dir, participants_dir):
+        # Another process may have made the key and written with it since the look above.
+        if has_key(data_dir):
+            return key_file.read_bytes()
+        raise MissingKeyError(data_dir, found)
+    if key_file.exists() and not key_file.stat().st_size:
         log.warning("%s is empty; creating a new key.", key_file)
         key_file.unlink(missing_ok=True)
 
@@ -79,6 +133,22 @@ def has_key(data_dir: Path) -> bool:
 
 class BadKeyError(ValueError):
     """The key is not a usable AES-256 key."""
+
+
+class MissingKeyError(BadKeyError):
+    """There is no key, and data encrypted with the old one is still on disk."""
+
+    def __init__(self, data_dir: Path, found: list[str]) -> None:
+        advice = [f"Restore {_KEY_FILENAME} from a backup, or delete that data:"]
+        if any(name in ("corpus.db", "clips/") for name in found):
+            advice.append("`yazses corpus destroy --i-mean-it` for the corpus;")
+        if any(name.endswith((".enc", ".vp")) and "clips" not in name for name in found):
+            advice.append("remove the voiceprint files by hand and enroll again;")
+        super().__init__(
+            f"{_KEY_FILENAME} is missing from {data_dir}, and data encrypted with it is "
+            f"still there ({', '.join(found)}). No new key was made and nothing was "
+            f"deleted. {' '.join(advice).rstrip(';')}."
+        )
 
 
 class Cipher:

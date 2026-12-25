@@ -2304,7 +2304,8 @@ class Daemon:
         if cfg.learning.enabled:
             from yazses.learning.capture import build_writer
 
-            self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning)
+            self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning,
+                                        cfg.meeting.participants_dir)
         if self._corpus is not None:
             # The file, not `cfg`: learning may be turned off without a restart.
             config_file = self._platform.paths.config_file
@@ -2391,11 +2392,18 @@ class Daemon:
 
     def _load_voiceprint_vector(self):
         """Load the enrolled speaker embedding vector, or None if not enrolled."""
+        if not self._voiceprint_path().exists():
+            return None
         try:
-            from yazses.learning.crypto import Cipher, load_or_create_key
+            from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
             from yazses.voiceprint.store import load_voiceprint
 
-            cipher = Cipher(load_or_create_key(self._platform.paths.data_dir))
+            try:
+                key = load_or_create_key(self._platform.paths.data_dir)
+            except MissingKeyError as exc:
+                log.warning("The voiceprint cannot be read: %s", exc)
+                return None
+            cipher = Cipher(key)
             emb = load_voiceprint(self._voiceprint_path(), cipher)
             return emb.vector if emb is not None else None
         except Exception as exc:
@@ -2407,10 +2415,17 @@ class Daemon:
         if self._embedder is None:
             return {}
         try:
-            from yazses.learning.crypto import Cipher, load_or_create_key
+            from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
             from yazses.meeting.participants import load_participants
 
-            cipher = Cipher(load_or_create_key(self._platform.paths.data_dir))
+            try:
+                key = load_or_create_key(
+                    self._platform.paths.data_dir, self._config.meeting.participants_dir
+                )
+            except MissingKeyError as exc:
+                log.warning("Enrolled participants cannot be read: %s", exc)
+                return {}
+            cipher = Cipher(key)
             return load_participants(self._config.meeting, cipher)
         except Exception as exc:
             log.debug("Participant load failed: %s", exc)
