@@ -154,6 +154,9 @@ _MORSE_QUIET_STATES = frozenset({TrayState.IDLE, TrayState.TRANSCRIBING, TraySta
 #: How often the ask_human listener reads the mic level: the hands-free watcher's
 #: cadence (`_autostop_watch`), well under the 0.3 s silence floor.
 _ASK_HUMAN_POLL_S = 0.05
+#: How long a take the recording cap kept (#1020) holds off other sources. Past this its
+#: key-up is taken as lost, so a switch user is not locked out until that key is pressed.
+_CAPPED_KEY_UP_WAIT_S = 300.0
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
@@ -771,6 +774,8 @@ class Daemon:
     _capped_clip: bool = False
     #: `_command_mode` of the burst held in `_capped_clip`, for its key-up.
     _capped_command_mode: bool = False
+    #: `time.monotonic()` when the cap kept that clip.
+    _capped_at: float = 0.0
     #: The thread running `_end_capped_hold`, joined before the next burst starts.
     _cap_thread: threading.Thread | None = None
     #: `ask_human` and Punch-In borrow the hold-to-talk recorder. The token names the
@@ -5391,7 +5396,10 @@ class Daemon:
                 source,
                 # A take the cap kept (#1020) is still its source's hold: the state reads
                 # IDLE, but another source's recording would discard it.
-                recording=self._state.state == TrayState.RECORDING or self._capped_clip,
+                recording=self._state.state == TrayState.RECORDING or (
+                    self._capped_clip
+                    and time.monotonic() - self._capped_at < _CAPPED_KEY_UP_WAIT_S
+                ),
                 latched=autostop is not None and autostop.latched,
             )
         if holder is None:
@@ -5825,6 +5833,7 @@ class Daemon:
                 self._hold_capped = self._hold_keyless
             else:
                 self._capped_clip = True
+                self._capped_at = time.monotonic()
                 self._capped_command_mode, self._command_mode = self._command_mode, False
                 self._state.state = self._resting_state()
         cap_s = int(self._config.audio.max_record_seconds)
