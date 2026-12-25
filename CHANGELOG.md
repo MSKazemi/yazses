@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — voice punctuation rewrote words inside hyphenated compounds
+
+- With `[commands] voice_punctuation` on, "comma-separated list" was typed as ",-separated list", "period-correct" as ".-correct" and "newline-delimited" with a line break in the middle. A punctuation name joined to another word by a hyphen is now left as written.
+
 ### Fixed — removing a filler changed punctuation elsewhere in the sentence
 
 - When the disfluency filter removed any filler, it also deleted the space before every `,` `;` `:` in the burst, so "um add a :hover rule" was typed as "add a:hover rule" and "uh type :wq" as "type:wq". A filler at the start could also take the dot of the next word ("um .env" became "env"). The punctuation repair now acts only where a filler was removed.
