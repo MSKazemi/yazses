@@ -115,17 +115,17 @@ val updateManifestGolden by tasks.registering {
 /** Artefact groups that mean "this module can talk to the network". */
 val networkArtefacts = listOf(
     "com.squareup.okhttp3", "com.squareup.retrofit2", "io.ktor",
-    "org.apache.httpcomponents", "com.google.firebase", "com.android.volley",
+    "org.apache.httpcomponents", "com.android.volley",
 )
 
 /** Never acceptable anywhere, at any depth. */
 val bannedArtefacts = listOf(
-    "com.google.firebase:firebase-analytics",
-    "com.google.firebase:firebase-crashlytics",
     "com.crashlytics", "io.sentry", "com.amplitude", "com.mixpanel",
     "com.appsflyer", "com.facebook.android:facebook-core",
     // Play Services, any artefact (ADR-MOB-007, ADR-MOB-009): :model included.
     "com.google.android.gms",
+    // Firebase, any artefact, for any purpose (ADR-MOB-002, ADR-MOB-007): :model included.
+    "com.google.firebase",
 )
 
 /** Modules permitted to reach the network. Exactly one. */
@@ -185,7 +185,7 @@ val checkDependencyPolicy by tasks.registering {
         resolved.forEach { (path, artefacts) ->
             artefacts.forEach { artefact ->
                 if (bannedArtefacts.any { artefact.startsWith(it) }) {
-                    problems += "$path depends on $artefact — analytics, crash reporting and Play Services are never allowed"
+                    problems += "$path depends on $artefact — analytics, crash reporting, Play Services and Firebase are never allowed"
                 }
                 if (path !in networkAllowedModules &&
                     networkArtefacts.any { artefact.startsWith(it) }

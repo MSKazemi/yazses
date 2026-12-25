@@ -6,9 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed — two Android build hardening gaps
+### Fixed — Android build hardening gaps
 
 - The dependency gate (`checkDependencyPolicy`) now bans `com.google.android.gms` (Google Play Services) in every module, `:model` included, as ADR-MOB-007 and ADR-MOB-009 already require. Before, such a library passed the gate.
+- The same gate now bans every `com.google.firebase` library in every module, `:model` included, as ADR-MOB-002 and ADR-MOB-007 already require. Before, only Analytics and Crashlytics were banned everywhere, and any other Firebase library passed in `:model`.
 - `gradle-wrapper.properties` now sets `distributionSha256Sum`, so the wrapper rejects a downloaded Gradle 8.10.2 distribution that does not match Gradle's published checksum. A Gradle upgrade must update both lines together.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
