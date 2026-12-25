@@ -142,7 +142,7 @@ class MissingKeyError(BadKeyError):
         advice = [f"Restore {_KEY_FILENAME} from a backup, or delete that data:"]
         if any(name in ("corpus.db", "clips/") for name in found):
             advice.append("`yazses corpus destroy --i-mean-it` for the corpus;")
-        if any(name.endswith((".enc", ".vp")) and "clips" not in name for name in found):
+        if any(name.endswith((".enc", ".vp")) for name in found):
             advice.append("remove the voiceprint files by hand and enroll again;")
         super().__init__(
             f"{_KEY_FILENAME} is missing from {data_dir}, and data encrypted with it is "

@@ -8623,6 +8623,7 @@ def coach(
     Nothing leaves the machine.
     """
     from yazses.coach.analytics import aggregate_stats
+    from yazses.config import load_config
     from yazses.learning.capture import open_store
 
     platform = get_platform()
@@ -8630,8 +8631,9 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
+    cfg = load_config(platform.paths.config_file)
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir)
+        store = open_store(data_dir, participants_dir=cfg.meeting.participants_dir)
         try:
             events = store.events()
         finally:
@@ -9646,7 +9648,11 @@ def tune(
     # The patterns matter here specifically: --retranscribe writes `retx_text`, a fresh
     # transcription of the same audio the user added them to scrub.
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir, tuple(cfg.learning.redact_patterns))
+        store = open_store(
+            data_dir,
+            tuple(cfg.learning.redact_patterns),
+            cfg.meeting.participants_dir,
+        )
 
     transcribe_fn = None
     if retranscribe:
