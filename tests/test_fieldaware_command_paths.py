@@ -159,3 +159,10 @@ def test_punch_in_is_refused_in_a_password_field():
     assert result["ok"] is False
     assert injector.typed == []
     assert injector.keys == []
+
+
+@pytest.mark.parametrize("role, typed", [(_PASSWORD, []), ("entry", ["a"])])
+def test_vocal_morse_is_refused_in_a_password_field(role, typed):
+    d, injector = _daemon(role)
+    d._morse_inject("a")
+    assert injector.typed == typed
