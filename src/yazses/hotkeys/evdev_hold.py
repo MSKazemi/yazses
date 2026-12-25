@@ -192,6 +192,9 @@ class EvdevHoldListener:
                     self._drop(fd)
                     continue
                 for event in events:
+                    if event.type == ecodes.EV_SYN and event.code == ecodes.SYN_DROPPED:
+                        self._resync(fd, dev)
+                        continue
                     if event.type != ecodes.EV_KEY or event.code != self._key_code:
                         continue
                     if event.value == 1:
@@ -201,6 +204,24 @@ class EvdevHoldListener:
             if now >= next_scan:
                 self._rescan()
                 next_scan = now + _RESCAN_INTERVAL_S
+
+    def _resync(self, fd: int, dev: evdev.InputDevice) -> None:
+        """The kernel dropped events: recover a key-up that may have been among them.
+
+        The callbacks run on this thread, so a transcription leaves the device
+        unread for seconds; typing meanwhile overflows the kernel's buffer, which
+        is then emptied and replaced by ``SYN_DROPPED``. The key state is still
+        readable, so ask it whether the hotkey is up.
+        """
+        if self._held_on != fd:
+            return
+        try:
+            held = self._key_code in dev.active_keys()
+        except OSError:
+            return  # the device is going; the next read drops it
+        if not held:
+            self._held_on = None
+            self._handle_event(0, time.monotonic())
 
     def _add(self, dev: evdev.InputDevice) -> None:
         self._keyboards[dev.fd] = dev

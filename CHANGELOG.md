@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a Linux key release lost to a full input buffer left the recording open
+
+- If the kernel's input buffer overflowed (for example, typing while a long transcription kept the listener busy) and the hotkey's release was among the dropped events, the recording stayed open until the key was pressed and released again. The listener now reads the key state after an overflow and ends the hold if the key is up.
+
 ### Fixed — X11 hotkey on a layout without the configured key
 
 - Where the keyboard layout had no keysym for the hotkey (the default `right_alt` on German, French and other AltGr layouts), the X11 grab was requested for keycode 0, which X reads as "any key": it could take the whole keyboard, or fail and leave a hotkey that did nothing. `right_alt` now grabs the AltGr key and logs that AltGr characters are unavailable while it is the hotkey; any other missing key stops with an error naming the fix.
