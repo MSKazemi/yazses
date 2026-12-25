@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — enabling a feature could replace a from-source `uv tool` install with the PyPI release
+
+- On a `uv tool` install made from a local folder, a wheel, a URL or git, `yazses features enable` (and the update command that keeps enabled features) re-issued `uv tool install yazses` by name only, which fetched the published release over the installed source. The source recorded in `uv-receipt.toml`, including an editable install, is now kept.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

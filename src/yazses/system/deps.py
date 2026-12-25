@@ -20,12 +20,15 @@ import tempfile
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
+from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from yazses.system import install_txn
 from yazses.system.snap import dependency_install_advice, in_snap
 
 # The only package this module ever installs dependencies *for*.
 _TOOL_NAME = "yazses"
+#: Marks an editable source in a rendered receipt requirement.
+_EDITABLE = " @ -e "
 
 #: The PyTorch project's CPU-only wheel index. On Linux, PyPI's ``torch`` is the CUDA
 #: build: ``speechbrain>=1.1`` -- the one line in the ``voiceprint`` extra -- resolved
@@ -334,14 +337,51 @@ def _render_requirement(entry: dict) -> str:
     marker turned an Intel-Mac-only ceiling into a ceiling for *every* platform the
     next time a feature was enabled, beside the ``>=1.27`` the other half of the
     pair demands: an install that cannot resolve at all.
+
+    So is the source. A tool installed from a checkout, a wheel, a URL or git is
+    recorded as ``directory``/``editable``/``path``/``url``/``git``; rendering only
+    the name made the next reinstall fetch the PyPI release over it. An editable
+    source is returned as ``name[extras] @ -e <dir>``, which is not PEP 508:
+    :func:`_merged_install_argv` turns it into ``--editable``/``--with-editable``.
     """
     name = entry.get("name", "")
     extras = entry.get("extras") or []
     specifier = entry.get("specifier") or ""
     marker = entry.get("marker") or ""
     suffix = f"[{','.join(extras)}]" if extras else ""
+    if entry.get("editable"):
+        return f"{name}{suffix}{_EDITABLE}{entry['editable']}"
+    source = _direct_reference(entry)
+    if source:
+        rendered = f"{name}{suffix} @ {source}"
+        # A URL may itself end in ";", so PEP 508 wants a space before the marker.
+        return f"{rendered} ; {marker}" if marker else rendered
     rendered = f"{name}{suffix}{specifier}"
     return f"{rendered}; {marker}" if marker else rendered
+
+
+def _direct_reference(entry: dict) -> str:
+    """The URL of a receipt entry that did not come from an index, or ``""``."""
+    local = entry.get("directory") or entry.get("path")
+    if local:
+        path = Path(str(local))
+        return path.as_uri() if path.is_absolute() else str(local)
+    subdirectory = entry.get("subdirectory") or ""
+    if entry.get("git"):
+        # uv writes `<url>?rev=|tag=|branch=&subdirectory=#<resolved commit>`. The
+        # commit is dropped so an upgrade still follows the branch, as uv's does.
+        parts = urlsplit(str(entry["git"]))
+        query = dict(parse_qsl(parts.query))
+        url = "git+" + urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        ref = query.get("rev") or query.get("tag") or query.get("branch")
+        if ref:
+            url += f"@{ref}"
+        subdirectory = query.get("subdirectory") or subdirectory
+    else:
+        url = str(entry.get("url") or "")
+    if url and subdirectory:
+        url += f"#subdirectory={subdirectory}"
+    return url
 
 
 def _read_receipt(receipt: Path) -> tuple[str, list[str], list[str]] | None:
@@ -406,9 +446,17 @@ def _merged_install_argv(
     if upgrade:
         cmd.append("--upgrade")
     for spec in merged:
-        cmd += ["--with", spec]
+        head, editable, path = spec.partition(_EDITABLE)
+        if editable:
+            cmd += ["--with-editable", path + head[len(head.partition("[")[0]):]]
+        else:
+            cmd += ["--with", spec]
     cmd += torch_index_flags(merged, uv=True, environment=environment)
-    cmd.append(target)
+    head, editable, path = target.partition(_EDITABLE)
+    if editable:
+        cmd += ["--editable", path + head[len(head.partition("[")[0]):]]
+    else:
+        cmd.append(target)
     return cmd
 
 
