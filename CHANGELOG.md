@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Windows: blocked keyboard input was reported as typed
+
+- When Windows accepted only part of the keystrokes, or none (another program blocking input, or the secure desktop), the typing backend logged a warning and reported success: the words were recorded as typed and no notice was shown, and a voice edit could type its new text over words that had not been erased. Typing, backspaces and key commands now fail, so the usual notice and recovery run. Tested with a fake `SendInput`; not checked on Windows.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
