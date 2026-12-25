@@ -49,7 +49,8 @@ _PHRASE_IN_USE_AFTER = {
     "i mean": frozenset("what how that which whatever do does did if see".split()),
     "okay so": frozenset(
         """is it be was are that's it's looks seems you i'm we're he's she's
-        they're that sounds sound seemed everything""".split()
+        they're that sounds sound seemed everything the a an my your our
+        their""".split()
     ),
 }
 

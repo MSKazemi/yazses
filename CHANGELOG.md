@@ -114,6 +114,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — the default filler filter deleted words that carried the sentence
 
 - "Do you know him", "before you know it", "what i mean", "is that okay so far" and all-caps "ER" / "AH" are now typed as spoken.
+- "We need your okay so we can order parts" keeps "okay so": after an article or possessive, "okay" is a noun.
 - The words "er" and "um" are kept when the dictation language is German, Dutch, Portuguese or a Scandinavian language: the `[stt] language` setting or, when that is empty (auto-detect), the language Whisper detected. The Android filter has the same guards.
 
 ### Fixed — default text clean-up dropped repeated number words
