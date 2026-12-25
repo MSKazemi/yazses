@@ -248,9 +248,12 @@ def iter_device(path: str, baud: int = DEFAULT_BAUD, idle_s: float = 1.0) -> Ite
     """Yield chunks read from a serial device; yield ``None`` after ``idle_s`` of silence.
 
     ``None`` lets the caller call :meth:`FrameParser.flush_partial` when the board stalls
-    mid-frame. The iterator ends on EOF or when the device disappears.
+    mid-frame. The iterator ends on EOF or when the device disappears. On POSIX, a serial
+    port at a rate termios lacks raises :class:`OSError` when pyserial is not installed:
+    reading on at the port's old rate would only yield noise that the parser discards.
     """
-    if _wants_pyserial(sys.platform, _termios_has_speed(baud), _is_char_device(path)):
+    speed_known = _termios_has_speed(baud)
+    if _wants_pyserial(sys.platform, speed_known, _is_char_device(path)):
         held = _hold_tty(path)  # remember the settings before pyserial changes them
         try:
             port = _try_pyserial(path, baud)
@@ -269,6 +272,8 @@ def iter_device(path: str, baud: int = DEFAULT_BAUD, idle_s: float = 1.0) -> Ite
                     return
                 finally:
                     port.close()  # type: ignore[attr-defined]
+            if held is not None and not speed_known and sys.platform != "win32":
+                raise OSError(f"baud rate {baud} is not one termios has; install pyserial")
         finally:
             _release_tty(held)
     fd = _open_nonblocking(path)

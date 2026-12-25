@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the TextLink example reader ignored a baud rate it could not set
+
+- `examples/maixcam2-text-link/host_reader.py --baud N` with a rate termios has no constant for, and without pyserial, read the serial port at its old rate and printed nothing, with no message. It now says that pyserial is needed and exits 2. Research example only; YazSes itself is unchanged.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
