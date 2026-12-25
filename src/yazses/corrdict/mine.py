@@ -50,11 +50,20 @@ def similarity(wrong: str, right: str) -> float:
 MIN_SIMILARITY = 0.6
 
 
+_TRAILING = ".,!?;:\"')]}\u2026\u201d\u2019\u00bb\u060c\u061b\u061f\u3002\uff0c\uff01\uff1f"
+_OPENERS = {")": "(", "]": "[", "}": "{"}
+
+
 def _bare(phrase: str) -> str:
     """``phrase`` without the sentence punctuation and quotes around it. Pure."""
-    return phrase.lstrip("\"'([{\u201c\u2018\u00ab").rstrip(
-        ".,!?;:\"')]}\u2026\u201d\u2019\u00bb\u060c\u061b\u061f\u3002\uff0c\uff01\uff1f"
-    )
+    out = phrase.lstrip("\"'([{\u201c\u2018\u00ab")
+    while out and out[-1] in _TRAILING:
+        opener = _OPENERS.get(out[-1])
+        # "getUser()" closes its own bracket; "used)" closes the sentence's.
+        if opener and out.count(opener) >= out.count(out[-1]):
+            break
+        out = out[:-1]
+    return out
 
 
 def pairs_from_texts(
