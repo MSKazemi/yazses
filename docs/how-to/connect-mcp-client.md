@@ -17,6 +17,9 @@ It offers two tools:
 | `transcribe` | Turns an audio or video file into text on this machine. Nothing is uploaded. | always |
 | `ask_human` | Lets an agent ask you a question out loud and get your spoken answer back. | `[mcp] ask_human = true` |
 
+On Windows, `transcribe` does not read network paths such as `\\host\share\x.wav`. Copy the
+file to a local drive first.
+
 `ask_human` needs the YazSes daemon running (`yazses start`). An hourly budget limits how
 often agents may interrupt you, and your answer goes back to the agent, never into the
 window you had open. See the [CLI reference](../cli-reference.md#yazses-mcp-server) for

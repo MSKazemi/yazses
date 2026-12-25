@@ -77,6 +77,10 @@ class ToolSpec:
     run: Callable[..., Any]
 
 
+class NetworkPathError(ValueError):
+    """A client named a Windows network path, which is refused before it is touched."""
+
+
 #: Public text for a tool that ran and failed, by failure class. The first match
 #: wins, so the narrow classes come before their bases. Nothing from the exception
 #: -- its message, a path inside it, a token -- is put on the wire: the full
@@ -91,6 +95,7 @@ _FAILURE_MESSAGES: tuple[tuple[type[BaseException], str], ...] = (
     (ImportError, "a component this tool needs is not installed."),
     (MemoryError, "the machine ran out of memory."),
     (OSError, "the operating system reported an I/O error."),
+    (NetworkPathError, "network paths are not read over MCP; use a file on a local drive."),
     (ValueError, "the input could not be processed."),
 )
 _GENERIC_FAILURE = "the tool failed unexpectedly. Details are in the server's log."

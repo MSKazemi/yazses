@@ -26,6 +26,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The MCP `transcribe` tool refuses a named pipe or device file, which could hang the server
   or be read without end, and no longer repeats a speaker-labelling error that holds a path.
+- On Windows, the MCP `transcribe` tool refuses network paths (`\\host\share\...`, in either
+  slash direction, and the `\\?\` and `\\.\` forms) before touching them, so a connected client
+  cannot make the machine contact another host. Copy a file from a share to a local drive
+  first; `yazses transcribe` is unchanged.
 - "Send to" no longer hands over a dictation burst that was scratched, undone, deleted by
   a voice command or replaced since it was typed.
 

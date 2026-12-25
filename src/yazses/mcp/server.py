@@ -23,9 +23,24 @@ import threading
 from collections.abc import Callable, Iterator
 from typing import Any, TextIO
 
-from yazses.mcp.protocol import ToolSpec, handle, public_line
+from yazses.mcp.protocol import NetworkPathError, ToolSpec, handle, public_line
 
 log = logging.getLogger(__name__)
+
+#: Windows opens ``\\host\share`` by connecting to the host; elsewhere it is a local name.
+_WINDOWS_PATHS = os.name == "nt"
+
+
+def is_windows_network_path(path: str) -> bool:
+    """True when Windows could read *path* from outside the local drives. Pure: no I/O.
+
+    Any two leading separators, in either direction, start a UNC or device path
+    (``\\\\host\\share``, ``//host/share``, ``\\\\?\\UNC\\...``, ``\\\\.\\UNC\\...``),
+    and ``\\??\\`` is the NT spelling of the same. Local device forms such as
+    ``\\\\?\\C:\\`` are refused too: they can be written without the prefix.
+    """
+    normal = path.replace("/", "\\")
+    return normal.startswith(("\\\\", "\\??\\"))
 
 
 def transcribe_tool(config) -> ToolSpec:
@@ -52,7 +67,15 @@ def transcribe_tool(config) -> ToolSpec:
         section = config.recimport
         if diarize is not None:
             section = dataclasses.replace(section, diarize=bool(diarize))
-        # The path comes from the client. A named pipe would hang this process, and a
+        # The path comes from the client, and on Windows merely looking at a network
+        # path connects to its host (AGENTS.md rule 1), so this comes before any
+        # filesystem call. The absolute form covers a relative name under a network
+        # working directory.
+        if _WINDOWS_PATHS and (
+            is_windows_network_path(path) or is_windows_network_path(os.path.abspath(path))
+        ):
+            raise NetworkPathError("transcribe does not read network paths")
+        # A named pipe would hang this process, and a
         # device such as /dev/urandom can be read until memory runs out. A path that
         # does not exist is left to the loader, which says so.
         try:
