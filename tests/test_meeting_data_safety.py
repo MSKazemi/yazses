@@ -455,31 +455,81 @@ def test_transcribe_refuses_a_bad_destination_before_loading_a_model(
     assert clip.read_bytes() == b"the only recording"
 
 
-def test_a_transcript_that_cannot_be_written_is_printed_instead(monkeypatch, tmp_path):
+def _partial_then_full(self, data, *_a, **_k):
+    self.write_bytes(data[:3].encode("utf-8"))
+    _disk_full()
+
+
+def _no_new_files(*_a, **_k):
+    raise PermissionError(errno.EACCES, "Permission denied")
+
+
+# One entry per way `recimport.output.write_transcript` can fail to deliver.
+_WRITE_FAILURES = {
+    "beside-the-target": {"yazses.recimport.output.os.fsync": _disk_full},
+    "no-temp-file": {"yazses.recimport.output.tempfile.mkstemp": _disk_full},
+    "partial-direct-write": {
+        "yazses.recimport.output.tempfile.mkstemp": _no_new_files,
+        "pathlib.Path.write_text": _partial_then_full,
+    },
+    "rename-then-direct-write": {
+        "yazses.recimport.output.os.replace": _no_new_files,
+        "pathlib.Path.write_text": _partial_then_full,
+    },
+}
+
+
+def _transcribe_to(monkeypatch, tmp_path, dest, text, *extra):
     clip = tmp_path / "clip.wav"
     clip.write_bytes(b"x")
-    dest = tmp_path / "out.txt"
     monkeypatch.setattr(
         "yazses.recimport.pipeline._build_engine", lambda *_a, **_k: _Engine())
     monkeypatch.setattr(
         "yazses.recimport.pipeline.transcribe_file",
         lambda *_a, **_k: TranscriptResult(
-            text="an hour of decoding", utterances=[], assigned=[], language="en",
+            text=text, utterances=[], assigned=[], language="en",
             diarized=False, speaker_names={},
         ),
     )
-    real = Path.write_text
-
-    def write_text(self, *a, **k):
-        if self == dest:
-            _disk_full()
-        return real(self, *a, **k)
-
-    monkeypatch.setattr(Path, "write_text", write_text)
-
-    result = _invoke(
+    return _invoke(
         monkeypatch, tmp_path,
-        ["transcribe", str(clip), "--no-diarize", "--out", str(dest)])
+        ["transcribe", str(clip), "--no-diarize", "--out", str(dest), *extra])
+
+
+@pytest.mark.parametrize("fmt", ["txt", "md", "srt", "vtt", "json"])
+@pytest.mark.parametrize("failure", list(_WRITE_FAILURES))
+def test_a_transcript_that_cannot_be_written_is_printed_instead(
+    monkeypatch, tmp_path, failure, fmt
+):
+    from yazses.recimport.render import render_transcript
+
+    dest = tmp_path / f"out.{fmt}"
+    expected = render_transcript(
+        TranscriptResult(
+            text="an hour of decoding", utterances=[], assigned=[], language="en",
+            diarized=False, speaker_names={},
+        ),
+        fmt,
+    )
+    for target, fake in _WRITE_FAILURES[failure].items():
+        monkeypatch.setattr(target, fake)
+
+    result = _transcribe_to(
+        monkeypatch, tmp_path, dest, "an hour of decoding", "--format", fmt)
 
     assert result.exit_code == 1, result.output
-    assert "an hour of decoding" in result.output
+    assert expected in result.output
+    assert "Wrote " not in result.output
+    assert not list(tmp_path.glob(".yazses-*"))
+
+
+def test_an_unencodable_transcript_is_still_printed(monkeypatch, tmp_path):
+    dest = tmp_path / "out.txt"
+    dest.write_bytes(b"corrected by hand")
+
+    result = _transcribe_to(monkeypatch, tmp_path, dest, "an hour \udcff of decoding")
+
+    assert result.exit_code == 1, result.output
+    assert "an hour ? of decoding" in result.output
+    assert dest.read_bytes() == b"corrected by hand"
+
