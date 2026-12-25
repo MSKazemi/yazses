@@ -5315,10 +5315,14 @@ class Daemon:
                 self._hold_closing = False
             self._await_hotkey_release()
             return
-        if not in_burst and not getattr(self._recorder, "has_clip", True):
-            # The unpaired release: no burst, nothing captured. Not a silent clip either --
-            # counting it as one would feed the adaptive VAD a 0.0 and the silent streak a
-            # miss. (A recorder that cannot say whether it holds a clip is treated as before.)
+        if not in_burst and (
+            self._side_take is not None or not getattr(self._recorder, "has_clip", True)
+        ):
+            # The unpaired release: no burst, nothing captured -- or what the recorder
+            # holds is an `ask_human` / Punch-In take, which must not be typed. Not a
+            # silent clip either -- counting it as one would feed the adaptive VAD a 0.0
+            # and the silent streak a miss. (A recorder that cannot say whether it holds
+            # a clip is treated as before.)
             self._await_hotkey_release()
             return
         with self._lock:

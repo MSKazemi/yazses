@@ -80,6 +80,18 @@ def test_no_side_take_opens_over_a_hold(mocker, sandbox_paths):
     assert d._recorder.open and d._recorder.stops == 0
 
 
+def test_a_stray_release_does_not_type_a_side_take(mocker, sandbox_paths):
+    # A face switch delivers its release even when the safety gate refused the press.
+    d = _daemon(mocker)
+    d._injector = mocker.MagicMock()
+    d._recorder.has_clip = True
+    token = d._start_side_recording()
+    d._on_switch_hold_end()
+    assert d._recorder.open and d._recorder.stops == 0
+    d._injector.inject.assert_not_called()
+    assert d._stop_side_recording(token) is not None
+
+
 def test_no_side_take_opens_between_release_and_stop(mocker, sandbox_paths):
     d = _daemon(mocker)
     d._injector = mocker.MagicMock()
