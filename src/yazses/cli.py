@@ -8594,11 +8594,12 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
-    store = open_store(data_dir)
-    try:
-        events = store.events()
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        store = open_store(data_dir)
+        try:
+            events = store.events()
+        finally:
+            store.close()
     # Only real dictations (injected, non-discarded) carry meaningful style signal.
     samples = [
         (e.final_text, e.audio_secs or 0.0)
@@ -9626,23 +9627,24 @@ def tune(
         )
         transcribe_fn = engine.transcribe
 
-    try:
-        run_tune(
-            store,
-            cfg,
-            platform.paths.config_file,
-            data_dir / "few_shots.toml",
-            do_apply=apply,
-            do_retranscribe=retranscribe,
-            transcribe_fn=transcribe_fn,
-            echo=typer.echo,
-            confirm=typer.confirm,
-            # 0 means "all", which `retranscribe` spells as None. Passing 0 through
-            # would mean "re-transcribe nothing" and look like a silent no-op.
-            limit=limit or None,
-        )
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        try:
+            run_tune(
+                store,
+                cfg,
+                platform.paths.config_file,
+                data_dir / "few_shots.toml",
+                do_apply=apply,
+                do_retranscribe=retranscribe,
+                transcribe_fn=transcribe_fn,
+                echo=typer.echo,
+                confirm=typer.confirm,
+                # 0 means "all", which `retranscribe` spells as None. Passing 0 through
+                # would mean "re-transcribe nothing" and look like a silent no-op.
+                limit=limit or None,
+            )
+        finally:
+            store.close()
 
 
 @app.command(

@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — one unreadable corpus event broke recall, coach and tune
+
+- A single learning-corpus event that could not be decrypted made `yazses recall`, `coach` and `tune` fail, and silently turned off corpus-based biasing and the correction dictionary. Such events are now skipped with a warning that gives their number, and are not deleted by being skipped; `corpus forget`, retention and the size limit still apply to them. When no event can be decrypted, for example with a different `corpus.key`, the commands say so instead of showing an empty history or a traceback.
+
 ### Fixed — saved settings, the dictionary, macros, recall and snippets
 
 - A full disk or a crash during `yazses vocab add`, `remove` or `import`, or while a single

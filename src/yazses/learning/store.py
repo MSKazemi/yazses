@@ -245,12 +245,32 @@ def destroy_files(data_dir: Path) -> None:
         (data_dir / name).unlink(missing_ok=True)
 
 
+class UnreadableCorpusError(RuntimeError):
+    """The corpus has events and not one of them can be decrypted."""
+
+
+def _decrypt_errors() -> tuple[type[Exception], ...]:
+    """What decrypting one stored value raises when it is unreadable."""
+    # Imported here for the reason `Cipher` does it: the daemon imports this module on
+    # every start, and a user without the corpus should not pay for the bindings.
+    from cryptography.exceptions import InvalidTag
+
+    # ValueError: a truncated blob, or bytes that are not UTF-8. TypeError: not a blob.
+    return (InvalidTag, ValueError, TypeError)
+
+
 def damage_advice(exc: BaseException) -> str | None:
     """What to tell the user when *exc* means the corpus is damaged, else ``None``.
 
     Deliberately narrow: ``sqlite3.OperationalError`` (locked, disk full) is a subclass
     of ``DatabaseError`` and is not damage.
     """
+    if isinstance(exc, UnreadableCorpusError):
+        return (
+            f"{exc}. corpus.key is not the key they were written with, or they are "
+            "damaged. Nothing was deleted: restore corpus.key from a backup to read them. "
+            "`yazses corpus destroy --i-mean-it` deletes them and the audio clips."
+        )
     if isinstance(exc, BadKeyError):
         return (
             f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "
@@ -289,6 +309,7 @@ class CorpusStore:
         private_dir(data_dir)
         private_dir(self._clips)
         self._cipher = cipher
+        self._skipped_reported = 0
         self._db_path = data_dir / "corpus.db"
         ensure_private_file(self._db_path)  # 0600 before SQLite ever writes to it
         # check_same_thread=False: the daemon's background writer thread and the
@@ -413,8 +434,13 @@ class CorpusStore:
         rows = self._conn.execute(
             "SELECT id, final_text_enc FROM events ORDER BY id DESC LIMIT 50"
         ).fetchall()
+        unreadable = _decrypt_errors()
         for r in rows:
-            if self._dec(r["final_text_enc"]) == injected_text:
+            try:
+                final_text = self._dec(r["final_text_enc"])
+            except unreadable:
+                continue  # left as it is; `events()` reports these
+            if final_text == injected_text:
                 self._conn.execute(
                     "UPDATE events SET correction_text_enc = ?, edit_signal = ? WHERE id = ?",
                     (self._enc(corrected_text), signal, int(r["id"])),
@@ -445,8 +471,35 @@ class CorpusStore:
         return int(row["m"]) if row and row["m"] is not None else None
 
     def events(self) -> list[EventRecord]:
+        """Every event that can be decrypted, oldest first.
+
+        A row that cannot be is skipped and left in the database, and a warning gives the
+        count. When there are rows and none can be read, raises
+        :class:`UnreadableCorpusError`, so a wrong key does not look like an empty history.
+        """
         rows = self._conn.execute("SELECT * FROM events ORDER BY id").fetchall()
-        return [self._row_to_record(r) for r in rows]
+        unreadable = _decrypt_errors()
+        records: list[EventRecord] = []
+        failure: Exception | None = None
+        for r in rows:
+            try:
+                records.append(self._row_to_record(r))
+            except unreadable as exc:
+                failure = exc
+        skipped = len(rows) - len(records)
+        if rows and not records:
+            raise UnreadableCorpusError(
+                f"none of the {len(rows)} corpus event(s) can be decrypted"
+            ) from failure
+        # Once per count: `yazses tune` reads the corpus several times over.
+        if skipped and skipped != self._skipped_reported:
+            log.warning(
+                "Skipped %d of %d corpus event(s) that could not be decrypted "
+                "(a different corpus.key, or damaged data). They were not deleted.",
+                skipped, len(rows),
+            )
+        self._skipped_reported = skipped
+        return records
 
     def load_audio(self, event_id: int) -> tuple[np.ndarray, int] | None:
         row = self._conn.execute(
