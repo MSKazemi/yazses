@@ -160,6 +160,8 @@ _CAPPED_KEY_UP_WAIT_S = 300.0
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
+#: Commands that take typed words back, so "send to" must not hand over that burst.
+_RETRACTS_TYPED_TEXT = frozenset({"undo", "undo_n", "delete_words", "delete_lines"})
 #: Commands that only move or scroll, so they still reach the app while staged text is
 #: pending. Anything not listed is held: it could edit or submit the document.
 _RUNS_WHILE_STAGED = frozenset({
@@ -3624,11 +3626,14 @@ class Daemon:
                 if not self._config.revise.enabled:
                     return "not applied: [revise] is off"
                 last = self._ledger.last_text()
+                bursts = len(self._ledger)
                 try:
                     outcome = scratch_last_burst(self._ledger, self._active_injector(),
                                                  target_ok=self._state.target_ok)
                 except PartialEraseError as exc:
                     return self._erase_uncertain(exc)
+                if len(self._ledger) < bursts:
+                    self._sendto_last_burst = ""  # retracted: not for "send to"
                 if self._state.target_ok is not False and self._timeline is not None:
                     self._timeline.replace_last(last, "")
                 return outcome
@@ -5090,6 +5095,8 @@ class Daemon:
         """
         if action in _KEEPS_TYPED_TEXT:
             return
+        if action in _RETRACTS_TYPED_TEXT:
+            self._sendto_last_burst = ""
         ledger = getattr(self, "_ledger", None)
         if ledger is not None:
             ledger.clear()
@@ -6843,6 +6850,8 @@ class Daemon:
                                 self._erase_uncertain(exc)
                                 event["discard_reason"] = "erase_failed"
                                 break
+                            # Here, not after the loop: a later step may raise.
+                            self._sendto_last_burst = ""
                         if op.insert:
                             injector.inject(op.insert)
                         # "scratch that" counts from the ledger, so it follows.
