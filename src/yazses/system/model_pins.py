@@ -47,6 +47,7 @@ ECAPA_FILES = (
 #: Pins this project shipped before the current one, by repository, newest first. A model
 #: downloaded by commit has no ``refs/main``, so this list is the only way to find it
 #: again. **When a pin changes (here or in ``stt/parakeet.py``), add the old one.**
+#: ``PIN_LEDGER`` in ``tests/test_model_pins.py`` fails the suite until you do.
 FORMER_REVISIONS: dict[str, tuple[str, ...]] = {}
 
 
