@@ -68,7 +68,9 @@ _ACTION_MARKERS = (
 
 
 def _sentences(text: str) -> list[str]:
-    return [s.strip() for s in re.split(r"[.!?\u061f]+", text or "") if s.strip()]
+    # A mark followed by a space or the end: the dot in "3.5" or "example.com" ends nothing.
+    parts = re.split(r"[.!?\u061f]+(?!\w)|[\u3002\uff01\uff1f]+", text or "")
+    return [s.strip() for s in parts if s.strip()]
 
 
 def reflow(text: str) -> str:

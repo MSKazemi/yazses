@@ -6,6 +6,19 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "delete the last sentence" could delete everything
+
+- A closing quote or bracket after the full stop (`He said "go." Then left`), Chinese and Japanese punctuation, the danda and the Urdu full stop, and a dictated line break are now sentence boundaries. Before, the whole dictation was removed.
+
+### Fixed — "No, I mean it." was typed as "it."
+
+- With `[selfrepair]` on, "no" at the start of a sentence followed by "I mean" or "make that" is left as spoken.
+
+### Fixed — `yazses reflow` split numbers, and `yazses braille` crashed on "x²"
+
+- `yazses reflow` turned "Version 3.5 is out" into two bullets. A dot inside a number or address no longer ends a sentence.
+- `yazses braille` raised `KeyError` on superscripts and non-ASCII digits. They now pass through unchanged.
+
 ### Fixed — "set a five-minute timer" and "timer 5min" set nothing
 
 - The voice timer now reads a unit joined to its number by a hyphen ("five-minute", "one-and-a-half-hour") or written against digits ("5min").

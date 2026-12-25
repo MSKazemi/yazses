@@ -11,7 +11,15 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_SENTENCE_SPLIT = re.compile(r"(?<=[.!?\u061f])\s+")
+# Where one sentence ends and the next begins. A closing quote or bracket belongs to the
+# sentence it closes, Chinese and Japanese marks need no space after them, and a dictated
+# line break ends a sentence even without a mark.
+_CLOSERS = "[\"'\u201d\u2019\u00bb)\\]}\u300d\u300f\uff09]*"
+_SENTENCE_SPLIT = re.compile(
+    rf"(?<=[.!?\u061f\u06d4\u0964\u0965]){_CLOSERS}\s+"
+    rf"|(?<=[\u3002\uff01\uff1f]){_CLOSERS}\s*"
+    r"|\n\s*"
+)
 _LAST_WORD = re.compile(r"(\w+)(\W*)$")
 _WORD = re.compile(r"\S+")
 
@@ -52,10 +60,10 @@ def delete_last_sentence(text: str) -> EditResult:
     # Cut at the last sentence boundary rather than re-joining the kept sentences: a
     # join would flatten any "new line" / "new paragraph" break between them into a
     # space, and the daemon re-types this text over the original burst.
-    boundaries = list(_SENTENCE_SPLIT.finditer(stripped))
+    boundaries = [m for m in _SENTENCE_SPLIT.finditer(stripped) if m.end() < len(stripped)]
     if not boundaries:
         return EditResult("", True)  # only one sentence → clear it
-    return EditResult(stripped[:boundaries[-1].start()], True)
+    return EditResult(stripped[:boundaries[-1].end()].rstrip(), True)
 
 
 def delete_last_words(text: str, n: int = 1) -> EditResult:
