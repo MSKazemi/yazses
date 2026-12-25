@@ -163,9 +163,12 @@ rather than by anyone remembering.
 
 ## Downloads
 
-Nothing is downloaded that you did not ask for, and **the speech model is the only large
-download**. It happens once, on first use, from Hugging Face — after that YazSes never
-needs the network again.
+With the default settings, **the speech model is the only model download**. It happens
+once, on first use, from Hugging Face, and dictation does not need the network after that.
+Optional features you switch on can fetch models of their own, some of them large (the
+Read-Back voice is about 340 MB); see
+[when each model is downloaded](models.md#when-each-model-is-downloaded). Commands you run
+yourself, such as `yazses update` or `yazses features enable`, use the network too.
 
 You can prove that rather than trust it:
 

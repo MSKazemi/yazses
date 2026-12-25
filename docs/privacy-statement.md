@@ -376,9 +376,10 @@ again.
 
 That default is most of the product but it is not all of it, and the distinction is worth
 stating exactly rather than rounding off. **Every optional feature that runs a model of its
-own downloads that model once, when you enable it** — a different speech engine, speaker
+own needs that model downloaded once** — a different speech engine, speaker
 diarization, read-back, gaze targeting, offline LLM cleanup. Each of those features is off
-until you turn it on; each fetch is a one-time download of weights; and **none of them
+until you turn it on; the download happens on first use or when you run the command for it
+([which is which](models.md#when-each-model-is-downloaded)); each fetch is a one-time download of weights; and **none of them
 sends anything** — not audio, not a transcript, not an identifier.
 
 One deserves naming on its own. The optional `pyannote` diarization backend uses a *gated*

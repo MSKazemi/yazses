@@ -140,7 +140,7 @@ hide:
     ---
 
     Speech is transcribed on-device with CPU faster-whisper (int8). No GPU,
-    no network, no account. No audio, no text — nothing leaves the machine
+    no account, and no network once the speech model is downloaded. No audio, no text — nothing leaves the machine
     by default.
 
     [:octicons-arrow-right-24: Privacy statement](privacy-statement.md)
@@ -377,7 +377,7 @@ a real [asciinema](https://asciinema.org) recording of `-h` → `about` → `qui
 
 ## FAQ
 
-**Does it work without internet?** Yes — transcription runs locally; nothing is sent anywhere by default.
+**Does it work without internet?** Yes, once the speech model is on disk (it is [downloaded once](models.md#when-each-model-is-downloaded)). Transcription runs locally; nothing is sent anywhere by default.
 
 **What GPU do I need?** None. It runs on CPU; 4 GB RAM minimum, 8 GB comfortable.
 

@@ -51,7 +51,8 @@ audio or text ever leaves your machine, and there is no subscription.
 ## Does YazSes work without internet?
 
 Yes. Transcription runs locally with faster-whisper, and by default nothing is
-sent anywhere. YazSes works fully offline, including on air-gapped machines. By
+sent anywhere. Once the speech model is on disk, YazSes works fully offline, including
+on air-gapped machines ([how to set one up](how-to/air-gapped.md)). By
 default the only network use is the one-time model download. Actions you start
 yourself — enabling a feature that needs extra packages or models, `yazses update`,
 **Check for updates** — also download; none of them uploads anything you said.

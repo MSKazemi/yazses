@@ -106,14 +106,16 @@ yazses doctor        # confirms which model is configured and whether it is cach
 ```
 
 The model downloads once, on first use, and is cached in
-`~/.cache/huggingface/hub` (the same path on Linux, macOS and Windows). Only the
+`~/.cache/huggingface/hub` (the same path on Linux, macOS and Windows, unless `HF_HOME`,
+`HF_HUB_CACHE` or `XDG_CACHE_HOME` moves it). Only the
 model you configure is downloaded — there is no bundle of all three. (The Hub is only the
 download host: see [YazSes and Hugging Face](hugging-face.md) for what runs where.)
 
 ## Installing a model without network access
 
 Transcription is offline. The *model* is not: it has to reach the machine once.
-That single download is the only moment YazSes needs the network, and on a
+With the default settings that download is the only time dictation needs the network
+(optional features have [models of their own](#when-each-model-is-downloaded)), and on a
 locked-down machine — a personal firewall, a corporate proxy, an air-gapped box —
 it is exactly the moment that fails.
 
@@ -158,6 +160,33 @@ model = "/opt/models/faster-whisper-base.en"
 `yazses doctor` reports whether the configured model is present either way, and
 if the daemon ever starts without one it says which of these routes to take
 instead of failing silently.
+
+## When each model is downloaded
+
+Each model is fetched once and read from disk after that. Apart from the speech model,
+a default install fetches none of these.
+
+| Model | When it is downloaded | Where it is kept | Size |
+|---|---|---|---|
+| Speech (`[stt] model`, faster-whisper) | first daemon start, or first `yazses transcribe`, with a model not yet on disk; or `yazses model download <name>` | Hugging Face cache | 78–486 MB for the three above |
+| Latency governor's second model (`[latency]`, default `tiny.en`) | in the background, the first time a busy CPU calls for it | Hugging Face cache | about 75 MB |
+| Parakeet or Moonshine (`[stt] engine`) | first load after you enable the engine | Hugging Face cache | about 600 MB for Parakeet |
+| Intent-routing or cleanup GGUF | only with `yazses model download <id>` | `models/` in the YazSes cache directory | about 400 MB (`qwen2.5-0.5b`), 2.2 GB (`phi3-mini`) |
+| Read-Back voice (`[tts]`) | first time the voice is needed | `tts/` in the YazSes data directory | about 340 MB |
+| Speaker labels (`sherpa`) | only with `yazses transcribe --download-models` | `diarization/` in the YazSes data directory | about 45 MB |
+| Speaker labels (`pyannote`, gated) | first use | Hugging Face cache | not recorded here |
+| Voiceprint encoder (ECAPA) | first use, such as `yazses meeting enroll` | fetched from Hugging Face | about 20 MB |
+| Camera face model | first use of a camera feature | `models/` in the YazSes cache directory | about 4 MB |
+
+To prepare a machine that will be offline, see
+[running fully air-gapped](how-to/air-gapped.md).
+
+## Releasing the model while idle
+
+By default the speech model stays in memory for as long as the daemon runs. With
+`[stt] idle_unload_s` set to a number of seconds, it is released after that long without
+a decode and loaded again from disk on your next press; nothing is downloaded again. See
+[the low-RAM guide](how-to/low-ram-models.md) for the cost of the reload.
 
 ## Listing, measuring and removing models
 
