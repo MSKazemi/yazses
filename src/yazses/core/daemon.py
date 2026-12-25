@@ -12260,6 +12260,11 @@ class Daemon:
 
         speaker = self._ask_human_speaker()
         if mcp_on:
+            with self._lock:
+                self._ask_human_hold_seq = self._hold_seq
+
+        def take_the_speaker() -> None:
+            # Only for an admitted question: a refused one leaves read-back playing.
             # A read-back still playing would cut the question off and be recorded
             # into the answer.
             self._silence_readback()
@@ -12267,13 +12272,20 @@ class Daemon:
             # thread that will speak: a hold from here on cancels the question even if
             # `speak` has not been entered yet (see `_speak_readback`).
             with self._lock:
-                self._ask_human_hold_seq = self._hold_seq
+                if self._hold_seq != self._ask_human_hold_seq:
+                    raise Refusal(
+                        "A dictation started before the question was spoken; try "
+                        "again shortly.",
+                        retry_after_s=HOLD_RETRY_S,
+                        deferred=True,
+                    )
                 begin = getattr(speaker, "begin", None)
                 if begin is not None:
                     try:
                         begin()
                     except Exception:  # noqa: BLE001 - a claim must never break the question
                         log.debug("ask_human speech claim failed", exc_info=True)
+
         service = AskHumanService(
             budget=budget,
             speaker=speaker,
@@ -12286,6 +12298,7 @@ class Daemon:
             is_holding=lambda: self._state.state == TrayState.RECORDING,
             clock=time.monotonic,
             interrupted=lambda: self._hold_seq != self._ask_human_hold_seq,
+            before_speaking=take_the_speaker,
         )
         try:
             return {"ok": True, "answer": service.ask(question, caller=caller, timeout_s=timeout_s)}
