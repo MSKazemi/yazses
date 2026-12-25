@@ -252,10 +252,11 @@ says so and falls back to typing into the focused window, with arrival **not** c
 
 ## A video-call app says "camera not available"
 
-A YazSes camera feature (the face switch, gaze, the Head-Pointer) keeps the webcam open, and a
-UVC webcam can be opened by only one program at a time. The face switch takes it when the daemon
-starts; Glance-Type gaze takes it at the first key hold that uses it and then keeps it. Release
-it before the call:
+A YazSes camera feature (the face switch, gaze, the Head-Pointer) keeps the webcam open, and
+on Linux only one program at a time can take pictures from it (on macOS and Windows see
+[sharing the camera](#can-yazses-and-a-call-use-the-camera-at-once)). The face switch takes it
+when the daemon starts; Glance-Type gaze takes it at the first key hold that uses it and then
+keeps it. Release it before the call:
 
 ```sh
 yazses camera status   # is the camera on, and which YazSes features hold it?
@@ -312,9 +313,31 @@ camera. This applies to the face switch's own camera, not to the shared camera (
 gaze or the Head-Pointer.
 
 To keep the camera free for good, turn the camera feature off in `config.toml` (for the face
-switch, `[facegesture] enabled = false`) and run `yazses restart`. YazSes cannot share the camera
-with a call app; that is tracked in
-[#925](https://github.com/MSKazemi/yazses/issues/925).
+switch, `[facegesture] enabled = false`) and run `yazses restart`.
+
+`release_when_idle` does not replace `yazses camera off` before a call: while the face switch holds
+the camera and sees your face, it never counts as idle, so it keeps the camera while you sit in
+front of it.
+
+### Can YazSes and a call use the camera at once?
+
+Do not count on it. YazSes has no camera-sharing feature of its own: it opens the camera directly
+through OpenCV, it does not use PipeWire, and it does not create a virtual camera. It also does
+not notice that a call app wants the camera. The way that does not depend on your system is
+`yazses camera off` before the call and `yazses camera on` after it. Nobody has yet tested YazSes
+together with Meet, Teams or Zoom on any system
+([#925](https://github.com/MSKazemi/yazses/issues/925)).
+
+| System | What the platform says | What is known about YazSes |
+|---|---|---|
+| Linux | A camera device can be opened by several programs, but once one of them is taking pictures the others are refused (["Multiple Opens"](https://docs.kernel.org/userspace-api/media/v4l/open.html)). This applies to a PipeWire-based app too while another program reads the device directly. | A user reported call apps getting "camera not available" while YazSes held the camera ([#922](https://github.com/MSKazemi/yazses/issues/922)). |
+| Windows | Windows 11 has, on updated builds, an option **Allow multiple apps to use camera at the same time** under **Settings > Bluetooth & devices > Camera** (Microsoft calls it [Multi-App Camera](https://learn.microsoft.com/windows-insider/release-notes/release-preview-26h1/build-28000-2333); it is rolled out gradually). Without it, two programs that both open the camera for full control [cannot both run it](https://learn.microsoft.com/windows/win32/medfound/mf-devsource-attribute-frameserver-share-mode). | Not tested, with the option on or off. |
+| macOS | Apple's [capture device page](https://developer.apple.com/documentation/avfoundation/avcapturedevice) speaks of other apps "sharing the device", but does not promise that two apps can take pictures at once. | Not tested. |
+
+On Linux, two other routes exist but YazSes supports neither, and neither has been tried with it:
+a virtual camera made with [v4l2loopback](https://github.com/umlaeute/v4l2loopback), fed by one
+program that owns the real camera, and PipeWire's camera sharing, which would help only if every
+program involved took its pictures from PipeWire.
 
 Wrong camera? `yazses camera list` shows each camera's name and stable path, and
 `yazses camera use "Logitech C920"` (or the index, or the `/dev/v4l/by-id/...` path) moves every
