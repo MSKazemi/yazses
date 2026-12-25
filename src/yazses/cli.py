@@ -9209,7 +9209,7 @@ def handsfree_disable() -> None:
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
-    # Paused first: a config that cannot be written must not leave the inputs running.
+    # The pause comes first: stopping the inputs must not depend on a readable config.
     try:
         client = platform.ipc_client_factory(platform.paths.ipc_socket)
         result = client.call("handsfree", action="pause")
