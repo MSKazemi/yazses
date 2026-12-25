@@ -1243,6 +1243,10 @@ class SettingsWindow:
     def _start_level_polling(self) -> None:
         """Poll the daemon for the live input level, on a Qt timer.
 
+        The call runs off the GUI thread, one at a time: a daemon that has stopped answering
+        holds it for the client's whole timeout, and asked here every 150 ms that froze the
+        window.
+
         Never raises into the window: no daemon is the ordinary case (the settings
         window opens fine without one), and an unreachable socket must leave the
         meter saying so rather than taking the dialog down.
@@ -1250,14 +1254,7 @@ class SettingsWindow:
         from PySide6.QtCore import QTimer
 
         def _tick() -> None:
-            try:
-                from yazses.platform import get_platform
-
-                platform = get_platform()
-                client = platform.ipc_client_factory(platform.paths.ipc_socket)
-                self._apply_level(client.call("status", consume_notifications=False))
-            except Exception:
-                self._apply_level(None)
+            self._background.run("level", self._daemon_status, self._apply_level)
 
         self._level_timer = QTimer(self._win)
         self._level_timer.timeout.connect(_tick)
@@ -2509,6 +2506,10 @@ class SettingsWindow:
         files_page = getattr(self, "_app_pages", {}).get("files")
         if files_page is not None:
             files_page.cancel()
+        # Check for updates, Upgrade and Install now run on threads of their own.
+        maintenance = getattr(self, "_maintenance", None)
+        if maintenance is not None:
+            maintenance.finish()
         for name in ("_restart_thread", "_install_thread", "_language_thread"):
             thread = getattr(self, name, None)
             if thread is None:
