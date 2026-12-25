@@ -42,6 +42,7 @@ DANGEROUS_EXAMPLES = [
     "rm --recursive --force /data",
     "dd if=/dev/zero of=/dev/sda",
     "mkfs.ext4 /dev/sda1",
+    "sudo reboot",
     "shutdown now",
     "git push --force origin main",
     "git reset --hard HEAD~5",

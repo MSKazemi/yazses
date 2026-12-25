@@ -28,3 +28,7 @@ class CommandGrammar:
     #: Canonicalise one captured argument. Returning ``None`` rejects the rule, so an
     #: argument the grammar cannot interpret fails closed instead of reaching dispatch.
     normalise_arg: Callable[[str, str], str | None] = _identity_arg
+    #: The utterance as spoken, without the STT's decoration. When set, free-text
+    #: arguments (a shell command, a name) are captured from this and not from
+    #: ``normalise``'s output, which may rewrite numbers and punctuation.
+    verbatim: Callable[[str], str] | None = None
