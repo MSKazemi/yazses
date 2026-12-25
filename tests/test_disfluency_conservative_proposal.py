@@ -1,4 +1,4 @@
-"""Proposal: the default filter acts only on punctuation-marked evidence. Synthetic text."""
+"""The default filter acts only on punctuation-marked evidence. Synthetic text."""
 import pytest
 
 from yazses.config import DisfluencyConfig
@@ -33,3 +33,22 @@ def test_marked_fillers_and_corrections_still_work(text, wanted):
 def test_repetition_collapse_opt_in_still_removes_pairs():
     config = DisfluencyConfig(collapse_repetitions=True)
     assert filter_transcript("we need we need time", config).text == "we need time"
+
+
+@pytest.mark.parametrize(
+    "text, wanted",
+    [
+        # The comma leaves with the filler; the correction must still be seen.
+        ("Meet at three, um, no wait meet at four", "meet at four"),
+        ("Meet at three, you know, scratch that, meet at four", "meet at four"),
+        ("Meet at three, um, uh, no wait meet at four", "meet at four"),
+        # No pause was written at all, so nothing is rolled back.
+        ("Meet at three um no wait at four", "Meet at three no wait at four"),
+        # A governed trigger keeps the user's comma.
+        ("The sign says, um, no wait here", "The sign says, no wait here"),
+        # Arabic-script punctuation is a pause mark too.
+        ("سلام، never mind خداحافظ", "خداحافظ"),
+    ],
+)
+def test_pause_evidence_survives_filler_removal(text, wanted):
+    assert filter_transcript(text).text == wanted

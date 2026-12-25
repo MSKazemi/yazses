@@ -5,7 +5,7 @@
     "notes": "simple filler um removed at start"
   },
   {
-    "input": "you know this is great",
+    "input": "you know, this is great",
     "expected": "this is great",
     "notes": "multi-word filler you know removed"
   },
@@ -26,16 +26,16 @@
   },
   {
     "input": "hello world hello world great",
-    "expected": "hello world great",
-    "notes": "2-gram dedup: consecutive identical bigram hello world removed"
+    "expected": "hello world hello world great",
+    "notes": "repeated pair kept by default: hello world hello world great"
   },
   {
-    "input": "I want to open the file delete that I want to save",
+    "input": "I want to open the file, delete that, I want to save",
     "expected": "I want to save",
     "notes": "self-correction with delete that trigger, no sentence boundary"
   },
   {
-    "input": "First sentence. I was wrong scratch that I am correct",
+    "input": "First sentence. I was wrong, scratch that, I am correct",
     "expected": "First sentence. I am correct",
     "notes": "self-correction with sentence boundary; keeps text after boundary and after trigger"
   },
@@ -52,7 +52,7 @@
   {
     "input": "um so I uh need to basically delete last line",
     "expected": "so I need to basically delete last line",
-    "notes": "mixed fillers: um and uh removed; `basically` is NOT removed by default (#236) \u2014 it is a hedge in 'basically correct' as much as a filler here, and #146 already drew that line for like/right/actually"
+    "notes": "mixed fillers: um and uh removed; `basically` is NOT removed by default (#236) — it is a hedge in 'basically correct' as much as a filler here, and #146 already drew that line for like/right/actually"
   },
   {
     "input": "let me think hmm",
@@ -65,17 +65,17 @@
     "notes": "uh removed mid-sentence"
   },
   {
-    "input": "okay so let us begin",
+    "input": "okay so, let us begin",
     "expected": "let us begin",
     "notes": "multi-word filler okay so removed from start"
   },
   {
-    "input": "I was wrong scratch that I am correct",
+    "input": "I was wrong, scratch that, I am correct",
     "expected": "I am correct",
     "notes": "self-correction scratch that with no sentence boundary; removes from start through trigger"
   },
   {
-    "input": "i mean this is good",
+    "input": "i mean, this is good",
     "expected": "this is good",
     "notes": "multi-word filler i mean removed"
   },
@@ -140,29 +140,29 @@
     "notes": "multiple consecutive fillers um and uh removed; so is not a standalone filler"
   },
   {
-    "input": "open the file forget that save the file",
+    "input": "open the file, forget that, save the file",
     "expected": "save the file",
     "notes": "self-correction forget that trigger with no sentence boundary"
   },
   {
-    "input": "I want to delete never mind I want to save",
+    "input": "I want to delete, never mind, I want to save",
     "expected": "I want to save",
     "notes": "self-correction never mind trigger with no sentence boundary"
   },
   {
-    "input": "please do this strike that please do that",
+    "input": "please do this, strike that, please do that",
     "expected": "please do that",
     "notes": "self-correction strike that trigger with no sentence boundary"
   },
   {
     "input": "the dog the dog ran fast",
-    "expected": "the dog ran fast",
-    "notes": "2-gram dedup: consecutive identical bigram the dog deduplicated"
+    "expected": "the dog the dog ran fast",
+    "notes": "repeated pair kept by default: the dog the dog ran fast"
   },
   {
     "input": "no wait I should reconsider",
     "expected": "no wait I should reconsider",
-    "notes": "a trigger that OPENS the utterance has nothing to roll back, so it is either a correction marker or the start of an ordinary sentence \u2014 'no wait I should reconsider' vs 'no wait for the build to finish' differ only in meaning. Whisper's punctuation for the pause is the only signal, so it is required at position 0; without it the words are typed as spoken (#302)"
+    "notes": "a trigger that OPENS the utterance has nothing to roll back, so it is either a correction marker or the start of an ordinary sentence — 'no wait I should reconsider' vs 'no wait for the build to finish' differ only in meaning. Whisper's punctuation for the pause is the only signal, so it is required at position 0; without it the words are typed as spoken (#302)"
   },
   {
     "input": "is is is this correct",

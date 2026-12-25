@@ -40,7 +40,7 @@ _WORD_IN_LANGUAGE = {
 }
 
 _MARKED_ONLY_PHRASES = frozenset({"you know", "i mean", "okay so"})
-_PAUSE_MARKS = ",.;:!?…—，、；：。！？"
+_PAUSE_MARKS = ",.;:!?…—，、；：。！？،؛؟۔"
 
 # Words that, directly before a phrase filler with no comma between, make it part of
 # the sentence: "do you know him", "what i mean", "is it okay so far".
@@ -86,7 +86,7 @@ def _phrase_is_in_use(phrase: str, before: str, after: str) -> bool:
     A comma before the phrase stays on the last word of ``before``, so that word no
     longer governs it. A comma after the phrase likewise ends it.
     """
-    # Proposal: a phrase of ordinary words is a filler only when set off on both sides.
+    # A phrase of ordinary words is a filler only when set off on both sides.
     if phrase in _MARKED_ONLY_PHRASES and not (_marked_before(before) and _marked_after(after)):
         return True
     following = re.match(r"\s+(\w+)", after)
@@ -112,10 +112,14 @@ def filter_transcript(
             Whisper capitalises sentence starts, so leading "Um"/"Uh" would otherwise
             never be stripped (see #117). Content words like "Right"/"Like" and
             multi-word fillers like "You know" stay protected (see #120).
-    Rule B: consecutive 2-gram deduplication (repeat until stable).
+    Rule B: consecutive 2-gram deduplication, only with ``collapse_repetitions``.
     Rule B.5: sub-word repetition & prolongation collapse (opt-in; ADR-015).
-    Rule C: self-correction trigger detection — if found, remove from last sentence
-            boundary before the trigger, through to end of trigger phrase.
+    Rule C: self-correction trigger detection — if found after a punctuation mark,
+            remove from last sentence boundary before the trigger, through to end of
+            trigger phrase.
+
+    "you know", "i mean" and "okay so" count as fillers only with punctuation (or the
+    start or end of the text) on both sides.
     """
     if config is None:
         config = DisfluencyConfig()
@@ -128,9 +132,9 @@ def filter_transcript(
     code = language.lower().replace("_", "-").split("-")[0]
     fillers = [w for w in config.filler_words
                if code not in _WORD_IN_LANGUAGE.get(w.lower(), ())]
-    text = _remove_fillers(text, fillers)
+    text = _remove_fillers(text, fillers, config.self_correction_triggers)
 
-    # Rule B — 2-gram consecutive dedup. Proposal: only with the opt-in repetition
+    # Rule B — 2-gram consecutive dedup, only with the opt-in repetition
     # collapse (dysfluency-friendly mode); "New York New York" is otherwise kept.
     if config.collapse_repetitions:
         text = _dedup_2grams(text)
@@ -347,7 +351,7 @@ def _tidy_orphaned_punctuation(text: str) -> str:
     return text
 
 
-def _remove_fillers(text: str, filler_words: list[str]) -> str:
+def _remove_fillers(text: str, filler_words: list[str], triggers: list[str] = []) -> str:
     if not filler_words:
         return text
 
@@ -396,6 +400,12 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
     # without also eating sentence punctuation after a mid-utterance filler.
     removed_leading = False
 
+    # A comma that goes out with a filler is the pause Rule C needs as evidence
+    # ("at three, um, no wait at four"), so it stays in front of a trigger.
+    next_trigger = re.compile(
+        r"(?:" + "|".join(re.escape(t) for t in triggers) + r")(?![\w'])", re.IGNORECASE
+    ) if triggers else None
+
     def _replacer(m: re.Match) -> str:
         nonlocal removed_leading
         matched = m.group(0)
@@ -438,6 +448,9 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         own_token = matched[-1].isspace() and _STARTS_WITH_PUNCTUATION.match(text, m.end())
         if at_start and not own_token:
             removed_leading = True
+        if (not at_start and ("," in matched or "，" in matched or "、" in matched)
+                and next_trigger and next_trigger.match(text, m.end())):
+            return _SEAM + ", "
         # When the match swallowed the parenthetical's opening comma it also
         # swallowed the space in front of it, so returning nothing would glue the
         # neighbours together ("the tests, you know, are slow" -> "the testsare
@@ -624,16 +637,11 @@ def _has_text_to_roll_back(text: str, start: int, end: int) -> bool:
     remainder — "file when you are done" — which is the worst thing this filter
     can do, because the result reads as fluent text the user never said.
 
-    Deliberately does NOT require punctuation around the trigger: Whisper does not
-    reliably render a spoken pause, and mid-utterance corrections without it are a
-    supported case. The residual ambiguity — a trigger mid-sentence in prose, as in
-    "you should never mind the warning" — is tracked as a known gap rather than
-    guessed at (issue #302).
+    Mid-utterance, the caller has already required a punctuation mark before the
+    trigger; a trigger after a comma in ordinary prose is still a known gap (#302).
     """
     if text[:start].strip():
-        # Something precedes it, so it can genuinely roll back. Left as it was:
-        # mid-utterance corrections without punctuation are a supported case,
-        # because Whisper does not reliably render a spoken pause.
+        # Something precedes it, so it can genuinely roll back.
         return True
     # At the very start there is nothing to roll back, so the trigger is either a
     # correction marker the user opened with ("Scratch that. Meet at four") or the
@@ -661,7 +669,7 @@ def _trigger_positions(lower: str, trigger: str, *, require_boundary: bool = Tru
         after_ok = after >= len(lower) or not (lower[after].isalnum() or lower[after] == "'")
         if not (before_ok and after_ok) or _trigger_is_negated(lower, idx):
             continue
-        # Proposal: no rollback unless the speaker's pause shows as punctuation.
+        # No rollback unless the speaker's pause shows as punctuation.
         if not _marked_before(lower[:idx]):
             continue
         if require_boundary and not _has_text_to_roll_back(lower, idx, after):

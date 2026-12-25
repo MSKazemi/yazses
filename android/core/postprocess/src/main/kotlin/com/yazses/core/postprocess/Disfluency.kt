@@ -145,6 +145,19 @@ private val OKAY_SO_FOLLOWERS = setOf(
     "far", "long",
 )
 
+// Phrases of ordinary words: fillers only when set off by punctuation on both sides.
+private val MARKED_ONLY_PHRASES = setOf("you know", "i mean", "okay so")
+private const val PAUSE_MARKS = TRAILING_PUNCTUATION + "\u2014" + CJK_CLAUSE_PUNCTUATION +
+    CJK_SENTENCE_END + "\u060C\u061B\u061F\u06D4" // em dash, CJK, Arabic script
+
+/** True at the start of the text, or after a punctuation mark. */
+private fun markedBefore(before: String): Boolean =
+    before.trimEnd().let { it.isEmpty() || it.last() in PAUSE_MARKS }
+
+/** True at the end of the text, or before a punctuation mark. */
+private fun markedAfter(after: String): Boolean =
+    after.trimStart().let { it.isEmpty() || it.first() in PAUSE_MARKS }
+
 private val FOLLOWING_WORD = Regex("""^\s+([\p{L}\p{N}_]+)""")
 
 private fun isWordInLanguage(filler: String, code: String): Boolean =
@@ -161,6 +174,7 @@ private fun isWordInLanguage(filler: String, code: String): Boolean =
  * longer governs it. A comma after the phrase likewise ends it.
  */
 private fun phraseIsInUse(phrase: String, before: String, after: String): Boolean {
+    if (phrase in MARKED_ONLY_PHRASES && !(markedBefore(before) && markedAfter(after))) return true
     val following = FOLLOWING_WORD.find(after)?.groupValues?.get(1)?.lowercase()
     val followers = when (phrase) {
         "you know" -> YOU_KNOW_FOLLOWERS
@@ -205,8 +219,9 @@ public fun filterTranscript(
     val originalLength = text.length
     val code = language.lowercase().replace('_', '-').substringBefore('-')
     val activeFillers = config.fillerWords.filterNot { isWordInLanguage(it.lowercase(), code) }
-    var out = removeFillers(text, activeFillers)
-    out = dedup2Grams(out)
+    var out = removeFillers(text, activeFillers, config.selfCorrectionTriggers)
+    // Repeated pairs go only with the opt-in repetition collapse.
+    if (config.collapseRepetitions) out = dedup2Grams(out)
     out = collapseDysfluencies(out, config)
     out = applySelfCorrections(out, config.selfCorrectionTriggers)
     out = DOUBLE_SPACE.replace(out, " ").trim()
@@ -231,7 +246,7 @@ private fun dropAllFillerHyphenTokens(text: String, fillers: Set<String>): Strin
     return kept.joinToString(" ")
 }
 
-private fun removeFillers(text: String, fillerWords: List<String>): String {
+private fun removeFillers(text: String, fillerWords: List<String>, triggers: List<String>): String {
     if (fillerWords.isEmpty()) return text
     val fillers = fillerWords.map { it.lowercase() }.toSet()
     val withoutHyphenFillers = dropAllFillerHyphenTokens(text, fillers)
@@ -248,6 +263,16 @@ private fun removeFillers(text: String, fillerWords: List<String>): String {
     val pattern = Regex("""(?:,\s*)?\b($alternation)\b[,\uFF0C\u3001]?\s*""", RegexOption.IGNORE_CASE)
 
     var removedLeading = false
+    // A comma that goes out with a filler is the pause the rollback needs as
+    // evidence, so it stays in front of a trigger.
+    val nextTrigger = if (triggers.isEmpty()) {
+        null
+    } else {
+        Regex(
+            "(?:" + triggers.joinToString("|") { Regex.escape(it) } + ")(?![\\p{L}\\p{N}_'])",
+            RegexOption.IGNORE_CASE,
+        )
+    }
     val result = StringBuilder()
     var last = 0
     for (m in pattern.findAll(withoutHyphenFillers)) {
@@ -285,7 +310,13 @@ private fun removeFillers(text: String, fillerWords: List<String>): String {
             // When the match swallowed the parenthetical's opening comma it also
             // swallowed the space in front of it; returning nothing would glue the
             // neighbours together. The collapse at the end tidies any doubling.
-            if (m.value.trimStart().startsWith(",")) result.append(' ')
+            if (!atStart && m.value.any { it == ',' || it == '\uFF0C' || it == '\u3001' } &&
+                nextTrigger?.matchesAt(withoutHyphenFillers, m.range.last + 1) == true
+            ) {
+                result.append(", ")
+            } else if (m.value.trimStart().startsWith(",")) {
+                result.append(' ')
+            }
         }
         last = m.range.last + 1
     }
@@ -459,9 +490,8 @@ private fun triggerIsGoverned(lower: String, idx: Int): Boolean {
  * the user never said.
  *
  * At position 0 the only signal is the punctuation Whisper writes for the pause,
- * and the safe default is to require it. Deliberately NOT required mid-utterance:
- * Whisper does not reliably render a spoken pause, and corrections without one
- * are a supported case.
+ * and the safe default is to require it. Mid-utterance, the caller has already
+ * required a punctuation mark before the trigger.
  */
 private fun hasTextToRollBack(lower: String, start: Int, end: Int): Boolean {
     if (lower.substring(0, start).isNotBlank()) return true
@@ -479,7 +509,9 @@ private fun triggerPositions(lower: String, trigger: String): List<Int> {
         val beforeOk = idx == 0 || !(lower[idx - 1].isLetterOrDigit() || lower[idx - 1] == '\'')
         val after = idx + trigger.length
         val afterOk = after >= lower.length || !(lower[after].isLetterOrDigit() || lower[after] == '\'')
+        // No rollback unless the speaker's pause shows as punctuation.
         if (beforeOk && afterOk && !triggerIsGoverned(lower, idx) &&
+            markedBefore(lower.substring(0, idx)) &&
             hasTextToRollBack(lower, idx, after)
         ) {
             out += idx

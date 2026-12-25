@@ -235,7 +235,7 @@ def test_filler_inside_a_url_is_left_alone():
 
 def test_ordinary_fillers_still_removed_after_the_boundary_fix():
     assert filter_transcript("um the meeting is at noon").text == "the meeting is at noon"
-    assert filter_transcript("the meeting you know is at noon").text == (
+    assert filter_transcript("the meeting, you know, is at noon").text == (
         "the meeting is at noon"
     )
 
@@ -379,9 +379,10 @@ def test_a_trigger_that_opens_the_utterance_needs_its_pause():
     )
 
 
-def test_self_correction_without_punctuation_still_rolls_back():
-    # Regression guard: the punctuation fix must not disturb the plain path.
-    assert filter_transcript("send it to Bob delete that send it to Alice").text == (
+def test_self_correction_needs_a_punctuation_mark_before_it():
+    unmarked = "send it to Bob delete that send it to Alice"
+    assert filter_transcript(unmarked).text == unmarked
+    assert filter_transcript("send it to Bob, delete that send it to Alice").text == (
         "send it to Alice"
     )
     assert filter_transcript("meet at three, scratch that, meet at four").text == (
@@ -527,9 +528,9 @@ def test_a_trigger_governed_by_a_verb_phrase_is_prose():
 
 
 @pytest.mark.parametrize("text,expected", [
-    ("send it to the archive scratch that send it to the inbox", "send it to the inbox"),
-    ("the first draft no wait the second draft", "the second draft"),
-    ("open the config delete that open the log", "open the log"),
+    ("send it to the archive, scratch that send it to the inbox", "send it to the inbox"),
+    ("the first draft, no wait the second draft", "the second draft"),
+    ("open the config, delete that open the log", "open the log"),
 ])
 def test_a_real_correction_still_rolls_back(text, expected):
     """The fix must not be "stop rolling back" — that is the feature."""
@@ -551,7 +552,7 @@ def test_the_negation_guard_looks_only_at_the_adjacent_word():
     A wider window would trade a loud failure (an uncorrected sentence the user
     can see) for a silent one (a correction that never happened).
     """
-    text = "the build is not ready send it to staging scratch that send it to prod"
+    text = "the build is not ready send it to staging, scratch that send it to prod"
     assert filter_transcript(text, DisfluencyConfig()).text == "send it to prod"
 
 

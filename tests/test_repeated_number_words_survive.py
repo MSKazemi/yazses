@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import pytest
 
+from yazses.config import DisfluencyConfig
 from yazses.stt.filters.disfluency import filter_transcript
 
 
@@ -22,7 +23,12 @@ def test_repeated_number_words_above_ten_survive(text: str) -> None:
     assert filter_transcript(text).text == text
 
 
-def test_an_ordinary_stuttered_pair_still_collapses() -> None:
-    assert filter_transcript("I want I want tea").text == "I want tea"
-    assert filter_transcript("well-known fact well-known fact").text == "well-known fact"
-    assert filter_transcript("thank you " * 6).text == "thank you"
+def test_an_ordinary_stuttered_pair_collapses_only_when_opted_in() -> None:
+    opted_in = DisfluencyConfig(collapse_repetitions=True)
+    for spoken, typed in (
+        ("I want I want tea", "I want tea"),
+        ("well-known fact well-known fact", "well-known fact"),
+        ("thank you " * 6, "thank you"),
+    ):
+        assert filter_transcript(spoken, opted_in).text == typed
+        assert filter_transcript(spoken).text == spoken.strip()

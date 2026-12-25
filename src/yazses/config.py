@@ -405,7 +405,8 @@ class DisfluencyConfig:
     self_correction_triggers: list[str] = field(default_factory=lambda: [
         "no wait", "delete that", "scratch that", "never mind",
         "forget that", "strike that",
-    ])  # Saying one of these discards everything before it in the same burst. They are
+    ])  # Saying one of these after a punctuation mark discards what came before it in the
+        # same sentence of the burst; with no mark it is typed as spoken. They are
         # also ordinary English, so a trigger is treated as prose -- and the sentence is
         # typed whole -- when the word immediately before it is a negation ("do not
         # delete that branch"), a governing verb ("you should never mind the warning"),
@@ -415,7 +416,7 @@ class DisfluencyConfig:
         # plan" is still rolled back. Remove a phrase from this list if you dictate it
         # in prose more often than you use it to correct yourself.
     # v0.8.0 — Dysfluency-Friendly Mode collapse pass (ADR-015); off by default.
-    collapse_repetitions: bool = False      # b-b-because / b b because / the the the
+    collapse_repetitions: bool = False      # b-b-because / b b because / the the the / I want I want
     collapse_prolongations: bool = False    # sooo -> so
     prolongation_min_run: int = 3           # letter-run length that triggers collapse
     repetition_max_fragment_len: int = 2    # max length of a stutter "fragment"

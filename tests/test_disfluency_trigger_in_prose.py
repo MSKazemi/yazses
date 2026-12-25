@@ -53,16 +53,16 @@ PROSE = [
 #: Genuine self-corrections. Every one must still roll back, or the fix cost more than
 #: it bought.
 CORRECTIONS = [
-    "meet me at four no wait five",
-    "book the flight to Berlin scratch that Munich",
-    "send it to Ana delete that send it to Bo",
-    "the release is Tuesday never mind it is Wednesday",
-    "add the header forget that add the footer",
-    "call him at noon strike that at one",
-    "deploy to staging no wait deploy to prod",
-    "the file is config.toml scratch that it is config.yaml",
-    "invite twelve people never mind invite twenty",
-    "set the timeout to thirty forget that set it to sixty",
+    "meet me at four, no wait five",
+    "book the flight to Berlin, scratch that Munich",
+    "send it to Ana, delete that send it to Bo",
+    "the release is Tuesday, never mind it is Wednesday",
+    "add the header, forget that add the footer",
+    "call him at noon, strike that at one",
+    "deploy to staging, no wait deploy to prod",
+    "the file is config.toml, scratch that it is config.yaml",
+    "invite twelve people, never mind invite twenty",
+    "set the timeout to thirty, forget that set it to sixty",
 ]
 
 
@@ -97,8 +97,8 @@ def test_the_known_residue_is_exactly_this() -> None:
     the same boundary #302 declined to guess at.
     """
     residue = [
-        "they told me scratch that plan entirely",
-        "this delete that shortcut needs a confirm step",
+        "they told me, scratch that plan entirely",
+        "this, delete that shortcut needs a confirm step",
     ]
     still_broken = [s for s in residue if _filtered(s) != s]
     assert still_broken == residue, (

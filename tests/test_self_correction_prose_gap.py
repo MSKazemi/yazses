@@ -42,17 +42,24 @@ from yazses.stt.filters.disfluency import filter_transcript
 #: input -> what the filter produces today. Every one of these is *wrong*: the input
 #: is ordinary prose and should survive whole. Measured, not predicted.
 KNOWN_GAP = {
-    "children never mind the cold at all": "the cold at all",
-    "students forget that lesson by the summer": "lesson by the summer",
-    "customers forget that discount every single year": "discount every single year",
-    "passengers no wait policy is posted at the door": "policy is posted at the door",
-    "some people never mind the noise": "the noise",
-    "most travellers no wait at this counter": "at this counter",
+    "children, never mind the cold at all": "the cold at all",
+    "students, forget that lesson by the summer": "lesson by the summer",
+    "customers, forget that discount every single year": "discount every single year",
+    "passengers, no wait policy is posted at the door": "policy is posted at the door",
+    "some people, never mind the noise": "the noise",
+    "most travellers, no wait at this counter": "at this counter",
 }
 
 #: Prose the guard *does* cover. Here so a change that widens the gap fails loudly
 #: rather than quietly moving a case from this set into the one above.
 COVERED = (
+    # Kept since a rollback needs punctuation before the trigger.
+    "children never mind the cold at all",
+    "students forget that lesson by the summer",
+    "customers forget that discount every single year",
+    "passengers no wait policy is posted at the door",
+    "some people never mind the noise",
+    "most travellers no wait at this counter",
     "they never mind the noise from the street",
     "we never mind waiting for the next train",
     "he said never mind the cost and left",
@@ -63,10 +70,10 @@ COVERED = (
 
 #: Genuine corrections. The gap must never be closed by suppressing these.
 REAL_CORRECTIONS = {
-    "send it to bob scratch that send it to alice": "send it to alice",
-    "the meeting is on tuesday no wait wednesday": "wednesday",
-    "open the config file delete that open the log file": "open the log file",
-    "i think we should ship it never mind lets wait": "lets wait",
+    "send it to bob, scratch that send it to alice": "send it to alice",
+    "the meeting is on tuesday, no wait wednesday": "wednesday",
+    "open the config file, delete that open the log file": "open the log file",
+    "i think we should ship it, never mind lets wait": "lets wait",
 }
 
 

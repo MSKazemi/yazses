@@ -375,8 +375,9 @@ Stage by stage:
    constructs `LspContextProvider`, so nothing from your editor reaches the prompt.)
 6. **Text cleanup.** `clean_text()` strips Whisper artefacts such as
    `[BLANK_AUDIO]` and stray leading punctuation (`src/yazses/postprocess/cleaner.py`).
-7. **Disfluency filter.** A three-pass filter removes fillers, de-duplicates
-   repeated words, and rolls back self-corrections
+7. **Disfluency filter.** A three-pass filter removes fillers, rolls back
+   self-corrections that follow a punctuation mark, and, only with
+   `collapse_repetitions`, de-duplicates repeated words
    (`src/yazses/stt/filters/disfluency.py`).
 8. **Command classification.** A fast **Tier 1 regex grammar** decides whether the
    utterance is plain dictation or a command like *"undo that"* or *"go to line 42"*

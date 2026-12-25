@@ -46,11 +46,11 @@ def test_filler_that_is_a_word_in_the_language_is_kept(language, spoken):
 @pytest.mark.parametrize(
     ("spoken", "typed"),
     [
-        ("the meeting you know is at noon", "the meeting is at noon"),
+        ("the meeting, you know, is at noon", "the meeting is at noon"),
         ("Do, you know, the dishes", "Do the dishes"),
         ("Um, ER visits rose", "ER visits rose"),
         ("It was, you know, the best", "It was the best"),
-        ("so you know, we left", "so we left"),
+        ("so, you know, we left", "so we left"),
     ],
 )
 def test_real_fillers_are_still_removed(spoken, typed):

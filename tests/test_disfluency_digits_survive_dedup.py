@@ -5,7 +5,8 @@
 decimal digit or an English number word is left alone.
 
 Digit words in other languages are NOT covered, and non-digit repeats (including
-"New York New York" and the Persian "خیلی خوب خیلی خوب") keep their old behaviour; the
+"New York New York" and the Persian "خیلی خوب خیلی خوب") keep their old behaviour inside
+Rule B, which runs only with `collapse_repetitions`; the
 golden table below was recorded by running the unguarded function on the base commit.
 """
 from __future__ import annotations
@@ -105,4 +106,5 @@ NON_DIGIT_GOLDEN = {
 
 @pytest.mark.parametrize(("text", "expected"), list(NON_DIGIT_GOLDEN.items()))
 def test_non_digit_repeats_behave_as_on_base(text: str, expected: str) -> None:
-    assert filter_transcript(text).text == expected
+    assert _dedup_2grams(text) == expected
+    assert filter_transcript(text).text == text  # the pass is opt-in

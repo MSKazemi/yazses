@@ -303,14 +303,6 @@ def test_phonetic_corrector_still_recovers_a_latin_term_inside_persian_prose() -
     assert fixed == "مهسا گفت Kubernetes را نصب کن"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        "src/yazses/stt/filters/disfluency.py::_dedup_2grams removes a repeated 2-gram that is "
-        "legitimate Persian. That file is owned by the STT change set, so it is reported, "
-        "not fixed here."
-    ),
-)
 def test_disfluency_keeps_a_legitimate_persian_repeated_phrase() -> None:
     text = "خیلی خوب خیلی خوب است."
     assert filter_transcript(text, _DISFLUENCY).text == text

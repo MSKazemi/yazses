@@ -80,7 +80,11 @@ class PostprocessTest {
         )) {
             assertEquals(text, filterTranscript(text).text)
         }
-        assertEquals("New York is big", filterTranscript("New York New York is big").text)
+        assertEquals("New York New York is big", filterTranscript("New York New York is big").text)
+        assertEquals(
+            "New York is big",
+            filterTranscript("New York New York is big", DisfluencyConfig(collapseRepetitions = true)).text,
+        )
     }
 
     @Test
@@ -114,9 +118,9 @@ class PostprocessTest {
         }
         assertEquals("Er ist hier", filterTranscript("Er ist hier", language = "de").text)
         assertEquals("um carro novo", filterTranscript("um carro novo", language = "pt-BR").text)
-        assertEquals("the meeting is at noon", filterTranscript("the meeting you know is at noon").text)
+        assertEquals("the meeting is at noon", filterTranscript("the meeting, you know, is at noon").text)
         assertEquals("It was the best", filterTranscript("It was, you know, the best").text)
-        assertEquals("so we left", filterTranscript("so you know, we left").text)
+        assertEquals("so we left", filterTranscript("so, you know, we left").text)
     }
 
     @Test
@@ -141,8 +145,15 @@ class PostprocessTest {
     fun `a real correction still rolls back`() {
         assertEquals(
             "send it to the inbox",
-            filterTranscript("send it to the archive scratch that send it to the inbox").text,
+            filterTranscript("send it to the archive, scratch that send it to the inbox").text,
         )
+    }
+
+    @Test
+    fun `the pause survives the filler that carried its comma`() {
+        assertEquals("meet at four", filterTranscript("Meet at three, um, no wait meet at four").text)
+        val unmarked = "meet at three no wait at four"
+        assertEquals(unmarked, filterTranscript(unmarked).text)
     }
 
     @Test

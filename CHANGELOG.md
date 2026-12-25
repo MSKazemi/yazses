@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — the default filler filter deletes less
+
+- "you know", "i mean" and "okay so" are removed only with punctuation (or the start or end of the text) on both sides. "Can you help me delete that old account?" is typed as spoken.
+- "scratch that", "no wait", "delete that" and the other triggers roll back only after a punctuation mark. A correction Whisper writes with no punctuation is now typed as spoken.
+- Repeated word pairs ("I want I want", "New York New York") are kept. `[filters.disfluency] collapse_repetitions = true` removes them as before.
+- um, uh, er, ah and hmm are removed as before. The Android port follows the same rules.
+
 ### Tests — the suite can no longer touch the real desktop or user files
 
 - A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory (or removal of a directory holding them), the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
