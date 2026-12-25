@@ -47,6 +47,7 @@ the overlay renders :meth:`StagedBuffer.preview`.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -66,6 +67,10 @@ _UNDO_RE = re.compile(
 )
 
 
+#: What "new line", "new paragraph" and "tab key" turn into.
+_BREAKS = "\n\t"
+
+
 class StagedAction(Enum):
     """What an utterance means while staged mode is active."""
 
@@ -81,6 +86,8 @@ class CommitResult:
 
     text: str
     committed: bool
+    #: Exactly the bursts :attr:`text` was joined from, for putting them back.
+    chunks: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:
@@ -116,20 +123,28 @@ def join_chunks(chunks: list[str]) -> str:
     closing punctuation and where `postprocess/cjk.py::needs_space` says an unspaced
     script takes none (between two Han clauses, around a full-width mark), so a
     staged burst reads identically to an unstaged one.
+
+    A spoken line break or tab between two bursts is kept. One at either end of the
+    result is not: a trailing newline would press Enter and submit the text.
     """
     out = ""
     for chunk in chunks:
-        piece = chunk.strip()
+        piece = chunk.strip(" \r")
         if not piece:
             continue
         if not out:
             out = piece
             continue
-        if piece[0] in ",.;:!?)]}" or not needs_space(out, piece):
+        if (
+            out[-1] in _BREAKS
+            or piece[0] in _BREAKS
+            or piece[0] in ",.;:!?)]}"
+            or not needs_space(out, piece)
+        ):
             out += piece
         else:
             out += " " + piece
-    return out
+    return out.strip()
 
 
 @dataclass
@@ -139,9 +154,16 @@ class StagedBuffer:
     Chunks are kept separately rather than as one string so "scratch that" can
     remove exactly the last burst — which is what the user means by it, and what
     a single concatenated string cannot support.
+
+    The hotkey pipeline and the IPC thread (CLI, tray) both change the buffer, so
+    every change is made under ``_lock``. It is a leaf lock: nothing else is called
+    or acquired that could block while it is held.
     """
 
     chunks: list[str] = field(default_factory=list)
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
+    )
 
     # ---- state ----
 
@@ -167,23 +189,58 @@ class StagedBuffer:
 
     # ---- transitions ----
 
-    def stage(self, text: str) -> None:
-        """Add one burst. Blank input is not a chunk — it would make undo a no-op."""
-        if text and text.strip():
+    def stage(self, text: str) -> bool:
+        """Add one burst; False when there was nothing to add.
+
+        Blank input is not a chunk, since it would make undo a no-op. A line break
+        or tab is one once there is text for it to follow.
+        """
+        if not text:
+            return False
+        with self._lock:
+            if not text.strip() and (self.is_empty or not any(c in text for c in _BREAKS)):
+                return False
             self.chunks.append(text)
+        return True
 
     def undo(self) -> bool:
         """Drop the most recent chunk. False when there was nothing to drop."""
-        if not self.chunks:
-            return False
-        self.chunks.pop()
+        with self._lock:
+            if not self.chunks:
+                return False
+            self.chunks.pop()
         return True
 
     def discard(self) -> str:
         """Drop everything, returning what was thrown away (for the notification)."""
-        text = self.text
-        self.chunks.clear()
+        with self._lock:
+            text = self.text
+            self.chunks.clear()
         return text
+
+    def requeue(self, chunks: list[str]) -> None:
+        """Put undelivered *chunks* back, in front of anything staged since."""
+        with self._lock:
+            self.chunks[:0] = chunks
+
+    def discard_sent(self, sent: list[str]) -> None:
+        """Drop the chunks of *sent* (an earlier copy of :attr:`chunks`), nothing newer.
+
+        For a delivery slow enough that the buffer can change under it. Only the
+        leading chunks that are still the very objects in *sent* are removed; where
+        the buffer changed, the rest stays, so a doubt keeps text rather than
+        losing it.
+        """
+        with self._lock:
+            count = 0
+            for current, gone in zip(self.chunks, sent):
+                if current is not gone:
+                    break
+                count += 1
+            del self.chunks[:count]
+            # A break staged meanwhile has nothing left to follow.
+            while self.chunks and not self.chunks[0].strip():
+                del self.chunks[0]
 
     def commit(self) -> CommitResult:
         """Take the pending text and clear the buffer.
@@ -192,11 +249,13 @@ class StagedBuffer:
         caller must be able to tell "nothing was pending" from "typed nothing",
         because the first deserves a message and the second is a bug.
         """
-        text = self.text
-        if not text:
-            return CommitResult(text="", committed=False)
-        self.chunks.clear()
-        return CommitResult(text=text, committed=True)
+        with self._lock:
+            chunks = tuple(self.chunks)
+            text = join_chunks(list(chunks))
+            if not text:
+                return CommitResult(text="", committed=False)
+            self.chunks.clear()
+        return CommitResult(text=text, committed=True, chunks=chunks)
 
 
 def describe(buffer: StagedBuffer) -> str:

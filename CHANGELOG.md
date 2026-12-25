@@ -17,6 +17,79 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The job that signs and publishes the APT repository started after any successful workflow named "Release", including one run by a pull request from a fork, and would have signed that run's `.deb` files. It now accepts only this repository's own tag pushes and manual re-publishes of a tag. No past release run came from a pull request.
 - Release automation no longer treats a failed GitHub or Snap Store query as success: a checksum or channel job keeps waiting, and a forced snap upload fails if it adds no new revision, or if the store cannot be queried for the previous one before uploading.
+### Fixed — utterances that typed nothing were recorded as typed
+
+- A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.
+
+### Fixed — staged mode (review before commit)
+
+- **`yazses staged commit` applies the same guards as a spoken commit.** It now checks the focused window, honours Field-Aware Dictation and Suggestion-Mode, and can be undone with "scratch that". A refused commit keeps the text staged.
+- **Two staged commits no longer run together.** The second one gets the same separating space as two ordinary dictations.
+- **Spoken commands no longer act on the app while staged text is pending.** "undo that" drops the last staged burst, and "new line", "press enter" and other commands that would edit or submit are not performed. Scrolling and caret movement still work, and the command key runs everything as before.
+- **With `[timeline]` on, "undo the last word" no longer backspaces committed text while staged text is pending.** A burst-sized undo edits the buffer; a smaller one, or "redo", does nothing and says so.
+- **"new paragraph" said on its own is no longer lost in staged mode.** With `voice_punctuation` on it separates the bursts around it; a break at the very start or end is still left out, so a commit never ends by pressing Enter.
+- **`yazses staged status` shows everything pending**, not only the last 240 characters.
+- **`yazses staged commit` waits up to a minute for a long buffer to be typed**, instead of reporting after 2 s that the daemon did not answer.
+- **Text held by staged mode is no longer recorded as typed.** The learning corpus marks staged bursts, held commands, buffer undo/discard and undelivered spoken commits as not injected, and the edit watcher no longer reads them back.
+- **A burst staged while `yazses staged commit` was running can no longer be lost.** The buffer is now locked between the CLI and the hotkey.
+- **With `[streaming]` on, staged mode no longer types live partials into the focused app.** They were typed during the hold and backspaced on release, which is too late for a terminal. A staged burst is now decoded once, on release.
+
+### Fixed — turning streaming off during a hold typed the text twice
+
+- `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
+
+### Fixed — `yazses remote` during a recording could leave the microphone open
+
+- Starting a remote session, or the tunnel coming up, overwrote the "recording" state. A toggle or hands-free recording then stopped watching for its end and `max_record_seconds` no longer applied, so the microphone stayed open and the next press discarded what had been said. A recording, transcription or meeting in progress now keeps its state.
+
+### Fixed — `ask_human` and Punch-In could take a dictation's microphone
+
+- Both record with the same recorder as hold-to-talk. Holding the hotkey while one of them was listening let it stop that recording: the microphone closed mid-sentence, nothing was typed, and what you said went to the asking agent (or was applied as a correction). A hold now takes the microphone over and the question or correction gets no answer; neither starts listening while a hold is in progress, including the moment after release before the recording has been collected (starting then discarded the dictation). A release with no hold behind it (a face switch whose press was refused) no longer types what they were recording. A hold that interrupts the spoken question and is released before the speech call returns now also means no listening. The asking agent is now told that a dictation interrupted the question, not that the timeout passed; a hold pressed just before the question starts playing now stops it; and `yazses say` during a question can no longer change what is reported about whether the question was heard.
+
+### Fixed — `send to` could discard staged text that never arrived
+
+- Bursts staged while a hand-off was still in progress were discarded with the ones handed over. Only the handed-over bursts are now removed.
+- On Linux and the BSDs, a hand-off the desktop had not confirmed (no portal answer within 5 seconds, for example with an app chooser open, or `xdg-open` still running) cleared the staged buffer, so a later cancel or failure lost the text. The buffer is now kept and the notification says the hand-off is unconfirmed; run `yazses staged discard` once it has arrived. Nothing is ever sent automatically.
+
+### Fixed — a failed commit or final decode could lose dictated text (#796)
+
+- A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
+- With `[streaming] enabled`, a decoder error on the final decode was treated as an empty transcription: the live partials were erased, nothing was said, and it counted as a silent clip. It is now reported as a failure, and in plain dictation the partials stay where they were typed. They are still removed in staged mode, for a command-key burst and with `[cmdsafety]` on.
+
+### Fixed — `ask_human` could record other people, or another question
+
+- Stopping the offline voice while it is still preparing a sentence now keeps that sentence from playing. A newer read-back also no longer lets a stopped one carry on.
+
+- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+  people's speech cannot be returned to an agent. Only one spoken question or Punch-In
+  re-speak uses the microphone at a time; a second is told to try again, instead of being
+  spoken into the first one's recording.
+
+### Fixed — the MCP `transcribe` tool passed invented text to an agent unmarked
+
+- `yazses transcribe` warns when the audio carried no signal, when a speech detector found no speech, and when speaker labels look unreliable. The MCP tool returned the text without any of these. It now puts a warning line above the text in the same result; a clean transcript is returned unchanged.
+
+### Changed — a spoken `ask_human` question counts even if nobody answers
+
+- An unanswered question was refunded, so an agent could keep speaking questions past `[mcp] ask_human_per_hour`. A question now counts once it has been spoken, including when listening or transcription then fails. It is still refunded when nothing reached you (no working voice, or playback failed or was cancelled before any sound); a cancelled question also no longer opens the microphone.
+
+### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
+
+- A voice rewrite whose result has more lines than the selection is now refused and the selection is left as it was, because a typed newline is Return and can submit in a terminal or chat box. Adding lines is still allowed for "turn this into a bulleted list" and for "rewrite/reword/rephrase this as or into" a list, checklist, steps, lines, paragraphs, poem, haiku or limerick. Any other wording that expects new lines is now refused too.
+- With `[context] use_git`, the directory name and branch now have control and format characters removed (zero-width joiners are kept) and are each cut to 64 characters before they reach the decoder prompt.
+- When `ask_human` fails while speaking or listening, the agent now gets a fixed message instead of the exception text. The exception type is logged as a warning and the detail at DEBUG.
+
+### Fixed — local LLM cleanup of dictation could add a Return
+
+- Line breaks the cleanup model adds are now typed as spaces, because a typed newline is Return and can submit in a terminal or chat box. The rest of the cleanup, such as punctuation and capitals, is kept, as are the line breaks the dictated text already had. This includes the paragraph breaks the built-in prompt asks for. An app-profile prompt, or an edited `llm_system_prompt`, that asks for lines (a list, one item per line, paragraphs) may still add them; a negated request such as "no line breaks" does not count.
+
+### Fixed — `ask_human` listened after a question that was never spoken
+
+- With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with a fixed message naming the problem (no working text-to-speech backend, or playback failed), records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
+
+### Fixed — local LLM cleanup or rewrite could drop the end of your text
+
+- When the model reached `[filters.disfluency] llm_max_tokens` (default 256) before finishing, the partial answer could pass the length and token checks and be typed in place of the whole dictation or selection. A cut-off answer is now discarded, the original text is kept and a warning is logged.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

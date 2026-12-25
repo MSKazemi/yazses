@@ -103,8 +103,8 @@ def test_a_pipeline_error_is_not_counted_as_typed():
     successes is worse than no metric, because it is consulted precisely when
     something is wrong.
 
-    `event["injected"]` cannot stand in for this: it is set *before* dispatch, so
-    it records the intention to type rather than the result.
+    `event["injected"]` cannot stand in for this: a burst consumed as an
+    instruction leaves it false without having failed.
     """
     from yazses.system.outcomes import classify_outcome
 

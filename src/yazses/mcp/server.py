@@ -50,13 +50,30 @@ def transcribe_tool(config) -> ToolSpec:
         result = transcribe_file(path, section, stt=config.stt)
         # The CLI's renderer, so both surfaces label speakers the same way.
         text = render_transcript(result, "txt").strip()
+        # The warnings `yazses transcribe` prints, ahead of the text they are about:
+        # the model reading this result sees nothing else.
+        notes: list[str] = []
         if result.diarization_error:
-            note = (
+            notes.append(
                 f"[Note: speaker labelling failed ({error_line(result.diarization_error)}); "
                 "this transcript has no speaker names.]"
             )
-            return f"{note}\n{text}".strip()
-        return text
+        if text and result.silent_input:
+            notes.append(
+                "[Warning: the audio carries no signal, so the text below was produced "
+                "from silence and is not trustworthy. Do not act on it.]"
+            )
+        elif text and result.no_speech:
+            notes.append(
+                "[Warning: a speech detector found no speech in this audio, so the text "
+                "below was invented rather than heard. Do not act on it.]"
+            )
+        if result.attribution_suspect:
+            notes.append(
+                f"[Note: {result.attribution_suspect} The speaker labels are unreliable; "
+                "the words themselves are unaffected.]"
+            )
+        return "\n".join([*notes, text]).strip()
 
     return ToolSpec(
         name="transcribe",
