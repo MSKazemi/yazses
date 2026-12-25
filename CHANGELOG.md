@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the undo timeline grew for as long as the daemon ran
+
+- With `[timeline]` on, every dictation was kept in memory until something cleared the
+  history. It now keeps the newest 500 bursts; undo reaches no further back than that.
+
 ### Fixed — erasing emoji could delete text typed before the dictation
 
 - Erasing a burst ("scratch that", timeline undo, Punch-In, spoken edit, proofreading

@@ -6,9 +6,13 @@ Pure and deterministic; the injector applies the delta.
 from __future__ import annotations
 
 import re
+from collections import deque
 from dataclasses import dataclass
 
 from yazses.inject.erase import backspace_count
+
+#: Bursts kept for undo. The daemon records every dictation and runs for days.
+MAX_EVENTS = 500
 
 
 @dataclass(frozen=True)
@@ -21,8 +25,9 @@ class UndoOp:
 class InjectionTimeline:
     """A ring of injection events supporting word/sentence/burst undo and redo. Pure state."""
 
-    def __init__(self) -> None:
-        self._events: list = []   # live injected strings, oldest first
+    def __init__(self, max_events: int = MAX_EVENTS) -> None:
+        # live injected strings, oldest first; the oldest drops off when full
+        self._events: deque[str] = deque(maxlen=max_events)
         self._redo: list = []     # removed fragments, for redo
 
     def record(self, text: str) -> None:
