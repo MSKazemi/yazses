@@ -112,14 +112,16 @@ def test_staged_join_matches_unstaged_continuation_spacing(first, second):
 @settings(max_examples=200)
 @given(st.lists(_NOT_CJK, max_size=4))
 def test_staged_join_is_unchanged_without_cjk(chunks):
+    # A spoken line break or tab between two bursts is kept and takes no space beside
+    # it; only the ends of the result are trimmed, so a commit never presses Enter.
     expected = ""
-    for piece in (c.strip() for c in chunks):
+    for piece in (c.strip(" \r") for c in chunks):
         if not piece:
             continue
-        if expected and piece[0] not in ",.;:!?)]}":
+        if expected and expected[-1] not in "\n\t" and piece[0] not in "\n\t,.;:!?)]}":
             expected += " "
         expected += piece
-    assert join_chunks(chunks) == expected
+    assert join_chunks(chunks) == expected.strip()
 
 
 def test_staged_summary_counts_chinese_characters():
