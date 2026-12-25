@@ -188,6 +188,12 @@ STUCK_CLEAR_S = 1.0
 MIN_K_ON = 3.0
 MIN_K_OFF = 1.5
 
+# A relaxed sample below this multiple of the calibrated baseline is a dead input (flat or
+# disconnected), not a quiet muscle, and is not learned. It sits far under the lower
+# ``baseline_limits`` on purpose: a cut at that limit would skip most samples of a sensor
+# that really did become quieter, and the baseline could never follow it. A design choice.
+_FLAT_FRACTION = 0.01
+
 # Conventional surface-EMG band, high-pass and low-pass corners in Hz. A design choice
 # of this module. The upper corner is capped below Nyquist at construction.
 DEFAULT_BAND = (20.0, 450.0)
@@ -967,10 +973,9 @@ class EmgOnsetDetector:
         alpha = 1.0 - math.exp(-1.0 / (self._fs * self._tau))
         b0 = self._th.baseline
         lo, hi = self._limits
-        if e < lo * b0:
-            # Quieter than the quietest floor accepted: a flat or disconnected input, not
-            # relaxed muscle. Learning it would drop the on level under the real noise, so
-            # the returning signal would read as a squeeze.
+        if e < _FLAT_FRACTION * b0:
+            # A flat or disconnected input. Learning it would drop the on level under the
+            # real noise, so the returning signal would read as a squeeze.
             return
         self._baseline = min(max(self._baseline + alpha * (e - self._baseline), lo * b0), hi * b0)
 

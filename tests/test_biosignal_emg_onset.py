@@ -1034,3 +1034,14 @@ def test_a_flat_stretch_does_not_make_the_returning_noise_a_squeeze(mvc_ratio):
     det = EmgOnsetDetector(OnsetThresholds.from_calibration(base, mvc_ratio * base))
     x = _noise_segments(fs, [(5.0, 1.0), (60.0, 0.0), (30.0, 1.0)], seed=25)
     assert _feed(det, x, fs, size=50) == []
+
+
+def test_the_baseline_follows_a_sensor_that_became_much_quieter():
+    """Quiet is not flat: real noise well under the floor still pulls the baseline down to it."""
+    fs = 1000.0
+    base, mvc = _calibration(fs)
+    th = OnsetThresholds.from_calibration(base, mvc)
+    det = EmgOnsetDetector(th)
+    x = _noise_segments(fs, [(65.0, 0.2)], seed=26)
+    assert _feed(det, x, fs, size=50) == []
+    assert det.baseline == pytest.approx(0.25 * th.baseline, rel=0.05)

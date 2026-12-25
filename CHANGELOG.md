@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a flat EMG stretch could make the returning signal read as a squeeze
 
-- The EMG onset detector learned its baseline from a flat or disconnected input too. With a low calibrated contraction, the ordinary noise that came back could then count as a squeeze, last until the 20 s hold limit and leave the switch stuck. Samples below the quietest accepted floor are no longer learned.
+- The EMG onset detector learned its baseline from a flat or disconnected input too. With a low calibrated contraction, the ordinary noise that came back could then count as a squeeze, last until the 20 s hold limit and leave the switch stuck. Samples far below the calibrated floor (under a hundredth of it) are no longer learned.
 - `yazses.eyeeval.gaze_field.report_problems` crashed on a report whose `protocol` was not an object. It now lists it as a problem.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
