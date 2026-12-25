@@ -69,3 +69,27 @@ def test_noise_only_words_make_no_caption(noise):
     result = _result([("", 0.0, 1.0, noise)], diarized=False)
     assert render_transcript(result, "srt") == ""
     assert render_transcript(result, "vtt") == "WEBVTT\n"
+
+
+def test_a_refused_rename_still_writes_the_transcript(tmp_path, monkeypatch):
+    """Windows refuses to rename over a file another program holds open."""
+    dest = tmp_path / "talk.srt"
+    dest.write_text("old", encoding="utf-8")
+
+    def held_open(_src, _dst):
+        raise PermissionError(13, "Access is denied")
+
+    monkeypatch.setattr(output.os, "replace", held_open)
+    output.write_transcript(dest, "new")
+    assert dest.read_text(encoding="utf-8") == "new"
+    assert list(tmp_path.iterdir()) == [dest]
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/fd") or os.name != "posix", reason="POSIX")
+def test_a_redirected_stream_is_written_not_replaced(tmp_path):
+    real = tmp_path / "redirected.txt"
+    with real.open("w", encoding="utf-8") as fh:
+        inode = real.stat().st_ino
+        output.write_transcript(f"/dev/fd/{fh.fileno()}", "text")
+    assert real.stat().st_ino == inode
+    assert real.read_text(encoding="utf-8") == "text"

@@ -15,32 +15,68 @@ def write_transcript(path, text: str) -> None:
     """Replace *path* with *text* whole or not at all. Raises ``OSError``.
 
     The new file is written beside the target and renamed over it. A symlink is followed
-    and an existing file keeps its permissions. A target that cannot be replaced this way
-    (a device or pipe such as ``/dev/stdout``, a read-only file, a folder that takes no
-    new files) is written directly, which behaves as before.
+    and an existing file keeps its permissions and owner. A target that cannot be replaced
+    this way is written directly, which behaves as before: a device, pipe or standard
+    stream, a read-only file, a folder that takes no new files, a file whose owner cannot
+    be kept, or one the system will not rename over.
     """
     path = Path(path)
-    if path.exists() and not (path.is_file() and os.access(path, os.W_OK)):
+
+    def direct() -> None:
         path.write_text(text, encoding="utf-8")
+
+    if _is_stream(path) or (path.exists() and not (path.is_file() and os.access(path, os.W_OK))):
+        direct()
         return
     target = Path(os.path.realpath(path))
     try:
-        mode = stat.S_IMODE(target.stat().st_mode)
+        old = target.stat()
+        mode = stat.S_IMODE(old.st_mode)
     except FileNotFoundError:
+        old = None
         umask = os.umask(0)
         os.umask(umask)
         mode = 0o666 & ~umask
     try:
         fd, tmp = tempfile.mkstemp(dir=target.parent, prefix=".yazses-", suffix=".part")
     except PermissionError:
-        path.write_text(text, encoding="utf-8")
+        direct()
         return
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(text)
             fh.flush()
             os.fsync(fh.fileno())
-        os.chmod(tmp, mode)
-        os.replace(tmp, target)
+        try:
+            if old is not None and hasattr(os, "chown"):
+                os.chown(tmp, old.st_uid, old.st_gid)
+            os.chmod(tmp, mode)
+            os.replace(tmp, target)
+            return
+        except OSError:
+            # Someone else's file, one another program holds open (Windows), or a mount
+            # point: none of these stopped a direct write.
+            Path(tmp).unlink(missing_ok=True)
+        direct()
     finally:
         Path(tmp).unlink(missing_ok=True)
+
+
+def _is_stream(path: Path) -> bool:
+    """True for ``/dev/stdout`` and friends, even when redirected to a regular file.
+
+    Renaming over the file behind a redirect would leave the shell writing to the old one.
+    """
+    if os.path.abspath(path).startswith(("/dev/", "/proc/")):
+        return True
+    try:
+        here = os.stat(path)
+    except OSError:
+        return False
+    for fd in (1, 2):
+        try:
+            if os.path.samestat(here, os.fstat(fd)):
+                return True
+        except OSError:
+            pass
+    return False
