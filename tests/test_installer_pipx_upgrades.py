@@ -39,8 +39,12 @@ def _env(tmp_path: Path, upgrade_exit: int = 0) -> tuple[dict[str, str], Path]:
     return env, log
 
 
-def test_install_pipx_script_upgrades_an_existing_install(tmp_path: Path) -> None:
-    env, log = _env(tmp_path)
+@pytest.mark.parametrize("upgrade_exit", [0, 1])
+def test_install_pipx_script_upgrades_an_existing_install(
+    tmp_path: Path, upgrade_exit: int
+) -> None:
+    # A failed upgrade (offline) must not abort the rest of the setup.
+    env, log = _env(tmp_path, upgrade_exit)
     subprocess.run(["bash", str(ROOT / "install-pipx.sh")], env=env, check=True,
                    capture_output=True)
     assert "upgrade" in log.read_text(encoding="utf-8").split()

@@ -28,7 +28,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — re-running the pipx installer or upgrading the `.deb` left the old YazSes in place
 
-- `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails during a `.deb` install (for example offline), a warning names the command to run.
+- `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails (for example offline), the install carries on with the installed version and a warning names the command to run.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
