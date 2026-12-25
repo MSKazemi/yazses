@@ -2,6 +2,7 @@ import importlib
 import itertools
 import logging
 import os
+import subprocess
 import sys
 from pathlib import Path
 
@@ -214,6 +215,79 @@ def _no_test_may_pop_a_windows_message_box(monkeypatch):
         "hang, and a hang produces no test result at all. Patch the call, or force "
         "`sys.platform` if the test is about the off-Windows branch."
     )
+
+
+def _writes_the_linux_clipboard(args) -> bool:
+    """Is *args* a ``wl-copy``/``xclip``/``xsel`` command that sets a selection?"""
+    if isinstance(args, (str, bytes, os.PathLike)):
+        args = [args]
+    argv = [os.fsdecode(a) for a in args]
+    if not argv:
+        return False
+    tool = os.path.basename(argv[0])
+    if tool == "wl-copy":
+        return True
+    return tool in ("xclip", "xsel") and not {"-o", "-out", "--output"} & set(argv)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_may_write_the_real_clipboard():
+    """A test must not replace what the person running it has on the clipboard.
+
+    `set_clipboard` and the clipboard injectors are on many failure paths of the
+    daemon, so a test reaches them without being about the clipboard. Each real route
+    is refused where it leaves Python, so a test that fakes anything above that point
+    (the writer, `subprocess.run`, the Win32 loaders, the `AppKit` module) is unaffected:
+
+    * Windows: opening the clipboard through a real DLL (a fake user32 passes);
+    * macOS: the writer with anything but a hand-made `AppKit` module;
+    * Linux and BSD: starting `wl-copy`, or `xclip`/`xsel` in write mode. This wraps
+      `Popen._execute_child` because `set_clipboard` binds `subprocess.run` as a
+      default argument, which patching the module attribute does not reach.
+
+    A Python child process started by a test is not covered.
+
+    Not built on the ``monkeypatch`` fixture, for the reason
+    `_fake_audio_is_not_judged_for_speech` gives.
+    """
+    import ctypes
+
+    from yazses.platform.macos.clipboard import MacosClipboardWriter
+    from yazses.platform.windows import clipboard as windows_clipboard
+
+    refusal = "the test suite may not write the real clipboard"
+    original_enter = windows_clipboard._Clipboard.__enter__
+    original_write = MacosClipboardWriter.write_text
+    # Held, so teardown restores the real class even while a test's fake `Popen` is in place.
+    popen = subprocess.Popen
+    original_execute = popen._execute_child
+
+    def _enter(self):
+        if isinstance(self._user32, ctypes.CDLL):
+            raise OSError(refusal)
+        return original_enter(self)
+
+    def _write_text(self, text):
+        appkit = sys.modules.get("AppKit")
+        fake = appkit is not None and all(
+            getattr(appkit, name, None) is None for name in ("__spec__", "__file__")
+        )
+        if not fake:
+            raise OSError(refusal)
+        original_write(self, text)
+
+    def _execute_child(self, args, *rest, **kwargs):
+        if _writes_the_linux_clipboard(args):
+            raise FileNotFoundError(refusal)
+        return original_execute(self, args, *rest, **kwargs)
+
+    windows_clipboard._Clipboard.__enter__ = _enter
+    MacosClipboardWriter.write_text = _write_text
+    popen._execute_child = _execute_child
+    yield
+    windows_clipboard._Clipboard.__enter__ = original_enter
+    MacosClipboardWriter.write_text = original_write
+    popen._execute_child = original_execute
 
 
 @pytest.fixture(autouse=True)

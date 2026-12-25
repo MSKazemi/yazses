@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Tests — the suite can no longer write your real clipboard
+
+With the native Windows and macOS clipboard writers, a test that reached `set_clipboard` without faking it replaced the clipboard of whoever ran it. A suite-wide fixture in `tests/conftest.py` now refuses the real Windows clipboard, the real macOS pasteboard, and starting `wl-copy` or `xclip`/`xsel` in write mode. Test-only; no product change.
+
 ### Fixed — on Windows and macOS, "copied to the clipboard" always failed
 
 - When YazSes could not type a dictation (no text field, a window running as administrator, a re-ask that timed out, a failed correction), it tried to copy the text with Linux tools only. On Windows and macOS the copy always failed, the notice said so, and the words were lost. They are now copied with the native clipboard.
