@@ -12155,6 +12155,9 @@ class Daemon:
                 camera_on = camera.is_on
                 for name in camera.restore(_HANDSFREE_CAMERA_INPUTS):
                     label = _HANDSFREE_CAMERA_INPUTS[name]
+                    if name in camera.parked:
+                        label += (" (not reopened: its camera index changed while a camera "
+                                  "is covered; `yazses camera on` reopens it)")
                     scope.append(
                         label if camera_on
                         else f"{label} (the camera is off; `yazses camera on` reopens it)"

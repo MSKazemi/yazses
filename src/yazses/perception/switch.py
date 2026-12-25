@@ -22,7 +22,8 @@ can no longer be read is marked with :meth:`CameraSwitch.set_unreadable`.
 A cover is a verdict about a camera, while owners open an index, and a replug moves cameras
 between indexes. Given :meth:`CameraSwitch.set_identity`, each cover remembers who was listed
 at the owners' indexes, and while :meth:`CameraSwitch.same_camera` says that changed,
-:meth:`CameraSwitch.uncover` and :meth:`CameraSwitch.prepare_probe` refuse (#924). The camera
+:meth:`CameraSwitch.uncover`, :meth:`CameraSwitch.prepare_probe` and
+:meth:`CameraSwitch.restore` do not open it (#924). The camera
 is not followed to another index: that is left to ``camera on``. An index nobody could be
 named at when the cover began is judged by the index alone.
 
@@ -180,6 +181,8 @@ class CameraSwitch:
         #: Owners released for a reason of their own, by name: a ``handsfree pause`` with
         #: the global stop off (#1017). A third reason beside OFF and a cover.
         self._withheld: set[str] = set()
+        #: Owners :meth:`restore` left closed because their index changed camera.
+        self._parked: set[str] = set()
 
     @property
     def is_on(self) -> bool:
@@ -208,6 +211,12 @@ class CameraSwitch:
         """Names of the owners :meth:`withhold` released and :meth:`restore` has not (sorted)."""
         with self._lock:
             return tuple(sorted(self._withheld))
+
+    @property
+    def parked(self) -> tuple[str, ...]:
+        """Owners :meth:`restore` left closed: their index changed camera (sorted)."""
+        with self._lock:
+            return tuple(sorted(self._parked))
 
     @property
     def generation(self) -> int:
@@ -509,10 +518,12 @@ class CameraSwitch:
             self._unreadable.clear()
             self._forget_seen()
             withheld = set(self._withheld)
+            parked, self._parked = self._parked, set()
             if on == self._on:
                 retry = [
                     c for c in self._consumers
-                    if c.name not in withheld and (self._failed(c) or _index_of(c) in covered)
+                    if c.name not in withheld
+                    and (self._failed(c) or c.name in parked or _index_of(c) in covered)
                 ] if on else []
                 changed = False
             else:
@@ -689,12 +700,23 @@ class CameraSwitch:
                 self._covered.discard(index)
                 self._checking.discard(index)
                 self._unreadable.discard(index)
+                consumers = list(self._consumers)
+                withheld, parked = set(self._withheld), set(self._parked)
+                covered = set(self._covered)
+            # An owner restore() left closed comes back once nothing speaks against it.
+            back = {
+                c.name for c in consumers
+                if c.name in parked and _index_of(c) not in covered
+                and (not covered or (at := _index_of(c)) is None or self.same_camera(at))
+            }
+            owners = [
+                c for c in consumers
+                if c.name not in withheld and (_index_of(c) == index or c.name in back)
+            ]
+            with self._lock:
+                self._parked.difference_update(c.name for c in owners)
                 if not self._covered:
                     self._forget_seen()
-                owners = [
-                    c for c in self._consumers
-                    if _index_of(c) == index and c.name not in self._withheld
-                ]
             self._reestablish(may_move=False)
             for consumer in owners:
                 self._resume_one(consumer)
@@ -717,6 +739,7 @@ class CameraSwitch:
             with self._lock:
                 targets = [c for c in self._consumers if c.name in wanted]
                 self._withheld.update(c.name for c in targets)
+                self._parked.difference_update(c.name for c in targets)
             for consumer in reversed(targets):
                 self._pause_one(consumer)
         self.note_holders()
@@ -728,7 +751,9 @@ class CameraSwitch:
         An owner is reopened only where nothing else releases it: the switch is ON and its
         camera is not released for a cover. Otherwise it stays released, and the ``camera
         on`` or the uncover that would have reopened it does so then. So a ``camera off``
-        is never undone here. Never raises.
+        is never undone here. While a cover stands, an owner whose index no longer holds the
+        camera it did (:meth:`same_camera`) stays closed too and is listed in :attr:`parked`:
+        the covered camera may have moved there. Never raises.
         """
         wanted = set(names)
         with self._transition:
@@ -740,6 +765,14 @@ class CameraSwitch:
                 reopen = [
                     c for c in lifted if self._on and _index_of(c) not in self._covered
                 ]
+            # Looked at with no `_lock` held. An owner on a covered index never gets here.
+            elsewhere = {
+                c.name for c in reopen
+                if (index := _index_of(c)) is not None and not self.same_camera(index)
+            }
+            with self._lock:
+                self._parked.update(elsewhere)
+            reopen = [c for c in reopen if c.name not in elsewhere]
             if reopen:
                 self._reestablish(may_move=False)
             for consumer in reopen:
