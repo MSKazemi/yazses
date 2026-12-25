@@ -14,11 +14,11 @@ pytest.importorskip("PySide6")
 from PySide6.QtWidgets import QApplication  # noqa: E402
 
 from yazses.config import load_config  # noqa: E402
+from yazses.language.service import prepare_language_change  # noqa: E402
 from yazses.settingsui.app import SettingsWindow  # noqa: E402
 from yazses.settingsui.controller import SettingsController  # noqa: E402
 from yazses.settingsui.model import build_settings_model  # noqa: E402
 from yazses.system.configedit import set_config_key  # noqa: E402
-from yazses.language.service import prepare_language_change  # noqa: E402
 
 
 @pytest.fixture(scope="module")
