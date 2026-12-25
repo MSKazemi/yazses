@@ -11,14 +11,16 @@ import shutil
 import urllib.error
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
 
 import pytest
 
 from tests.packs_fixtures import OTHER_BUILD_ID, base, build_pack
+from yazses.packs import manage
 from yazses.packs.fetch import PackCancelled, PackFetchError, fetch_pack
 from yazses.packs.install import ExtractError, extract_archive, install_pack, quarantine_tree
 from yazses.packs.layout import COMPLETE, PackLayout
-from yazses.packs.state import empty_state
+from yazses.packs.state import dump_state, empty_state, parse_state
 
 
 class World:
@@ -392,3 +394,57 @@ def test_remove_only_deletes_a_pack_directory(tmp_path, name) -> None:
     assert remove(ctx, str(outside) if name == "ABSOLUTE" else name) == []
     assert outside.is_dir()
     assert layout.pack_dir("b-x", "parakeet").is_dir()
+
+
+def test_a_refused_second_install_keeps_the_first_ones_download(tmp_path) -> None:
+    w = World(tmp_path)
+    w.layout.downloads.mkdir(parents=True)
+    theirs = [w.layout.downloads / (w.entry.asset + s) for s in ("", ".part")]
+    for p in theirs:
+        p.write_bytes(b"in progress")
+    w.layout.lock("parakeet").write_text("1 0\n", encoding="utf-8")
+    result = w.run(clock=lambda: w.layout.lock("parakeet").stat().st_mtime + 5)
+    assert result.step == "lock"
+    assert all(p.is_file() for p in theirs)
+
+
+def test_a_record_written_during_the_download_is_kept(tmp_path) -> None:
+    w = World(tmp_path)
+    on_disk = empty_state()
+    on_disk["last_results"]["other"] = {"ok": True}
+    result = w.run(read_doc=lambda: on_disk)
+    assert result.ok, result.message
+    assert set(w.docs[-1]["last_results"]) == {"other", "parakeet"}
+
+
+def test_state_cannot_name_a_build_folder_outside_the_pack_root() -> None:
+    doc = empty_state()
+    doc["builds"] = {c: {"packs": {}} for c in ("..", "", "/tmp", "b-../..", "b-old")}
+    assert list(parse_state(dump_state(doc))["builds"]) == ["b-old"]
+
+
+def _ctx(layout):
+    return SimpleNamespace(layout=layout, component="b-x", doc=empty_state(), index=None)
+
+
+def test_a_partial_remove_is_reported_and_no_longer_complete(tmp_path, monkeypatch) -> None:
+    layout = PackLayout.under(tmp_path)
+    tree = layout.pack_dir("b-x", "parakeet")
+    tree.mkdir(parents=True)
+    (tree / COMPLETE).write_text("sha256 0\n", encoding="utf-8")
+    (tree / "in-use.dll").write_bytes(b"x")
+    monkeypatch.setattr(manage.shutil, "rmtree", lambda *a, **k: None)
+    assert manage.remove(_ctx(layout), "parakeet") == []
+    assert manage.leftovers(_ctx(layout), "parakeet") == [tree]
+    assert not (tree / COMPLETE).exists()
+
+
+def test_clean_leaves_a_running_installs_files(tmp_path) -> None:
+    layout = PackLayout.under(tmp_path)
+    layout.downloads.mkdir(parents=True)
+    layout.staging.mkdir()
+    layout.lock("parakeet").write_text("1 0\n", encoding="utf-8")
+    assert manage.clean(_ctx(layout)) == []
+    assert layout.downloads.is_dir() and layout.staging.is_dir()
+    layout.lock("parakeet").unlink()
+    assert manage.clean(_ctx(layout)) == ["staging", "downloads"]

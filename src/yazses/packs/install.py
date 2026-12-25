@@ -310,21 +310,27 @@ def install_pack(
     progress: Progress | None = None,
     cancel: Callable[[], bool] | None = None,
     write_doc: Callable[[dict[str, Any]], None] | None = None,
+    read_doc: Callable[[], dict[str, Any]] | None = None,
     manual_steps: list[str] | None = None,
 ) -> InstallResult:
     """Install ``entry`` for this ``base``. Never raises; see the module docstring.
 
     A failure is also recorded in ``state.json``'s ``last_results`` (best-effort), so a
     surface can show why the last attempt did not finish.
+
+    ``read_doc``, when given, re-reads ``state.json`` just before each write: ``doc`` was
+    read before a download that can take minutes, and writing it back would drop what
+    another pack's install recorded meanwhile.
     """
     result = _attempt(
         index, entry, base, layout, doc=doc, probe=probe, fetch=fetch, extract=extract,
         replace=replace, clock=clock, free_bytes=free_bytes, token=token,
-        progress=progress, cancel=cancel, write_doc=write_doc, manual_steps=manual_steps,
+        progress=progress, cancel=cancel, write_doc=write_doc, read_doc=read_doc, manual_steps=manual_steps,
     )
     if not result.ok and write_doc is not None:
         try:
-            write_doc(record_result(doc, entry.name, ok=False, step=result.step,
+            latest = read_doc() if read_doc is not None else doc
+            write_doc(record_result(latest, entry.name, ok=False, step=result.step,
                                     message=result.message, at=clock()))
         except Exception:  # noqa: BLE001 - state.json is a record, not an authority
             pass
@@ -348,6 +354,7 @@ def _attempt(
     progress: Progress | None = None,
     cancel: Callable[[], bool] | None = None,
     write_doc: Callable[[dict[str, Any]], None] | None = None,
+    read_doc: Callable[[], dict[str, Any]] | None = None,
     manual_steps: list[str] | None = None,
 ) -> InstallResult:
     pretty = _pretty(entry.name)
@@ -456,7 +463,8 @@ def _attempt(
 
         step = "record"
         now = clock()
-        new_doc = record_install(doc, component=component, build_id=base.build_id,
+        latest = read_doc() if read_doc is not None else doc
+        new_doc = record_install(latest, component=component, build_id=base.build_id,
                                  app_version=base.app_version, entry=entry, at=now)
         new_doc = record_result(new_doc, entry.name, ok=True, step="done",
                                 message="installed", at=now)
@@ -480,7 +488,8 @@ def _attempt(
                       f"{step} step ({exc.__class__.__name__}: {exc}). Nothing was changed.")
     finally:
         _rmtree(staging)
-        _clean_downloads(layout, entry)
+        if locked:  # without the lock, the download is another install's
+            _clean_downloads(layout, entry)
         if not placed and moved:
             _rmtree(target)  # without COMPLETE it would never mount
         if not placed and aside is not None and target is not None:

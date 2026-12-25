@@ -11,13 +11,15 @@ import hashlib
 import os
 import re
 import shutil
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
 
 from yazses.packs.bind import Binding
-from yazses.packs.context import PackContext, scan_trees, write_state
+from yazses.packs.context import PackContext, read_state, scan_trees, write_state
 from yazses.packs.install import (
+    LOCK_STALE_S,
     InstallResult,
     install_pack,
     quarantine_tree,
@@ -25,6 +27,7 @@ from yazses.packs.install import (
     tree_hash,
     tree_stat,
 )
+from yazses.packs.layout import COMPLETE
 from yazses.packs.manifest import (
     IndexEntry,
     ManifestError,
@@ -51,6 +54,7 @@ __all__ = [
     "file_fetcher",
     "install",
     "install_from_file",
+    "leftovers",
     "remove",
     "rows",
     "verify",
@@ -126,6 +130,7 @@ def install(
         progress=progress,
         cancel=cancel,
         write_doc=lambda d: write_state(ctx.layout, d),
+        read_doc=lambda: read_state(ctx.layout),
         manual_steps=manual_steps(ctx.index, entry),
     )
 
@@ -197,15 +202,48 @@ def _record_problem(path: Path) -> str:
     return "; ".join(problems[:3])
 
 
+def _delete_tree(path: Path) -> bool:
+    """Delete one build or pack folder; ``True`` when nothing is left of it.
+
+    The ``COMPLETE`` markers go first: Windows refuses to delete a DLL a running YazSes
+    has loaded, and a half-deleted pack must not stay mountable."""
+    if path.is_symlink():  # not ours; drop the link, never what it points at
+        try:
+            path.unlink()
+        except OSError:
+            pass
+    else:
+        for marker in (path / COMPLETE, *path.glob(f"*/{COMPLETE}")):
+            if not marker.parent.is_symlink():
+                try:
+                    marker.unlink()
+                except OSError:
+                    pass
+        shutil.rmtree(path, ignore_errors=True)
+    return not path.exists()
+
+
+def leftovers(ctx: PackContext, name: str | None) -> list[Path]:
+    """What :func:`remove` with the same ``name`` was to delete and is still on disk."""
+    if name is None:
+        root = ctx.layout.root
+        return sorted(c for c in root.iterdir() if c.is_dir()) if root.is_dir() else []
+    comp = ctx.component
+    if comp is None or not is_pack_name(name):
+        return []
+    path = ctx.layout.pack_dir(comp, name)
+    return [path] if path.is_dir() else []
+
+
 def remove(ctx: PackContext, name: str | None) -> list[str]:
     """Delete one pack (``name``) for this build, or every pack of every build
-    (``None``). Returns what was removed. Explicit only — nothing calls this silently."""
+    (``None``). Returns what was removed entirely (:func:`leftovers` says what was not).
+    Explicit only — nothing calls this silently."""
     removed: list[str] = []
     if name is None:
         if ctx.layout.root.is_dir():
             for child in sorted(ctx.layout.root.iterdir()):
-                if child.is_dir():
-                    shutil.rmtree(child, ignore_errors=True)
+                if child.is_dir() and _delete_tree(child):
                     removed.append(child.name)
             try:
                 ctx.layout.state_file.unlink()
@@ -219,7 +257,8 @@ def remove(ctx: PackContext, name: str | None) -> list[str]:
         return removed
     path = ctx.layout.pack_dir(comp, name)
     if path.is_dir():
-        shutil.rmtree(path, ignore_errors=True)
+        if not _delete_tree(path):
+            return removed  # keep the record: the pack is still (partly) there
         removed.append(name)
     try:
         write_state(ctx.layout, remove_pack(ctx.doc, comp, name))
@@ -228,16 +267,31 @@ def remove(ctx: PackContext, name: str | None) -> list[str]:
     return removed
 
 
+def _install_running(ctx: PackContext) -> bool:
+    """True while some install holds a lock that has not gone stale."""
+    for lock in ctx.layout.root.glob("*.lock"):
+        try:
+            if time.time() - lock.stat().st_mtime < LOCK_STALE_S:
+                return True
+        except OSError:
+            continue
+    return False
+
+
 def clean(ctx: PackContext) -> list[str]:
     """Delete quarantine, staging and downloads, and the trees of builds other than this
     one — except the newest other build until this one has started cleanly, which a
-    failed update's rollback needs (``policy.gc_plan``)."""
+    failed update's rollback needs (``policy.gc_plan``). Downloads and staging are left
+    alone while an install is running."""
     from yazses.packs.install import builds_on_disk
     from yazses.packs.policy import gc_plan
     from yazses.packs.state import started_ok
 
     removed: list[str] = []
-    for d in (ctx.layout.quarantine, ctx.layout.staging, ctx.layout.downloads):
+    dirs = [ctx.layout.quarantine]
+    if not _install_running(ctx):  # its download and staging tree are in use
+        dirs += [ctx.layout.staging, ctx.layout.downloads]
+    for d in dirs:
         if d.is_dir():
             shutil.rmtree(d, ignore_errors=True)
             removed.append(d.name)
@@ -462,6 +516,7 @@ def install_from_file(
         progress=progress,
         cancel=cancel,
         write_doc=lambda d: write_state(ctx.layout, d),
+        read_doc=lambda: read_state(ctx.layout),
         manual_steps=steps,
     )
 

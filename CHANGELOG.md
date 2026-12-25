@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — add-on installs and removals that overlapped or only half worked
+
+- A second install of an add-on, refused because one was already running, deleted the first one's download. It now leaves it alone, and `yazses packs clean` no longer deletes downloads or half-unpacked trees while an install is running.
+- An install wrote back the `state.json` it had read before downloading, dropping the record of another add-on installed meanwhile; that add-on was then not downloaded again after an update. The file is now re-read before each write.
+- `yazses packs remove` and `verify` reported success when files in use could not be deleted or moved. They now say so, and a partly deleted add-on is no longer loaded.
+- A damaged `state.json` naming a build folder such as `..` can no longer make old-build cleanup delete outside the add-on folder.
+
 ### Fixed — verbatim mode swallowed sentences that mentioned a mode phrase
 
 - With `[verbatim]` on (part of the first-run recommended set), a sentence containing "normal mode", "format mode", "raw mode", "stop formatting" or another mode phrase switched mode and typed nothing. A phrase now switches mode only when it is the whole utterance; punctuation and a leading "okay" or "please" are ignored. Everything else is typed.

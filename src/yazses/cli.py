@@ -3078,11 +3078,13 @@ def packs_verify(
         typer.echo("Every installed add-on matches its record.")
         return
     for pack, problem in problems:
-        typer.echo(
-            f"{pack}: damaged ({problem}). It was set aside in {pctx.layout.quarantine}. "
-            f"Reinstall it: yazses packs install {pack}",
-            err=True,
-        )
+        build = pctx.build_dir
+        if build is not None and (build / pack).is_dir():  # the move failed
+            where = "It could not be set aside: quit YazSes (the tray too) and verify again."
+        else:
+            where = (f"It was set aside in {pctx.layout.quarantine}. "
+                     f"Reinstall it: yazses packs install {pack}")
+        typer.echo(f"{pack}: damaged ({problem}). {where}", err=True)
     for b in refused:
         typer.echo(
             f"{b.pack}: will not load until YazSes is repaired or updated; the add-on "
@@ -3100,13 +3102,24 @@ def packs_remove(
     all_: bool = typer.Option(False, "--all", help="Remove every add-on of every build."),
 ) -> None:
     """Delete an installed add-on. Features that need it then read *waiting for add-on*."""
-    from yazses.packs.manage import remove
+    from yazses.packs.manage import leftovers, remove
 
     if (name is None) == (not all_):
         typer.echo("Name one add-on, or pass --all.", err=True)
         raise typer.Exit(2)
-    removed = remove(_packs_context(), None if all_ else name)
-    typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to remove.")
+    pctx = _packs_context()
+    target = None if all_ else name
+    removed = remove(pctx, target)
+    left = leftovers(pctx, target)
+    if removed or not left:
+        typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to remove.")
+    if left:
+        typer.echo(
+            f"Could not delete every file in {', '.join(str(p) for p in left)}. Quit "
+            "YazSes (the tray too) and run this again.",
+            err=True,
+        )
+        raise typer.Exit(1)
 
 
 @packs_app.command(
