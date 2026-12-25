@@ -3242,6 +3242,8 @@ class Daemon:
             def undo() -> str:
                 if not self._config.revise.enabled:
                     return "not applied: [revise] is off"
+                if self._fieldaware_refuses({}, self._current_field_role()):
+                    return "not applied: the focused field does not take dictation"
                 return scratch_last_burst(self._ledger, self._active_injector(),
                                           target_ok=self._state.target_ok)
 
@@ -6104,8 +6106,9 @@ class Daemon:
                         )
                         if op is None:
                             break  # history exhausted — stop, don't keep pressing keys
-                        if op.insert and self._fieldaware_refuses(event):
-                            break  # before the backspaces: no half-applied step
+                        # Undo is backspaces only: they would delete from the password.
+                        if self._fieldaware_refuses(event, self._current_field_role()):
+                            break  # before any key: no half-applied step
                         if op.backspaces:
                             injector.inject_key_sequence(["BackSpace"] * op.backspaces)
                         if op.insert:
@@ -6153,6 +6156,8 @@ class Daemon:
                 # swallows the exception. `last_text()` is a sound non-mutating peek:
                 # `record()` and `replace_last()` are the only writers and both keep
                 # `_counts[-1] == len(_texts[-1])`.
+                if self._fieldaware_refuses(event, self._current_field_role()):
+                    return
                 n = len(self._ledger.last_text())
                 if n > 0:
                     injector.inject_key_sequence(["BackSpace"] * n)
