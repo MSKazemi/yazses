@@ -336,6 +336,6 @@ class HoldSessionPropertyTest {
         val DEBOUNCES = longArrayOf(0L, 1L, HoldSession.DEFAULT_DEBOUNCE_MS)
         val TEXTS = arrayOf("hi", "hello world", "", "   ", "ü😀")
         val LOUD = FloatArray(16) { 0.5f }
-        val SILENT = FloatArray(16)
+        val SILENT = FloatArray(16) { 0.0001f }
     }
 }

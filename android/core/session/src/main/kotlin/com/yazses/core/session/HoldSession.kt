@@ -59,6 +59,13 @@ public sealed interface SessionEffect {
     /** The burst was below the voice gate. Nothing is transcribed or typed. */
     public data object NothingHeard : SessionEffect
 
+    /**
+     * Every captured sample was exactly zero, which is what Android hands an app whose
+     * microphone is switched off or taken by another app. Nothing is transcribed or typed.
+     * Tell the user the microphone may be muted or in use, not that nothing was heard.
+     */
+    public data object MicrophoneSilenced : SessionEffect
+
     /** The decoder failed. Nothing is delivered. */
     public data object DecodeFailed : SessionEffect
 
@@ -324,6 +331,12 @@ public class HoldSession(
     }
 
     private fun finishCapture(samples: FloatArray): List<SessionEffect> {
+        // A live microphone has a noise floor, so exact zeros throughout mean it delivered
+        // no signal. Checked before the gate, which cannot tell this from a quiet room.
+        if (samples.isNotEmpty() && samples.all { it == 0f }) {
+            state = SessionState.Idle
+            return listOf(SessionEffect.StopCapture, SessionEffect.MicrophoneSilenced)
+        }
         if (gate.isSilent(samples)) {
             state = SessionState.Idle
             return listOf(SessionEffect.StopCapture, SessionEffect.NothingHeard)

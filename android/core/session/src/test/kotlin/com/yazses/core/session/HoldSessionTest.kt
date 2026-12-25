@@ -16,7 +16,7 @@ private class FakeClock(var nowMs: Long = 0L) {
 }
 
 private val LOUD = FloatArray(16) { 0.5f }
-private val SILENT = FloatArray(16)
+private val SILENT = FloatArray(16) { 0.0001f }
 
 class HoldSessionTest {
 
@@ -74,6 +74,25 @@ class HoldSessionTest {
         session.onPress(0L)
         session.onPress(300L) // auto-repeat from the OS
         assertEquals(listOf<SessionEffect>(SessionEffect.StartCapture), session.onTick(debounce))
+    }
+
+    @Test
+    fun `an all-zero burst reports a silenced microphone and decodes nothing`() {
+        val session = session()
+        session.onPress(0L)
+        session.onTick(debounce)
+        val effects = session.onRelease(900L, FloatArray(16))
+        assertEquals(listOf<SessionEffect>(SessionEffect.StopCapture, SessionEffect.MicrophoneSilenced), effects)
+        assertEquals(SessionState.Idle, session.state)
+    }
+
+    @Test
+    fun `an empty capture is nothing heard, not a silenced microphone`() {
+        val session = session()
+        session.onPress(0L)
+        session.onTick(debounce)
+        val effects = session.onRelease(900L, FloatArray(0))
+        assertEquals(listOf<SessionEffect>(SessionEffect.StopCapture, SessionEffect.NothingHeard), effects)
     }
 
     @Test

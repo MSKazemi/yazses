@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: app data was not excluded from backup, and a muted microphone looked like silence
+
+- The `:app` manifest now turns backup off and carries exclusion rules for Android 11 and lower and for Android 12 and higher (cloud backup and device-to-device transfer), as ADR-MOB-006 and ADR-MOB-007 require. Every data domain is excluded.
+- A recording whose samples are all exactly zero now ends as `MicrophoneSilenced` instead of `NothingHeard`, so the keyboard can say the microphone may be muted or in use. There is no Android app yet, so no message is shown for it.
+
 ### Fixed — Android: a cancelled recording's text could replace the next one
 
 - In the Android session logic, a decode that was cancelled and reported late, while the next recording was decoding, was delivered as that recording's text, and the real text was then refused. A late failure dropped the next recording in the same way. Each decode is now numbered and an earlier one is ignored when the caller passes the number back.
