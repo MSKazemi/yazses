@@ -31,6 +31,7 @@ which is how the guide tells a new install from an existing one
 from __future__ import annotations
 
 import logging
+import tempfile
 from pathlib import Path
 
 log = logging.getLogger(__name__)
@@ -74,7 +75,7 @@ def ensure_recommended_config(path: Path | None = None) -> bool:
     Returns ``True`` when a new config was written (first run), ``False`` when a
     config already existed and was left untouched. Safe to call on every start.
     """
-    from yazses.system.configedit import set_config_key
+    from yazses.system.configedit import install_file, set_config_key
     from yazses.system.features import default_enabled_writes
 
     p = Path(path) if path is not None else default_config_path()
@@ -82,15 +83,20 @@ def ensure_recommended_config(path: Path | None = None) -> bool:
         return False
 
     p.parent.mkdir(parents=True, exist_ok=True)
-    # A header so the generated file reads as intentional, not stray output.
-    p.write_text(
-        "# YazSes configuration (created on first run).\n"
-        "# The recommended feature set is enabled below. Toggle anything with\n"
-        "#   yazses features enable <name>   /   yazses features disable <name>\n",
-        encoding="utf-8",
-    )
-    for section, key, value, quote in default_enabled_writes():
-        set_config_key(p, section, key, value, quote=quote)
+    # Built aside and moved into place whole: a failure part-way would otherwise leave a
+    # config that exists, so no later start would ever finish seeding it.
+    with tempfile.TemporaryDirectory(dir=p.parent, prefix=".seed-") as staging:
+        seed = Path(staging) / p.name
+        # A header so the generated file reads as intentional, not stray output.
+        seed.write_text(
+            "# YazSes configuration (created on first run).\n"
+            "# The recommended feature set is enabled below. Toggle anything with\n"
+            "#   yazses features enable <name>   /   yazses features disable <name>\n",
+            encoding="utf-8",
+        )
+        for section, key, value, quote in default_enabled_writes():
+            set_config_key(seed, section, key, value, quote=quote)
+        install_file(seed, p, None)
     # A marker already there means the guide was dealt with: a deleted config is a reset,
     # not a new person.
     if not setup_marker_path(p).exists():
@@ -147,6 +153,12 @@ def migrate_legacy_config(
     except OSError:
         import shutil
 
-        shutil.copy2(legacy, target)
+        from yazses.system.configedit import install_file
+
+        # Another volume: copied aside first, so a full disk cannot leave half a config.
+        with tempfile.TemporaryDirectory(dir=target.parent, prefix=".migrate-") as staging:
+            copy = Path(staging) / target.name
+            shutil.copy2(legacy, copy)
+            install_file(copy, target, None)
         legacy.unlink()
     return True

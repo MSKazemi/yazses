@@ -8,12 +8,16 @@ floor, so silence is still rejected.
 """
 from __future__ import annotations
 
+import logging
 import math
-import re
 from dataclasses import dataclass
 from pathlib import Path
 
 import numpy as np
+
+from yazses.system.configedit import set_config_key
+
+log = logging.getLogger(__name__)
 
 # Never recommend a threshold below this — protects against picking up room
 # noise / DC offset as if it were speech.
@@ -276,6 +280,14 @@ def record(
             device_index = device
         elif isinstance(device, str) and device.strip():
             device_index = resolve_input_device(device, list_input_devices())
+            if device_index is None:
+                # As `AudioRecorder` does: a level measured on another microphone than
+                # the pinned one must not pass for that microphone's.
+                log.warning(
+                    "Pinned input device %r was not found; measuring the OS default "
+                    "input instead. List the inputs with: yazses audio devices",
+                    device,
+                )
 
         def _rec(rate: int):
             return sd.rec(
@@ -293,58 +305,12 @@ def record(
     return resample(np.asarray(buf, dtype=np.float32).flatten(), rate, sample_rate)
 
 
-def _section_span(text: str, section: str):
-    """``(start, end)`` character offsets of *section*'s body, or ``(None, None)``. Pure.
-
-    The body runs from just after the ``[section]`` header to the next header or the end
-    of the file, so an edit inside it cannot reach a neighbouring section's keys.
-    """
-    header = re.search(rf"(?m)^\[{re.escape(section)}\]\s*$", text)
-    if not header:
-        return None, None
-    nxt = re.search(r"(?m)^\[[^\]]+\]\s*$", text[header.end():])
-    end = header.end() + nxt.start() if nxt else len(text)
-    return header.end(), end
-
-
 def update_threshold_in_config(path: Path, threshold: float) -> str:
     """Set ``[accessibility] vad_threshold`` in a TOML file, preserving comments.
 
     Returns a short human-readable description of what changed. Creates the file
-    and/or the ``[accessibility]`` section if missing.
+    and/or the ``[accessibility]`` section if missing. The edit is
+    :func:`~yazses.system.configedit.set_config_key`'s: a second TOML editor here
+    appended a duplicate ``[accessibility]`` table below a commented header.
     """
-    line = f"vad_threshold = {threshold}"
-    if not path.exists():
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(f"[accessibility]\n{line}\n", encoding="utf-8")
-        return f"created {path} with {line}"
-
-    text = path.read_text(encoding="utf-8")
-    # Replace an existing assignment, but only one that is actually INSIDE
-    # [accessibility]. This used to substitute `vad_threshold` anywhere in the file, so a
-    # key a user had put under the wrong section was rewritten instead -- and the function
-    # reported "updated" while the setting that matters kept its old value. `configcheck`
-    # already prints "[audio] vad_threshold: is not a known setting; ignored" about that
-    # very line, so the mistake was visible to the system and edited anyway.
-    #
-    # `yazses mic-level --set` is what the docs recommend when words are being dropped, so
-    # the failure lands exactly where the user is already stuck: told it worked, dictation
-    # still failing.
-    start, end = _section_span(text, "accessibility")
-    if start is not None:
-        block = text[start:end]
-        new_block, n = re.subn(r"(?m)^[ \t]*vad_threshold[ \t]*=.*$", line, block)
-        if n:
-            path.write_text(text[:start] + new_block + text[end:], encoding="utf-8")
-            return f"updated {line}"
-
-    # No existing key: insert under [accessibility] if present, else append it.
-    if re.search(r"(?m)^\[accessibility\]\s*$", text):
-        new_text = re.sub(
-            r"(?m)^(\[accessibility\]\s*)$", r"\1\n" + line, text, count=1
-        )
-    else:
-        sep = "" if text.endswith("\n") or not text else "\n"
-        new_text = f"{text}{sep}\n[accessibility]\n{line}\n"
-    path.write_text(new_text, encoding="utf-8")
-    return f"added {line}"
+    return set_config_key(path, "accessibility", "vad_threshold", threshold)

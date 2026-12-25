@@ -375,13 +375,15 @@ def _run_fix(action: str | None) -> None:
     def _work() -> None:
         from yazses.tray.fix import run_fix_action
 
-        title, body = run_fix_action(action)
-        try:
-            import rumps  # type: ignore[import-not-found]
+        def _show(title: str, body: str) -> None:
+            try:
+                import rumps  # type: ignore[import-not-found]
 
-            rumps.notification("YazSes", title, body)
-        except Exception:
-            log.debug("tray notification failed", exc_info=True)
+                rumps.notification("YazSes", title, body)
+            except Exception:
+                log.debug("tray notification failed", exc_info=True)
+
+        _show(*run_fix_action(action, report=_show))
 
     threading.Thread(target=_work, name="tray-fix", daemon=True).start()
 

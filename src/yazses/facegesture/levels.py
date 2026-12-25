@@ -37,6 +37,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from yazses.facegesture.calibration import Baseline, Reading
+from yazses.system.configedit import replace_text_atomic
 
 __all__ = [
     "ACTIVE",
@@ -424,9 +425,7 @@ def _write(path: Path, captures: list[LevelCapture]) -> None:
     path = Path(path)
     payload = {"version": 1, "levels": [c.to_dict() for c in captures]}
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
 
 
 def save_level(path: Path, capture: LevelCapture) -> Path:

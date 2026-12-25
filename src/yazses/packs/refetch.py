@@ -55,6 +55,7 @@ from typing import TYPE_CHECKING, Any
 from yazses.packs.layout import PackLayout
 from yazses.packs.manifest import IndexEntry, PackIndex
 from yazses.packs.state import TreeFact
+from yazses.system.private_files import replace_file
 
 if TYPE_CHECKING:
     from yazses.packs.context import PackContext
@@ -305,7 +306,7 @@ def write_consent(layout: PackLayout, consent: Consent) -> None:
     path = consent_path(layout)
     tmp = path.with_name(f"{path.name}.{os.getpid()}.tmp")
     tmp.write_text(dump_consent(consent), encoding="utf-8")
-    os.replace(tmp, path)
+    replace_file(tmp, path)
 
 
 def erase_consent(layout: PackLayout) -> bool:

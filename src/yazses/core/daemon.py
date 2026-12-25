@@ -7007,7 +7007,14 @@ class Daemon:
                 return
 
             threshold = result.recommended_threshold
-            miclevel.update_threshold_in_config(self._platform.paths.config_file, threshold)
+            try:
+                miclevel.update_threshold_in_config(self._platform.paths.config_file, threshold)
+            except Exception as exc:
+                log.warning("Re-calibrate could not save vad_threshold: %s", exc)
+                self._notify_mic(
+                    "Mic not changed", f"The new threshold was not saved: {exc}", actions=False
+                )
+                return
             with self._lock:
                 self._config = replace(
                     self._config,
@@ -7038,8 +7045,9 @@ class Daemon:
             if not name:
                 return
             self._apply_pin(name)
-        except Exception:
+        except Exception as exc:
             log.exception("Pin-mic action failed")
+            self._notify_mic("Mic not pinned", str(exc), actions=False)
 
     def _apply_pin(self, name: str) -> None:
         """Pin capture to ``name`` (a device-name substring); ``""`` = follow OS default.
@@ -11433,8 +11441,8 @@ def run() -> None:
 
         migrate_legacy_config()
         ensure_recommended_config()
-    except Exception:  # noqa: BLE001 — config seeding must never block startup
-        pass
+    except Exception as exc:  # noqa: BLE001 — config seeding must never block startup
+        log.warning("Could not prepare the config file: %s", exc)
     _report_config_problems()
     _report_snap_interfaces()
     try:

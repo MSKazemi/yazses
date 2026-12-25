@@ -560,3 +560,17 @@ def test_the_factory_builds_an_unstarted_observer_and_imports_no_quartz(
     assert isinstance(observer, ClickObserver)
     assert "Quartz" not in sys.modules
     assert not _observer_thread_alive()
+
+
+def test_a_tap_that_cannot_be_attached_fails_start_instead_of_observing_nothing() -> None:
+    from yazses.platform.macos.click_observer import MacClickObserver
+
+    class _Unattachable(_FakeQuartz):
+        def CFRunLoopAddSource(self, loop: Any, source: Any, mode: Any) -> None:
+            raise RuntimeError("no run loop")
+
+    observer = MacClickObserver(quartz=_Unattachable())
+
+    with pytest.raises(ClickObserverError, match="run loop"):
+        observer.start(lambda _click: None)
+    assert not _observer_thread_alive()
