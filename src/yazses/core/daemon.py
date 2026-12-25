@@ -4566,6 +4566,16 @@ class Daemon:
             log.warning("Head-Pointer init failed; it stays off", exc_info=True)
             return HeadPointerRuntime(reason=f"init failed: {type(exc).__name__}")
 
+    def _side_mic_busy(self) -> bool:
+        """A spoken question or a Punch-In re-speak has the speaker and the microphone.
+
+        The tray state stays IDLE through an `ask_human` exchange, so the hands-free
+        listeners would otherwise take the spoken question and the user's answer as
+        pointer, switch or Morse input. Takes no daemon lock (see `_build_morsevox`).
+        """
+        turn = getattr(self, "_side_mic_turn", None)
+        return turn is not None and turn.locked()
+
     def _build_vocaljoystick(self, cfg):
         """Vocal Joystick (ADR-v2-095), or None while `[vocaljoystick]` is off (the default).
 
@@ -4587,7 +4597,8 @@ class Daemon:
                 ),
                 sample_rate=sr,
                 # Never steer while dictation records, transcribes or types.
-                busy=lambda: self._state.state is not TrayState.IDLE,
+                busy=lambda: self._state.state is not TrayState.IDLE
+                or self._side_mic_busy(),
                 # Read-only: a gate pause (face switch, chord) closes the mic. Never a source.
                 stop_requested=None if (gate := self._handsfree_safety) is None
                 else lambda: gate.status().user_paused,
@@ -4647,7 +4658,8 @@ class Daemon:
                 announcer=None if highlight else self._mouthswitch_announcer(cfg),
                 sample_rate=sr,
                 # Never listen for a switch while dictation records, transcribes or types.
-                busy=lambda: self._state.state is not TrayState.IDLE,
+                busy=lambda: self._state.state is not TrayState.IDLE
+                or self._side_mic_busy(),
                 # Read-only: a gate pause (face switch, chord) closes the mic. Never a source.
                 stop_requested=None if (gate := self._handsfree_safety) is None
                 else lambda: gate.status().user_paused,
@@ -4773,7 +4785,8 @@ class Daemon:
                 inject=self._morse_inject,
                 # Read without the daemon lock: `status` holds that lock while it asks the
                 # runner for its state, so taking it here could deadlock.
-                busy=lambda: self._state.state not in _MORSE_QUIET_STATES,
+                busy=lambda: self._state.state not in _MORSE_QUIET_STATES
+                or self._side_mic_busy(),
                 # Read-only, as the Vocal Joystick does: a gate pause ends Morse mode.
                 stop_requested=None if gate is None else lambda: gate.status().user_paused,
                 on_change=self._on_morse_mode,
@@ -12334,6 +12347,13 @@ class Daemon:
             # A read-back still playing would cut the question off and be recorded
             # into the answer.
             self._silence_readback()
+            # A switch scan naming items on the same voice would cancel the question.
+            switch = getattr(getattr(self, "_mouthswitch", None), "runner", None)
+            if switch is not None:
+                try:
+                    switch.hush()
+                except Exception:  # noqa: BLE001 - silencing must never break the question
+                    log.debug("Mouth-Sound Switch hush failed", exc_info=True)
             # Claim the utterance in the same step as reading the hold count, on the
             # thread that will speak: a hold from here on cancels the question even if
             # `speak` has not been entered yet (see `_speak_readback`).

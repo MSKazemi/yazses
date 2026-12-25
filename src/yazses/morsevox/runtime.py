@@ -215,6 +215,9 @@ class MorseRunner:
             step = self._mode.exit(self._now_ms(), "stopped")
             recorder, self._recorder = self._recorder, None
             worker, self._worker = self._worker, None
+            # Taken under the lock: a resume on another thread installs a new queue, and
+            # the end marker below must reach this worker, not the new one.
+            queued = self._queue
             # Under the lock, so a pause racing a re-scan always wins: any stop that is
             # not a re-scan cancels a pending reopen.
             self._rescan_hold = rescan and recorder is not None
@@ -226,7 +229,7 @@ class MorseRunner:
                 log.debug("Vocal Morse stream stop raised", exc_info=True)
         if worker is not None:
             try:
-                self._queue.put_nowait(None)
+                queued.put_nowait(None)
             except queue.Full:
                 pass  # a full queue still ends it: the recorder is cleared, so the worker returns at its next item
             if worker is not threading.current_thread():
@@ -300,7 +303,8 @@ class MorseRunner:
     def _work(self, q: queue.Queue[tuple[float, float] | None]) -> None:
         while True:
             item = q.get()
-            if item is None or self._recorder is None:
+            # A stream reopened since has its own queue and worker.
+            if item is None or self._recorder is None or q is not self._queue:
                 return
             self.process(*item)
             if self.fault:
@@ -339,10 +343,11 @@ class MorseRunner:
         with self._lock:
             recorder, self._recorder = self._recorder, None
             worker, self._worker = self._worker, None
+            queued = self._queue
             self._rescan_hold = False
         if worker is not None:
             try:
-                self._queue.put_nowait(None)
+                queued.put_nowait(None)
             except queue.Full:
                 pass  # a full queue still ends it: the recorder is cleared, so the worker returns at its next item
         if recorder is not None:
