@@ -203,7 +203,9 @@ jobs:
           # revisions` (a store blip, a lost pipe on its final flush, the exit 120
           # described below) killed the release on the first pass of the very loop
           # written to retry it.  Swallowing the status here makes that failure an
-          # empty answer, which every caller already treats as "not yet".
+          # empty answer, which every caller already treats as "not yet".  The one
+          # exception is the forced-upload baseline below, which passes a second
+          # argument to get the failure back as a status.
           #
           # `$5` is the Channels column and is `-` for a revision that holds no
           # channel.  `published_only` therefore means "this version/arch has
@@ -211,7 +213,7 @@ jobs:
           # store has heard of it" and the two are asked in different places.
           store_revision() {
             local published_only="$1" rows
-            rows=$(snapcraft revisions yazses 2>/dev/null) || return 0
+            rows=$(snapcraft revisions yazses 2>/dev/null) || return "${2:-0}"
             awk -v v="$VERSION" -v a="$ARCH" -v pub="$published_only" \
               '$3 == a && $4 == v && !found && (pub != "1" || $5 != "-") \
                  { revision = $1; found = 1 } \
@@ -235,6 +237,19 @@ jobs:
           if [ -n "$REV" ] && [ "$FORCE_UPLOAD" != "true" ]; then
             echo "::notice::the store already publishes $VERSION/$ARCH as revision $REV; releasing that revision instead of uploading a duplicate (re-run with force_upload to upload anyway)"
           else
+            # A forced upload exists to replace what the store already has, so only a
+            # newer revision proves it arrived. Without this a failed upload would
+            # find the old one below, release it again and report success.
+            PRIOR=""
+            if [ "$FORCE_UPLOAD" = "true" ]; then
+              # An unreadable baseline is not an empty one: any old revision
+              # would then pass as the new upload.
+              if ! PRIOR=$(store_revision 0 1); then
+                echo "::error::could not query the store for the revision that precedes the forced upload of yazses $VERSION/$ARCH; nothing was uploaded, re-run the job"
+                exit 1
+              fi
+            fi
+
             # snapcraft exits 120 when its final stdout flush loses the pipe after
             # a long store-review poll.  `bash -e` has still aborted this step in
             # practice despite the old trailing `|| true`, before the revision
@@ -251,11 +266,12 @@ jobs:
             REV=""
             for _ in $(seq 1 10); do
               REV=$(store_revision 0)
-              [ -n "$REV" ] && break
+              [ -n "$REV" ] && [ "$REV" != "$PRIOR" ] && break
+              REV=""
               sleep 15
             done
             if [ -z "$REV" ]; then
-              echo "::error::the store holds no revision for yazses $VERSION/$ARCH — the upload itself failed, not the wait"
+              echo "::error::the store holds no revision (or, when forced, no new one) for yazses $VERSION/$ARCH — the upload itself failed, not the wait"
               exit 1
             fi
           fi
