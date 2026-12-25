@@ -214,15 +214,31 @@ def test_the_wait_proceeds_when_nothing_is_running(tmp_path) -> None:
 
 @_needs_the_workflow_runner
 def test_an_unreachable_api_does_not_hang_the_release(tmp_path) -> None:
-    """A gh failure must read as "no run", not as "still running" forever.
+    """A query that keeps failing counts as busy, but only until the deadline.
 
-    The opposite choice would turn any API blip into a 45-minute stall on every leg.
+    The deadline is shortened here: a shimmed `sleep` does not advance `SECONDS`, so the
+    workflow's real 45 minutes would be spent spinning.
     """
+    run = _step("Wait for the builds")["run"]
+    assert "SECONDS + 2700" in run, "the deadline moved; update the replacement below"
+    script = tmp_path / "step.sh"
+    script.write_text(run.replace("SECONDS + 2700", "SECONDS + 2"), encoding="utf-8")
     _shim(tmp_path, "gh", "exit 1\n")
-    _shim(tmp_path, "sleep", 'echo "slept $1" >> "$TMPD/sleeps"\n')
-    out = _run("Wait for the builds", tmp_path, TAG="v2.32.0", TMPD=str(tmp_path), GH_REPO="MSKazemi/yazses")
-    assert out.returncode == 0, out.stdout + out.stderr
-    assert not (tmp_path / "sleeps").exists()
+    _shim(tmp_path, "sleep", "exit 0\n")
+    out = subprocess.run(
+        ["bash", str(script)],
+        capture_output=True,
+        text=True,
+        timeout=60,
+        env={
+            **os.environ,
+            "PATH": f"{tmp_path}{os.pathsep}{os.environ['PATH']}",
+            "TAG": "v2.32.0",
+            "GH_REPO": "MSKazemi/yazses",
+        },
+    )
+    assert out.returncode == 0, out.stdout[-2000:] + out.stderr[-2000:]
+    assert "query-failed" in out.stdout
 
 
 def test_the_workflow_really_does_run_on_linux() -> None:
