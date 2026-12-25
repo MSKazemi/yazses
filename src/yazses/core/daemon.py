@@ -5389,7 +5389,9 @@ class Daemon:
         with self._lock:
             holder = owner.claim(
                 source,
-                recording=self._state.state == TrayState.RECORDING,
+                # A take the cap kept (#1020) is still its source's hold: the state reads
+                # IDLE, but another source's recording would discard it.
+                recording=self._state.state == TrayState.RECORDING or self._capped_clip,
                 latched=autostop is not None and autostop.latched,
             )
         if holder is None:
@@ -7532,6 +7534,7 @@ class Daemon:
             return (
                 self._state.state != TrayState.IDLE
                 or self._meeting_controller is not None
+                or self._side_take is not None  # ask_human / Punch-In: state stays IDLE
             )
 
     def _level_stream_owners(self) -> list:
@@ -7561,6 +7564,7 @@ class Daemon:
             idle = (
                 self._state.state == TrayState.IDLE
                 and self._meeting_controller is None
+                and self._side_take is None
             )
         # The Vocal Joystick keeps the daemon IDLE while its own stream is open; a PortAudio
         # reinit under that stream would close it, so this is False while it is open.
