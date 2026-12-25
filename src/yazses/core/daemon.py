@@ -4975,6 +4975,9 @@ class Daemon:
             log.info("Command key ignored: a toggle dictation is open; press the "
                      "dictation key to stop it.")
             return
+        # A biosignal squeeze ignored above ends through `_on_hold_end`, never consuming
+        # the flag: left set, it would swallow this press's release.
+        self._command_press_ignored = False
         with self._as_hold_source("command-key"):
             if not self._claim_hold(leaked):
                 return  # before `_command_mode`: the open hold stays what it was
