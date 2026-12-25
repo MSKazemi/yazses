@@ -683,7 +683,7 @@ RESUME_SITES: dict[tuple[str, str, str], tuple[str, ...] | str] = {
     # --- not a resume at all
     ("core/daemon.py", "Daemon._try_voice_stop", _HANDLER):
         "the voice stop: sends {'action': 'pause'} only (test_q1_there_is_no_spoken_resume)",
-    ("cli.py", "handsfree_disable", _IPC): "sends action='pause' after turning the preset off",
+    ("cli.py", "handsfree_disable", _IPC): "sends action='pause' before turning the preset off",
     ("cli.py", "facegesture_status", _IPC): "status only",
     ("system/doctor.py", "_headpointer_daemon_view", _IPC): "status only",
     ("core/daemon.py", "Daemon._biosignal_set_accounting", _WORD):
