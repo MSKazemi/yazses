@@ -61,3 +61,33 @@ def test_a_lost_key_up_does_not_lock_a_switch_out_for_good(sd):  # noqa: F811
     d._on_switch_hold_end()
     assert d._engine.calls == 1  # the switch's take only; the lost one is discarded
     assert d._capped_clip is False
+
+
+def test_no_side_take_opens_while_the_key_up_is_still_awaited(sd):  # noqa: F811
+    d = _daemon(sd)
+    _capped_key_hold(d)
+    d._capped_at -= daemon_module._CAPPED_KEY_UP_WAIT_S - 5
+
+    assert d._start_side_recording() is None
+    d._on_hold_end()
+    assert d._engine.calls == 1  # the kept take survived
+
+
+def test_a_lost_key_up_does_not_lock_a_side_take_out(sd, caplog):  # noqa: F811
+    d = _daemon(sd)
+    toasts = []
+    d._notify_mic = lambda title, body, **kw: toasts.append(body)
+    _capped_key_hold(d)
+    d._capped_at -= daemon_module._CAPPED_KEY_UP_WAIT_S  # the key-up never came
+
+    token = d._start_side_recording()
+    assert token is not None
+    assert d._capped_clip is False
+    assert "discarded" in caplog.text
+    assert len(toasts) == 1
+    _speak(d, 0.5)
+
+    d._on_hold_end()  # a very late key-up must not take the side take's audio
+    assert d._engine.calls == 0
+    audio = d._stop_side_recording(token)
+    assert audio is not None and len(audio) == 8000  # 0.5 s, none of the lost take
