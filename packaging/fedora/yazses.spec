@@ -97,7 +97,9 @@ python3 -m venv %{buildroot}%{venvdir}
 # --no-warn-script-location: the scripts land under the buildroot, which is not
 # on PATH by definition, and the warning is noise in every build log.
 %{buildroot}%{venvdir}/bin/python -m pip install --upgrade pip --no-warn-script-location
-%{buildroot}%{venvdir}/bin/python -m pip install . --no-warn-script-location
+# `[desktop]` carries PySide6: the package ships the tray, the overlay and the
+# Settings menu entry, and without Qt none of them opens.
+%{buildroot}%{venvdir}/bin/python -m pip install '.[desktop]' --no-warn-script-location
 
 # The venv records the buildroot path in its scripts and pyvenv.cfg. Rewrite both
 # to the installed location, or every console script points at a directory that
