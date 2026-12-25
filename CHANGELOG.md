@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses cite` printed an `@string` macro's name instead of its value
+
+- `author = acm`, with `@string{acm = "..."}` defined earlier in the file, is now read as the macro's value.
+
 ### Fixed — `yazses cite` could print another entry's key
 
 - An entry closed on its last field line (`year={2017}}`), or written on one line, was merged with the entry after it, so a match printed the wrong `\\cite{}` key or found nothing.

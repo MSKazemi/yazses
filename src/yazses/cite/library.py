@@ -68,8 +68,12 @@ def _closing(text: str, pos: int, close: str) -> int:
     return -1
 
 
-def _fields(body: str) -> dict:
-    """``name = value`` pairs: braced, quoted or bare (``year = 2017``) values."""
+def _fields(body: str, macros: dict[str, str] | None = None) -> dict:
+    """``name = value`` pairs: braced, quoted or bare (``year = 2017``) values.
+
+    A bare word naming one of *macros* (``@string``) stands for that macro's value.
+    """
+    macros = macros or {}
     fields: dict[str, str] = {}
     pos = 0
     while pos < len(body):
@@ -93,7 +97,8 @@ def _fields(body: str) -> dict:
             else:
                 bare = _BARE.match(body, pos)
                 assert bare is not None  # the pattern also matches the empty string
-                parts.append(bare.group().strip())
+                word = bare.group().strip()
+                parts.append(macros.get(word.lower(), word))
                 pos = bare.end()
             join = re.compile(r"\s*#\s*").match(body, pos)
             if join is None:
@@ -141,6 +146,7 @@ def parse_bibtex(text: str):
     text = text or ""
     entries = []
     pos = 0
+    macros: dict[str, str] = {}
     while (start := _START.search(text, pos)) is not None:
         body_at = start.end()
         close = "}" if start.group(2) == "{" else ")"
@@ -152,13 +158,16 @@ def parse_bibtex(text: str):
             pos = end
         else:
             pos = end + 1
-        if start.group(1).lower() in ("comment", "string", "preamble"):
+        kind = start.group(1).lower()
+        if kind == "string":
+            macros.update(_fields(text[body_at:end], macros))
+        if kind in ("comment", "string", "preamble"):
             continue
         key, comma, rest = text[body_at:end].partition(",")
         key = key.strip()
         if not comma or not key or any(c.isspace() for c in key):
             continue
-        fields = _fields(rest)
+        fields = _fields(rest, macros)
         entries.append(Entry(
             key=key,
             authors=_plain_authors(fields.get("author", "")),
