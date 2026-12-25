@@ -33,7 +33,7 @@ System-wide (requires sudo):
 
 ```bash
 sudo curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/contrib/completion/yazses.bash \
-    > /etc/bash_completion.d/yazses
+    -o /etc/bash_completion.d/yazses
 ```
 
 ### Zsh
