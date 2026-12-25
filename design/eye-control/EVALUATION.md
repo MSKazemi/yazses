@@ -203,7 +203,8 @@ Schema-valid results are summarised, descriptively and reproducibly, by
 `uv run python scripts/analyze_eye_eval.py --unit participant --links links.json results/`
 (logic in `yazses.eyeeval.analysis`; `--unit run|session|participant` is required, never assumed).
 It refuses rather than repairs: a schema-invalid or identifier-carrying result, a repeated file,
-counts that do not add up, and any mix of study modes -- a `community_qa` row never enters a
+counts that do not add up, a negative or non-numeric duration or count, two same-named
+files under one links file, and any mix of study modes -- a `community_qa` row never enters a
 `research` analysis. Participant, session and pilot status are not in the result envelope, so a
 separate **links file** (`{"links_version": "1.0", "rows": [{"result", "participant_id",
 "session_id", "pilot", "host_id"?, "exclusion"?}]}`, pseudonymous IDs only, closed key set) supplies
