@@ -4,10 +4,11 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import pytest
+import typer
 from typer.testing import CliRunner
 
 from yazses import cli
-from yazses.system import configedit
+from yazses.system import configedit, single_instance
 from yazses.system.configedit import ConfigChange, ConfigEditValidationError
 from yazses.system.stop_request import FILENAME
 
@@ -64,3 +65,25 @@ def test_refused_stop_is_a_message_and_takes_back_the_note(tmp_path, monkeypatch
     assert "was not stopped" in result.output
     assert "YazSes stopped" not in result.output
     assert not (tmp_path / FILENAME).exists()
+
+
+def test_refused_restart_says_why_and_starts_nothing(tmp_path, monkeypatch):
+    def refuse(pid):
+        raise OSError(f"could not terminate daemon {pid}. Use an elevated terminal.")
+
+    spawned: list[object] = []
+    monkeypatch.setattr(cli, "_systemd_managed", lambda: False)
+    monkeypatch.setattr(cli, "_kill_yazses_daemons", lambda *a, **k: 0)
+    monkeypatch.setattr(cli, "_wait_for_daemon_exit", lambda *a, **k: False)
+    monkeypatch.setattr(cli, "_spawn_daemon", spawned.append)
+    monkeypatch.setattr(single_instance, "holder_pid", lambda path: 4242)
+    monkeypatch.setattr("time.sleep", lambda s: None)
+
+    app = typer.Typer()
+    app.command()(lambda: cli._restart_daemon(_platform(tmp_path, refuse)))
+    result = CliRunner().invoke(app, [])
+
+    assert result.exit_code == 1
+    assert "could not restart" in result.output
+    assert "elevated terminal" in result.output
+    assert not spawned

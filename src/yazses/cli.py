@@ -1765,9 +1765,12 @@ def _restart_daemon(platform) -> None:
         except Exception:
             pass
     pid = platform.lifecycle.read_pid()
+    refusal: OSError | None = None
     if pid:
         try:
             platform.lifecycle.stop_daemon(pid)
+        except OSError as exc:
+            refusal = exc  # said below, if the daemon really is still there
         except Exception:
             pass
     _kill_yazses_daemons(signal.SIGTERM)
@@ -1798,6 +1801,8 @@ def _restart_daemon(platform) -> None:
             f"one, which would type everything twice.",
             err=True,
         )
+        if refusal is not None:
+            typer.echo(f"  {refusal}", err=True)
         typer.echo(
             "  Stop it yourself (`yazses stop`, or end that process), then run "
             "`yazses start`. `yazses doctor` shows what is running.",

@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses restart` did not say why a daemon could not be stopped
+
+- On Windows, a `restart` refused because the running daemon could not be terminated now repeats the reason `yazses stop` gives, including the hint to use an elevated terminal, and still exits 1 without starting a second daemon.
+
 ### Fixed — a refused config edit or `stop` ended in a traceback
 
 - A settings command whose edit would have left `config.toml` unparseable now prints why the file was not changed and exits 1. Multi-key writers name `config.toml`, not their temporary copy.
