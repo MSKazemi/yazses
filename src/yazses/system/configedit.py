@@ -7,6 +7,7 @@ without disturbing the rest of the file or its comments.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
@@ -17,6 +18,7 @@ from pathlib import Path
 from typing import Callable, Iterable
 
 from yazses import tomlio
+from yazses.system.private_files import replace_file
 from yazses.system.single_instance import SingleInstanceLock
 
 #: The escapes a TOML basic string requires. Anything else below U+0020 has no literal
@@ -171,14 +173,90 @@ def _lock_config(path: Path) -> SingleInstanceLock:
 
 
 def set_config_key(path, section: str, key: str, value, *, quote: bool | None = None) -> str:
-    """Set one config key while excluding concurrent YazSes config writers."""
+    """Set one config key while excluding concurrent YazSes config writers.
+
+    The edit is made on a copy that then replaces the file, so a full disk or a crash
+    leaves the old config and never a truncated one, which would load as all defaults.
+    """
 
     p = Path(path)
-    lock = _lock_config(p)
+    # A symlinked config.toml (a dotfiles checkout) stays a link: its target is replaced.
+    # The lock is the target's, the one the other writers here take.
+    target = Path(os.path.realpath(p))
+    lock = _lock_config(target)
+    temp_path: Path | None = None
     try:
-        return _set_config_key_unlocked(p, section, key, value, quote=quote)
+        target.parent.mkdir(parents=True, exist_ok=True)
+        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+        os.close(fd)
+        temp_path = Path(name)
+        existed = target.exists()
+        before = None
+        if existed:
+            before = _writable_stat(target)
+            temp_path.write_bytes(target.read_bytes())
+        else:
+            temp_path.unlink()
+        try:
+            description = _set_config_key_unlocked(temp_path, section, key, value, quote=quote)
+        except ConfigEditValidationError as exc:
+            raise ConfigEditValidationError(str(exc).replace(str(temp_path), str(p))) from None
+        if before is not None:
+            _keep_owner_and_mode(temp_path, before)
+        with temp_path.open("r+b") as fh:
+            os.fsync(fh.fileno())
+        replace_file(temp_path, target)
+        temp_path = None
+        _fsync_parent(target.parent)
+        return description.replace(name, str(p))
     finally:
+        if temp_path is not None:
+            try:
+                temp_path.unlink()
+            except OSError:
+                pass
         lock.release()
+
+
+def _writable_stat(path: Path) -> os.stat_result:
+    """``stat`` of a file about to be replaced, refusing one marked read-only.
+
+    A rename goes over a read-only file on POSIX, where writing into it would not.
+    """
+    if not os.access(path, os.W_OK):
+        raise PermissionError(errno.EACCES, "file is read-only", str(path))
+    return path.stat()
+
+
+def _keep_owner_and_mode(temp: Path, before: os.stat_result) -> None:
+    """Give the replacement the old file's owner (best effort) and mode."""
+    chown = getattr(os, "chown", None)
+    if chown is not None:
+        try:
+            chown(temp, before.st_uid, before.st_gid)
+        except OSError:
+            pass  # only root can give a file away; then it is already ours
+    os.chmod(temp, before.st_mode & 0o777)
+
+
+def replace_text_atomic(path, text: str) -> None:
+    """Replace *path* with *text* all at once, keeping its mode and any symlink to it."""
+
+    target = Path(os.path.realpath(path))
+    target.parent.mkdir(parents=True, exist_ok=True)
+    before = _writable_stat(target) if target.exists() else None
+    fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    try:
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(text)
+            fh.flush()
+            os.fsync(fh.fileno())
+        if before is not None:
+            _keep_owner_and_mode(Path(name), before)
+        replace_file(name, target)
+    finally:
+        Path(name).unlink(missing_ok=True)
+    _fsync_parent(target.parent)
 
 
 def _fsync_parent(path: Path) -> None:
@@ -233,7 +311,8 @@ def set_config_keys_atomic(
     if not planned:
         return ()
 
-    p = Path(path)
+    # Resolved, so a symlinked config.toml is not replaced by a regular file.
+    p = Path(os.path.realpath(path))
     lock = _lock_config(p)
     temp_path: Path | None = None
     try:
@@ -355,7 +434,7 @@ def set_config_table_array(path, name: str, entries: Iterable[Iterable[tuple[str
     meant is how a hand-written config gets mangled.
     """
     planned = [tuple(entry) for entry in entries]
-    p = Path(path)
+    p = Path(os.path.realpath(path))
     lock = _lock_config(p)
     temp_path: Path | None = None
     try:

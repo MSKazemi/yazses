@@ -3477,6 +3477,16 @@ vocab_app = typer.Typer(
 app.add_typer(vocab_app, rich_help_panel=_SETUP)
 
 
+@contextmanager
+def _refusing_a_non_utf8_vocabulary(path):
+    """One sentence, not a traceback: a file that cannot be read exactly is not rewritten."""
+    try:
+        yield
+    except UnicodeDecodeError:
+        typer.echo(f"{path} is not UTF-8 text. Re-save it as UTF-8 and try again.", err=True)
+        raise typer.Exit(1) from None
+
+
 @vocab_app.command(
     "add",
     epilog=_examples(
@@ -3498,7 +3508,8 @@ def vocab_add(
     platform = get_platform()
     path = vocab_path(platform.paths.config_file.parent)
     before = {w.lower() for w in load_vocab(path)}
-    full = add_vocab(path, words)
+    with _refusing_a_non_utf8_vocabulary(path):
+        full = add_vocab(path, words)
     # `add_vocab` drops blanks and case-insensitive duplicates, so what the user typed
     # is not what was added. Echoing the argument back reported `yazses vocab add ""`
     # as "Added . Dictionary now has 0 word(s)." -- a success message for nothing, next
@@ -3542,7 +3553,8 @@ def vocab_remove(word: str = typer.Argument(..., help="The word to remove.")) ->
     platform = get_platform()
     path = vocab_path(platform.paths.config_file.parent)
     before = len(load_vocab(path))
-    remaining = remove_vocab(path, word)
+    with _refusing_a_non_utf8_vocabulary(path):
+        remaining = remove_vocab(path, word)
     if len(remaining) == before:
         typer.echo(
             f"{word!r} is not in your dictionary, so nothing was removed. "
@@ -3656,7 +3668,8 @@ def vocab_import(
                 abort=True,
             )
 
-    full, added = import_vocab(target, text, replace=not merge)
+    with _refusing_a_non_utf8_vocabulary(target):
+        full, added = import_vocab(target, text, replace=not merge)
     if merge:
         typer.echo(
             f"Imported {added} new word(s); dictionary now has {len(full)}."
@@ -4130,7 +4143,10 @@ def _outline_apply_and_render(op: str, text: str = "") -> None:
     from yazses.outline.tree import apply_outline_op, render
 
     state = apply_outline_op(load_outline(_outline_path()), op, text)
-    save_outline(_outline_path(), state)
+    # No op removes items, so an empty result means nothing was loaded: saving it
+    # would replace an unreadable outline with an empty one.
+    if state["items"]:
+        save_outline(_outline_path(), state)
     rendered = render(state, "markdown")
     typer.echo(rendered if rendered else "(empty outline)")
 
@@ -8646,11 +8662,12 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
-    store = open_store(data_dir)
-    try:
-        events = store.events()
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        store = open_store(data_dir)
+        try:
+            events = store.events()
+        finally:
+            store.close()
     # Only real dictations (injected, non-discarded) carry meaningful style signal.
     samples = [
         (e.final_text, e.audio_secs or 0.0)
@@ -9681,23 +9698,24 @@ def tune(
         )
         transcribe_fn = engine.transcribe
 
-    try:
-        run_tune(
-            store,
-            cfg,
-            platform.paths.config_file,
-            data_dir / "few_shots.toml",
-            do_apply=apply,
-            do_retranscribe=retranscribe,
-            transcribe_fn=transcribe_fn,
-            echo=typer.echo,
-            confirm=typer.confirm,
-            # 0 means "all", which `retranscribe` spells as None. Passing 0 through
-            # would mean "re-transcribe nothing" and look like a silent no-op.
-            limit=limit or None,
-        )
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        try:
+            run_tune(
+                store,
+                cfg,
+                platform.paths.config_file,
+                data_dir / "few_shots.toml",
+                do_apply=apply,
+                do_retranscribe=retranscribe,
+                transcribe_fn=transcribe_fn,
+                echo=typer.echo,
+                confirm=typer.confirm,
+                # 0 means "all", which `retranscribe` spells as None. Passing 0 through
+                # would mean "re-transcribe nothing" and look like a silent no-op.
+                limit=limit or None,
+            )
+        finally:
+            store.close()
 
 
 @app.command(

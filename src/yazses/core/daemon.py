@@ -431,6 +431,14 @@ def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
     return redact(text, mode=cfg.mode).text
 
 
+def _warn_unreadable_corpus(exc: BaseException) -> None:
+    """Say so when the corpus cannot be decrypted; mining it would look merely empty."""
+    from yazses.learning.store import UnreadableCorpusError, damage_advice
+
+    if isinstance(exc, UnreadableCorpusError):
+        log.warning("%s", damage_advice(exc))
+
+
 def _gate_status(gate):
     """The global hands-free gate's snapshot, or None when there is no gate or it cannot answer."""
     if gate is None:
@@ -7922,7 +7930,8 @@ class Daemon:
             if self._personal_bias:
                 log.info("Personal Adapter: mined %d biasing term(s) from corpus.",
                          len(self._personal_bias))
-        except Exception:
+        except Exception as exc:
+            _warn_unreadable_corpus(exc)
             log.debug("Personal Adapter corpus mining failed; skipping", exc_info=True)
             self._personal_bias = []
         return self._personal_bias
@@ -7967,7 +7976,8 @@ class Daemon:
                     "Correction dictionary: %d substitution(s) mined from the corpus.",
                     len(self._correction_table_cache),
                 )
-        except Exception:
+        except Exception as exc:
+            _warn_unreadable_corpus(exc)
             log.debug("Correction dictionary mining failed; skipping", exc_info=True)
             self._correction_table_cache = {}
         return self._correction_table_cache

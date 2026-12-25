@@ -92,6 +92,13 @@ def test_mark_wrong_empty_store(store):
     assert store.mark_wrong() is False
 
 
+def test_mark_wrong_missing_id_is_false(store):
+    # Earlier writes on the same connection must not count as this update's.
+    eid = store.add_event(_event())
+    assert store.mark_wrong(eid + 100, "x") is False
+    assert store.events()[0].wrong_flag is False
+
+
 def test_last_event_id(store):
     assert store.last_event_id() is None
     a = store.add_event(_event())
