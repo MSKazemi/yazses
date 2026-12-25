@@ -10,6 +10,9 @@ public data class Transcript(
     val text: String,
     val segments: List<Segment> = emptyList(),
 ) {
+    /** Leaves the dictated words out, so that logging a result cannot write them to a log. */
+    override fun toString(): String = "Transcript(${text.length} chars, ${segments.size} segments)"
+
     /**
      * One timed span of [text]. Times are seconds from the start of the PCM.
      *
@@ -31,6 +34,9 @@ public data class Transcript(
                 "segment confidence must be in 0..1 or null, was $confidence"
             }
         }
+
+        override fun toString(): String =
+            "Segment($startSec..$endSec, ${text.length} chars, confidence=$confidence)"
     }
 
     public companion object {

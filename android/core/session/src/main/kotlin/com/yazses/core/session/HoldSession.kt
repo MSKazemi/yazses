@@ -32,7 +32,10 @@ public sealed interface SessionState {
     public data object Decoding : SessionState
 
     /** The decoded text was approved and is being inserted into the field. */
-    public data class Delivering(val text: String) : SessionState
+    public data class Delivering(val text: String) : SessionState {
+        /** Leaves the dictated text out, so that logging a state cannot write it to a log. */
+        override fun toString(): String = "Delivering(${text.length} chars)"
+    }
 }
 
 /** What the caller must do in response to a state change. */
@@ -115,6 +118,9 @@ public class HoldSession(
      */
     private var fieldSecure = false
 
+    /** False once a secure field was reported while the current insert was in flight. */
+    private var deliveryUndoable = false
+
     /** The number of the latest [SessionEffect.Decode]. */
     private var decodeBurst = 0L
 
@@ -176,8 +182,9 @@ public class HoldSession(
 
     /**
      * Forgets the remembered insert, so [UndoLastInsert.undo] returns null. The caller
-     * must call it when the user types or moves the cursor, because the recorded length
-     * would then delete the user's own characters.
+     * must call it when the user types, moves the cursor or moves to another field, because
+     * the recorded length would then delete the user's own characters. A secure-field report
+     * forgets the insert by itself.
      */
     public fun invalidateUndo() {
         undo.invalidate()
@@ -210,6 +217,7 @@ public class HoldSession(
         when (val decision = DeliveryGuard.decide(state, text, fieldIsSecure)) {
             is DeliveryGuard.Decision.Deliver -> {
                 state = SessionState.Delivering(text)
+                deliveryUndoable = true
                 out += SessionEffect.Deliver(text)
             }
             is DeliveryGuard.Decision.Refuse -> {
@@ -245,7 +253,7 @@ public class HoldSession(
         if (delivering != null) {
             // A clipboard-only delivery, or any later insert, makes the earlier insert
             // unsafe to undo: the cursor is no longer where that insert left it.
-            if (inserted) undo.remember(delivering.text) else undo.invalidate()
+            if (inserted && deliveryUndoable) undo.remember(delivering.text) else undo.invalidate()
             state = SessionState.Idle
         }
         return observed + pump(nowMs)
@@ -304,6 +312,9 @@ public class HoldSession(
         if (fieldIsSecure == null) return emptyList()
         fieldSecure = fieldIsSecure
         if (!fieldIsSecure) return emptyList()
+        // Focus is in another field now: an undo would delete characters from that field.
+        undo.invalidate()
+        deliveryUndoable = false
         return when (state) {
             is SessionState.Holding -> {
                 state = SessionState.Idle

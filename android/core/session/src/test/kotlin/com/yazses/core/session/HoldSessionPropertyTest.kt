@@ -89,6 +89,7 @@ class HoldSessionPropertyTest {
         private var expectedUndo: UndoLastInsert.Insert? = null
         private var nextInsertId = 1L
         private var staleInsert = false // an insert was followed by a clipboard delivery; undo must not return it
+        private var secureDuringDelivery = false // the insert in flight must not become undoable
         private val undone = HashSet<Long>()
 
         private val trace = ArrayDeque<String>(TRACE_TAIL)
@@ -160,6 +161,11 @@ class HoldSessionPropertyTest {
 
         private fun observed(secure: Boolean?) {
             if (secure != null) lastSecure = secure
+            // A secure report means focus moved: nothing inserted so far can be undone.
+            if (secure == true) {
+                expectedUndo = null
+                if (session.state is SessionState.Delivering) secureDuringDelivery = true
+            }
         }
 
         private fun pickAudio(): FloatArray = if (rnd.nextInt(5) == 0) SILENT else LOUD
@@ -217,7 +223,12 @@ class HoldSessionPropertyTest {
             if (before is SessionState.Delivering) {
                 if (inserted) seen.insertDelivered++ else seen.clipboardDelivered++
                 staleInsert = !inserted && (expectedUndo != null || staleInsert)
-                expectedUndo = if (inserted) UndoLastInsert.Insert(nextInsertId++, before.text.length) else null
+                expectedUndo = if (inserted && !secureDuringDelivery) {
+                    UndoLastInsert.Insert(nextInsertId++, before.text.length)
+                } else {
+                    null
+                }
+                secureDuringDelivery = false
             }
             check(effects)
         }
@@ -261,6 +272,7 @@ class HoldSessionPropertyTest {
             }
             // A cancel with an insert in flight makes the earlier insert unsafe to undo.
             if (session.state is SessionState.Delivering) expectedUndo = null
+            secureDuringDelivery = false
             val cancelled = session.cancel(now)
             record("cancel ($label)", cancelled)
             check(cancelled)
