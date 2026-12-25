@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `tune --apply` could write back words deleted by `corpus forget`
+
+- If `yazses corpus forget` or `destroy` ran while `yazses tune --apply` was waiting at a prompt, answering yes still applied the proposal, so deleted utterances could reappear in `few_shots.toml`. Nothing more is applied after such a delete; run `tune` again. Tested with a temporary corpus only.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.
