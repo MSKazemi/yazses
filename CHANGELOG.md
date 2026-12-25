@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — add-on installs and removals that overlapped or only half worked
 
 - A second install of an add-on, refused because one was already running, deleted the first one's download. It now leaves it alone, and `yazses packs clean` no longer deletes downloads or half-unpacked trees while an install is running.
+- An add-on download may take longer than the two hours after which its lock counted as abandoned, so a second install could start beside it. A running install now refreshes its lock every minute.
 - An install wrote back the `state.json` it had read before downloading, dropping the record of another add-on installed meanwhile; that add-on was then not downloaded again after an update. The file is now re-read before each write.
 - `yazses packs remove` and `verify` reported success when files in use could not be deleted or moved. They now say so, and a partly deleted add-on is no longer loaded.
 - A damaged `state.json` naming a build folder such as `..` can no longer make old-build cleanup delete outside the add-on folder.

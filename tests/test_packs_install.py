@@ -7,7 +7,10 @@ trace. The extractor is the real one, run on real ZIPs built in ``tmp_path``.
 from __future__ import annotations
 
 import io
+import os
 import shutil
+import threading
+import time
 import urllib.error
 import zipfile
 from pathlib import Path
@@ -96,6 +99,25 @@ def test_a_stale_lock_is_taken_over(tmp_path) -> None:
     w.layout.lock("parakeet").write_text("1 0\n", encoding="utf-8")
     old = w.layout.lock("parakeet").stat().st_mtime
     assert w.run(clock=lambda: old + 3 * 3600).ok
+
+
+def test_a_running_install_keeps_its_lock_fresh(tmp_path, monkeypatch) -> None:
+    monkeypatch.setattr("yazses.packs.install.LOCK_HEARTBEAT_S", 0.01)
+    w = World(tmp_path)
+    lock = w.layout.lock("parakeet")
+
+    def slow_fetch(index, entry, dest, **kw):
+        os.utime(lock, (0, 0))  # as old as a lock can look
+        give_up = time.monotonic() + 30
+        while lock.stat().st_mtime == 0 and time.monotonic() < give_up:
+            time.sleep(0.01)
+        assert lock.stat().st_mtime > 0, "the lock was never refreshed"
+        return w.fetch(index, entry, dest, **kw)
+
+    result = w.run(fetch=slow_fetch)
+    assert result.ok, result.message
+    assert not lock.exists()
+    assert "yazses-pack-lock" not in [t.name for t in threading.enumerate()]
 
 
 def test_a_full_disk_refuses_before_downloading(tmp_path) -> None:

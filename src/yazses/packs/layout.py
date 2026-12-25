@@ -8,7 +8,7 @@
       staging/<name>.<token>/    extraction in progress; deleted on any failure
       downloads/<asset>.part     ADR-027 download_verified's bounded .part file
       quarantine/<name>-<UTC>/   a tree that failed a check, + reason.txt
-      <name>.lock                O_CREAT|O_EXCL single-flight; stale after 2 h
+      <name>.lock                O_CREAT|O_EXCL single-flight; stale 2 h after its last heartbeat
 
 **Path budget.** The build rejects any path inside a pack longer than
 :data:`MAX_PACK_RELPATH` characters. The components above are kept short so that

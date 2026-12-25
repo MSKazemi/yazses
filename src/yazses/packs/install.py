@@ -22,6 +22,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 import time
 import zipfile
 from collections.abc import Callable
@@ -67,7 +68,11 @@ __all__ = [
 ]
 
 #: A lock older than this belongs to an attempt that died (ADR-028 §6: "stale after 2 h").
+#: A live attempt keeps its lock young (:func:`_heartbeat`): a download's deadline can be
+#: far longer than this (``policy.deadline_s``).
 LOCK_STALE_S = 2 * 3600.0
+#: How often a running install refreshes its lock's modification time.
+LOCK_HEARTBEAT_S = 60.0
 #: The import probe's wall-clock budget (ADR-028 §6).
 PROBE_TIMEOUT_S = 120.0
 _CHUNK = 1 << 16
@@ -282,6 +287,27 @@ def _acquire_lock(path: Path, now: Callable[[], float]) -> bool:
     return False
 
 
+def _heartbeat(path: Path) -> Callable[[], None]:
+    """Keep ``path``'s mtime current from a thread until the returned stop is called."""
+    done = threading.Event()
+
+    def beat() -> None:
+        while not done.wait(LOCK_HEARTBEAT_S):
+            try:
+                os.utime(path)
+            except OSError:
+                pass  # try again at the next beat
+
+    thread = threading.Thread(target=beat, name="yazses-pack-lock", daemon=True)
+    thread.start()
+
+    def stop() -> None:
+        done.set()
+        thread.join()
+
+    return stop
+
+
 def _clean_downloads(layout: PackLayout, entry: IndexEntry) -> None:
     for suffix in ("", ".part"):
         _unlink(layout.downloads / (entry.asset + suffix))
@@ -362,6 +388,7 @@ def _attempt(
     step = "check"
     lock = layout.lock(entry.name)
     locked = False
+    stop_heartbeat: Callable[[], None] | None = None
     staging: Path | None = None
     aside: Path | None = None
     target: Path | None = None
@@ -399,6 +426,7 @@ def _attempt(
             return fail(f"Another install of the {pretty} add-on is already running. "
                         "Wait for it to finish, then try again.")
         locked = True
+        stop_heartbeat = _heartbeat(lock)
 
         step = "disk"
         problem = disk_problem(entry, free_bytes(layout.root))
@@ -497,6 +525,8 @@ def _attempt(
                 replace(aside, target)  # put the previous tree back
             except OSError:
                 pass
+        if stop_heartbeat is not None:
+            stop_heartbeat()
         if locked:
             _unlink(lock)
     return result
