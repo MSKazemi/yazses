@@ -213,13 +213,23 @@ def test_on_a_hum_transcript_that_reached_the_decoder_is_a_gesture(monkeypatch) 
     assert d._injector.calls == [], "the hum's transcript was typed"
 
 
-def test_on_a_real_word_with_a_falling_pitch_is_dictation_not_cancel(monkeypatch) -> None:
-    """A spoken "no" falls like the cancel hum; the transcript keeps it dictation."""
+def test_on_a_real_word_with_a_falling_pitch_is_dictation_not_cancel(
+    monkeypatch, caplog
+) -> None:
+    """A spoken "no" falls like the cancel hum; the transcript keeps it dictation.
+
+    As dictation that is neither "confirm" nor "cancel", it is typed, and it discards
+    the held command as any other utterance does (ADR-v2-065): never run, never left
+    waiting for a later "confirm".
+    """
     d = _daemon(monkeypatch, _burst(FALL), no_speech=False, text="no")
     d._cmdsafety.hold("rm -rf build")
-    d._on_hold_end()
+    with caplog.at_level(logging.INFO, logger="yazses.core.daemon"):
+        d._on_hold_end()
+    assert "Contour hum" not in caplog.text
     assert d._injector.calls == ["no"]
-    assert d._cmdsafety.pending == "rm -rf build"
+    assert d._cmdsafety.pending is None
+    assert d.notes == [d._held_discarded_message()]
 
 
 def test_on_a_rise_fall_hum_undoes_the_last_burst_yazses_typed(monkeypatch) -> None:
