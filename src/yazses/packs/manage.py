@@ -54,6 +54,8 @@ __all__ = [
     "file_fetcher",
     "install",
     "install_from_file",
+    "install_running",
+    "kept_for_install",
     "leftovers",
     "remove",
     "rows",
@@ -227,7 +229,10 @@ def leftovers(ctx: PackContext, name: str | None) -> list[Path]:
     """What :func:`remove` with the same ``name`` was to delete and is still on disk."""
     if name is None:
         root = ctx.layout.root
-        return sorted(c for c in root.iterdir() if c.is_dir()) if root.is_dir() else []
+        kept = kept_for_install(ctx)  # left on purpose, not a failed delete
+        if not root.is_dir():
+            return []
+        return sorted(c for c in root.iterdir() if c.is_dir() and c not in kept)
     comp = ctx.component
     if comp is None or not is_pack_name(name):
         return []
@@ -238,12 +243,14 @@ def leftovers(ctx: PackContext, name: str | None) -> list[Path]:
 def remove(ctx: PackContext, name: str | None) -> list[str]:
     """Delete one pack (``name``) for this build, or every pack of every build
     (``None``). Returns what was removed entirely (:func:`leftovers` says what was not).
+    A running install keeps its download and staging tree (:func:`kept_for_install`).
     Explicit only — nothing calls this silently."""
     removed: list[str] = []
     if name is None:
         if ctx.layout.root.is_dir():
+            kept = kept_for_install(ctx)
             for child in sorted(ctx.layout.root.iterdir()):
-                if child.is_dir() and _delete_tree(child):
+                if child.is_dir() and child not in kept and _delete_tree(child):
                     removed.append(child.name)
             try:
                 ctx.layout.state_file.unlink()
@@ -267,7 +274,7 @@ def remove(ctx: PackContext, name: str | None) -> list[str]:
     return removed
 
 
-def _install_running(ctx: PackContext) -> bool:
+def install_running(ctx: PackContext) -> bool:
     """True while some install holds a lock that has not gone stale."""
     for lock in ctx.layout.root.glob("*.lock"):
         try:
@@ -276,6 +283,13 @@ def _install_running(ctx: PackContext) -> bool:
         except OSError:
             continue
     return False
+
+
+def kept_for_install(ctx: PackContext) -> list[Path]:
+    """The folders a running install is using, which nothing else may delete."""
+    if not install_running(ctx):
+        return []
+    return [d for d in (ctx.layout.staging, ctx.layout.downloads) if d.is_dir()]
 
 
 def clean(ctx: PackContext) -> list[str]:
@@ -289,7 +303,7 @@ def clean(ctx: PackContext) -> list[str]:
 
     removed: list[str] = []
     dirs = [ctx.layout.quarantine]
-    if not _install_running(ctx):  # its download and staging tree are in use
+    if not install_running(ctx):  # its download and staging tree are in use
         dirs += [ctx.layout.staging, ctx.layout.downloads]
     for d in dirs:
         if d.is_dir():
