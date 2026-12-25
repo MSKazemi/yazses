@@ -196,7 +196,7 @@ not one. The other three are listed [below](#the-other-directories); the
 | `participants/` | voiceprints of people you enrolled by name for meetings | yes |
 | `voiceprint.enc` | your own enrolled voiceprint | yes |
 | `diarization/`, `tts/` | downloaded model files — no content of yours | n/a |
-| `daemon.lock`, `tray.lock`, `tray-stderr.log` | single-instance locks and the tray's stderr | n/a |
+| `daemon.lock`, `tray.lock`, `overlay.lock`, `overlay.takeover`, `tray-stderr.log` | single-instance locks, the token a newer overlay uses to replace an older one, and the tray's stderr | n/a |
 | `yazses-report.json` | the last `yazses report` bundle you generated, already redacted | n/a |
 
 The three marked **no** are the ones worth knowing about, and each is deliberate: a note you

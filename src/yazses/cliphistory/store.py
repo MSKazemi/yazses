@@ -12,7 +12,7 @@ import json
 from pathlib import Path
 
 from yazses.cliphistory.history import ClipboardRing
-from yazses.damaged_file import read_text, set_aside_if_unreadable
+from yazses.damaged_file import read_utf8_text, set_aside_if_unreadable
 from yazses.system.private_files import private_dir, replace_private_text
 
 DEFAULT_CAPACITY = 20
@@ -28,7 +28,7 @@ def load_items(path) -> list[str]:
     if not p.exists():
         return []
     try:
-        return _parse(read_text(p))
+        return _parse(read_utf8_text(p))
     except (ValueError, OSError, RecursionError):
         return []
 

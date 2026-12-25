@@ -14,7 +14,7 @@ from yazses.system.private_files import write_private_bytes
 log = logging.getLogger(__name__)
 
 
-def read_text(path: str | Path) -> str:
+def read_utf8_text(path: str | Path) -> str:
     """The file as UTF-8, without the byte-order mark several Windows editors add."""
     return Path(path).read_text(encoding="utf-8-sig")
 

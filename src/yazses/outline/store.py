@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from yazses.damaged_file import read_text, set_aside_if_unreadable
+from yazses.damaged_file import read_utf8_text, set_aside_if_unreadable
 from yazses.outline.tree import OutlineItem, new_outline
 from yazses.system.private_files import private_dir, replace_private_text
 
@@ -45,7 +45,7 @@ def load_outline(path) -> dict:
     if not p.exists():
         return new_outline()
     try:
-        return _parse(read_text(p))
+        return _parse(read_utf8_text(p))
     except (ValueError, OSError, TypeError, KeyError, AttributeError, OverflowError,
             RecursionError):
         return new_outline()

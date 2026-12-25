@@ -32,4 +32,4 @@ def test_a_real_windows_dll_cannot_open_the_clipboard():
 def test_the_real_appkit_is_not_reached(monkeypatch):
     monkeypatch.setitem(sys.modules, "AppKit", None)
     with pytest.raises(OSError, match=REFUSED):
-        MacosClipboardWriter().write_text("x")
+        MacosClipboardWriter().set_text("x")

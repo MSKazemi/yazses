@@ -282,7 +282,7 @@ def _ctrl_v_events() -> list[tuple[int, int]]:
 class WindowsClipboardWriter:
     """:class:`~yazses.platform.base.ClipboardWriter`: copy and leave it, no Ctrl+V."""
 
-    def write_text(self, text: str) -> None:
+    def set_text(self, text: str) -> None:
         user32 = _load_clipboard_user32()
         kernel32 = _load_kernel32()
         with _Clipboard(user32):
