@@ -35,6 +35,17 @@ _NOT_A_REPARANDUM = frozenset(
 )
 _BARE_I_MEAN = "i mean"
 
+#: Words after which "make that" is the verb and its object, not a correction:
+#: "can you make that work" came out as "can work", and "please make that change" as
+#: "change". A subject, a modal, a negation, "to" or "please" is not something a speaker
+#: retracts in favour of the word after "make that".
+_MAKES_A_VERB = frozenset(
+    "to please i you he she it we they can could will would shall should may might must "
+    "does did don't doesn't didn't can't couldn't won't wouldn't shouldn't not let's lets "
+    "i'll you'll he'll she'll we'll they'll i'd you'd he'd she'd we'd they'd".split()
+)
+_MAKE_THAT = "make that"
+
 
 def _repair_one(m: re.Match) -> str:
     """The reparans, or the span untouched when this is ordinary English.
@@ -45,6 +56,9 @@ def _repair_one(m: re.Match) -> str:
     """
     reparandum, term, reparans = m.group(1), m.group(2), m.group(3)
     if term.strip().lower() == _BARE_I_MEAN and reparandum.lower() in _NOT_A_REPARANDUM:
+        return m.group(0)
+    word = reparandum.lower().replace("\u2019", "'").strip(".,;:!?\"()")
+    if term.strip().lower() == _MAKE_THAT and word in _MAKES_A_VERB:
         return m.group(0)
     return reparans
 
@@ -59,11 +73,17 @@ def apply_self_repair(text: str) -> str:
     out = text
     # Replace one (leftmost) repair per pass and loop, so chained repairs resolve left-to-right
     # ("A no I mean B no I mean C" → "C") without an ambiguous editing term mis-splitting them.
-    for _ in range(16):  # bounded: far more than any real chain of repairs
-        new = _PATTERN.sub(_repair_one, out, count=1)
-        if new == out:
-            return new
-        out = new
+    pos = 0
+    for _ in range(64):  # bounded: far more than any real chain of repairs
+        m = _PATTERN.search(out, pos)
+        if m is None:
+            return out
+        new = _repair_one(m)
+        if new == m.group(0):
+            # Ordinary English: step past it, so a real repair later on still applies.
+            pos = m.end(1)
+            continue
+        out = out[: m.start()] + new + out[m.end():]
     # Unreachable in practice: each pass removes one reparandum+editing-term, so the text
     # strictly shrinks and converges in far fewer than 16 passes for any real utterance.
     return out  # pragma: no cover

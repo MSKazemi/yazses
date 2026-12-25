@@ -99,3 +99,16 @@ def test_the_blocklist_holds_no_correctable_word() -> None:
 def test_empty_and_trivial_input() -> None:
     assert apply_self_repair("") == ""
     assert apply_self_repair("hello") == "hello"
+
+
+@pytest.mark.parametrize(
+    "said",
+    ["please make that change today", "can you make that work", "I will make that happen"],
+)
+def test_make_that_as_a_verb_deletes_nothing(said):
+    assert apply_self_repair(said) == said
+
+
+def test_a_repair_after_an_ordinary_make_that_still_applies():
+    said = "can you make that work at three make that four"
+    assert apply_self_repair(said) == "can you make that work at four"
