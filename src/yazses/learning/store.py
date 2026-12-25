@@ -20,8 +20,12 @@ from pathlib import Path
 
 import numpy as np
 
-from yazses.learning.crypto import BadKeyError, Cipher
-from yazses.system.private_files import ensure_private_file, private_dir, write_private_bytes
+from yazses.learning.crypto import BadKeyError, Cipher, MissingKeyError
+from yazses.system.private_files import (
+    ensure_private_file,
+    private_dir,
+    write_private_bytes,
+)
 
 log = logging.getLogger(__name__)
 
@@ -251,6 +255,8 @@ def damage_advice(exc: BaseException) -> str | None:
     Deliberately narrow: ``sqlite3.OperationalError`` (locked, disk full) is a subclass
     of ``DatabaseError`` and is not damage.
     """
+    if isinstance(exc, MissingKeyError):
+        return str(exc)
     if isinstance(exc, BadKeyError):
         return (
             f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "

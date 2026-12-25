@@ -10,6 +10,7 @@ serialized through a single lock so the writer thread and the IPC thread
 from __future__ import annotations
 
 import logging
+import os
 import queue
 import re
 import threading
@@ -18,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from yazses.config import LearningConfig
-from yazses.learning.crypto import Cipher, load_or_create_key
+from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
 from yazses.learning.store import PRUNE_EVERY_EVENTS, CorpusStore, damage_advice
 
 log = logging.getLogger(__name__)
@@ -176,18 +177,35 @@ class CorpusWriter:
         return out
 
 
-def open_store(data_dir: Path, redact_patterns: tuple[str, ...] = ()) -> CorpusStore:
+def open_store(
+    data_dir: Path,
+    redact_patterns: tuple[str, ...] = (),
+    participants_dir: str = "",
+    *,
+    without_text: bool = False,
+) -> CorpusStore:
     """Open the corpus store directly (for CLI read/maintenance commands).
 
     ``redact_patterns`` matters on this path too: `yazses tune --retranscribe` writes
     `retx_text` through a store opened here, and that text is a re-transcription of the
     same audio the patterns were added to scrub.
+
+    ``without_text`` is for callers that neither read nor write transcripts (`status`,
+    `forget`): they still work when the key is missing.
     """
-    cipher = Cipher(load_or_create_key(data_dir))
+    try:
+        key = load_or_create_key(data_dir, participants_dir)
+    except MissingKeyError:
+        if not without_text:
+            raise
+        key = os.urandom(32)  # never stored, and nothing is encrypted with it
+    cipher = Cipher(key)
     return CorpusStore(data_dir, cipher, redact_patterns)
 
 
-def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
+def build_writer(
+    data_dir: Path, cfg: LearningConfig, participants_dir: str = ""
+) -> CorpusWriter | None:
     """Construct a writer when learning is enabled, else ``None`` (dormant)."""
     if not cfg.enabled:
         return None
@@ -220,7 +238,7 @@ def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
         return None
     # Capture is optional; whatever is wrong with its files, dictation still starts.
     try:
-        cipher = Cipher(load_or_create_key(data_dir))
+        cipher = Cipher(load_or_create_key(data_dir, participants_dir))
         store = CorpusStore(data_dir, cipher, tuple(cfg.redact_patterns))
     except Exception as exc:  # noqa: BLE001
         log.error(

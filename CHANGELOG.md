@@ -6,6 +6,108 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a missing `corpus.key` was replaced with a new one
+
+- Starting the daemon or opening the corpus, or a voiceprint command, made a new `corpus.key` when the old one was missing, leaving the earlier dictations and voiceprints unreadable and putting a new key where a backup had to go. A key is now made only when nothing is encrypted yet. Otherwise the daemon and CLI say what is still there and what to do; dictation is unaffected, and `yazses corpus status` and `forget` still work.
+- `yazses corpus destroy` waits briefly for the daemon to close the database (Windows refuses to delete an open file) and reports a file it cannot delete without a traceback.
+
+### Fixed — captures were lost after `corpus destroy` until a restart
+
+- The running daemon kept writing to the database `yazses corpus destroy` had deleted, so later dictations were silently lost. Its corpus writer now opens the database and key for each operation. The next capture starts a new corpus if `[learning] enabled` is still on in the config file, a dictation still queued when you ran `forget` or `destroy` is not written, and no open handle is left to stop Windows deleting the files. An entry written while `forget` or `destroy` runs is removed again, a missing `corpus.key` is not replaced under an existing corpus, and Spoken Recall no longer creates an empty corpus after `destroy`.
+
+### Fixed — forgotten dictations lived on in data derived from them
+
+- `yazses corpus forget` and `destroy` now take effect in a running daemon: the mined correction table and personal bias terms are dropped at their next use instead of at the next restart.
+- `few_shots.toml`, which holds dictated utterances in plain text, is deleted by `destroy`, and by `forget` when it was written in the forgotten time range. The Tier 2 router reads it again at each use. `yazses tune` no longer proposes writing it when no router model (`[commands] slm_model_path`) is configured.
+- The `yazses tune` vocabulary proposal keeps the casing you typed instead of lowercasing every term.
+
+### Fixed — learned corrections could damage later dictation
+
+- The correction dictionary applied its entries one after another, so two opposite ones ("affect" and "effect") turned both words into one. It now makes a single pass, leaves "can't" alone for an entry about "can", and no longer learns punctuation or one- and two-letter words.
+- `yazses tune` no longer treats a "scratch that" follow-up as the corrected version of the line before it (its missing words could be proposed as fillers), counts silent clips towards a model upgrade, splits accented words into fragments, or appends the same few-shot example twice.
+- `yazses mark-wrong` no longer files the correction against a silent tap made after the dictation. Editor capture no longer records the rest of the editor line as a correction.
+- `yazses coach` counts words in non-Latin and accented text.
+
+### Fixed — config writers did not all protect the file the same way
+
+- Settings that write several keys or a table (`yazses camera use --save`, `language set`, the Settings window's switch list) replaced a read-only `config.toml`, gave it a new owner under `sudo` and did not retry on Windows. All config writers now share one atomic write, which the acronym glossary, word goal, face-gesture calibration and first-run seeding use too.
+- A read-only file, a full disk or an I/O error while saving is now reported in a sentence that names the file. A failed mic pin or re-calibration from a notification says so, and `yazses handsfree disable` pauses the running inputs even when the setting cannot be saved.
+
+### Fixed — one unreadable corpus event broke recall, coach and tune
+
+- A single learning-corpus event that could not be decrypted made `yazses recall`, `coach` and `tune` fail, and silently turned off corpus-based biasing and the correction dictionary. Such events are now skipped with a warning that gives their number, and are not deleted by being skipped; `corpus forget`, retention and the size limit still apply to them. When no event can be decrypted, for example with a different `corpus.key`, the commands say so instead of showing an empty history or a traceback.
+
+### Fixed — saved settings, the dictionary, macros, recall and snippets
+
+- A full disk or a crash during `yazses vocab add`, `remove` or `import`, or while a single
+  setting was being saved, can no longer leave the dictionary or `config.toml` truncated.
+  A symlinked `config.toml` now stays a link.
+- A `macros.toml` that is not UTF-8, or a macro whose body has the wrong type, no longer
+  stops the daemon; macro bodies are no longer copied into the log.
+- `yazses recall` with a query in a non-Latin script returned recent dictations instead of
+  matches, and snippet triggers in such scripts could expand to the wrong snippet.
+- `yazses vocab` on a dictionary that is not UTF-8 says so instead of showing a traceback.
+
+### Fixed — a failed re-enrollment could destroy the saved voiceprint
+
+- `yazses enroll-voice` and participant enrollment truncated the voiceprint file before writing the new one, so a full disk or a crash left an unreadable file and speaker recognition stopped. The new file is now written beside it, owner-only, and renamed over it.
+- The learning corpus's mark-wrong operation no longer reports success for an event id that does not exist. The `yazses mark-wrong` command always targets the last dictation and was not affected in normal use.
+
+### Fixed — one damaged audio clip stopped `yazses tune` re-transcribing the rest
+
+- A corpus clip cut short by a crash or power loss fails to decrypt, and that error ended the whole re-transcription pass. The clip is now skipped with a warning.
+
+### Fixed — a damaged or BOM-prefixed data file was emptied by the next write
+
+- The acronym glossary, clipboard history, outline, review deck and word goal load a file they cannot read as empty, so the next write replaced its whole content. A UTF-8 byte-order mark, which several Windows editors add, was enough. The mark is now accepted, and an unreadable file is first copied to `<name>.damaged` beside it. Delete that copy if you do not need it.
+- Clipboard history, outline and review deck are now replaced atomically, so a full disk leaves the old file.
+
+### Fixed — a damaged scratch-notes file could not be read or cleared
+
+- One line of `scratch.jsonl` that was valid JSON but not a note, or one invalid byte, made listing and clearing the notes fail, so they stayed on disk. Damaged lines are now skipped and clearing removes the file.
+- A note added after a half-written line was joined to it and lost. It now starts on its own line.
+
+### Fixed — tray: a refused or failed restart was never shown
+
+- **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error; on macOS and Windows this includes the restart it makes by itself for an out-of-date daemon. A tray that the daemon itself launched is closed when that daemon stops, so a failure after that point (the new daemon not starting) is shown only by a tray that was started on its own.
+
+### Fixed — `yazses restart` did not say why a daemon could not be stopped
+
+- On Windows, a `restart` refused because the running daemon could not be terminated now repeats the reason `yazses stop` gives, including the hint to use an elevated terminal, and still exits 1 without starting a second daemon.
+
+### Fixed — a refused config edit ended in a traceback
+
+- A settings command whose edit would have left `config.toml` unparseable now prints why the file was not changed and exits 1. Multi-key writers name `config.toml`, not their temporary copy.
+
+### Fixed — `mic-level` measured another microphone without saying so
+
+- When the pinned `[audio] device` was missing, `yazses mic-level`, `doctor`, `verify` and the re-calibrate action measured the system default input silently; it is now logged as a warning, as dictation already does.
+- `yazses mic-level --set` and re-calibrate could leave `config.toml` unparseable when the `[accessibility]` header carried a comment or was indented; they now use the same editor as the other settings writers.
+
+### Fixed — `yazses update` could report success after an upgrade that changed nothing
+
+- The installed version was read from the last word of `yazses --version`'s output and error streams joined, so any warning on stderr was taken as a new version. The error stream is now read only when there is no other output.
+
+### Fixed — `yazses report` copied misplaced config values verbatim
+
+- A value written above the first `[section]` header (`initial_prompt = "…"`), or a table written as `[[snippets]]`, went into the diagnostic bundle unredacted, and a config problem quoted it again. Such entries are now described by size only.
+
+### Fixed — changing one setting could leave `config.toml` unparseable
+
+- `yazses hotkey set`, `audio use`, the Settings window and the other one-key writers could produce a file that no longer parsed, after which every setting fell back to its default: a section header with a comment, indented or spaced (`[hotkey]  # mine`) was not found and a second one was appended, and replacing a value written over several lines left its remaining lines behind. Both are now edited in place, and an edit that would still break a working file is refused with the file unchanged.
+
+### Fixed — macOS: the click observer reported success when its tap never attached
+
+- If the listen-only tap could not be added to its run loop, `start()` still returned and logged the tap as enabled, so implicit gaze calibration looked active and received no clicks. It now raises the reason and releases the tap.
+
+### Fixed — Windows: a refused `stop` was reported as stopped
+
+- When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. `yazses stop` now says it was not stopped, names the process, exits 1, and removes its stop note so a running tray still recovers that daemon after a later crash.
+
+### Fixed — macOS: `restart` could signal an unrelated process after a crash
+
+- The macOS lifecycle read only `daemon.pid`, not the daemon's instance lock as Linux and Windows do. After a crash or power cut the file kept a PID that macOS could give to another program, and `yazses restart` sent that program SIGTERM. With the file missing, a running daemon was reported as not running. The lock now decides.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
