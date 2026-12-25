@@ -11475,6 +11475,13 @@ class Daemon:
             # A read-back still playing would cut the question off and be recorded
             # into the answer.
             self._silence_readback()
+            # A switch scan naming items on the same voice would cancel the question.
+            switch = getattr(getattr(self, "_mouthswitch", None), "runner", None)
+            if switch is not None:
+                try:
+                    switch.hush()
+                except Exception:  # noqa: BLE001 - silencing must never break the question
+                    log.debug("Mouth-Sound Switch hush failed", exc_info=True)
             # Claim the utterance in the same step as reading the hold count, on the
             # thread that will speak: a hold from here on cancels the question even if
             # `speak` has not been entered yet (see `_speak_readback`).

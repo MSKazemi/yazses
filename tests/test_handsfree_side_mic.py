@@ -14,6 +14,7 @@ from yazses.config import Config
 from yazses.core.daemon import Daemon
 from yazses.morsevox.mode import resolve
 from yazses.morsevox.runtime import MorseRunner
+from yazses.mouthswitch.runtime import MouthSwitchRunner
 from yazses.platform.base import TrayState
 
 
@@ -52,6 +53,21 @@ def test_a_side_exchange_is_busy_for_every_hands_free_listener(builder, monkeypa
     with daemon._side_mic_turn:
         assert seen["busy"]() is True
     assert seen["busy"]() is False
+
+
+def test_a_hushed_switch_cancels_its_name_once_not_again_on_the_busy_chunk():
+    stops = []
+    runner = MouthSwitchRunner.__new__(MouthSwitchRunner)
+    runner._scan_lock = threading.Lock()
+    runner._scanner = type("S", (), {"stop": lambda self, now: None})()
+    runner._clock = lambda: 0.0
+    runner._announcer = type("A", (), {"stop": lambda self: stops.append(1)})()
+    runner._announced = (1, 0)
+
+    runner.hush()  # before the question claims the voice
+    runner._stop_scan(0.0)  # what the next busy chunk does
+
+    assert stops == [1]
 
 
 def test_a_resume_during_a_pause_keeps_its_own_morse_worker():
