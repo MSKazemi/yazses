@@ -27,6 +27,9 @@ import yazses
 from yazses.config import load_config_checked
 from yazses.platform import get_platform
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 SRC = Path(yazses.__file__).resolve().parent
 
 #: What the pure modules may import. `yazses.config` is the schema (dataclasses); `configcheck`

@@ -6,10 +6,14 @@ is not an exception, it is mojibake in somebody's transcript.
 """
 from __future__ import annotations
 
+import pytest
 from typer.testing import CliRunner
 
 from yazses import branding
 from yazses.cli import app
+
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
 
 runner = CliRunner()
 

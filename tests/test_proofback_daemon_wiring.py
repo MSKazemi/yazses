@@ -23,6 +23,9 @@ from yazses.platform import TrayState, get_platform
 from yazses.proofback.bargein import ProofbackController
 from yazses.system.features import EXPERIMENTAL, _registry, enable_caveat, unwired_slugs
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 SR = 1000  # 1 sample == 1 ms
 FIRST = "send the wrong file"
 

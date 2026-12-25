@@ -32,6 +32,9 @@ from yazses.ipc.client import IpcUnreachableError
 from yazses.settingsui.controller import SettingsController
 from yazses.system import features as F
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 runner = CliRunner()
 
 WEAKENED = "[cmdsafety]\nenabled = false\n"

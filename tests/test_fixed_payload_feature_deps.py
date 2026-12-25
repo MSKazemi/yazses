@@ -25,6 +25,9 @@ import pytest
 from yazses.cameraperm import CAMERA_FEATURES, PACKAGE_PROFILES
 from yazses.system import deps
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 FIXED = [p for p in PACKAGE_PROFILES if not p.can_add_runtime]
 ADDABLE = [p for p in PACKAGE_PROFILES if p.can_add_runtime]
 CAMERA_PKGS = ["mediapipe>=0.10.35", "opencv-contrib-python>=5.0"]

@@ -22,6 +22,9 @@ from typer.testing import CliRunner
 import yazses.cli as cli
 from yazses.system import deps
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 runner = CliRunner()
 
 

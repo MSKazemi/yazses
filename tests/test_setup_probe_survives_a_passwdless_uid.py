@@ -30,6 +30,9 @@ from typer.testing import CliRunner
 from yazses.cli import app
 from yazses.system import setup
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 # `pwd` is POSIX-only. It was imported at module scope, so on Windows this file
 # raised `ModuleNotFoundError` during *collection* -- which is not one red test,
 # it is the whole module erroring and both Windows jobs failing with it. The
