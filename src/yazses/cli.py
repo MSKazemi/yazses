@@ -9292,8 +9292,6 @@ def handsfree_disable() -> None:
         result = client.call("handsfree", action="pause")
     except Exception:  # no daemon running: nothing to stop
         result = None
-    set_config_key(platform.paths.config_file, "handsfree", "enabled", False)
-    typer.echo("Disabled the hands-free preset.")
     if isinstance(result, dict) and result.get("ok"):
         scope = ", ".join(str(x) for x in result.get("scope") or []) or "hands-free input"
         typer.echo(f"Paused now: {scope}.")
