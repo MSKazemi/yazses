@@ -98,7 +98,7 @@ from yazses.platform.base import (
 )
 from yazses.postprocess.cjk import count_words
 from yazses.postprocess.cleaner import clean_text
-from yazses.postprocess.llm_cleanup import LlmCleaner, build_cleaner
+from yazses.postprocess.llm_cleanup import LlmCleaner, build_cleaner, join_added_lines
 from yazses.postprocess.prosody import Word, annotate
 from yazses.postprocess.punch_in import apply_top_candidate
 from yazses.postprocess.spacing import continuation_prefix
