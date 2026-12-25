@@ -63,6 +63,14 @@ class UnsupportedPlatformError(RuntimeError):
     """Raised when the current sys.platform has no YazSes backend."""
 
 
+class HotkeyPermissionError(RuntimeError):
+    """The OS refused the keyboard hook for lack of a permission the user can grant.
+
+    Raised by `HotkeyBackend.run`. The daemon stays up in the error state on it, so the
+    tray can say why, instead of exiting (#562).
+    """
+
+
 class PermissionState(str, Enum):
     OK = "ok"
     DENIED = "denied"

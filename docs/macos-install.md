@@ -382,6 +382,11 @@ in 2.43.0 — update. On an older release, look for it yourself:
 ps aux | grep -i yazses
 ```
 
+**The menu-bar icon shows an error and the hotkey does nothing.** macOS refused
+the keyboard tap. `yazses status` and `daemon.log` say which permission to grant.
+The daemon stays running, so switch it on and the icon restarts the daemon, or run
+`yazses restart`.
+
 **A permission was fixed, but the hotkey still does nothing.** The grant is read
 when the keyboard tap is created at daemon start. If an older daemon is still
 running (opening the app again exits with *"Another YazSes daemon is already
