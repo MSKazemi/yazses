@@ -117,6 +117,10 @@ def test_only_a_capture_with_learning_on_recreates_a_destroyed_corpus(tmp_path, 
     assert w is not None
     w.still_enabled = lambda: enabled
     try:
+        # The writer thread prunes once before it takes the first event. Without this the
+        # prune can be opening the database while it is destroyed below.
+        w.write(_event())
+        w.flush()
         destroy_files(tmp_path)
         assert w.mark_last_wrong("x") is False
         assert w.update_correction_for("hello", "hallo") is False

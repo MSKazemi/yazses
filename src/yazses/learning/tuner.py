@@ -17,7 +17,7 @@ from yazses.learning.analysis import (
     retranscribe,
     toml_literal,
 )
-from yazses.learning.store import CorpusStore
+from yazses.learning.store import CorpusStore, forget_token
 
 
 def _format_eta(seconds: float) -> str:
@@ -113,6 +113,12 @@ def run_tune(
         n = retranscribe(store, transcribe_fn, limit=limit, progress=_progress)
         echo(f"Re-transcribed {n} captured clip(s) for ground-truth comparison.")
 
+    # Taken before the events are read. `corpus forget`/`destroy` run in another process,
+    # possibly while this one waits at a prompt, and what was mined here still holds the
+    # deleted utterances.
+    data_dir = few_shots_path.parent
+    mined_under = forget_token(data_dir)
+
     # Passive signal (a): infer corrections from re-dictations / "scratch that".
     events = store.events()
     edits = compute_edit_signals(events, config)
@@ -138,6 +144,12 @@ def run_tune(
                 echo(f"    → few_shots.toml: {ex}")
 
         if do_apply and confirm(f"Apply change [{i}] ({p.title})?"):
+            if forget_token(data_dir) != mined_under:
+                echo(
+                    "Corpus events were deleted while this was running; nothing more "
+                    "was applied. Run `yazses tune --apply` again."
+                )
+                break
             msg = apply_proposal(p, config_path, few_shots_path)
             echo(f"    ✓ applied: {msg}")
             applied.append(p)
