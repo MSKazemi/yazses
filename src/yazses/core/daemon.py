@@ -6820,7 +6820,7 @@ class Daemon:
                 event["injected"] = False  # before the corpus and edit watcher read it
                 self._notify_staged(
                     "Partly committed; only the untyped rest is still staged."
-                    if event.get("srpace_chunks_typed")
+                    if event.get("staged_trimmed")
                     else "Not committed; the text is still staged."
                 )
             # Every burst passes through here exactly once, whatever became of it, so
@@ -9115,6 +9115,9 @@ class Daemon:
 
         clauses = chunk_clauses(text)
         done = " ".join(clauses[:typed])
+        # Chosen for the notice: a failed proofreading replacement types clauses too,
+        # but takes them back and requeues everything.
+        event["staged_trimmed"] = True
         # The recommit continues what is on screen, so it gets the separating space.
         self._last_dictation_monotonic = time.monotonic()
         self._last_dictation_tail = done[-1:]
