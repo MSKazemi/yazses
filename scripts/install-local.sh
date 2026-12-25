@@ -21,6 +21,11 @@ for arg in "$@"; do
     [[ "$arg" == "--with-voiceprint" ]] && WITH_VOICEPRINT=1
 done
 
+# Everything below stops the service and uninstalls the current YazSes before it
+# builds from $REPO_ROOT, so refuse first if there is nothing there to build.
+grep -qs '^name = "yazses"' "$REPO_ROOT/pyproject.toml" \
+    || error "$REPO_ROOT is not a YazSes source checkout; nothing was changed. Run this from a clone of the repository."
+
 # ── 1. Detect X11/Wayland display ───────────────────────────────────────────
 DETECTED_DISPLAY="${DISPLAY:-}"
 DETECTED_XAUTH="${XAUTHORITY:-}"

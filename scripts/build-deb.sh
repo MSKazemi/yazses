@@ -43,7 +43,7 @@ for size in 48 64 128 256; do
      "$STAGING/usr/share/icons/hicolor/${size}x${size}/apps/yazses.png"
 done
 
-# Example config and install helper
+# Example config
 mkdir -p "$STAGING/usr/share/yazses"
 cp examples/config.example.toml "$STAGING/usr/share/yazses/"
 
@@ -157,9 +157,6 @@ if [ "$1" = "remove" ]; then
 fi
 EOF
 chmod 755 "$STAGING/DEBIAN/prerm"
-
-# Copy install helper into the package for convenience
-cp scripts/install-local.sh "$STAGING/usr/share/yazses/install.sh"
 
 dpkg-deb --build "$STAGING" "${PKG}.deb"
 echo "Built: ${PKG}.deb"

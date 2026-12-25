@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the `.deb`'s bundled `install.sh` removed a working YazSes and then failed
+
+- The `.deb` shipped `scripts/install-local.sh`, a source-checkout installer, as `/usr/share/yazses/install.sh`. Run from there it disabled the user service, uninstalled the uv tool and then failed to build from `/usr/share`. The script now changes nothing outside a YazSes checkout, and the `.deb` no longer ships it.
+
 ### Fixed — a rate limit or server error could demote a complete release
 
 - `scripts/check-release-channels.py` reported HTTP 429 and 5xx (and a GitHub API 403 rate limit) as "not published". Those are now "could not check", and `--core-only`, which decides whether a release is marked pre-release, fails only on a definite absence. The full report still fails on anything it cannot verify.
