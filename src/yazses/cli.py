@@ -4217,7 +4217,8 @@ def cliphistory_recall(
     'last', 'latest', 'most recent' mean the NEWEST entry (#1 in `list`), while
     'first' and 'oldest' mean the OLDEST -- 'the first thing I copied' is the right
     reading of that sentence. Numbered ordinals ('second', 'third', 'number 3')
-    follow the `list` numbering, which is newest-first.
+    follow the `list` numbering, which is newest-first, unless 'oldest' follows:
+    'second oldest' counts from the oldest end.
     """
     from yazses.cliphistory.history import resolve_reference
     from yazses.cliphistory.store import load_items
