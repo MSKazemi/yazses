@@ -64,7 +64,12 @@ def test_only_this_installs_own_processes_are_touched() -> None:
 def test_the_uninstaller_closes_the_tray_before_it_stops_the_daemon() -> None:
     """A live tray relaunches the daemon [UninstallRun] has just stopped."""
     body = _block("CurUninstallStepChanged")
-    assert body.index("usUninstall") < body.index("CloseWindowsBeforeUninstall")
+    # The statement itself: the Pascal comment above it names the step too.
+    assert re.search(
+        r"^\s*if CurUninstallStep = usUninstall then\s+CloseWindowsBeforeUninstall;",
+        body,
+        flags=re.M,
+    )
     close = _block("CloseWindowsBeforeUninstall")
     assert "StartsWith($d" in close and "-notmatch ''--daemon''" in close
 
