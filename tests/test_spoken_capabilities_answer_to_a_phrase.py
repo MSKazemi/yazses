@@ -186,6 +186,29 @@ def test_spoken_code_is_tightened_into_something_a_compiler_accepts(spaced, tigh
     assert tighten_code(spaced) == tight
 
 
+@pytest.mark.parametrize(
+    ("spoken", "typed"),
+    [
+        ("code git add dot", "git add ."),
+        ("code docker build dot", "docker build ."),
+        ("code pip install dot", "pip install ."),
+        ("code find dot", "find ."),
+        ("code ls dot", "ls ."),
+        ("code cat dot env", "cat .env"),
+        ("code git add dot gitignore", "git add .gitignore"),
+        ("code cd dot dot", "cd .."),
+        # Attribute access and file extensions keep closing up.
+        ("code os dot path", "os.path"),
+        ("code cat main dot py", "cat main.py"),
+        ("code Cat dot name", "Cat.name"),
+        ("code concat dot name", "concat.name"),
+    ],
+)
+def test_a_dot_after_a_shell_command_stays_its_own_argument(spoken, typed):
+    result = route(spoken, _handlers("code"))
+    assert result is not None and result.text == typed
+
+
 def test_tightening_leaves_ordinary_prose_alone():
     assert tighten_code("hello there") == "hello there"
 

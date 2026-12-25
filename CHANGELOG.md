@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — code mode glued a standalone "dot" to the shell command before it
+
+- "code git add dot" typed `git add.`, "code docker build dot" `docker build.`, "code cat dot env" `cat.env` and "code cd dot dot" `cd..`. They now type `git add .`, `docker build .`, `cat .env` and `cd ..`.
+- The rule is deliberately narrow: it applies only when the phrase starts with `cd`, `ls`, `cat`, `find`, `git add`, `docker build` or `pip install` and the dot comes next. Attribute access (`os.path`) is unchanged. Still glued as before: a dot after any other command or after an option or argument (`cp a dot`). A variable literally named `cat`, `cd`, `ls` or `find` now gets a space before its dot.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
