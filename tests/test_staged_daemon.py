@@ -280,6 +280,13 @@ def test_a_break_with_nothing_before_it_is_reported_not_staged(mocker):
     assert d._staged.chunks == []
 
 
+def test_ipc_status_returns_all_of_a_long_buffer(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("marker " + "word " * 400, {})
+    assert _staged(d)["text"].startswith("marker")
+    assert "text" not in d.staged_state()
+
+
 def test_ipc_discard_reports_how_much_it_dropped(mocker):
     d = _daemon(mocker)
     d._stage_or_commit("three whole words", {})

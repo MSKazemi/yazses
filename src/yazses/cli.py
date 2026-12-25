@@ -3829,10 +3829,13 @@ def staged_status() -> None:
         typer.echo("Staged mode is OFF — dictation types straight into the focused app.")
         typer.echo("Turn it on with `yazses features enable staged`.")
     typer.echo(pending.get("summary") or "Nothing pending.")
-    preview = pending.get("preview")
-    if preview:
+    # All of it: what will be typed has to be readable before it is committed. An
+    # older daemon sends only the preview.
+    text = str(info.get("text") or pending.get("preview") or "")
+    if text:
         typer.echo("")
-        typer.echo(f"  {preview}")
+        for line in text.split("\n"):
+            typer.echo(f"  {line}")
 
 
 @staged_app.command("commit", epilog=_examples("yazses staged commit    type everything pending"))

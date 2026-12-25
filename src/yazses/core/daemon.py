@@ -7214,7 +7214,9 @@ class Daemon:
             removed = self._staged.undo()
             return {"ok": removed, "pending": self.staged_state()}
 
-        return {"ok": True, "pending": self.staged_state()}
+        # Everything pending, for review on request. Only in this reply: `status`
+        # carries `staged_state()`, which feeds reports and must stay short.
+        return {"ok": True, "pending": self.staged_state(), "text": self._staged.text}
 
     def _commit_staged_by_request(self) -> dict[str, object]:
         """`yazses staged commit`: type the buffer under the same guards speech has.

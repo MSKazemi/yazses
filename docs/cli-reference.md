@@ -233,7 +233,7 @@ by the time you say it, the wrong text is already in your shell.
 
 ```bash
 yazses features enable staged   # off by default
-yazses staged status            # what is waiting, and how much
+yazses staged status            # everything waiting, and how much
 yazses staged commit            # type it into the focused app
 yazses staged undo              # drop the last burst ("scratch that" does this too)
 yazses staged discard           # drop everything pending
