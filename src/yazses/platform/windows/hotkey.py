@@ -267,7 +267,11 @@ class WindowsHotkey:
                 # and the daemon would trigger itself. The Linux backend avoids
                 # the same loop by refusing to listen on ydotool/uinput devices.
                 injected = int(kbd.dwExtraInfo or 0) == INJECTED_TAG
-                if not injected and int(kbd.vkCode) == self._vk:
+                vk = int(kbd.vkCode)
+                # On AltGr layouts Windows sends a left Ctrl of its own ahead of
+                # right Alt, marked only by scan code 0x21D (the real key is 0x1D).
+                fake_ctrl = vk == VK_LCONTROL and bool(int(kbd.scanCode) & 0x200)
+                if not injected and not fake_ctrl and vk == self._vk:
                     if w_param in (WM_KEYDOWN, WM_SYSKEYDOWN):
                         self._press()
                     elif w_param in (WM_KEYUP, WM_SYSKEYUP):

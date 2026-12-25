@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Windows: typing with AltGr triggered a `left_ctrl` hotkey
+
+- On layouts with AltGr (German, French and others), Windows reports a left Ctrl press of its own each time AltGr is pressed, so with `left_ctrl` as the hotkey, typing `@` or `€` started a recording. That synthetic press is now ignored. Not yet tried on Windows.
+
 ### Fixed — X11 hotkey could start a recording from another key, or be refused without saying so
 
 - With the X11 grab backend, a key press queued right behind the hotkey's release was taken as a new hotkey press, so a recording could start with the hotkey up and stay open until the hotkey was used again.
