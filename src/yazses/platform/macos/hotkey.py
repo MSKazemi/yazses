@@ -19,6 +19,7 @@ import time
 from collections.abc import Callable
 
 from yazses.hotkeys.hold_detector import HoldDetector
+from yazses.platform.base import HotkeyPermissionError
 
 log = logging.getLogger(__name__)
 
@@ -256,7 +257,7 @@ class MacosHotkey:
             None,
         )
         if not self._tap:
-            raise RuntimeError(tap_failure_message(input_monitoring_granted=granted))
+            raise HotkeyPermissionError(tap_failure_message(input_monitoring_granted=granted))
 
         self._loop_source = CFMachPortCreateRunLoopSource(None, self._tap, 0)
         self._runloop = CFRunLoopGetCurrent()

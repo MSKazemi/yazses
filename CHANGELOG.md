@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — on macOS a refused keyboard hook ended the daemon (#562)
+
+- If macOS refused the keyboard event tap, the daemon exited with a traceback. The permission notices, which wait for the menu-bar icon to show them, were lost with it, and the login item did not start it again. The daemon now stays running in the error state with the reason in `yazses status`. If Accessibility or Input Monitoring is granted afterwards, the menu-bar icon restarts it, as it already did for Input Monitoring. Tested with simulated permissions only, not on a Mac.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

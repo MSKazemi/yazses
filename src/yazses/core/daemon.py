@@ -91,6 +91,7 @@ from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
     PRIMARY_MODIFIER_CTRL,
     HotkeyBackend,
+    HotkeyPermissionError,
     InjectorBackend,
     IpcServer,
     TrayState,
@@ -1125,7 +1126,10 @@ class Daemon:
             if self._stop_event.is_set():
                 log.info("Shutdown was requested during start-up; not starting the listener.")
                 return
-            self._hotkey.run()
+            try:
+                self._hotkey.run()
+            except HotkeyPermissionError as exc:
+                self._await_shutdown_without_hotkey(exc)
         finally:
             self._shutdown()
 
@@ -1155,6 +1159,30 @@ class Daemon:
             notify_mod.notify(title, body)
         except Exception:  # noqa: BLE001 — a toast must not mask the real error
             log.debug("Could not send the model-unavailable notification", exc_info=True)
+        self._stop_event.wait()
+
+    def _await_shutdown_without_hotkey(self, exc: HotkeyPermissionError) -> None:
+        """The OS refused the keyboard hook: say so and stay up until asked to stop.
+
+        Exiting took the explanation with it (#562): macOS has no libnotify, so the
+        permission notices wait on the `status` reply for the tray to show, and launchd
+        does not restart a daemon that exited on an error. Staying also lets `status`
+        report a grant given from now on, which the tray answers with a restart.
+        """
+        from yazses.system import permission_alerts as pa
+
+        message = str(exc)
+        log.error("%s", message)
+        state = pa.probe_state(
+            getattr(self._platform, "permissions", None), "check_keyboard_capture"
+        )
+        if state is not None:
+            # Only here: a tap that was refused is the case where Accessibility granted
+            # later needs a restart too.
+            self._grants_at_start["keyboard_capture"] = state
+        with self._lock:
+            self._state.state = TrayState.ERROR
+            self._state.last_error = message
         self._stop_event.wait()
 
     def _maybe_launch_overlay(self) -> None:
@@ -1539,7 +1567,10 @@ class Daemon:
             return self._stale_cached
         self._stale_checked_at = now
         perms = getattr(self._platform, "permissions", None)
-        current = {"input_monitoring": pa.probe_state(perms, "check_input_monitoring")}
+        methods = {key: method for key, method, _pane in pa.DAEMON_PROBES}
+        current = {
+            name: pa.probe_state(perms, methods[name]) for name in self._grants_at_start
+        }
         self._stale_cached = pa.grants_given_since_start(self._grants_at_start, current)
         return self._stale_cached
 
