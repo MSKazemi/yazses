@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a rate limit or server error could demote a complete release
+
+- `scripts/check-release-channels.py` reported HTTP 429 and 5xx (and a GitHub API 403 rate limit) as "not published". Those are now "could not check", and `--core-only`, which decides whether a release is marked pre-release, fails only on a definite absence. The full report still fails on anything it cannot verify.
+
 ### Fixed — re-running the pipx installer or upgrading the `.deb` left the old YazSes in place
 
 - `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails during a `.deb` install (for example offline), a warning names the command to run.
