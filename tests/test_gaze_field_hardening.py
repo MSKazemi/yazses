@@ -31,8 +31,7 @@ from typer.testing import CliRunner
 
 import yazses.cli as cli
 from yazses.config import Config
-from yazses.eyeeval import LocalIdentifiers, Provenance, privacy_problems
-from yazses.eyeeval import gaze_field
+from yazses.eyeeval import LocalIdentifiers, Provenance, gaze_field, privacy_problems
 from yazses.eyeeval.gaze_field import (
     MIN_CONFIDENCE_SAMPLES,
     MIN_ROUTING_ATTEMPTS,
