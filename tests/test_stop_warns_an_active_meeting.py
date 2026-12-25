@@ -31,7 +31,10 @@ def platform(monkeypatch, tmp_path):
     """A platform that is all stubs: no real daemon is ever signalled."""
     status: dict = {}
     lifecycle = SimpleNamespace(
-        read_pid=lambda: 4242, is_running=lambda: True, stop_daemon=lambda _pid: None
+        read_pid=lambda: 4242,
+        is_running=lambda: True,
+        stop_daemon=lambda _pid: None,
+        clear_pid=lambda: None,
     )
     fake = SimpleNamespace(
         lifecycle=lifecycle,
