@@ -91,6 +91,7 @@ class XdotoolInjector:
             subprocess.run(
                 ["xdotool", "type", "--clearmodifiers", "--delay", str(delay), "--", text],
                 check=True,
+                stderr=subprocess.PIPE, text=True, errors="replace",
                 timeout=typing_timeout(
                     len(text), configured, default_s_per_char=_SECONDS_PER_KEYSTROKE
                 ),
@@ -103,6 +104,7 @@ class XdotoolInjector:
         subprocess.run(
             ["xdotool", "key", "--clearmodifiers", "--repeat", str(count), "BackSpace"],
             check=True,
+            stderr=subprocess.PIPE, text=True, errors="replace",
             timeout=_timeout_for(count),
         )
 
@@ -120,4 +122,7 @@ class XdotoolInjector:
         else:
             cmd = ["xdotool", "key", "--clearmodifiers"] + keys
         release_modifiers()
-        subprocess.run(cmd, check=True, timeout=_timeout_for(len(keys)))
+        subprocess.run(
+            cmd, check=True, timeout=_timeout_for(len(keys)),
+            stderr=subprocess.PIPE, text=True, errors="replace",
+        )
