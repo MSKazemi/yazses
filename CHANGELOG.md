@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — rewriting a private file could loosen a stricter mode
+
+- Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.
+
 ### Fixed — the Fedora (COPR) package was built without Qt
 
 - `packaging/fedora/yazses.spec` installed YazSes without the `desktop` extra, so the RPM had no PySide6 although it ships the tray, the overlay and the "YazSes Settings" menu entry. It now installs `.[desktop]`. The RPM was not built or run to check this, and the next COPR build will be larger.
