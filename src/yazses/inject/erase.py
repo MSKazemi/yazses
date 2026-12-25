@@ -33,6 +33,15 @@ _PICTOGRAPHS_BELOW_EMOJI_PLANE = frozenset(
 _ZWJ = "\u200d"
 
 
+class CopiedAfterPartialTyping(RuntimeError):
+    """Typing failed part-way or unknowably; the whole request is on the clipboard.
+
+    ``system/diagnosis.py`` matches this class name.
+    """
+
+    maybe_partial = True
+
+
 class PartialEraseError(RuntimeError):
     """An erase failed after some of its BackSpaces may already have been sent.
 

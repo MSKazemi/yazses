@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from yazses.inject.erase import CopiedAfterPartialTyping  # noqa: F401 - re-export
 from yazses.inject.wtype import wtype_key_argv
 from yazses.inject.xdotool import _timeout_for as xdotool_timeout_for
 from yazses.inject.xdotool import _xdotool_combo, release_modifiers
@@ -81,15 +82,6 @@ def _copied_but_not_pasted() -> Iterator[None]:
         raise PasteUnavailable(
             f"Copied to the clipboard, but sending Ctrl+V failed ({type(exc).__name__})"
         ) from exc
-
-
-class CopiedAfterPartialTyping(RuntimeError):
-    """Typing failed part-way or unknowably; the whole request is on the clipboard.
-
-    ``system/diagnosis.py`` matches this class name.
-    """
-
-    maybe_partial = True
 
 
 class ClipboardInjector:
