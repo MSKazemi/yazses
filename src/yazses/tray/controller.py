@@ -204,7 +204,9 @@ class TrayController:
         so it can grey out a doomed click, but only the daemon knows, and paraphrasing
         its refusal here is how the two come to disagree.
         """
-        return self._call("meeting_start")
+        from yazses.tray.meeting import START, call_meeting
+
+        return call_meeting(START, client=self._client)
 
     def stop_meeting(self) -> dict:
         """End the running meeting and kick off its transcription post-pass.
@@ -213,7 +215,9 @@ class TrayController:
         a daemon thread afterwards, which is why ``meeting_finalizing`` exists and why
         the menu stays greyed out for a while after this returns ok.
         """
-        return self._call("meeting_stop")
+        from yazses.tray.meeting import STOP, call_meeting
+
+        return call_meeting(STOP, client=self._client)
 
     # ---- Camera switch (#924) ---------------------------------------------
     def set_camera(self, on: bool) -> dict:

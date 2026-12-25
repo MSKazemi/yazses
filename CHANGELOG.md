@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — tray: a slow meeting start or stop was reported as "daemon not reachable"
+
+- **Start meeting** and **Stop meeting** in the tray wait two seconds for an answer. Starting loads models and stopping waits for the current decode, so a meeting could start while the tray said it could not reach YazSes. The tray now says YazSes has not answered yet and points at `yazses meeting status`.
+
 ### Fixed — Settings: the Custom / advanced language profile could not be applied
 
 - After you switched the language profile to **Custom / advanced** and clicked Apply, the Speech page stayed marked as having unapplied changes (and closing the window kept asking about them). Choosing the previous profile again was then treated as no change: Apply said "Nothing to apply." and the config kept the custom language.
