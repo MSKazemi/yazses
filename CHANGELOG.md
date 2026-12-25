@@ -34,6 +34,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `yazses transcribe` and the MCP transcribe tool followed an HLS (`.m3u8`) or `ffconcat` file to other audio files on the machine and transcribed those. Only self-contained audio and video formats are read now; a playlist is refused.
 
+### Fixed — participant names that are not safe filenames on Windows
+
+- `yazses meeting enroll` with a name such as `D:x`, `bob:x` or `NUL` could write the voiceprint outside the participants folder, into a hidden data stream or to a device on Windows. Those characters now become `_`, device names get a trailing `_`, and very long names are shortened. Profiles already saved keep loading and are still replaced by re-enrolling the same name.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
