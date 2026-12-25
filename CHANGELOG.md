@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "one and three quarter hour timer" set 15 minutes
+
+- The voice timer now reads "N and a half", "N and a quarter" and "N and three quarters" the same way for hours, minutes and seconds, including hyphenated forms. A fraction it cannot place ("an hour and a third", "1 1/2 hours") sets no timer instead of a wrong one.
+
 ### Fixed — "set a five-minute timer" and "timer 5min" set nothing
 
 - The voice timer now reads a unit joined to its number by a hyphen ("five-minute", "one-and-a-half-hour") or written against digits ("5min").

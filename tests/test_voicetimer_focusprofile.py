@@ -93,3 +93,39 @@ def test_parse_timer_reads_hyphenated_and_joined_units(text, seconds):
 @pytest.mark.parametrize("text", ["asec", "one hundred and 5min", "a five-hundred-minute timer"])
 def test_parse_duration_still_refuses(text):
     assert parse_duration(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [
+        ("one and three quarter hour timer", 105 * 60),
+        ("one-and-three-quarter-hours", 105 * 60),
+        ("one and three quarters of an hour", 105 * 60),
+        ("an hour and three quarters of an hour", 105 * 60),
+        ("an hour and three quarters", 105 * 60),
+        ("one and a quarter hours", 75 * 60),
+        ("two and a half minutes", 150),
+        ("a minute and three quarters", 105),
+        ("1 and 3 quarters hours", 105 * 60),
+        ("a three quarter hour", 45 * 60),
+        ("one quarter hour", 15 * 60),
+    ],
+)
+def test_parse_duration_reads_compound_fractions(text, seconds):
+    assert parse_duration(text) == seconds
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "two quarter hours",
+        "one and two quarter hours",
+        "an hour and a third",
+        "an hour and two thirds",
+        "one and a third hours",
+        "1 1/2 hours",
+        "1 and 3/4 hours",
+    ],
+)
+def test_parse_duration_refuses_fractions_it_cannot_place(text):
+    assert parse_duration(text) is None
