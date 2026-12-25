@@ -14,6 +14,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A `[tts]` model or voices path that does not exist no longer starts a download that could not repair it; the log names the missing path. Only the files you have not supplied are fetched.
 - Two optional models loading at the same moment (Parakeet, Moonshine, speaker recognition, pyannote) could leave the process in Hugging Face offline mode until restart. Their loads are now serialised.
 
+### Fixed — Parakeet runs where `[stt] device` says
+
+- `[stt] engine = "parakeet"` did not pass `[stt] device` to onnx-asr. With onnx-asr 0.12 and a CUDA or DirectML build of ONNX Runtime installed, `device = "cpu"` (the default) still ran on the GPU. With onnx-asr 0.13, `device = "cuda"` ran on the CPU.
+- `device = "cpu"` now keeps Parakeet on the CPU. `"cuda"` and `"auto"` use the GPU providers of the installed ONNX Runtime. If you relied on a GPU without setting `device`, set `[stt] device = "cuda"`.
+
+### Fixed — new Parakeet downloads are pinned to one upstream revision
+
+- `[stt] engine = "parakeet"` downloaded the newest files of the Hugging Face repository `istupakov/parakeet-tdt-0.6b-v2-onnx`. From 2026-12-16 upstream replaced the INT8 weights several times, so two installs could run different weights under one model name. A new download of the v2 checkpoint now takes revision `5ac8d5d6b28c87dea37b33896e08e89bf2d352cb`, the last one before that change.
+- A model already in the cache is loaded as it is, including offline, and is not downloaded again. An install that first downloaded it on or after 2026-12-16 therefore keeps the newer files.
+- The `parakeet` extra now needs `onnx-asr>=0.13`. With an older onnx-asr the engine still loads, unpinned, and logs a warning. Other models are not pinned by this change.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

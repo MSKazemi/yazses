@@ -16,6 +16,15 @@ import pytest
 
 from yazses.config import SttConfig
 
+_CPU = ["CPUExecutionProvider"]
+_GPU_BUILD = ["CUDAExecutionProvider", "AzureExecutionProvider", "CPUExecutionProvider"]
+
+
+def _install_fake_onnxruntime(monkeypatch, available):
+    fake = types.ModuleType("onnxruntime")
+    fake.get_available_providers = lambda: list(available)
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+
 
 class _FakeAdapter:
     def __init__(self, text: str = " hello world ") -> None:
@@ -64,7 +73,32 @@ def test_default_model_and_int8_quantization(monkeypatch):
 
     _eng, _adapter, loads = _engine(monkeypatch)
     # SttConfig.model defaults to a Whisper name (base.en) — never handed to onnx-asr.
-    assert loads == [(DEFAULT_MODEL, {"quantization": "int8"})]
+    assert loads == [(DEFAULT_MODEL, {"quantization": "int8", "providers": _CPU})]
+
+
+@pytest.mark.parametrize("device", ["cpu", "CPU", "", "gpu-typo"])
+def test_a_gpu_build_of_onnxruntime_stays_on_the_cpu_unless_asked(monkeypatch, device):
+    _install_fake_onnxruntime(monkeypatch, _GPU_BUILD)
+    cfg = SttConfig(engine="parakeet", device=device)
+    _eng, _adapter, loads = _engine(monkeypatch, config=cfg, int8_fails=True)
+    assert [kwargs["providers"] for _name, kwargs in loads] == [_CPU, _CPU]
+
+
+@pytest.mark.parametrize("device", ["cuda", "auto", " CUDA "])
+def test_a_configured_gpu_is_offered_to_onnx_asr(monkeypatch, device):
+    _install_fake_onnxruntime(monkeypatch, _GPU_BUILD)
+    cfg = SttConfig(engine="parakeet", device=device)
+    _eng, _adapter, loads = _engine(monkeypatch, config=cfg)
+    assert loads[0][1]["providers"] == ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+
+def test_cuda_without_a_gpu_provider_says_so(monkeypatch, caplog):
+    _install_fake_onnxruntime(monkeypatch, ["AzureExecutionProvider", *_CPU])
+    cfg = SttConfig(engine="parakeet", device="cuda")
+    with caplog.at_level(logging.WARNING, logger="yazses.stt.parakeet"):
+        _eng, _adapter, loads = _engine(monkeypatch, config=cfg)
+    assert loads[0][1]["providers"] == _CPU
+    assert "no GPU provider" in caplog.text
 
 
 def test_parakeet_model_name_in_config_is_honoured(monkeypatch):
@@ -77,8 +111,8 @@ def test_quantization_failure_falls_back_to_default_precision(monkeypatch, caplo
     with caplog.at_level(logging.WARNING, logger="yazses.stt.parakeet"):
         _eng, _adapter, loads = _engine(monkeypatch, int8_fails=True)
     # First attempt with int8, then a plain load — the engine still comes up.
-    assert loads[0][1] == {"quantization": "int8"}
-    assert loads[1][1] == {}
+    assert loads[0][1] == {"quantization": "int8", "providers": _CPU}
+    assert loads[1][1] == {"providers": _CPU}
 
 
 def test_an_uncached_model_is_not_accused_of_lacking_int8_weights(monkeypatch, caplog):
@@ -121,12 +155,100 @@ def test_an_uncached_model_is_not_accused_of_lacking_int8_weights(monkeypatch, c
         ParakeetEngine(SttConfig(engine="parakeet"))
 
     assert offline_attempts, "the cache was never tried first"
-    assert loads[-1][1] == {"quantization": "int8"}, (
+    assert loads[-1][1] == {"quantization": "int8", "providers": _CPU}, (
         "the online retry must still get the preferred precision"
     )
     assert not [r for r in caplog.records if "int8 weights unavailable" in r.message], (
         "the cache probe's failure was reported as a missing quantized checkpoint"
     )
+
+
+def _install_revision_aware_onnx_asr(monkeypatch, *, cached):
+    """A fake onnx-asr 0.13 over a fake Hub cache.
+
+    *cached* holds the revisions on disk (``None`` is the default branch). Loading any
+    other one fails while offline and "downloads" it otherwise.
+    """
+    from yazses.system.hfcache import offline_requested
+
+    loads: list[str | None] = []
+    downloads: list[str | None] = []
+    fake = types.ModuleType("onnx_asr")
+
+    def load_model(name, *, quantization=None, revision=None, providers=None):
+        loads.append(revision)
+        if revision not in cached:
+            if offline_requested():
+                raise OSError("not in the local cache")
+            downloads.append(revision)
+            cached.add(revision)
+        return _FakeAdapter()
+
+    fake.load_model = load_model
+    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    constants = sys.modules.get("huggingface_hub.constants")
+    if constants is not None:
+        monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False, raising=False)
+    return loads, downloads
+
+
+def test_first_download_is_pinned_to_a_full_commit_sha(monkeypatch):
+    from yazses.stt.parakeet import DEFAULT_MODEL, PINNED_REVISIONS, ParakeetEngine
+
+    pin = PINNED_REVISIONS[DEFAULT_MODEL]
+    assert len(pin) == 40 and set(pin) <= set("0123456789abcdef")
+    _loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached=set())
+    ParakeetEngine(SttConfig(engine="parakeet"))
+    assert downloads == [pin]
+
+
+@pytest.mark.parametrize("user_offline", [False, True])
+def test_a_model_cached_before_the_pin_is_not_downloaded_again(monkeypatch, user_offline):
+    from yazses.stt.parakeet import ParakeetEngine
+
+    loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached={None})
+    if user_offline:
+        monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    ParakeetEngine(SttConfig(engine="parakeet"))
+    assert downloads == []
+    assert loads[-1] is None
+
+
+def test_a_cached_pinned_revision_wins_over_the_default_branch(monkeypatch):
+    from yazses.stt.parakeet import DEFAULT_MODEL, PINNED_REVISIONS, ParakeetEngine
+
+    pin = PINNED_REVISIONS[DEFAULT_MODEL]
+    loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached={None, pin})
+    ParakeetEngine(SttConfig(engine="parakeet"))
+    assert loads == [pin] and downloads == []
+
+
+def test_another_checkpoint_is_not_given_the_v2_revision(monkeypatch):
+    from yazses.stt.parakeet import ParakeetEngine
+
+    loads, _downloads = _install_revision_aware_onnx_asr(monkeypatch, cached=set())
+    ParakeetEngine(SttConfig(engine="parakeet", model="nemo-parakeet-tdt-0.6b-v3"))
+    assert set(loads) == {None}
+
+
+def test_an_old_onnx_asr_still_loads_and_says_it_cannot_pin(monkeypatch, caplog):
+    fake = types.ModuleType("onnx_asr")
+    loads: list[str] = []
+
+    def load_model(name, path=None, *, quantization=None, providers=None):  # 0.12
+        loads.append(name)
+        return _FakeAdapter()
+
+    fake.load_model = load_model
+    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
+    from yazses.stt.parakeet import ParakeetEngine
+
+    with caplog.at_level(logging.WARNING, logger="yazses.stt.parakeet"):
+        ParakeetEngine(SttConfig(engine="parakeet"))
+    assert loads
+    assert any("cannot pin" in r.message for r in caplog.records)
 
 
 def test_empty_audio_short_circuits(monkeypatch):
