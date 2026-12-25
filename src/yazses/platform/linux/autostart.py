@@ -27,7 +27,9 @@ def service_path() -> Path:
 def _quote(path: str) -> str:
     """One ExecStart word: systemd splits on whitespace and expands ``%`` specifiers."""
     path = path.replace("%", "%%")
-    if not any(c.isspace() or c in "\"'\\" for c in path):
+    # A backslash alone is no reason to quote: systemd refuses it (and a quote) in an
+    # executable path either way, and these functions are also tested on Windows paths.
+    if not any(c.isspace() or c in "\"'" for c in path):
         return path
     escaped = path.replace("\\", "\\\\").replace('"', '\\"')
     return f'"{escaped}"'
