@@ -6,6 +6,7 @@ command. Pure and deterministic; the clipboard read/paste lives elsewhere.
 from __future__ import annotations
 
 import re
+import unicodedata
 
 _STYLES = {
     "snake case": "snake", "snake": "snake",
@@ -19,9 +20,39 @@ _STYLES = {
 }
 
 
-def _tokens(text: str):
-    spaced = re.sub(r"([a-z0-9])([A-Z])", r"\1 \2", text or "")
-    return re.findall(r"[A-Za-z0-9]+", spaced)
+#: Kept inside a word when letters stand on both sides: "don't" is one word.
+_APOSTROPHES = "'\u2019"
+
+#: Zero-width (non-)joiner, part of the spelling in Persian and Indic scripts.
+_JOINERS = "\u200c\u200d"
+
+
+def _is_word_char(ch: str) -> bool:
+    # Letters, numbers and combining marks in any script. ``\w`` leaves out the marks,
+    # which would split a Hindi word or a decomposed "é" in two.
+    return ch in _JOINERS or unicodedata.category(ch)[0] in "LMN"
+
+
+def _tokens(text: str) -> list[str]:
+    words: list[str] = []
+    word = ""
+    base = ""  # last character that is not a mark or joiner, for the camelCase split
+    text = text or ""
+    for i, ch in enumerate(text):
+        if _is_word_char(ch):
+            if ch.isupper() and (base.islower() or base.isdigit()):
+                words.append(word)
+                word = ""
+            word += ch
+            if ch.isalnum():
+                base = ch
+        elif ch in _APOSTROPHES and base.isalpha() and text[i + 1 : i + 2].isalpha():
+            word += ch
+        else:
+            words.append(word)
+            word = base = ""
+    words.append(word)
+    return [w for w in words if w]
 
 
 def transform_case(text: str, style: str) -> str:
@@ -38,6 +69,9 @@ def transform_case(text: str, style: str) -> str:
     if style == "sentence":
         joined = " ".join(w.lower() for w in words)
         return joined[:1].upper() + joined[1:]
+    # An identifier cannot hold an apostrophe: "don't" becomes "dont".
+    if style not in ("title", "sentence"):
+        words = [w.replace("'", "").replace("\u2019", "") for w in words]
     if style == "snake":
         return "_".join(w.lower() for w in words)
     if style == "kebab":

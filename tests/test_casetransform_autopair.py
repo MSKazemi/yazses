@@ -23,6 +23,23 @@ def test_transform_prose_cases_and_camel_split():
     assert transform_case("Mixed Case", "lower") == "mixed case"
 
 
+def test_transform_keeps_non_ascii_letters_and_apostrophes():
+    assert transform_case("na\u00efve caf\u00e9 don't", "snake") == "na\u00efve_caf\u00e9_dont"
+    assert transform_case("don\u2019t stop", "camel") == "dontStop"
+    assert transform_case("don't stop", "title") == "Don't Stop"
+    assert transform_case("'quoted' words", "kebab") == "quoted-words"
+    assert transform_case("\u00fcberGr\u00f6\u00dfe", "snake") == "\u00fcber_gr\u00f6\u00dfe"
+
+
+def test_transform_does_not_split_words_at_combining_marks():
+    decomposed = "cafe\u0301 noir"
+    assert transform_case(decomposed, "snake") == "cafe\u0301_noir"
+    hindi = "\u0939\u093f\u0928\u094d\u0926\u0940"
+    assert transform_case(hindi + " text", "kebab") == hindi + "-text"
+    persian = "\u0645\u06cc\u200c\u0631\u0648\u0645"
+    assert transform_case(persian, "snake") == persian
+
+
 def test_transform_empty():
     assert transform_case("", "snake") == ""
     assert transform_case("!!!", "camel") == "!!!"   # no tokens → unchanged
