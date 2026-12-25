@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: the benchmark counted case and width differences as character errors
+
+- The benchmark module's character error rate did not fold case or full-width characters, and kept no-break spaces, so "iPhone" against "iphone" counted as an error where the desktop benchmark's normalized view counted none. It now follows that view. Not compiled or tested; no published number came from it.
+
 ### Fixed — a Turkish dotted capital I broke spoken self-corrections
 
 - "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
