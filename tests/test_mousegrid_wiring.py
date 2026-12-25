@@ -32,6 +32,9 @@ from yazses.mousegrid.runtime import MousegridRuntime, build_mousegrid
 from yazses.mousegrid.session import GridSession
 from yazses.pointer.base import PointerButton, PointerCapabilities
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 SCREEN = (0.0, 0.0, 900.0, 900.0)
 
 

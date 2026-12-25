@@ -39,6 +39,9 @@ from yazses.platform import get_platform
 from yazses.system.doctor import _polyglot_check
 from yazses.system.features import _UNWIRED, feature_status
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 _FULL = PolyglotConfig(enabled=True, pair="fa-en", adapter_path="/nonexistent/cs-adapter")
 
 

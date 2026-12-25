@@ -22,6 +22,16 @@ from yazses.postprocess.hotwords import merge_terms
 from yazses.system import features
 from yazses.system.features import _UNWIRED, default_enabled_slugs, feature_status
 
+
+@pytest.fixture(autouse=True)
+def _no_real_input_devices(monkeypatch):
+    """The permission probe here must not open the real /dev/input devices."""
+    try:
+        import evdev
+    except ImportError:
+        return
+    monkeypatch.setattr(evdev, "list_devices", lambda *a: [])
+
 REPO = Path(__file__).resolve().parent.parent
 
 

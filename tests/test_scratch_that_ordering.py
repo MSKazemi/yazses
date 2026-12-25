@@ -13,10 +13,14 @@ Drives the real `_on_hold_end`, in the style of
 from __future__ import annotations
 
 import numpy as np
+import pytest
 
 from yazses.config import Config
 from yazses.core.daemon import Daemon
 from yazses.platform import get_platform
+
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
 
 
 class _FakeRecorder:

@@ -51,6 +51,9 @@ from dataclasses import replace
 import numpy as np
 import pytest
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 #: Three words no log template, key name or diagnosis text contains. Checked one by one and
 #: case-insensitively, because the pipeline is allowed to re-case, re-space and re-punctuate
 #: a transcript before it is typed -- a leak of the cleaned text is still a leak.

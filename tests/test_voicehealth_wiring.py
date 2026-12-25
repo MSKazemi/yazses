@@ -34,6 +34,9 @@ from yazses.voicehealth.biomarkers import (
 )
 from yazses.voicehealth.runtime import SESSION_GAP_S, VoiceHealthRuntime
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 CALM = Biomarkers(jitter=0.004, shimmer=0.03, hnr=20.0)        # strain ~0.17
 STRAINED = Biomarkers(jitter=0.02, shimmer=0.10, hnr=2.0)      # strain ~0.97
 
