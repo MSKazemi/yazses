@@ -127,6 +127,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   opener such as "The" or "It". `[stt] language` picks the abbreviations for `de`, `fr`, `es`, `tr` and `ar`;
   other values use the English ones.
 
+### Fixed
+
+- A spoken address after "email me at" (or a similar contact cue) is now written as an
+  address, so redaction can mask it; "underscore", "dash" and "hyphen" before the "at" are
+  kept in the address. Redaction also masks phone numbers written with brackets or dots.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
