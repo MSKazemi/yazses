@@ -93,9 +93,12 @@ jobs:
           printf 'yazses==%s\nsetuptools\nwheel\n' "${VERSION}" > /tmp/req.in
 
           # Pin against the *runtime's* interpreter and arch, not the runner's.
+          # Not manylinux2014: current onnxruntime wheels need glibc 2.27, so
+          # that target walked back to 1.16.3, which cannot be imported with
+          # NumPy 2. The KDE 6.7 runtime has glibc 2.38.
           uv pip compile --quiet \
             --python-version "${PYTHON_VERSION}" \
-            --python-platform x86_64-manylinux2014 \
+            --python-platform x86_64-manylinux_2_28 \
             /tmp/req.in -o /tmp/req.txt
           echo "--- resolved ---" && grep -cvE '^\s*#|^\s*$' /tmp/req.txt
 
@@ -104,6 +107,7 @@ jobs:
             --outfile packaging/flatpak/python3-yazses.json
 
           python3 -c 'import json;d=json.load(open("packaging/flatpak/python3-yazses.json"));print(len(d["sources"]),"sources")'
+          python3 scripts/check-flatpak-deps.py
 
       - name: Upload for review and commit
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
