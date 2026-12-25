@@ -1,7 +1,7 @@
 # Specification: deterministic streaming commit and endpoint replay
 
 **ID:** research-spec-streaming-replay-v1  
-**Status:** Proposed / design-only, 2026-11-03  
+**Status:** Proposed policy, not accepted (written 2026-11-03). The test-only R0 oracle and R1 fake-screen tests are implemented; no runtime policy here is (see §6 and §9.1)  
 **Tracker:** [#796](https://github.com/MSKazemi/yazses/issues/796)  
 **Research:** [assessment](../research/2026-11-03-streaming-endpointing-and-commit-safety.md)  
 **Proposed decision:** [ADR candidate](../research/2026-11-03-proposed-adr-streaming-delivery-boundary.md)  
@@ -35,6 +35,8 @@ Each JSONL record is independent; fields `id`, `description`, `mode`, `events`, 
 **No real speech, identifying window title, code from a private workspace, or user transcript belongs in fixtures.** Use synthetic English tokens, abstract target IDs and integer timestamps.
 
 ## 3. Oracle rules
+
+This section states the proposed rules. The implemented reducer (`src/yazses/stt/streaming_replay.py`) covers them only in part: its `_State` has no `burst_id`, `stable_prefix` or `review_chunks` field by those names and never enters `final_ready` (§9.2 lists the consequences).
 
 A pure `ReplayState` holds `phase` (`idle`, `recording`, `released`, `final_ready`, `staged_pending`, `sealed`), `burst_id`, `last_hypothesis`, `stable_prefix`, `target_snapshot`, `review_chunks`, and an `external_writes` log. State transitions are deterministic: no sleeping, subprocesses, clocks, NumPy, model download or I/O in the pure reducer.
 
@@ -111,15 +113,15 @@ The Track 2 rejection rules are submission-validity checks, not latency metrics:
 
 ## 6. Evaluation plan and reproducibility contract
 
-**Phase R0: pure oracle** — parse JSONL fixtures, schema-validate, reduce each trace, and assert all expected outputs and invariants. Report per-fixture result, evaluated revision SHA, fixtures SHA-256 and Python version; never use `or True` test assertions.
+**Phase R0: pure oracle** (implemented: `src/yazses/stt/streaming_replay.py`, `tests/test_streaming_replay_oracle.py`) — parse JSONL fixtures, schema-validate, reduce each trace, and assert all expected outputs and invariants. Report per-fixture result, evaluated revision SHA, fixtures SHA-256 and Python version; never use `or True` test assertions.
 
-**Phase R1: adapter to existing classes** — drive the current `StreamingEngine` using a deterministic fake decoder; drive `StreamingInjector` with a fake screen that models success, partial effects, focus change, and failure. Use explicit scheduling barriers rather than sleeps for poll/commit races. Prove the staged-path defect by asserting *current observed behavior* separately from the *desired oracle*. Do not conceal an intentionally red test in CI.
+**Phase R1: adapter to existing classes** (implemented in `tests/test_streaming_fake_screen.py`, with strict xfails for the open gaps) — drive the current `StreamingEngine` using a deterministic fake decoder; drive `StreamingInjector` with a fake screen that models success, partial effects, focus change, and failure. Use explicit scheduling barriers rather than sleeps for poll/commit races. Prove the staged-path defect by asserting *current observed behavior* separately from the *desired oracle*. Do not conceal an intentionally red test in CI.
 
-**Phase R2: candidate safe design** — after approval only, implement the minimal staged-path suppression with no API additions; add an end-to-end daemon + fake-target regression for `streaming=true, staged=true`, then test error/abort/empty-final/command/target-guard paths. No user-facing switch added.
+**Phase R2: candidate safe design** (not implemented; the daemon now removes partials after a stage-only burst, which is cleanup and not the suppression described here) — after approval only, implement the minimal staged-path suppression with no API additions; add an end-to-end daemon + fake-target regression for `streaming=true, staged=true`, then test error/abort/empty-final/command/target-guard paths. No user-facing switch added.
 
 **Phase R3: validation + benchmark** — only after passing pure gates, run a safe dedicated editor harness (never a live terminal or private text); obtain named OS/hardware reports for X11, Wayland GNOME/KDE, macOS and Windows individually, distinguish preview from verified. Publish machine metadata, models/licenses/hashes, data provenance, raw aggregate JSON, failures and honest confidence intervals.
 
-**No acceptance of a runtime change** until ADR owner approval, a separately tracked delivery item and green offline regression suite. Preserve legacy `[streaming]` disabled default. The tests in this spec are *proposals*: no result should be reported as executed until they are actually committed and run.
+**No acceptance of a runtime change** until ADR owner approval, a separately tracked delivery item and green offline regression suite. Preserve legacy `[streaming]` disabled default. R0 and R1 tests are committed; the later phases and the §9 vectors are *proposals*. No result should be reported as executed unless it was actually run.
 
 ## 7. Security, privacy and license gates
 
@@ -138,33 +140,52 @@ See [ADR-030](../adr/adr-030-agent-era-direction.md) and [milestone policy](../m
 ## 9. December conformance audit: multi-burst session and delivery receipts (2026-12-08)
 
 **Status:** proposed research addendum, not an accepted ADR or implementation authorization.
-Audited public main at `80906807a417e93e7ad1f37707c616d35744bfa6`. Issue #796; coordinate
+Audited public main at `80906807a417e93e7ad1f37707c616d35744bfa6`; the statements about
+current code were re-read against `ad0420a7aaf591a1c588030e513ce8cf97717137` on 2026-12-25 (code reading only; line
+numbers below are at that commit). Issue #796; coordinate
 [#802 (long-prompt UX)](https://github.com/MSKazemi/yazses/issues/802) for interaction
 design, #793 for measurement and #792 for runtime provenance. This section does
 not change v1 fixtures, production code, existing public APIs or the numbered ADRs.
+The focus, caret and cursor-unit cleanup decision has its own, also unaccepted,
+[decision packet](../research/2026-11-06-streaming-commit-cancel-focus-policy.md).
 
 ### 9.1 What is already implemented, and what is not
 
 The earlier R0/R1 proposals are no longer entirely unimplemented. These are
-source/test inspections at the named commit, **not executed test results**.
+source/test inspections at the re-read commit, **not executed test results**.
 
 | Evidence | Observed progress and residual boundary |
 |---|---|
 | [streaming_replay.py](../../src/yazses/stt/streaming_replay.py) and [oracle tests](../../tests/test_streaming_replay_oracle.py) | R0 pure reducer, validation of 16 frozen JSONL traces, mutation tests, explicit indeterminate result. This is a desired-policy oracle, not the live daemon. It has a single phase, release timestamp and last delivery, not a multi-burst/session identity. |
 | [fake screen](../../tests/test_streaming_fake_screen.py) | R1 models overwritten partial deltas, changed focus/caret, different cursor units and partial-effect failures. Strict xfails deliberately preserve unresolved safety gaps; keep them, not hide or loosen them. |
 | [staged/streaming interaction tests](../../tests/test_staged_streaming_interaction.py) and daemon _stage_or_commit branch | Since the November finding, the stage-only path now cancels typed partials; several other consumed/gated paths also cancel. The tests explicitly expect backspaces after partials were injected. This repairs a cleanup omission, **not** the no-external-preview promise. The initial leakage and blind-cleanup hazard remain possible. |
-| [streaming engine](../../src/yazses/stt/streaming.py) and [restart tests](../../tests/test_streaming_restart_single_loop.py) | Stop tokens retire previous decoding loops and prevent stale publication after a restart. The partial channel still stores one pending delta; two updates before a poll can overwrite the first. The backend call is outside the state lock; a stop token is not proof that an in-flight call completed or that two generations never overlap backend work. |
+| [streaming engine](../../src/yazses/stt/streaming.py) and [restart tests](../../tests/test_streaming_restart_single_loop.py) | Stop tokens retire previous decoding loops and prevent stale publication after a restart. The partial channel still stores one pending delta; two updates before a poll can overwrite the first. The backend call is outside the state lock; a stop token is not proof that an in-flight call completed or that two generations never overlap backend work. `commit()` waits at most 2 s for the loop before its own decode, and a decode exception is returned as an empty string, so a failed final decode looks like silence. |
 | [streaming injector](../../src/yazses/inject/streaming.py) and [#153 regression](../../tests/test_streaming_duplication_reproducer.py) | A lock and sealed bit serialize partials with correction and stop late partials on that object. The seal is not a guard against a second call to commit(), nor proof of safe ownership in an external editor. The historical X11 timeout reproducer must remain unchanged; no claim that #153 has recurred. |
-| [staged buffer](../../src/yazses/staged/buffer.py) and [staged daemon tests](../../tests/test_staged_daemon.py) | The real buffer holds multiple chunks, uses language-aware joining and removes one chunk on undo. commit() takes and clears chunks before external delivery. The IPC handler restores a single joined chunk when inject() raises, but does not distinguish failure before effect from possible partial effect; its source explicitly notes the absence of the target guard on this path. Spoken commit follows a different, guarded path. These are source-level gaps for a future reviewed safety change, not measured incidents. |
+| [staged buffer](../../src/yazses/staged/buffer.py) and [staged daemon tests](../../tests/test_staged_daemon.py) | The real buffer holds multiple chunks, uses language-aware joining and removes one chunk on undo. commit() takes and clears chunks before external delivery. The IPC handler restores a single joined chunk when inject() raises, but does not distinguish failure before effect from possible partial effect; its source explicitly notes the absence of the target guard on this path. Spoken commit follows a different, guarded path. The spoken commit also takes the chunks first and nothing puts them back: if Field-Aware then refuses the destination or `inject()` raises, the buffer is already empty. (The no-text-target guard in its default `clipboard` mode copies the text instead.) `send-to` is a third consumer of the buffer (ADR-031): it discards the chunks only after a successful hand-off. These are source-level gaps for a future reviewed safety change, not measured incidents. |
 
-Additional daemon evidence: hold start (lines 4798-4825) starts partial polling
-independently of staged mode; redaction mask suppresses live typing in the poller.
-Hold end (4995-5014) stops poll/decode with a bounded join and stop request;
-use_streaming (5290-5294) depends on the stream injector; final streaming decode
-(5371-5373) takes a different path from transcribe/transcribe_words. A minimal
-staged-streaming suppression design must therefore check the final decode path,
-audio provenance and other gated features; merely toggling a flag is not an
-established behavior-preserving fix. No production change is proposed here.
+Additional daemon evidence, in `src/yazses/core/daemon.py`: hold start (4912-4946)
+starts the engine, injector and partial poller whether or not staged mode is on; with
+redaction in `mask` mode the poller (7833-7861) types nothing live. Hold end
+(5239-5259) stops the poller with a bounded join and asks the decode loop to stop;
+`use_streaming` (5535-5539) requires a stream injector; the streaming final decode
+(5616-5618) calls `StreamingEngine.commit()` instead of
+`transcribe`/`transcribe_words`, so several batch-only features are skipped
+(5545-5599). The stage-only return cancels partials at 6460-6464 through
+`_cancel_stream_partials` (7692-7702). A minimal staged-streaming suppression design
+must therefore check the final decode path, audio provenance and other gated
+features; merely toggling a flag is not an established behavior-preserving fix. No
+production change is proposed here.
+
+**Recording cap (added to main after the December audit, #1020).** Reaching
+`[audio] max_record_seconds` (default 300) now closes the microphone
+(`_end_capped_hold`, 5105-5156). A face-switch, biosignal or tap-latched turn is then
+finalized and delivered **without a release event**. A keyboard hold keeps its clip,
+stops partial decoding, and is delivered at key-up; partials already typed stay in
+the target until then. Reading `_on_hold_start`, if that key-up never arrives the
+next press discards the kept clip and, with streaming on, replaces the old
+`StreamingInjector` without calling `cancel()` on it, which would leave the earlier
+partials in the target. That last point has not been reproduced or tested here.
+Neither v1 nor the vectors in §9.6 model a cap.
 
 ### 9.2 Why v1 cannot certify a whole long-prompt session
 
@@ -256,6 +277,12 @@ return idle while staged chunks remain pending. A new burst cannot change an
 in-flight frozen delivery snapshot; initial policy proposal rejects commit
 during active recording/delivery rather than silently queueing it.
 
+**Open for the owner:** §3 and this section allow finalization only from a release
+or an opted-in stop, but main now also ends a capture at the recording cap (§9.1).
+A v2 fixture format has to say whether the cap is its own authorized stop event
+(for which activation kinds) and whether a capped keyboard take whose key-up is
+lost is discarded, recovered or staged. This addendum does not decide it.
+
 Explicit staged commit freezes the **exact reviewed revision**, including
 ordered chunk boundaries and joined text. The user may intentionally choose
 a new target between recording and explicit commit; capture the intended
@@ -333,7 +360,8 @@ failure. Zero violations on a finite test suite does not establish hardware
 safety. Use the existing §5 metrics for recognition quality. Distinguish:
 model line end, last voiced sample, capture end, physical release, final ready,
 explicit stage-commit request and delivery acknowledgement. Do not equate
-capture-end and release timestamps without measuring them, or add user review
+capture-end and release timestamps without measuring them (at the recording cap they
+differ by design), or add user review
 time to decoder latency. Use null/unsupported when a point is unobserved.
 
 At a nominal interval d, re-decoding growing prefixes of lengths d, 2d,
@@ -366,7 +394,7 @@ or change runtime limits.
   and mutation checks. Keep v1 parsing and frozen SHA tests passing. Review
   target semantics, recovery and no-concurrent-commit policy before encoding
   them. No new runtime or network calls.
-- Local tests: `uv run python -m pytest tests/test_streaming_replay_oracle.py tests/test_streaming_fake_screen.py tests/test_staged_streaming_interaction.py tests/test_staged_daemon.py tests/test_streaming_restart_single_loop.py tests/test_streaming_duplication_reproducer.py -v`,
+- Local tests: `uv run python -m pytest tests/test_streaming_replay_oracle.py tests/test_streaming_fake_screen.py tests/test_staged_streaming_interaction.py tests/test_staged_daemon.py tests/test_streaming_restart_single_loop.py tests/test_streaming_duplication_reproducer.py tests/test_streaming_stop_phrase_replay.py tests/test_recorder_cap_ends_hold.py -v`,
   then `uv run python -m pytest tests/ -v`, `uv run ruff check src tests scripts`,
   `uv run mypy src`, `uv run --group docs mkdocs build --strict`. Use existing
   dependencies and synthetic fakes, not actual desktop apps or hardware.
@@ -383,4 +411,5 @@ preview or batch staging over destructive live correction for future approved
 work. Defer real application delivery changes and new streaming engines;
 reject silence-as-release and blind retries of uncertain external effects.
 No tests, benchmarks, model execution or platform validation were performed
-in this documentation audit.
+in this documentation audit or in the 2026-12-25 re-read. The re-read did not
+re-fetch the §9.3 external references.
