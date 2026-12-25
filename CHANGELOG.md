@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the daemon could create its socket directory with loose permissions
+
+- When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700). Existing directories are not changed.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

@@ -64,3 +64,23 @@ def test_umask_is_restored_when_bind_fails() -> None:
         assert os.umask(0o022) == 0o022
     finally:
         os.umask(old)
+
+
+@pytest.mark.parametrize("mask", [0o000, 0o022])
+def test_every_directory_the_server_creates_is_owner_only(mask: int) -> None:
+    """With no XDG_RUNTIME_DIR the socket sits two levels below /tmp; both are ours to make."""
+    old = os.umask(mask)
+    try:
+        with _short_dir() as d:
+            existing = stat.S_IMODE(os.stat(d).st_mode)
+            path = Path(d) / "rt" / "app" / "s.sock"
+            srv = JsonRpcServer.unix(path)
+            srv.serve_in_thread()
+            try:
+                assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o700
+                assert stat.S_IMODE(os.stat(path.parent.parent).st_mode) == 0o700
+                assert stat.S_IMODE(os.stat(d).st_mode) == existing
+            finally:
+                srv.shutdown()
+    finally:
+        os.umask(old)

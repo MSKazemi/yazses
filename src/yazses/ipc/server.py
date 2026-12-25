@@ -72,7 +72,7 @@ class JsonRpcServer:
         self._handlers[method] = handler
 
     def serve_in_thread(self) -> None:
-        self._socket_path.parent.mkdir(parents=True, exist_ok=True)
+        self._make_private_dirs(self._socket_path.parent)
         # Stale socket from a crashed daemon would block bind; remove it.
         if self._socket_path.exists():
             try:
@@ -107,6 +107,23 @@ class JsonRpcServer:
         self._thread = threading.Thread(target=self._accept_loop, name="ipc-server", daemon=True)
         self._thread.start()
         log.info("IPC server listening on %s", self._socket_path)
+
+    @staticmethod
+    def _make_private_dirs(directory: Path) -> None:
+        """Create *directory*, giving every level that is missing mode 0o700.
+
+        ``mkdir(parents=True)`` leaves the levels above the last one to the umask. With
+        no ``XDG_RUNTIME_DIR`` one of those is ``/tmp/runtime-<uid>``: under a loose
+        umask other accounts could replace the socket in it, and ``platformdirs``
+        then refused it, so no later command could find the daemon. A directory that
+        already exists is left as it is.
+        """
+        missing: list[Path] = []
+        while not directory.exists() and directory != directory.parent:
+            missing.append(directory)
+            directory = directory.parent
+        for level in reversed(missing):
+            level.mkdir(mode=0o700, exist_ok=True)
 
     def shutdown(self) -> None:
         self._stop.set()
