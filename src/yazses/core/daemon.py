@@ -11462,6 +11462,8 @@ class Daemon:
         # ADR-v2-148 shutdown order: suppress actions first, release backends afterwards,
         # so nothing can fire into a half-closed pointer sink -- and before the camera
         # source below is closed under the Head-Pointer's lease.
+        if (emg := getattr(self, "_emg_hold", None)) is not None:
+            emg.close()  # as in `shutdown()`: the gate's stop must not type a held squeeze
         if self._handsfree_safety is not None:
             try:
                 self._handsfree_safety.shutdown("daemon shutting down")

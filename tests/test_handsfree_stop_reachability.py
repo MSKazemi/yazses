@@ -125,7 +125,8 @@ def _daemon_for(cfg: Config) -> types.SimpleNamespace:
     handler stops the face switch and gaze through it (#1017).
     """
     d = types.SimpleNamespace(_config=cfg, _biosignal=None, _handsfree_switches_paused=False)
-    d._emg_hold = object() if (cfg.emg.device_port or cfg.emg.ble_address) else None
+    held = types.SimpleNamespace(release=lambda: False)  # nothing squeezed
+    d._emg_hold = held if (cfg.emg.device_port or cfg.emg.ble_address) else None
     d._camera_switch = _camera_daemon_for(cfg)._camera_switch
     d._handsfree_safety = Daemon._build_handsfree_safety(d, cfg)
     d._headpointer = _LiveRuntime() if cfg.headpointer.enabled else None
