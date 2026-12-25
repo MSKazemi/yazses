@@ -94,7 +94,7 @@ _TRAILING_CONNECTIVE = r"\s+(?:in|to|as|into)(?:\s+the)?\s*$"
 
 #: Punctuation that may separate the directive from its payload when it was *typed*.
 #: Optional by design -- none of it can be dictated, and this is a voice command.
-_SEPARATOR = r"^[\s:,\-\u2013\u2014]+"
+_SEPARATOR = r"^(?:[.!?](?=\s|$)|[\s:,\-\u2013\u2014])+"
 
 
 def split_style_command(text: str) -> tuple[str | None, str]:

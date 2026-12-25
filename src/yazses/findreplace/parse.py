@@ -9,8 +9,8 @@ import re
 from dataclasses import dataclass
 
 _CMD = re.compile(
-    r"^(replace|change|substitute|swap)\s+"
-    r"(?:(every|all|each|the\s+first|first|the\s+next|next|one)\s+)?"
+    r"^(replace|change|substitute|swap),?\s+"
+    r"(?:(every|all|each|the\s+first|first|the\s+next|next|one),?\s+)?"
     r"(.+?)\s*$",
     re.IGNORECASE,
 )
@@ -44,7 +44,8 @@ def _strip_quotes(s: str) -> str:
 
 def parse_replace_command(text: str):
     """Parse a spoken find-and-replace command into a :class:`ReplaceOp`, or ``None``. Pure."""
-    t = (text or "").strip()
+    # The decoder's closing full stop is not part of the replacement; quote it to keep it.
+    t = re.sub(r"(?<=[\w\"'])[.\u2026]$", "", (text or "").strip())
     case_sensitive = False
     m = re.search(r"\s+case[- ]sensitive(?:ly)?\s*$", t, re.IGNORECASE)
     if m:
@@ -64,7 +65,7 @@ def parse_replace_command(text: str):
     find, replace = parts.group(1), parts.group(3)
     if verb == "substitute" and parts.group(2).lower() == "for":
         find, replace = replace, find  # "substitute butter for margarine" puts butter in
-    find = _strip_quotes(find)
+    find = _strip_quotes(find.rstrip(",") or find)
     replace = _strip_quotes(replace)
     if not find:
         return None
