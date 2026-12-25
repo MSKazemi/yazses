@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `ask_human` and Punch-In could take a dictation's microphone
+
+- Both record with the same recorder as hold-to-talk. Holding the hotkey while one of them was listening let it stop that recording: the microphone closed mid-sentence, nothing was typed, and what you said went to the asking agent (or was applied as a correction). A hold now takes the microphone over and the question or correction gets no answer; neither starts listening while a hold is in progress.
+
 ### Fixed — `send to` could discard staged text that never arrived
 
 - Bursts staged while a hand-off was still in progress were discarded with the ones handed over. Only the handed-over bursts are now removed.

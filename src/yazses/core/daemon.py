@@ -605,6 +605,10 @@ class Daemon:
     _capped_command_mode: bool = False
     #: The thread running `_end_capped_hold`, joined before the next burst starts.
     _cap_thread: threading.Thread | None = None
+    #: `ask_human` and Punch-In borrow the hold-to-talk recorder. The token names the
+    #: borrowing take in progress; a hold that starts clears it and owns the microphone.
+    _side_take: object | None = None
+    _side_lock = threading.Lock()
     #: Per thread: set (by `_keyless_hold`) while a face switch or biosignal hold calls the
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
@@ -4789,6 +4793,35 @@ class Daemon:
     def _is_keyless_hold(self) -> bool:
         return bool(getattr(self._keyless_local, "on", False))
 
+    def _start_side_recording(self) -> object | None:
+        """Open the shared recorder for a take that is not a hold (ask_human, Punch-In).
+
+        Returns a token for `_stop_side_recording`, or None when the recorder is taken:
+        a hold in progress, a capped clip waiting for its key-up, or another such take.
+        """
+        assert self._recorder is not None
+        with self._side_lock:
+            with self._lock:
+                busy = (
+                    self._state.state == TrayState.RECORDING
+                    or self._capped_clip
+                    or self._side_take is not None
+                )
+            if busy:
+                return None
+            self._recorder.start()
+            token = self._side_take = object()
+            return token
+
+    def _stop_side_recording(self, token: object) -> np.ndarray | None:
+        """Stop the take ``token`` opened; None if a hold has taken the recorder since."""
+        assert self._recorder is not None
+        with self._side_lock:
+            if self._side_take is not token:
+                return None  # the clip in the recorder is the user's dictation now
+            self._side_take = None
+            return self._recorder.stop()
+
     def _on_switch_hold_start(self, leaked: int = 0) -> None:
         """Hold-start from a face switch: no keyboard key is down."""
         with self._keyless_hold():
@@ -4871,6 +4904,10 @@ class Daemon:
             self._hold_capped = False
             dropped, self._capped_clip = self._capped_clip, False
             self._capped_command_mode = False
+        # After the state reads RECORDING, so no new side take can open in between:
+        # this hold now owns the recorder, and a running side take must not stop it.
+        with self._side_lock:
+            self._side_take = None
         if dropped:
             # The key-up of a capped keyboard hold never arrived. Its clip is not typed
             # now: the key that is down at this moment would turn the text into
@@ -8425,13 +8462,17 @@ class Daemon:
         """
         if self._recorder is None or self._engine is None:
             return ""
-        self._recorder.start()
-        self._prefetch_stt_engine()
-        window = max(0.0, self._config.punch_in.record_seconds)
-        if window:
-            time.sleep(window)
-        audio = self._recorder.stop()
-        if audio.size == 0:
+        token = self._start_side_recording()
+        if token is None:
+            return ""
+        try:
+            self._prefetch_stt_engine()
+            window = max(0.0, self._config.punch_in.record_seconds)
+            if window:
+                time.sleep(window)
+        finally:
+            audio = self._stop_side_recording(token)
+        if audio is None or audio.size == 0:
             return ""
         text = self._engine.transcribe(audio, self._config.audio.sample_rate)
         return clean_text(text)
@@ -11140,18 +11181,25 @@ class Daemon:
             no_speech_s=mcp.ask_human_no_speech_s,
         )
         outcome: str | None = None
-        recorder.start()
+        token = self._start_side_recording()
+        if token is None:
+            log.info("ask_human: a dictation is using the microphone; not listening.")
+            return ""
         try:
             self._prefetch_stt_engine()
-            while outcome is None:
+            while outcome is None and self._side_take is token:
                 time.sleep(_ASK_HUMAN_POLL_S)
                 with self._lock:
                     level = self._state.audio_level
                 outcome = judge.observe(time.monotonic(), level >= threshold)
         finally:
-            audio = recorder.stop()
-            with self._lock:
-                self._state.audio_level = 0.0  # the answer is over; the overlay calms down
+            audio = self._stop_side_recording(token)
+            if audio is not None:
+                with self._lock:
+                    self._state.audio_level = 0.0  # the answer is over; the overlay calms down
+        if audio is None:
+            log.info("ask_human: a dictation started while listening; no answer is taken.")
+            return ""
         log.info("ask_human: listening ended (%s) after %.1f s.", outcome,
                  time.monotonic() - started)
         if outcome == NO_SPEECH:
