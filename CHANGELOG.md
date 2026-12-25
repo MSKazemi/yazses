@@ -11,6 +11,20 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - When neither `SUDO_USER` nor `USER` was set (an upgrade started by a system service), the published `.deb` postinst ran `su - ""` and left the package half-configured. It now skips the per-user step.
 - `install-pipx.sh` and both postinsts now say that a YazSes already running keeps the old version until `yazses restart`.
 
+### Fixed
+
+- Dictated text is no longer corrupted by the opt-in transforms in these cases: inline
+  compute replacing "24/7", "12/25/2026", "50%" or "+1" with a number; grammar repair
+  writing "an union" or "a x-ray", rewriting a label such as "Appendix A" or dropping a
+  line break after "a"; self-repair reading "let me make that clear" as a correction;
+  diacritics added inside URLs, paths and addresses; auto-pairing closing an inch mark.
+- Spoken dates leave possessives ("today's") and a capitalised title inside a sentence
+  ("USA Today") as spoken; symbol-by-voice leaves a name before "key" or "button" ("the
+  right arrow key") or with a possessive.
+- The default filler filter no longer deletes words that carry the sentence: "do you know
+  him", "what i mean", "is it okay so far", all-caps "ER" / "AH", and, when `[stt] language`
+  is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.

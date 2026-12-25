@@ -12,10 +12,14 @@ from difflib import SequenceMatcher
 # Vowel-letter words pronounced with a consonant onset → take "a".
 _CONSONANT_SOUND = frozenset(
     ["university", "unicorn", "unique", "unit", "user", "usage", "european", "euro",
-     "one", "once", "ubiquitous", "useful", "uniform", "url", "ufo"]
+     "one", "once", "ubiquitous", "useful", "uniform", "url", "ufo", "union", "unanimous",
+     "usual", "usually", "utility", "universal", "usable", "utensil", "uterus", "euphemism",
+     "eulogy", "euphoric", "ewe", "unified", "unity", "universe", "uniquely", "unisex",
+     "unison", "uranium", "utopia", "utopian", "eucalyptus", "unilateral", "ukulele"]
 )
 # Consonant-letter words with a vowel onset → take "an".
-_VOWEL_SOUND = frozenset(["hour", "honest", "honor", "honour", "heir", "heiress", "honestly"])
+_VOWEL_SOUND = frozenset(["hour", "honest", "honor", "honour", "heir", "heiress", "honestly", "hourly", "hours",
+     "honorable", "honourable", "honorary", "honored", "honoured", "honesty"])
 # No article is ever followed by one of these, so the "a" before it is a label or a letter
 # ("plan A is ready", "between a and b") and must stay as said.
 _NOT_A_NOUN = frozenset("and or is are if of in on at as it also isn".split())
@@ -49,8 +53,14 @@ def _wants_an(word: str) -> bool:
 def fix_articles(text: str) -> str:
     """Fix a/an agreement before the following word (heuristic + exceptions). Pure."""
     def repl(m: re.Match) -> str:
-        art, word = m.group(1), m.group(2)
-        if word.lower() in _NOT_A_NOUN:
+        art, gap, word = m.group(1), m.group(2), m.group(3)
+        # A line break or tab between them is the user's layout, not one noun phrase.
+        if gap.strip(" ") or word.lower() in _NOT_A_NOUN:
+            return m.group(0)
+        # A single letter is said by its name ("an x-ray", "an f-string"), and a capital
+        # "A" inside a sentence is a label ("Appendix A explains"), not an article.
+        before = m.string[: m.start()].rstrip()
+        if len(word) == 1 or (art[0] == "A" and before and before[-1] not in ".!?"):
             return m.group(0)
         if word.isupper():
             # An all-caps token's article depends on how it is SAID, which its spelling
@@ -66,6 +76,6 @@ def fix_articles(text: str) -> str:
         correct = "an" if _wants_an(word) else "a"
         if art[0].isupper():
             correct = correct.capitalize()
-        return f"{correct} {word}"
+        return f"{correct}{gap}{word}"
 
-    return re.sub(r"\b([Aa]n?)\s+([A-Za-z]+)", repl, text or "")
+    return re.sub(r"(?<![&'./-])\b([Aa]n?)(\s+)([A-Za-z]+)", repl, text or "")

@@ -56,9 +56,14 @@ _SYMBOLS = {
 
 # Longest phrase first so "thumbs up emoji" wins over "thumbs up".
 _PHRASES = sorted(_SYMBOLS, key=len, reverse=True)
-_PATTERN = re.compile(
-    r"\b(" + "|".join(re.escape(p) for p in _PHRASES) + r")\b", re.IGNORECASE
+_ALT = "|".join(re.escape(p) for p in _PHRASES)
+# A name that labels a key or button ("the right arrow key", "up arrow and down arrow
+# keys") or takes a possessive is a noun being talked about, not a character to insert.
+_NOUN_USE = (
+    r"(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:the\s+)?(?:" + _ALT + r"))*"
+    r"[\s-]+(?:keys?|buttons?)\b|['\u2019]s\b"
 )
+_PATTERN = re.compile(r"\b(" + _ALT + r")\b(?!" + _NOUN_USE + r")", re.IGNORECASE)
 
 
 def apply_symbols(text: str) -> str:

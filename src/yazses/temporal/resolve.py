@@ -14,6 +14,19 @@ _WEEKDAYS = {
 }
 _WD_ALT = "|".join(_WEEKDAYS)
 
+# A possessive names something belonging to the day ("today's agenda"), and a date in its
+# place reads "Fri Jul 10 2026's", so the spoken words stay.
+_NO_POSSESSIVE = r"(?!['\u2019]s\b)"
+_NO_SPAN = r"(?!['\u2019]s?\s+(?:time|worth|notice)\b)"
+
+
+def _in_a_name(m: re.Match) -> bool:
+    """A capital mid-sentence marks a title ("USA Today"), not a date. Pure."""
+    if m.group(0) != m.group(0).capitalize():
+        return False
+    before = m.string[: m.start()].rstrip(" \t\"'\u201c\u2018([{-\u2014")
+    return bool(before) and before[-1] not in ".!?\u2026:;\n"
+
 
 def _fmt(d: datetime) -> str:
     """Format a date as e.g. 'Fri Jul 10 2026' (no zero-padded day). Pure."""
@@ -24,6 +37,7 @@ def resolve_temporal(text: str, now: datetime) -> str:
     """Replace relative-date expressions in ``text`` with concrete dates. Pure.
 
     Handles today/tomorrow/yesterday, this/next <weekday>, and "in N days/weeks".
+    Possessives and a title-cased day word inside a sentence are left as spoken.
     """
     if not text:
         return text
@@ -49,11 +63,16 @@ def resolve_temporal(text: str, now: datetime) -> str:
     def in_weeks(m: re.Match) -> str:
         return offset(m, "weeks")
 
-    out = re.sub(rf"\bnext ({_WD_ALT})\b", next_wd, text, flags=re.IGNORECASE)
-    out = re.sub(rf"\bthis ({_WD_ALT})\b", this_wd, out, flags=re.IGNORECASE)
-    out = re.sub(r"\bin (\d+) days?\b", in_days, out, flags=re.IGNORECASE)
-    out = re.sub(r"\bin (\d+) weeks?\b", in_weeks, out, flags=re.IGNORECASE)
-    out = re.sub(r"\btomorrow\b", _fmt(now + timedelta(days=1)), out, flags=re.IGNORECASE)
-    out = re.sub(r"\byesterday\b", _fmt(now - timedelta(days=1)), out, flags=re.IGNORECASE)
-    out = re.sub(r"\btoday\b", _fmt(now), out, flags=re.IGNORECASE)
+    def relative(days: int):
+        date = _fmt(now + timedelta(days=days))
+        return lambda m: m.group(0) if _in_a_name(m) else date
+
+    out = re.sub(rf"\bnext ({_WD_ALT})\b{_NO_POSSESSIVE}", next_wd, text, flags=re.IGNORECASE)
+    out = re.sub(rf"\bthis ({_WD_ALT})\b{_NO_POSSESSIVE}", this_wd, out, flags=re.IGNORECASE)
+    out = re.sub(rf"\bin (\d+) days?\b{_NO_SPAN}", in_days, out, flags=re.IGNORECASE)
+    out = re.sub(rf"\bin (\d+) weeks?\b{_NO_SPAN}", in_weeks, out, flags=re.IGNORECASE)
+    for word, days in (("tomorrow", 1), ("yesterday", -1), ("today", 0)):
+        out = re.sub(
+            rf"\b{word}\b{_NO_POSSESSIVE}", relative(days), out, flags=re.IGNORECASE
+        )
     return out
