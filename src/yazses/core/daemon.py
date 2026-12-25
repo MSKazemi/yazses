@@ -6572,6 +6572,8 @@ class Daemon:
                 if not text:
                     event["discard_reason"] = "post_filter"
                     log.info("Post-filter empty -- discarding.")
+                    # As for the other discards: nothing will be typed, so say so.
+                    self._earcon.play("error")
                     if stream_injector is not None:
                         stream_injector.cancel()
                     return

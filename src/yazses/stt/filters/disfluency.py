@@ -415,7 +415,12 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
 
 
 _ENGLISH_DIGIT_WORDS = frozenset(
-    "zero one two three four five six seven eight nine ten".split()
+    """
+    zero one two three four five six seven eight nine ten
+    eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
+    twenty thirty forty fifty sixty seventy eighty ninety
+    hundred thousand million billion
+    """.split()
 )
 
 
@@ -423,17 +428,18 @@ def _is_spoken_digit(token: str) -> bool:
     """True when ``token`` is a digit or an English digit word.
 
     A repeated digit pair is data, not a stutter: "4 7 4 7" is a PIN, "9 9 9 9" is a
-    run of nines. Any Unicode decimal digit (``str.isdecimal``, category Nd: Latin,
+    run of nines. A hyphenated token ("twenty-five") counts if any part does. Any Unicode decimal digit (``str.isdecimal``, category Nd: Latin,
     Arabic-Indic, Persian, Devanagari, fullwidth, ...) anywhere in the token counts,
-    so "7," and "\u0664\u0667" are covered. The English words zero..ten count after
+    so "7," and "\u0664\u0667" are covered. The English number words count after
     trailing sentence punctuation is trimmed. "oh" (spoken zero) needs no entry of its
     own: it is only digit-like beside another digit, and a 2-gram holding that digit is
     already held by this test.
 
     Digit words in any other language are NOT recognised (only their numerals are).
     """
-    return any(c.isdecimal() for c in token) or (
-        token.strip(_TRAILING_PUNCTUATION).lower() in _ENGLISH_DIGIT_WORDS
+    return any(c.isdecimal() for c in token) or any(
+        part in _ENGLISH_DIGIT_WORDS
+        for part in token.strip(_TRAILING_PUNCTUATION).lower().split("-")
     )
 
 

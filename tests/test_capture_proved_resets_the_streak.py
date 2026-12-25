@@ -247,3 +247,15 @@ def test_a_silent_burst_still_counts():
     _command_burst(d, "")
 
     assert d._silent_streak.streak == 1
+
+
+def test_a_burst_the_disfluency_filter_empties_plays_the_error_cue(mocker):
+    d = _daemon()
+    d._config.filters.disfluency.enabled = True
+    d._engine.text = "um"
+    play = mocker.patch.object(d._earcon, "play")
+
+    d._on_hold_end()
+
+    assert d._injector.injected == []
+    play.assert_any_call("error")

@@ -25,6 +25,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   him", "what i mean", "is it okay so far", all-caps "ER" / "AH", and, when `[stt] language`
   is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
 
+### Fixed — default text clean-up dropped repeated number words
+
+- The repeated-phrase filter no longer drops repeated number words above ten ("twenty five twenty five", "nineteen eighty nineteen eighty").
+- When the disfluency filter removes the whole burst, the error earcon now plays (if earcons are on), as for other discarded dictations.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
