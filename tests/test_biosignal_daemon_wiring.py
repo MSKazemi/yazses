@@ -809,12 +809,12 @@ def test_handsfree_pause_releases_a_held_squeeze_at_once(tmp_path):
     assert safety.gate(SOURCE).allowed is False
 
 
-def test_handsfree_pause_without_the_gate_does_not_touch_the_squeeze(tmp_path):
+def test_handsfree_pause_without_the_gate_releases_a_held_squeeze(tmp_path):
     d, _, _, _, turns = _rig(tmp_path, gate=False)
     d._biosignal_mode_start("full_text")
     reply = Daemon._handle_handsfree(d, _request("pause"))
-    assert reply["ok"] is False  # nothing to pause: the gate is off
-    assert turns.calls == ["dictate"]
+    assert reply["ok"] is True
+    assert turns.calls == ["dictate", "end"]
 
 
 # ------------------------------------------------------------------------------ note_cancelled

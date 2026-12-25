@@ -241,8 +241,8 @@ def _handsfree_paused_inputs(switch) -> tuple[str, ...]:
 
 
 def _handsfree_paused_switches(daemon) -> tuple[str, ...]:
-    """The `[emg]` switch and Gesture Chords, when `handsfree pause` holds them with the
-    global stop off."""
+    """The `[emg]` switch, biosignal switches and Gesture Chords, when `handsfree pause`
+    holds them with the global stop off."""
     if getattr(daemon, "_handsfree_safety", None) is not None:
         return ()
     held: tuple[str, ...] = ()
@@ -251,6 +251,11 @@ def _handsfree_paused_switches(daemon) -> tuple[str, ...]:
         and getattr(daemon, "_emg_hold", None) is not None
     ):
         held = ("EMG switch",)
+    if (
+        getattr(daemon, "_handsfree_switches_paused", False)
+        and getattr(daemon, "_biosignal", None) is not None
+    ):
+        held += ("Biosignal switch",)
     if getattr(daemon, "_handsfree_paused_gesture", False):
         runner = getattr(getattr(daemon, "_gesture", None), "runner", None)
         # `yazses gesture resume` lifts it on its own; then it is not held any more.
@@ -3068,14 +3073,18 @@ class Daemon:
     def _biosignal_check_gate(self) -> bool:
         """May the biosignal source act? False while the global hands-free state forbids it.
 
-        True without `[handsfree_safety]`: no gate means the global state is not in play, and
-        a switch must not be disabled by a state that does not exist. With it, a squeeze held
+        Without `[handsfree_safety]` there is no gate to ask, so only `handsfree pause`
+        itself forbids it, as for `[emg]` (#1017). A squeeze held
         across a pause is released here, so the microphone closes with the pause. Fails
         closed: a gate that raises is a refusal. Also the watcher's tick.
         """
         gate = self._handsfree_safety
         if gate is None:
-            return True
+            allowed = not self._handsfree_switches_paused
+            if not allowed:
+                self._biosignal_release_held()
+            self._biosignal_set_accounting(paused=not allowed)
+            return allowed
         try:
             self._biosignal_heartbeat(gate)
             if not self._biosignal_gate_armed:
@@ -12248,9 +12257,13 @@ class Daemon:
                     self._handsfree_switches_paused = True
                     if getattr(self, "_emg_hold", None) is not None:
                         scope.append("EMG switch")
+                    if getattr(self, "_biosignal", None) is not None:
+                        scope.append("Biosignal switch")
                 # Last: ending a held squeeze transcribes its take on this thread.
                 if (emg := getattr(self, "_emg_hold", None)) is not None:
                     emg.release()
+                if gate is None and getattr(self, "_biosignal", None) is not None:
+                    self._biosignal_check_gate()  # releases a held squeeze, as above
                 if not scope:
                     return {
                         "ok": False,
@@ -12264,6 +12277,9 @@ class Daemon:
             self._handsfree_switches_paused = False
             if gate is None and getattr(self, "_emg_hold", None) is not None:
                 scope.append("EMG switch")
+            if gate is None and getattr(self, "_biosignal", None) is not None:
+                self._biosignal_check_gate()  # restarts the exposure clock
+                scope.append("Biosignal switch")
             if getattr(self, "_handsfree_paused_gesture", False):
                 self._handsfree_paused_gesture = False
                 if (chords := getattr(self, "_gesture", None)) is not None:

@@ -6,7 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
+### Fixed - `yazses handsfree pause` with `[handsfree_safety]` off now pauses `[biosignal]`
+  switches too. A squeeze or blink could still dictate or run a command while every
+  hands-free input was reported paused.
+— `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
 
