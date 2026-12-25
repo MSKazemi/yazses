@@ -967,6 +967,9 @@ class Daemon:
         # unexecuted on the prompt, which is a different feature from the one the user
         # asked for.
         self._cmdsafety_intent: CommandIntent | None = None
+        # The held text, when it was a dictated burst: a confirm then delivers it the
+        # way dictation is delivered (staged buffer, suggestion markup).
+        self._cmdsafety_dictated: str | None = None
         # When the mic guard last asked something, so a spoken answer can be
         # scoped to an open question rather than to the whole session.
         self._mic_prompt = MicPrompt()
@@ -3480,10 +3483,24 @@ class Daemon:
 
     def _switch_release_held(self, held: object) -> None:
         """Do with a switch-confirmed held item what the spoken "confirm" does with it."""
+        text = str(held)
+        dictated = text == getattr(self, "_cmdsafety_dictated", None)
+        self._cmdsafety_dictated = None
+        if (
+            dictated
+            and self._config.staged.enabled
+            and getattr(self, "_cmdsafety_intent", None) is None
+        ):
+            # Staged mode: dictation types only on a commit, confirmed or not. The
+            # commit asks the target and password-field checks.
+            event: dict = {}
+            self._stage_or_commit(text, event, confirmed=True)
+            if event.get("staged_action") == "stage":
+                self._notify_staged("Confirmed and staged; commit to type it.")
+            return
         self._notify_cmdsafety("Confirmed \u2014 running the held command.")
         if self._cmdsafety_dispatch_held():
             return  # a held COMMAND: re-dispatched with its Return
-        text = str(held)
         self._recheck_input_block()  # the window may have changed since it was held
         with self._lock:
             target_ok = self._state.target_ok
@@ -3500,8 +3517,12 @@ class Daemon:
             if shaped is None:
                 return
             text = shaped
+        if dictated:
+            text = self._as_suggestion(text, {})
         self._forget_typed_text()
         self._active_injector().inject(text)
+        if dictated:
+            self._record_typed(text)
 
     def _contour_gesture(self, audio, sample_rate: int, transcript: str | None,
                          event: dict) -> bool:
@@ -7000,6 +7021,8 @@ class Daemon:
                 if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
                     gated = self._cmdsafety_gate(text, event)
                     if gated is None:
+                        if event.get("cmdsafety_action") == "held":
+                            self._cmdsafety_dictated = text
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
                     text = gated
@@ -7016,6 +7039,7 @@ class Daemon:
                 if self._config.checkdigit.enabled and not released:
                     checked = self._checkdigit_gate(text, event)
                     if checked is None:
+                        self._cmdsafety_dictated = text
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
                     text = checked
@@ -7050,7 +7074,10 @@ class Daemon:
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
                     taken: list[str] = []
-                    staged_text = self._stage_or_commit(text, event, taken)
+                    staged_text = self._stage_or_commit(
+                        text, event, taken,
+                        confirmed=event.get("cmdsafety_action") == "confirm",
+                    )
                     if staged_text is None:
                         event["injected"] = False  # held in the buffer, not typed
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -8510,7 +8537,8 @@ class Daemon:
             )
 
     def _stage_or_commit(
-        self, text: str, event: dict, taken: list[str] | None = None
+        self, text: str, event: dict, taken: list[str] | None = None,
+        *, confirmed: bool = False,
     ) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.
 
@@ -8552,7 +8580,9 @@ class Daemon:
             return result.text
 
         # Ordinary dictation: stage it. A runaway buffer is a bug, not a workflow.
-        if len(self._staged.chunks) >= max(1, self._config.staged.max_chunks):
+        # Not a just-confirmed item: it has left the held slot, so refusing it here
+        # would lose it.
+        if not confirmed and len(self._staged.chunks) >= max(1, self._config.staged.max_chunks):
             self._notify_staged(
                 f"Staged buffer is full ({self._config.staged.max_chunks} bursts) — "
                 "commit or discard it."
@@ -9503,6 +9533,8 @@ class Daemon:
         if self._config.cmdsafety.enabled:
             gated = self._cmdsafety_gate(text, event)
             if gated is None:
+                if event.get("cmdsafety_action") == "held":
+                    self._cmdsafety_dictated = None  # command key: types directly
                 event["discard_reason"] = "cmdsafety_held"
                 return True
             text = gated
