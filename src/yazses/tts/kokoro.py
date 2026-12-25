@@ -52,9 +52,28 @@ class KokoroTtsBackend:
         model = self._config.model_path or str(default_model)
         voices = getattr(self._config, "voices_path", "") or str(default_voices)
 
+        own_model = bool(self._config.model_path)
+        own_voices = bool(getattr(self._config, "voices_path", ""))
+
         def fetch(_name: str) -> None:
+            # A download lands in the cache, never at a configured path, so it cannot
+            # repair a missing one.
+            absent = [
+                path
+                for path, own in ((model, own_model), (voices, own_voices))
+                if own and not Path(path).exists()
+            ]
+            if absent:
+                raise FileNotFoundError(
+                    f"[tts] points at a voice file that does not exist: {', '.join(absent)}. "
+                    "Nothing was downloaded."
+                )
             log.info("Read-Back voice model missing; downloading (one-time, ~340 MB)…")
-            download_models(echo=lambda m: log.info("%s", m))
+            download_models(
+                echo=lambda m: log.info("%s", m),
+                want_model=not own_model,
+                want_voices=not own_voices,
+            )
 
         # Only reach for the network when a file is genuinely missing. "auto" until a
         # download-policy key exists (ADR-035, proposed). A failed download raises as

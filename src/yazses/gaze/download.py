@@ -15,13 +15,14 @@ a truncated download can never be cached as the model.
 from __future__ import annotations
 
 import http.client
-import os
 import socket
 import ssl
 import urllib.request
 from pathlib import Path
 
 from platformdirs import PlatformDirs
+
+from yazses.system.partfile import part_file
 
 # Pinned Google-hosted release asset (float16 FaceLandmarker bundle, incl. iris).
 FACE_LANDMARKER_URL = (
@@ -98,8 +99,7 @@ def _open(url: str):  # noqa: ANN202
 
 def _fetch(url: str, dest: Path) -> None:
     """Download ``url`` to ``dest`` atomically, or raise and leave nothing behind."""
-    part = dest.with_name(dest.name + ".part")
-    try:
+    with part_file(dest) as part:
         with _open(url) as resp, open(part, "wb") as out:
             expected = resp.headers.get("Content-Length")
             written = 0
@@ -113,9 +113,6 @@ def _fetch(url: str, dest: Path) -> None:
             raise OSError(f"model download too small ({written} bytes); not caching it")
         if expected is not None and expected.isdigit() and int(expected) != written:
             raise OSError(f"model download truncated ({written} of {expected} bytes)")
-        os.replace(part, dest)
-    finally:
-        part.unlink(missing_ok=True)
 
 
 def ensure_face_landmarker(dest: Path | None = None, *, echo=None) -> Path:
