@@ -96,9 +96,9 @@ def _backend():
     b._kokoro = _FakeKokoro()
     b._voice = "af_heart"
     b._speed = 1.0
-    b._cancel = threading.Event()
-    b._claimed = False
-    b._claim_lock = threading.Lock()
+    b._generation = 0
+    b._claim = threading.local()
+    b._lock = threading.Lock()
     return b
 
 
@@ -244,3 +244,64 @@ def test_a_cut_off_playback_is_recorded_as_partly_played(monkeypatch):
     b.speak("hello there.")
     assert isinstance(b.last_speak_error, OSError)
     assert b.last_speak_played is True
+
+
+# ---- cancel() while a chunk is being synthesized ------------------------------
+#
+# There is no playback to stop at that moment, so the chunk must be dropped when
+# synthesis returns.
+
+class _KokoroInterrupted(_FakeKokoro):
+    """Runs `during` inside the first `create`, as another thread would."""
+
+    def __init__(self, during):
+        super().__init__()
+        self._during = during
+
+    def create(self, chunk, voice=None, speed=None):
+        during, self._during = self._during, None
+        if during is not None:
+            during()
+        return super().create(chunk, voice=voice, speed=speed)
+
+
+def test_a_cancel_during_synthesis_drops_that_chunk(monkeypatch):
+    sd = _fake_sd(monkeypatch)
+    b = _backend()
+    b._kokoro = _KokoroInterrupted(b.cancel)
+    b.speak("One. Two.")
+    assert sd.played == []
+    assert b.last_speak_played is False
+    assert b._kokoro.calls == ["One."]
+
+
+def test_a_cancel_during_synthesis_stops_synthesize_too():
+    b = _backend()
+    b._kokoro = _KokoroInterrupted(b.cancel)
+    assert list(b.synthesize("One. Two.")) == []
+
+
+def test_a_new_claim_does_not_revive_a_cancelled_utterance(monkeypatch):
+    sd = _fake_sd(monkeypatch)
+    b = _backend()
+
+    def barge_in_then_claim_the_next():
+        b.cancel()
+        b.begin()
+
+    b._kokoro = _KokoroInterrupted(barge_in_then_claim_the_next)
+    b.speak("One. Two.")
+    assert sd.played == []
+
+
+def test_a_claim_on_another_thread_does_not_replace_this_one():
+    import threading
+
+    b = _backend()
+    b.begin()
+    b.cancel()
+    other = threading.Thread(target=b.begin)
+    other.start()
+    other.join()
+    assert list(b.synthesize("hello there.")) == []
+
