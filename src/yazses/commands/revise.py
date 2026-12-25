@@ -27,7 +27,7 @@ def parse_revise(text: str) -> str | None:
     """Return the revise op name for a whole-utterance scratch command, else None."""
     if not text:
         return None
-    norm = text.strip().lower().rstrip(".?!,").strip()
+    norm = text.strip().lower().rstrip(".?!,\u2026").strip()
     if _SCRATCH_RE.match(norm):
         return "scratch_last"
     return None

@@ -185,7 +185,7 @@ def parse_timeline_command(text: str):
     """
     if not text:
         return None
-    norm = text.strip().lower().rstrip(".?!,").strip()
+    norm = text.strip().lower().rstrip(".?!,\u2026").strip()
     m = _TIMELINE_RE.match(norm)
     if not m:
         return None

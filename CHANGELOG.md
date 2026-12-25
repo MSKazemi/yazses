@@ -54,6 +54,10 @@ enormous outline `level` no longer end in a traceback.
   writes it) was not recognised and the note was discarded.
 - With voice timers also on, "remind me that ... 20 minutes" set a timer and the note was not saved.
 
+### Fixed — "Scratch that…" was not recognised
+
+- A trailing ellipsis no longer defeats "scratch that" and "undo that" (also "discard that" in staged mode): the words were typed or staged instead.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
