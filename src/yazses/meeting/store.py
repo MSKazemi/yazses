@@ -564,7 +564,37 @@ def relabel(meeting_dir: str | Path, *, merges=None, renames=None, fmt: str = "m
         speaker_names=speaker_names,
     )
     snapshot_outputs(meeting_dir, [_CANONICAL, _EXT[fmt]])
-    return write_outputs(meeting_dir, updated, fmt=fmt)
+    written = write_outputs(meeting_dir, updated, fmt=fmt)
+    if updated.diarized:
+        record_edit(meeting_dir, {
+            "num_speakers": len(speaker_names),
+            "speakers": sorted(set(speaker_names.values())),
+        })
+    return written
+
+
+def record_edit(meeting_dir: str | Path, changes: dict) -> None:
+    """Carry a post-hoc edit into ``meeting.json`` and ``summary.md``. Never raises.
+
+    ``meeting list``, ``status`` and ``summary`` read the metadata, not the transcript,
+    so an edit that stops at the transcript leaves them describing the meeting as it was.
+    A meeting with no readable metadata is left alone.
+    """
+    d = Path(meeting_dir)
+    meta = read_meta(d)
+    if not meta:
+        return
+    meta.update(changes)
+    try:
+        write_meta(d, meta)
+    except OSError:
+        log.warning("Could not update %s; listings still show the old values", d / _META)
+        return
+    if (d / _SUMMARY).exists():
+        write_summary(d, summary_lines(
+            {**meta, "dir": str(d)},
+            live_lines=len(read_live_lines(d)), quality=read_quality(d),
+        ))
 
 
 # --- second transcript, quality record, and the end-of-meeting readout -----------

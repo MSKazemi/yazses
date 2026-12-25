@@ -85,6 +85,29 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — macOS: `restart` could signal an unrelated process after a crash
 
 - The macOS lifecycle read only `daemon.pid`, not the daemon's instance lock as Linux and Windows do. After a crash or power cut the file kept a PID that macOS could give to another program, and `yazses restart` sent that program SIGTERM. With the file missing, a running daemon was reported as not running. The lock now decides.
+### Fixed — `hotkey set` accepted the command key as the dictation key
+
+- Setting the dictation key to the key already used for commands reported success, and the daemon then turned the command key off. It is now refused, as `hotkey command` already refuses the same clash.
+
+### Fixed — `acronyms remove` reported removing an entry that was not there
+
+- A mistyped acronym printed "Removed" and exited 0 while the glossary kept the entry. It now says nothing was removed, leaves the file alone and exits 1. `acronyms add` with a blank acronym or full form (`acronyms add - x`) now says so instead of printing a traceback.
+
+### Fixed — commands reported a saved setting that an unreadable `config.toml` discards
+
+- With a `config.toml` that does not parse, `features enable`/`disable`, `hotkey set`/`command`, `audio use`, `inject-backend` and `handsfree enable`/`disable` wrote into it and reported success, although YazSes uses defaults for the whole file, and `camera use --save`/`--clear` ended in a traceback. All of them now name the problem, change nothing and exit 1. `handsfree disable` still pauses the running inputs first.
+
+### Fixed — `meeting relabel --rename` with an unknown speaker said nothing
+
+- A mistyped speaker id (`speaker_9`, `Speaker_0`) renamed nobody while the command reported a normal re-render. It now names the ids that matched nothing and lists the ones the meeting has, as `yazses transcribe` does.
+
+### Fixed — `yazses transcribe --language ""` did not auto-detect
+
+- The empty value was treated as "not given", so the configured `[recimport] language` (default `en`) was used and other languages were decoded as that one. It now auto-detects, as the flag's help says.
+
+### Fixed — `meeting list` and `meeting summary` ignored a later relabel or notes run
+
+- `yazses meeting relabel` re-rendered the transcript but left `meeting.json` and `summary.md` as they were, so merged or renamed speakers still showed under their old names and count. `yazses meeting notes` wrote `notes.md` but the meeting still read as having no notes. Both now update the meeting's record.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
