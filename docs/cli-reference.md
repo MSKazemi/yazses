@@ -239,6 +239,10 @@ yazses staged undo              # drop the last burst ("scratch that" does this 
 yazses staged discard           # drop everything pending
 ```
 
+While text is pending, "undo that" drops the last burst, and spoken commands that
+would edit or submit in the focused app ("new line", "press enter", "run the tests")
+are not performed. Hold the command key to run one anyway.
+
 **Commit is a deliberate action, not a spoken word.** A spoken commit inside a buffer
 whose purpose is catching mis-recognition can be triggered by the very
 mis-recognition it exists to catch — prose misheard as "commit" types early, which is

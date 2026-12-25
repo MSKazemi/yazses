@@ -10,6 +10,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - **`yazses staged commit` applies the same guards as a spoken commit.** It now checks the focused window, honours Field-Aware Dictation and Suggestion-Mode, and can be undone with "scratch that". A refused commit keeps the text staged.
 - **Two staged commits no longer run together.** The second one gets the same separating space as two ordinary dictations.
+- **Spoken commands no longer act on the app while staged text is pending.** "undo that" drops the last staged burst, and "new line", "press enter" and other commands that would edit or submit are not performed. Scrolling and caret movement still work, and the command key runs everything as before.
 - `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
 
 ### Fixed — `yazses remote` during a recording could leave the microphone open

@@ -149,6 +149,12 @@ _ASK_HUMAN_POLL_S = 0.05
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
+#: Commands that only move or scroll, so they still reach the app while staged text is
+#: pending. Anything not listed is held: it could edit or submit the document.
+_RUNS_WHILE_STAGED = frozenset({
+    "page_up", "page_down", "line_home", "line_end",
+    "arrow_up", "arrow_down", "arrow_left", "arrow_right",
+})
 #: How often a latched toggle recording (`[hotkey] mode = "toggle"`, #869) is checked
 #: against the `max_record_seconds` cap and for having ended some other way.
 _TOGGLE_POLL_S = 0.1
@@ -6452,6 +6458,10 @@ class Daemon:
                 assert intent is not None
                 if use_streaming and stream_injector is not None:
                     stream_injector.cancel()
+                # While text is pending, the shared dictation key edits the buffer,
+                # not the document. The command key stays a deliberate act.
+                if not command_mode and self._hold_while_staged(intent, event):
+                    return
                 # Command Safety Gate (ADR-v2-065) on the branch that EXECUTES.
                 # `_run_terminal` types the payload and presses Return, so this is the
                 # only dispatch that runs something rather than typing it.
@@ -7849,6 +7859,41 @@ class Daemon:
         """
         if use_streaming and stream_injector is not None:
             stream_injector.cancel()
+
+    def _hold_while_staged(self, intent: CommandIntent, event: dict) -> bool:
+        """Keep a command off the document while staged text is pending.
+
+        "undo" and "undo that" drop the last burst instead of pressing Ctrl+Z. Any
+        other command that would edit or submit ("new line", "press enter", "run the
+        tests") does nothing and says so. False when the command should run.
+        """
+        if not self._config.staged.enabled or self._staged.is_empty:
+            return False
+        if intent.action in _RUNS_WHILE_STAGED:
+            return False
+        if intent.action in ("undo", "undo_n"):
+            try:
+                count = int(intent.args.get("n", 1))
+            except (TypeError, ValueError):
+                count = 1
+            self._undo_staged(count, event)
+            return True
+        event["discard_reason"] = "staged_pending"
+        event["command_mode"] = True  # an instruction, not an attempt to dictate
+        self._notify_staged(
+            "Not done: text is still staged. Commit or discard it first, "
+            "or use the command key."
+        )
+        return True
+
+    def _undo_staged(self, count: int, event: dict) -> None:
+        """Drop up to *count* of the newest staged bursts and say so."""
+        removed = 0
+        while removed < count and self._staged.undo():
+            removed += 1
+        event["staged_action"] = "undo"
+        self._notify_staged("Removed the last staged burst." if removed == 1
+                            else f"Removed {removed} staged bursts.")
 
     def _stage_or_commit(self, text: str, event: dict) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.

@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from yazses.config import Config, StagedConfig
 from yazses.core.daemon import Daemon
 from yazses.ipc.protocol import Request
@@ -207,6 +209,41 @@ def test_a_second_commit_is_separated_from_the_first(mocker):
     d._stage_or_commit("second", {})
     _staged(d, "commit")
     assert d._injector.inject.call_args_list == [mocker.call("first"), mocker.call(" second")]
+
+
+# ---- commands while text is pending ----------------------------------------
+
+
+def _intent(d, phrase):
+    from yazses.commands.grammar import classify
+
+    return classify(phrase, d._config.commands.profile)
+
+
+@pytest.mark.parametrize("phrase", ["undo", "undo that"])
+def test_voice_undo_edits_the_buffer_while_pending(mocker, phrase):
+    d = _daemon(mocker)
+    d._stage_or_commit("keep", {})
+    d._stage_or_commit("drop", {})
+    assert d._hold_while_staged(_intent(d, phrase), {}) is True
+    assert d._staged.text == "keep"
+
+
+@pytest.mark.parametrize("phrase", ["new line", "press enter", "enter", "run the tests"])
+def test_a_command_that_would_edit_or_submit_is_held_while_pending(mocker, phrase):
+    d = _daemon(mocker)
+    d._stage_or_commit("pending", {})
+    event: dict = {}
+    assert d._hold_while_staged(_intent(d, phrase), event) is True
+    assert event["discard_reason"] == "staged_pending"
+    assert d._staged.text == "pending"
+
+
+def test_commands_run_when_nothing_is_staged_or_only_move(mocker):
+    d = _daemon(mocker)
+    assert d._hold_while_staged(_intent(d, "press enter"), {}) is False
+    d._stage_or_commit("pending", {})
+    assert d._hold_while_staged(_intent(d, "page down"), {}) is False
 
 
 def test_ipc_discard_reports_how_much_it_dropped(mocker):
