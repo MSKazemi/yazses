@@ -162,6 +162,13 @@ rejection leaves the selection untouched**, and the original is put on the
 clipboard *before* the model runs, so the undo path exists before the risky step
 rather than after it. Off by default under `[commands] rewrite`.
 
+**Linux only for now.** Windows and macOS have no way here to read the selection, and
+an empty read would send the rewrite to the last-dictation fallback, which types over
+whatever is selected. `platform.factory.get_selection_unavailable_reason()` names that
+case, and the daemon refuses the command with a notification before it runs the model
+or touches the clipboard. `[context]` reads with the same Linux tools and stays empty
+on those systems; `yazses features enable` says so for both.
+
 **A squeeze can now carry which mode, not just when.** `platform/emg/pressure.py`
 turns raw EMG into a level — relaxed / light / hard — using the Teager–Kaiser
 energy operator rather than a bare amplitude threshold, because TKEO responds to
@@ -541,10 +548,11 @@ are written once against the interfaces and never branch on the operating system
 | `PermissionsBackend` | Probe keyboard/microphone permissions, explain how to grant them | input group | TCC prompts | microphone privacy switch; elevation check |
 | `TrayBackend` | Tray / menu-bar UI | PySide6 `QSystemTrayIcon` | rumps | pystray |
 
-These are the core seven. `platform/base.py` defines nine more. Four are built on
+These are the core seven. `platform/base.py` defines ten more. Five are built on
 demand by functions in `platform/factory.py`, with one implementation per OS family:
-`HostBackend`, `FileOpener`, `UrlOpener` (the "send to" hand-off) and `PackRuntime`
-(the add-on pack loader). Five are optional fields of the platform bundle, left
+`HostBackend`, `FileOpener`, `UrlOpener` (the "send to" hand-off), `PackRuntime`
+(the add-on pack loader) and `ClipboardWriter` (Windows and macOS only; Linux and the
+BSDs use command-line tools). Five are optional fields of the platform bundle, left
 `None` where an OS has no implementation yet: `FocusedAppProvider` (macOS and Windows
 only), `UpdateLauncher` (Windows only), `AccessibilityBackend` (Linux only),
 `FocusedCwdProvider` (the focused window's working directory for `[context] use_git`;

@@ -246,7 +246,7 @@ YazSes ships **152 capabilities**. The core and the capabilities marked `recomme
 ### Context-Primed Dictation
 
 - **Toggle:** `context`  ·  **Tier:** optional  ·  **Config:** `[context] — window/selection terms`
-- **What it does:** Primes STT with terms from the active window/selection so domain words are transcribed right. Read transiently, never stored. Off by default.
+- **What it does:** Primes STT with terms from the active window/selection so domain words are transcribed right. Read transiently, never stored. Linux only. Off by default.
 - **Use when:** When domain-specific words in your active window keep getting transcribed wrong.
 - **Example:** Open a file in your editor; dictation is primed from its LSP context.
 - **Activate:** `yazses features enable context` then `yazses restart`
@@ -730,7 +730,7 @@ YazSes ships **152 capabilities**. The core and the capabilities marked `recomme
 ### Offline Command Mode (rewrite selection)
 
 - **Toggle:** `rewrite`  ·  **Tier:** optional  ·  **Config:** `[commands] rewrite`
-- **What it does:** Select text, hold the command key and say 'make this shorter' or 'fix the grammar' — the selection is rewritten in place by the LOCAL model. Needs a GGUF configured under [filters.disfluency]. Nothing leaves your machine, and a rewrite that fails its safety checks leaves your text untouched. Off by default.
+- **What it does:** Select text, hold the command key and say 'make this shorter' or 'fix the grammar' — the selection is rewritten in place by the LOCAL model. Needs a GGUF configured under [filters.disfluency]. Nothing leaves your machine, and a rewrite that fails its safety checks leaves your text untouched. Linux only: Windows and macOS cannot read the selection yet. Off by default.
 - **Use when:** When you edit prose all day and want an offline alternative to the cloud voice-editing tools.
 - **Example:** Select a paragraph, hold the command key, say 'make this shorter'.
 - **Activate:** `yazses features enable rewrite` then `yazses restart`

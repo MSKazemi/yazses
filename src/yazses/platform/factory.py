@@ -6,6 +6,7 @@ import sys
 from functools import lru_cache
 
 from yazses.platform.base import (
+    ClipboardWriter,
     FileOpener,
     HostInfo,
     PackRuntime,
@@ -136,6 +137,36 @@ def get_url_opener() -> UrlOpener:
         from yazses.platform.windows.fileopen import WindowsUrlOpener
         return WindowsUrlOpener()
     raise NotImplementedError(f"Unsupported platform: {sys.platform}")
+
+
+def get_clipboard_writer() -> ClipboardWriter | None:
+    """The native clipboard writer for this OS, or ``None`` where command-line tools do it.
+
+    A seam of its own, like :func:`get_file_opener`. ``None`` on Linux, the BSDs and any
+    other OS: ``system/clipboard.py`` runs ``wl-copy``/``xclip``/``xsel`` there.
+    """
+    if sys.platform == "darwin":
+        from yazses.platform.macos.clipboard import MacosClipboardWriter
+        return MacosClipboardWriter()
+    if sys.platform == "win32":
+        from yazses.platform.windows.clipboard import WindowsClipboardWriter
+        return WindowsClipboardWriter()
+    return None
+
+
+def get_selection_unavailable_reason() -> str | None:
+    """Why this OS cannot read the text the user has selected, or ``None`` if it can.
+
+    A caller that would type over the selection must not run where this is set: an
+    empty read there means "unknown", not "nothing is selected". ``None`` on Linux
+    and the BSDs, where ``system/clipboard.py`` reads with ``wl-paste``/``xclip``/``xsel``
+    (a missing tool is not covered here).
+    """
+    if sys.platform == "darwin":
+        return "YazSes cannot read the selected text on macOS yet"
+    if sys.platform == "win32":
+        return "YazSes cannot read the selected text on Windows yet"
+    return None
 
 
 def get_pack_runtime() -> PackRuntime:

@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from yazses.system.command_routes import other_command_routes
+
 # Recommendation tiers (drive the advice column + enable/disable guard).
 CORE = "core"            # always on, not toggleable
 DEFAULT_ON = "on"        # on out of the box — keep it
@@ -508,7 +510,7 @@ def _registry() -> list[_Def]:
              lambda c: c.commands.spoken_edit, se_on, se_off),
         _Def("context", "Context-Primed Dictation", "[context] — window/selection terms", OPTIONAL,
              "Primes STT with terms from the active window/selection so domain words "
-             "are transcribed right. Read transiently, never stored. Off by default.",
+             "are transcribed right. Read transiently, never stored. Linux only. Off by default.",
              lambda c: c.context.enabled, ctx_on, ctx_off),
         _Def("continuum", "Accessibility Continuum", "[continuum] — quiet-speech mode", OPTIONAL,
              "Whisper/Low-Effort Mode lowers the mic gate so quiet or effortful speech "
@@ -830,7 +832,8 @@ def _registry() -> list[_Def]:
              "the grammar' — the selection is rewritten in place by the LOCAL model. "
              "Needs a GGUF configured under [filters.disfluency]. Nothing leaves your "
              "machine, and a rewrite that fails its safety checks leaves your text "
-             "untouched. Off by default.",
+             "untouched. Linux only: Windows and macOS cannot read the selection yet. "
+             "Off by default.",
              lambda c: c.commands.rewrite, rw_on, rw_off),
         # Describes focusing only, because that is all that runs. The layout verbs
         # ("move window left half", "maximize", "workspace 3") were advertised here
@@ -1366,6 +1369,13 @@ SPOKEN_COMMAND_SLUGS: frozenset[str] = frozenset({
     "spelling", "code", "math", "spokenregex", "snippets", "voicetimer",
     "condense", "diagramvox", "spreadsheet", "echo", "bookmarks", "pilot",
 })
+
+#: Every capability whose switch does nothing outside command mode: the spoken ones
+#: above plus those the daemon's command branch handles itself. `enable_caveat` reads
+#: this; tests/test_command_mode_slugs.py holds it against that branch.
+COMMAND_MODE_SLUGS: frozenset[str] = SPOKEN_COMMAND_SLUGS | {
+    "rewrite", "spoken-edit", "windowctl",
+}
 
 
 def unwired_slugs() -> frozenset[str]:
@@ -1984,20 +1994,35 @@ def enable_caveat(slug: str, cfg) -> str | None:
         advice = _gaze_session_caveat(preset=slug == PRESET_SLUG)
         if advice:
             return advice
-    if slug in SPOKEN_COMMAND_SLUGS:
-        # These only ever run inside command mode, and command mode exists
-        # only while a dedicated command key is held. With [hotkey] command_key
-        # unset — the default — `features enable spelling` writes a true config
+    if slug in ("rewrite", "context"):
+        from yazses.platform.factory import get_selection_unavailable_reason
+
+        reason = get_selection_unavailable_reason()
+        if reason and slug == "rewrite":
+            return (
+                f"Heads up: {reason}, so a spoken rewrite such as 'make this shorter' is "
+                "refused with a notification and nothing is changed."
+            )
+        if reason:
+            return (
+                f"Heads up: {reason}, nor the window title or clipboard for priming, so "
+                "enabling this changes nothing you dictate."
+            )
+    if slug in COMMAND_MODE_SLUGS:
+        # These only ever run inside command mode. With [hotkey] command_key
+        # unset — the default — and no other route into it (a face switch, a
+        # squeeze, a whisper), `features enable spelling` writes a true config
         # key that no burst can ever reach, and `yazses features` then lists the
         # capability as ON. That is the "toggle that lies" shape this registry
         # exists to prevent, and it is not expressible statically: the same
         # feature is perfectly live on a machine that has bound the key.
         bound = (getattr(getattr(cfg, "hotkey", None), "command_key", "") or "").strip()
-        if not bound:
+        if not bound and not other_command_routes(cfg):
             return (
-                "Heads up: this capability only runs while the dedicated command key "
-                "is held, and [hotkey] command_key is not set — so enabling it now "
-                "changes nothing you can trigger. Bind one first, e.g. "
+                "Heads up: this capability only runs in command mode, [hotkey] "
+                "command_key is not set and no other configured input enters command "
+                "mode — so enabling it now changes nothing you can trigger. Bind a "
+                "command key, e.g. "
                 "`yazses hotkey command right_ctrl`, then `yazses restart`."
             )
     if slug == "persian-normalisation":
