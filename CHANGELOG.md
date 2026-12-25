@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed \u2014 Smart-Paste put the full stop inside the link
+
+- In Markdown and rich-text apps, "see https://x.com." became `see <https://x.com.>`. Trailing punctuation, quotes and unpaired closing brackets now stay outside the `<\u2026>`.
+
 ### Fixed \u2014 case transform dropped accented letters and split apostrophes
 
 - The case transform turned "na\u00efve caf\u00e9 don't" into `na_ve_caf_don_t`. Letters and combining marks of any script are now kept, and an apostrophe no longer splits a word: it is removed in identifiers (`na\u00efve_caf\u00e9_dont`) and kept in title and sentence case.

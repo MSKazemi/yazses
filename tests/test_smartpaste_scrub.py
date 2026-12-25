@@ -26,6 +26,25 @@ def test_adapt_markdown_bullet_and_url():
     assert adapt("see https://x.com now", "markdown") == "see <https://x.com> now"
 
 
+@pytest.mark.parametrize(
+    "text,expected",
+    [
+        ("see https://x.com.", "see <https://x.com>."),
+        ("see https://x.com/a, then", "see <https://x.com/a>, then"),
+        ("[see https://x.com]", "[see <https://x.com>]"),
+        ("(see https://x.com).", "(see <https://x.com>)."),
+        ('"https://x.com"', '"<https://x.com>"'),
+        ("**https://x.com**", "**<https://x.com>**"),
+        ("https://e.org/A_(b)", "<https://e.org/A_(b)>"),
+        ("(at https://e.org/A_(b))", "(at <https://e.org/A_(b)>)"),
+        ("https://x.com/?q=1.5", "<https://x.com/?q=1.5>"),
+        ("the https://. prefix", "the https://. prefix"),
+    ],
+)
+def test_adapt_autolink_leaves_trailing_punctuation_outside(text, expected):
+    assert adapt(text, "markdown") == expected
+
+
 def test_adapt_code_and_terminal_untouched():
     assert adapt("* not a bullet", "code") == "* not a bullet"
     assert adapt("see https://x.com", "terminal") == "see https://x.com"
