@@ -6,9 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Remote Desktop portal: a session closed by the desktop went unnoticed
+
+- If the desktop ended the session (for example from the sharing indicator), typing and pointer events kept going to it and nothing said so. YazSes now notices at the next use, tells you, and does not ask for permission again until you restart it. Text not yet sent goes to the clipboard fallback; a burst stopped part-way is not typed again. Tested with fakes only (not run here); not checked on a real desktop.
+
 ### Documented — open gaps on the Wayland portal pointer (#403)
 
-- `design/specs/eye-pointer-output.md` now records three things that only a live GNOME or KDE session can settle: how far a `NotifyPointerAxis` scroll moves (it may be barely visible for the three units the Mouth-Sound Switch sends), the unsent `finish` flag, and that a session the desktop closes is not noticed. No behaviour changed.
+- `design/specs/eye-pointer-output.md` now records two things that only a live GNOME or KDE session can settle: how far a `NotifyPointerAxis` scroll moves (it may be barely visible for the three units the Mouth-Sound Switch sends) and the unsent `finish` flag. No behaviour changed.
 
 ### Fixed — Unicode typing backend: "page up" and "page down" were unknown keys
 

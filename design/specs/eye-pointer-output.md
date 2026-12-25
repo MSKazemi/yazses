@@ -141,6 +141,15 @@ Absolute motion stays unsupported on this backend: `NotifyPointerMotionAbsolute`
 ScreenCast stream node id, and acquiring a stream would turn a keyboard/pointer grant into
 screen capture. Changing that needs a design decision first, not an implementation change.
 
+Session closed by the desktop. The session handle's `org.freedesktop.portal.Session.Closed`
+signal is watched. The connection is read without blocking before each `Notify*` call, after
+each typed burst and on the idle reaper's tick, so a closure is noticed at the next use (or
+tick), not the instant it happens. The session is then dropped, the user is told once, and it
+is not re-negotiated until YazSes restarts. A burst with nothing sent goes to the clipboard
+fallback; one stopped part-way is not replayed. Tested with fakes only; no live session.
+A signal still in flight when a burst's last check runs is only seen at the next use, so
+that burst can be lost unreported.
+
 Open gaps (issue #403). Each needs a live GNOME or KDE Wayland session to settle, so none
 is implemented on inference:
 
@@ -150,12 +159,10 @@ is implemented on inference:
   `NotifyPointerAxisDiscrete` (axis `0` vertical, `1` horizontal, integer `steps`) is the
   notch-shaped call, but the documentation states no sign for `steps`. The smoke report
   should compare both.
-- **Scroll end.** `NotifyPointerAxis` is sent without the `finish` option (default false),
-  which marks the last event of a scroll series.
-- **Session closed by the desktop.** The portal's `Session.Closed` signal is not watched. If
-  the desktop ends the session (for example, the user stops it from the sharing indicator),
-  nothing in YazSes is told, and fire-and-forget `Notify*` calls do not report it. This
-  affects typing as well as the pointer.
+- **Scroll end.** `NotifyPointerAxis` is sent without the `finish` option (default false).
+  The documentation says it marks the last event of a series, with lifting the fingers off a
+  touchpad as the example. Whether a compositor or toolkit then adds kinetic scrolling to a
+  wheel-like YazSes scroll is not documented, so it stays unsent until tried live.
 
 ## macOS backend
 

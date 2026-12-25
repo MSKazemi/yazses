@@ -6545,9 +6545,11 @@ class Daemon:
                         self._inject_paced(text, injector, event)
                     else:
                         injector.inject(text)
-                except Exception:
+                except Exception as failure:
                     inject_maybe_partial = (
-                        use_streaming or int(event.get("srpace_chunks_typed", 0)) > 0
+                        use_streaming
+                        or int(event.get("srpace_chunks_typed", 0)) > 0
+                        or bool(getattr(failure, "maybe_partial", False))
                     )
                     # `event["injected"]` was set to True before dispatch, as the intent
                     # to type. The call just failed, so the words did NOT reach the
