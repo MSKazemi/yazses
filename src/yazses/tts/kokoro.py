@@ -45,10 +45,13 @@ class KokoroTtsBackend:
         # overrides, else resolve the shared cache dir and download on first use.
         model_path, voices_path = self._resolve_models()
         self._kokoro = Kokoro(str(model_path), str(voices_path))
-        self._cancel = threading.Event()
-        # Set by `begin`, consumed by the next `speak`/`synthesize`. See `begin`.
-        self._claimed = False
-        self._claim_lock = threading.Lock()
+        # Counts barge-ins. An utterance keeps the value it started with and is over once
+        # the two differ, so no later `begin` or `speak` can revive it.
+        self._generation = 0
+        # What `begin` claimed, per thread, for that thread's next `speak`/`synthesize`.
+        self._claim = threading.local()
+        # Makes "not cancelled, so start playing" one step as far as `cancel` can tell.
+        self._lock = threading.Lock()
 
     def _resolve_models(self):
         from yazses.models.registry import ensure_model
@@ -77,22 +80,20 @@ class KokoroTtsBackend:
         return "kokoro"
 
     def begin(self) -> None:
-        """Claim the next utterance, clearing a barge-in meant for the previous one.
+        """Claim this thread's next utterance, after any barge-in so far.
 
         Read-back is requested on one thread and spoken on another, so the backend
         cannot tell a cancel aimed at what is playing from one aimed at what has
         been requested but not started. Only the caller knows that ordering, so the
         caller claims the utterance -- inside whatever lock it uses to sequence its
-        own cancels -- and `speak` then stops clearing the flag itself. A cancel
-        arriving after the claim is therefore never lost.
+        own cancels, on the thread that will call `speak`. A cancel arriving after
+        the claim is therefore never lost.
 
         Not part of the `TtsBackend` Protocol: it is duck-typed at the call site so
         adding it cannot change what `isinstance` accepts for a backend that
         predates it.
         """
-        with self._claim_lock:
-            self._claimed = True
-            self._cancel.clear()
+        self._claim.generation = self._generation
 
     def set_playback_listener(self, listener: PlaybackListener | None) -> None:
         """Report each sentence chunk to *listener* as `speak` starts playing it.
@@ -116,29 +117,29 @@ class KokoroTtsBackend:
         except Exception:  # noqa: BLE001 - a listener must never break playback
             log.debug("Read-back playback listener failed", exc_info=True)
 
-    def _take_claim(self) -> None:
-        """Consume a `begin`, or self-heal for a caller that never issues one.
+    def _take_claim(self) -> int:
+        """The generation this utterance belongs to: `begin`'s, else the current one.
 
         A caller that does not order its own cancels -- anything holding this
-        backend directly rather than through the daemon's read-back path -- would
-        otherwise be silenced permanently by a single barge-in, because nothing
-        would ever clear the flag again.
+        backend directly rather than through the daemon's read-back path -- never
+        claims, and is not silenced by a barge-in that came before its call.
         """
-        with self._claim_lock:
-            if not self._claimed:
-                self._cancel.clear()
-            self._claimed = False
+        claimed = getattr(self._claim, "generation", None)
+        self._claim.generation = None
+        return self._generation if claimed is None else claimed
 
     def synthesize(self, text: str) -> Iterator[bytes]:
         import numpy as np
 
-        self._take_claim()
+        mine = self._take_claim()
         for chunk in sentence_chunks(text):
-            if self._cancel.is_set():
+            if self._generation != mine:
                 return
             samples, _sr = self._kokoro.create(
                 chunk, voice=self._voice, speed=self._speed
             )
+            if self._generation != mine:
+                return
             yield np.asarray(samples, dtype="float32").tobytes()
 
     def speak(self, text: str) -> None:
@@ -149,19 +150,24 @@ class KokoroTtsBackend:
 
         from yazses.audio.devices import portaudio_in_use
 
-        self._take_claim()
+        mine = self._take_claim()
         self.last_speak_error = None
         # Read-back plays while the daemon is idle: hold PortAudio so the device monitor
         # does not re-initialise it under the playback.
         with portaudio_in_use():
             for chunk in sentence_chunks(text):
-                if self._cancel.is_set():
+                if self._generation != mine:
                     break
                 try:
                     samples, sr = self._kokoro.create(
                         chunk, voice=self._voice, speed=self._speed
                     )
-                    sd.play(samples, sr)
+                    # Synthesis takes long enough for a barge-in to land during it,
+                    # when there is no playback yet for `cancel` to stop.
+                    with self._lock:
+                        if self._generation != mine:
+                            break
+                        sd.play(samples, sr)
                     self.last_speak_played = True
                     self._report_chunk(chunk, samples, sr, time.monotonic())
                     sd.wait()
@@ -171,10 +177,11 @@ class KokoroTtsBackend:
                     break
 
     def cancel(self) -> None:
-        self._cancel.set()
-        try:
-            import sounddevice as sd
+        with self._lock:
+            self._generation += 1
+            try:
+                import sounddevice as sd
 
-            sd.stop()
-        except Exception:
-            pass
+                sd.stop()
+            except Exception:
+                pass

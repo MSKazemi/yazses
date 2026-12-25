@@ -47,6 +47,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — `ask_human` could record other people, or another question
 
+- Stopping the offline voice while it is still preparing a sentence now keeps that sentence from playing. A newer read-back also no longer lets a stopped one carry on.
+
 - `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
   people's speech cannot be returned to an agent. Only one spoken question or Punch-In
   re-speak uses the microphone at a time; a second is told to try again, instead of being
