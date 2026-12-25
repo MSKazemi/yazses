@@ -23,7 +23,15 @@ _DANGEROUS = [
     (r"\brm\b[^\n|;]*--(?:recursive|force)\b", "recursive/forced delete"),
     (r"\bdd\b[^\n]*\bof=", "raw disk write"),
     (r"\bmkfs\b", "format filesystem"),
-    (r"\b(?:shutdown|reboot|halt|poweroff|init\s+0)\b", "power state change"),
+    # A power command only where a shell would run it. The bare words are ordinary
+    # English ("we need to reboot the router"), and a held sentence is discarded by
+    # the next thing said.
+    (
+        r"(?:^|[;&|]|\b(?:sudo|doas|systemctl)\s+(?:-\S+\s+)*)\s*"
+        r"(?:shutdown|reboot|halt|poweroff|init\s+0)"
+        r"(?=\s*(?:$|[.!;&|]|now\b|\+?\d|[-/]\w))",
+        "power state change",
+    ),
     (r"\bgit\s+push\b[^\n]*(?:--force\b|\s-f\b)", "force push"),
     (r"\bgit\s+reset\s+--hard\b", "hard reset (discards changes)"),
     (r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b", "pipe download to shell"),

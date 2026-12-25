@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — confirming or cancelling a held command or number
+
+- **"confirm" now types a number held by `[checkdigit]`.** It was checked again and held again, and with `[cmdsafety]` off the word "confirm" was typed instead of the number.
+- **"cancel that" and "scratch that" cancel what is held.** With mid-thought undo on (the default) they deleted the previous dictation and left the held command waiting for a "confirm".
+- **A command spoken on the dictation key discards a held command,** as other speech already did.
+- **The command safety gate no longer holds prose that mentions a reboot, shutdown or halt.** It holds them where a shell would run them ("reboot", "sudo reboot", "shutdown -h now").
+
 ### Fixed — utterances that typed nothing were recorded as typed
 
 - A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.

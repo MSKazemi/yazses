@@ -5937,7 +5937,9 @@ class Daemon:
                 # command mode an unclassifiable burst is discarded — so "confirm"
                 # would be dropped as `command_unmatched` before anything saw it.
                 # Checked ahead of every handler for that reason.
-                if self._config.cmdsafety.enabled and self._cmdsafety.pending is not None:
+                # Not gated on [cmdsafety]: a Checksum-Validated Entry hold uses the
+                # same slot and confirm word.
+                if self._cmdsafety.pending is not None:
                     if self._cmdsafety_answer(text, event):
                         if stream_injector is not None:
                             stream_injector.cancel()
@@ -6077,6 +6079,27 @@ class Daemon:
                         event["refused_open_run"] = True
                         intent = None
                 is_dictation = intent is None or intent.intent == IntentType.DICTATE
+
+            # "cancel that" and "scratch that" answer a held command or number. The
+            # revise branch below claims both, and would backspace the burst *before*
+            # the held one while leaving the held one waiting for a "confirm".
+            if is_dictation and self._cmdsafety.pending is not None:
+                from yazses.cmdsafety.spoken import match_control
+
+                answer = match_control(
+                    text,
+                    self._config.cmdsafety.confirm_words,
+                    self._config.cmdsafety.cancel_words,
+                )
+                if answer == "cancel" or (self._config.revise.enabled and parse_revise(text)):
+                    self._cmdsafety.cancel()
+                    self._cmdsafety_intent = None
+                    event["cmdsafety_action"] = "cancel"
+                    log.info("Command safety: cancelled the held command.")
+                    self._notify_cmdsafety("Cancelled \u2014 the held text was not typed.")
+                    if use_streaming and stream_injector is not None:
+                        stream_injector.cancel()
+                    return
 
             # Predictive Completion (ADR-v2-016): the burst after an offered suggestion
             # answers it. Only a whole-utterance accept or decline is consumed; anything
@@ -6482,6 +6505,17 @@ class Daemon:
                 # not the document. The command key stays a deliberate act.
                 if not command_mode and self._hold_while_staged(intent, event):
                     return
+                # "Anything else while something is held" discards it, a command spoken
+                # on the dictation key included: a later "confirm" must not release it.
+                # (Command mode has already answered, in `_cmdsafety_answer`.)
+                if not command_mode and self._cmdsafety.pending is not None:
+                    self._cmdsafety.cancel()
+                    self._cmdsafety_intent = None
+                    event["cmdsafety_action"] = "implicit_cancel"
+                    log.info("Command safety: discarded the held command (not confirmed).")
+                    self._notify_cmdsafety(
+                        "Discarded the held command \u2014 it was not confirmed."
+                    )
                 # Command Safety Gate (ADR-v2-065) on the branch that EXECUTES.
                 # `_run_terminal` types the payload and presses Return, so this is the
                 # only dispatch that runs something rather than typing it.
@@ -6507,7 +6541,7 @@ class Daemon:
                 # BEFORE staged dictation on purpose — the confirm word has to be
                 # consumed as a control utterance, and the staged buffer would
                 # otherwise swallow it as ordinary text.
-                if self._config.cmdsafety.enabled:
+                if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
                     gated = self._cmdsafety_gate(text, event)
                     if gated is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -6520,7 +6554,10 @@ class Daemon:
                 # typing a number nothing downstream will notice is wrong. Shares the
                 # command gate's confirm word, so the user learns one release phrase
                 # rather than one per guard.
-                if self._config.checkdigit.enabled:
+                # What "confirm" just released is not examined again: the check digit
+                # still fails, so it would be held again and could never be typed.
+                released = event.get("cmdsafety_action") == "confirm"
+                if self._config.checkdigit.enabled and not released:
                     checked = self._checkdigit_gate(text, event)
                     if checked is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -6530,7 +6567,7 @@ class Daemon:
 
                 # Confidence-Gated Re-Ask (ADR-v2-077): one uncertain their/there-style
                 # word waits for a spoken pick instead of being guessed. Opt-in.
-                if self._config.reask.enabled:
+                if self._config.reask.enabled and not released:
                     asked = self._reask_gate(text, prosody_words, event)
                     if asked is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -7495,6 +7532,9 @@ class Daemon:
                 "Discarded the held command — it was not confirmed."
             )
             _ = held  # kept for the log line above; deliberately never injected
+
+        if not self._config.cmdsafety.enabled:
+            return text  # only here to answer a check-digit hold
 
         risk = assess_command(text)
         if self._cmdsafety.submit(text) is None:
