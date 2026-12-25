@@ -32,8 +32,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import NamedTuple
 
-from yazses.system.configedit import replace_text_atomic
-
 #: Baselines are stored under the data directory with this name.
 BASELINE_FILENAME = "facegesture_baseline.json"
 
@@ -260,6 +258,10 @@ def save_baseline(path: Path, baseline: Baseline) -> Path:
     merged[baseline.gesture] = baseline
     payload = {"version": 1, "baselines": [b.to_dict() for b in merged.values()]}
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Imported here: only a write needs it, and these modules otherwise import nothing
+    # from the rest of YazSes (test_facegesture_detector_edges guards that).
+    from yazses.system.configedit import replace_text_atomic
+
     replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
     return path
 
@@ -282,6 +284,10 @@ def reset_baseline(path: Path, gesture: str | None = None) -> bool:
         path.unlink(missing_ok=True)
         return True
     payload = {"version": 1, "baselines": [b.to_dict() for b in current.values()]}
+    # Imported here: only a write needs it, and these modules otherwise import nothing
+    # from the rest of YazSes (test_facegesture_detector_edges guards that).
+    from yazses.system.configedit import replace_text_atomic
+
     replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
     return True
 
