@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — optional model downloads could hang, half-install or disable later downloads (#932)
+
+- The Read-Back voice and `yazses transcribe --download-models` downloads now time out after 30 s without data. Before, a stalled server could hold daemon start forever.
+- A diarization model is installed only when the whole file has arrived. Before, an interrupted write left a truncated file that was treated as present from then on. If you have one, delete it (`yazses model remove diarization:sherpa`) and download again.
+- Two downloads of the same model (Read-Back voice, face model, intent-routing GGUF, diarization) no longer write into one shared `.part` file.
+- A `[tts]` model or voices path that does not exist no longer starts a download that could not repair it; the log names the missing path. Only the files you have not supplied are fetched.
+- Two optional models loading at the same moment (Parakeet, Moonshine, speaker recognition, pyannote) could leave the process in Hugging Face offline mode until restart. Their loads are now serialised.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

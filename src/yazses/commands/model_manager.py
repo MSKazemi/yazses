@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 import platformdirs
+
+from yazses.system.partfile import part_file
 
 log = logging.getLogger(__name__)
 
@@ -112,7 +113,7 @@ def download_model(
 
     Skips the download if a plausibly complete file already exists. Raises
     ValueError for unknown model IDs and re-raises network errors. The bytes go
-    to ``<name>.part`` and are renamed into place only after the length (and the
+    to a private ``.part`` file and are renamed into place only after the length (and the
     SHA-256, when the registry has one) checks out; on any failure the ``.part``
     file is removed and no final file exists.
     """
@@ -134,8 +135,7 @@ def download_model(
         print(f"Downloading {info.id} ({info.size_mb} MB)…")
 
     opener = _opener or urllib.request.urlopen
-    part = dest.with_name(dest.name + ".part")
-    try:
+    with part_file(dest) as part:
         digest = hashlib.sha256()
         got = 0
         with opener(info.url, timeout=TIMEOUT_S) as resp, open(part, "wb") as out:
@@ -161,11 +161,6 @@ def download_model(
             )
         if info.sha256 and digest.hexdigest() != info.sha256.lower():
             raise OSError(f"checksum mismatch for {info.id}")
-        os.replace(part, dest)
-    except BaseException:
-        part.unlink(missing_ok=True)
-        dest.unlink(missing_ok=True)
-        raise
 
     if show_progress:
         print(f"\r  [{'#' * 50}] 100%")
