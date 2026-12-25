@@ -223,15 +223,19 @@ def corpus_disk_bytes(data_dir) -> int:
 _DB_FILES = ("corpus.db", "corpus.db-journal", "corpus.db-wal", "corpus.db-shm")
 
 
+#: Utterances `yazses tune` copied out of the corpus, in plain text.
+FEW_SHOTS_FILE = "few_shots.toml"
+
+
 def has_corpus(data_dir: Path) -> bool:
-    """True when any database file or recorded clip is on disk."""
-    if any((data_dir / name).exists() for name in _DB_FILES):
+    """True when any database file, recorded clip or derived few-shot file is on disk."""
+    if any((data_dir / name).exists() for name in (*_DB_FILES, FEW_SHOTS_FILE)):
         return True
     return any((data_dir / "clips").glob("*.wav.enc"))
 
 
 def destroy_files(data_dir: Path) -> None:
-    """Delete the database and audio clips without opening either.
+    """Delete the database, audio clips and few-shot file without opening any of them.
 
     A damaged database or key must not keep the recordings on disk.
     """
@@ -241,7 +245,7 @@ def destroy_files(data_dir: Path) -> None:
     # A symlinked clips/ keeps the link: it is the user's, and rmdir() refuses it.
     if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
         clips.rmdir()
-    for name in _DB_FILES:
+    for name in (*_DB_FILES, FEW_SHOTS_FILE):
         (data_dir / name).unlink(missing_ok=True)
 
 
@@ -482,11 +486,17 @@ class CorpusStore:
     def forget(self, minutes: float) -> int:
         """Delete events captured within the last ``minutes``. Returns count removed.
 
-        Also deletes audio clips written in that window that no event names.
+        Also deletes audio clips written in that window that no event names, and
+        ``few_shots.toml`` if it was written in that window.
         """
         cutoff = time.time() - minutes * 60.0
         removed = self._delete_where("ts >= ?", (cutoff,))
         self._delete_orphan_clips(lambda mtime: mtime >= cutoff)
+        # An example copied from an event in the window was written after it, so the
+        # file is at least that new. It has no per-line times: the whole file goes.
+        few_shots = self._dir / FEW_SHOTS_FILE
+        if few_shots.exists() and few_shots.stat().st_mtime >= cutoff:
+            few_shots.unlink(missing_ok=True)
         if removed:
             # Also reclaim what earlier deletes left behind: this is the one command
             # whose whole promise is that the thing is gone "now".
