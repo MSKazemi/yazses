@@ -2,6 +2,7 @@
 
 **Date:** 2026-11-05  
 **Status:** Research note (not a decision). ADR-030 freeze unchanged; no default is changed.  
+**Updated:** 2026-12-25. [Section 9](#9-december-addendum-pins-file-sizes-and-corrections-2026-12-25) adds revision pins and file sizes and corrects parts of sections 1, 3, 5 and 6; read it with them.  
 **Tracking:** [NEXT-ASR-03 #794](https://github.com/MSKazemi/yazses/issues/794), parent [#787](https://github.com/MSKazemi/yazses/issues/787); siblings [#792](https://github.com/MSKazemi/yazses/issues/792), [#793](https://github.com/MSKazemi/yazses/issues/793), [#795](https://github.com/MSKazemi/yazses/issues/795), [#797](https://github.com/MSKazemi/yazses/issues/797), [#798](https://github.com/MSKazemi/yazses/issues/798)  
 **Repository snapshot:** main at a241a77b6c59d65fb9265a0475d42f1a97fdfe6a (YazSes 2.48.1)  
 **Builds on, and does not repeat:** the [pinned evaluation protocol](2026-11-03-pinned-offline-asr-evaluation-protocol.md), the [runtime and model provenance snapshot](state-of-the-art/2026-11-03-local-asr-runtime-provenance.md) (NeMo-Speech.cpp, parakeet.cpp, Moonshine Voice, onnx-asr runtime rows and Nemotron/Parakeet licence rows live there), and [Proposed ADR-033](../adr/adr-033-reproducible-asr-evaluation-gate.md).
@@ -148,3 +149,163 @@ whisper.cpp [README](https://github.com/ggml-org/whisper.cpp), [releases](https:
 **Not obtained:** the PyPI page for `useful-moonshine-onnx` failed to load (licence taken from installed metadata instead); parakeet.cpp `quantization.md`, NeMo-Speech.cpp `BENCHMARK.md`, Moonshine's quantization doc, and the full GitHub release notes for whisper.cpp were not read. A web search found no evidence that whisper.cpp reads GGUF, but it returned mirrors and forks and is not conclusive.
 
 **Status line.** Research note (not a decision). ADR-030 freeze unchanged; no default is changed. No model downloaded, no benchmark run, no `src/` change; every number above is an upstream claim attributed to its page.
+
+## 9. December addendum: pins, file sizes and corrections (2026-12-25)
+
+Repository baseline: `ad0420a7`. **[API]** means read from the Hugging Face, GitHub or PyPI
+API on 2026-12-25. Sizes and SHA-256 values are what the host publishes for a file; **no
+weight file was downloaded or hashed**, nothing was installed or run, and there is still no
+YazSes measurement of any quantized-versus-float pair. MB means 10^6 bytes. Package
+versions and the shipped checkpoints' identity are covered by the
+[provenance audit](2026-11-06-offline-asr-runtime-and-provenance-audit.md) (#792) and are
+not repeated.
+
+### 9.1 What changes in the note above
+
+1. **`int8_float32` is not a separate CPU arm.** CTranslate2's
+   [quantization page at v4.8.1](https://github.com/OpenNMT/CTranslate2/blob/v4.8.1/docs/quantization.md)
+   (the locked version) says `int8` on a model saved in `float16` runs as `int8_float16`,
+   and its CPU table maps `int8_float16` to `int8_float32`. The Systran cards say their
+   files are saved in FP16. **[Theory]** So on CPU the two settings section 3 (C2) asks to
+   compare are the same computation. The contrast that varies precision is `int8` against
+   `float32`. `int16` is listed as `int16` only on Intel x86-64.
+2. **`compute_type` does not change the Whisper download.** The file fetched is the FP16
+   one whatever the load type. A smaller download needs a different artifact (an int8
+   conversion that someone publishes and takes responsibility for). So section 1's
+   "download size: yes" does not apply to the shipped Whisper path.
+3. **Moonshine has int8 and 4-bit files for the non-streaming models YazSes uses**
+   (table below). This resolves part of C6's "disk sizes: unknown". The installed
+   `useful-moonshine-onnx` 20251121 takes `model_precision`, default `"float"`;
+   `stt/moonshine.py` does not pass it, so YazSes loads FP32. Using another precision in
+   the product is a `src/` change. An out-of-tree harness can pass the argument.
+4. **Parakeet publishes FP32, INT8 and FP16 files**, so option A's Parakeet half is a
+   valid pair in principle. The
+   [conversion card](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx) reports
+   INT8 changes on 2026-12-20 and 2026-12-23, including a fix for an accuracy regression on
+   CPUs without VNNI. **[Upstream-claim]** Any earlier INT8 result, including YazSes's own,
+   may describe different weights. Whether onnx-asr 0.12.0 behaves the same on the new
+   files is **[Unknown]**.
+5. **A failed INT8 load fetches the FP32 model.** `stt/parakeet.py` catches any error
+   from the INT8 load and loads default precision, about 2.5 GB against 646 MB.
+   **[Verified-in-code]** for the fallback, **[API]** for the sizes. A study must treat this
+   as an invalid cell. Whether the product should do it is a question for the owner; this
+   note changes nothing.
+6. **whisper.cpp:** the latest release is now
+   [v1.9.6](https://github.com/ggml-org/whisper.cpp/releases/tag/v1.9.6). Its
+   `src/whisper.cpp` contains no `gguf` string; at v1.9.5 the loader checks the `ggml`
+   magic. **[Theory]** whisper.cpp is still not a GGUF runtime.
+7. **The turbo alias redirects.** `stt/download.py` maps `turbo` and `large-v3-turbo` to
+   `mobiuslabsgmbh/faster-whisper-large-v3-turbo`, which the Hub API now resolves to
+   `dropbox-dash/faster-whisper-large-v3-turbo`. **[API]** Whether a fresh and an existing
+   cache both still load was not tested.
+
+### 9.2 Pinned revisions and weight sizes [API]
+
+| Repository (head on 2026-12-25) | Revision | Weight files and size | Licence tag |
+|---|---|---|---|
+| [Systran/faster-whisper-tiny.en](https://huggingface.co/Systran/faster-whisper-tiny.en) | `0d3d19a32d3338f10357c0889762bd8d64bbdeba` | `model.bin` 75.5 MB | MIT |
+| [Systran/faster-whisper-base.en](https://huggingface.co/Systran/faster-whisper-base.en) | `3d3d5dee26484f91867d81cb899cfcf72b96be6c` | `model.bin` 145.2 MB | MIT |
+| [Systran/faster-whisper-small.en](https://huggingface.co/Systran/faster-whisper-small.en) | `d1d751a5f8271d482d14ca55d9e2deeebbae577f` | `model.bin` 483.5 MB | MIT |
+| [Systran/faster-distil-whisper-small.en](https://huggingface.co/Systran/faster-distil-whisper-small.en) | `ef77d90526ccd62cde3808ee70626a01e5cf83e4` | `model.bin` 332.3 MB | MIT |
+| [ggerganov/whisper.cpp](https://huggingface.co/ggerganov/whisper.cpp) | `5359861c739e955e79d9a303bcbc70fb988958b1` | `base.en` f16 / q8_0 / q5_1: 148.0 / 81.8 / 59.7 MB; `small.en`: 487.6 / 264.5 / 190.1 MB | MIT |
+| [istupakov/parakeet-tdt-0.6b-v2-onnx](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx) | `13288b36e8b7a7e90d46f10cae60d9c5ec7b1d45` | encoder + decoder + vocabulary: INT8 646 MB, FP32 2,516 MB | CC-BY-4.0 |
+| [moonshine-ai/moonshine](https://huggingface.co/moonshine-ai/moonshine) `onnx/merged/base` | `48b4e427b587bcf67797a5be706d6ddc4a298149` | `float` 247.0 MB, `quantized` 63.0 MB, `quantized_4bit` 73.5 MB | MIT |
+| same, `onnx/merged/tiny` | same | `float` 109.1 MB, `quantized` 28.2 MB, `quantized_4bit` 33.2 MB | MIT |
+| [mudler/parakeet-cpp-gguf](https://huggingface.co/mudler/parakeet-cpp-gguf) `tdt_ctc-110m` | `07a08a3a405d20c5434b9a1442f6e6cf571f57ad` | f16 267.5, q8_0 177.8, q6_k 155.9, q5_k 143.3, q4_k 131.4 MB | repository "mixed"; this model CC-BY-4.0 ([source](https://huggingface.co/nvidia/parakeet-tdt_ctc-110m)) |
+
+Two results need no benchmark:
+
+- **4-bit is not automatically smaller than 8-bit.** Both Moonshine `quantized_4bit`
+  variants are *larger* than `quantized`; the 4-bit encoder accounts for it. The file names
+  do not document the recipe.
+- **distil-small.en is smaller than small.en but more than twice base.en.** It cannot lower
+  the footprint of a default installation.
+
+SHA-256 of the main weight file in a first pilot, as published:
+
+| File at the revision above | SHA-256 |
+|---|---|
+| base.en `model.bin` | `2a166925539a16005f14ff328359f9b9adb9dc4fb631bb3b227526862e93e2ef` |
+| distil-small.en `model.bin` | `1187de3982cdcf962a2fb8f797e429fb4651b875b18fe9ce50b58b52fc9072b7` |
+| Parakeet `encoder-model.int8.onnx` | `4aa078000b297e76b2620d1d07becfb1fd612971845fd3e27fcca35e9114d89d` |
+| Parakeet `encoder-model.onnx.data` | `82da3f8696afb2aabf0502061d585caedb1ed66219d9d5953d5b24fa1ffeafe0` |
+| `ggml-base.en-q5_1.bin` | `4baf70dd0d7c4247ba2b81fafd9c01005ac77c2f9ef064e00dcf195d0e2fdd2f` |
+| `tdt_ctc-110m-q8_0.gguf` | `614feee3a990cf0e672b0314f4da0c80ae8da9094507f5ccb7c42e43b5fc5a12` |
+
+Runtime source identities (tag commits): CTranslate2 v4.8.1
+`0d8bcd362ac75ef860ef161d6f0efad0ae439ff0` (MIT); whisper.cpp v1.9.6
+`96ec4d9823e9d0211944172da35f9f29134af990` (MIT); parakeet.cpp v0.6.1
+`5c9b0fbbd8e611d88e47d7e1ebae9bca9b447e8f` (MIT). sherpa-onnx (Apache-2.0) and Vosk
+(Apache-2.0, [v0.3.50](https://github.com/alphacep/vosk-api/releases/tag/v0.3.50)) stay
+unpinned at model level: the pages read give no immutable revision per model.
+
+The parakeet.cpp [model card](https://huggingface.co/mudler/parakeet-cpp-gguf) narrows
+section 5's "WER 0" gap for the 110M model: 0.0000 is stated for f16, q8_0 and q4_k, and
+q6_k and q5_k are "not measured". **[Upstream-claim]** The same card elsewhere describes
+this column as agreement with NeMo on short test clips, not accuracy on a corpus.
+
+### 9.3 Install, cold start and platform cost
+
+| Path | Added install | Model fetch | Cold load evidence |
+|---|---|---|---|
+| faster-whisper (base install) | none. Linux x86_64 wheels: ctranslate2 39.5 MB, onnxruntime 19.2 MB, faster-whisper 1.1 MB **[API]** | table above | 0.85 s `base.en`, historical single run ([benchmarks](../../docs/benchmarks.md)) |
+| `stt-parakeet` | 4.0 MB ([feature_sizes.json](../../src/yazses/system/feature_sizes.json)) | 646 MB INT8 | **[Unknown]** |
+| `stt-moonshine` | 112.8 MB, 20 packages (same file) | 247 MB FP32 | **[Unknown]** |
+| whisper.cpp, parakeet.cpp | a native binary per platform, not packaged by YazSes | table above | **[Unknown]** |
+
+`src/yazses/system/depsize.py` prices the Parakeet model at 600 MB; the files at the head
+above total 646 MB. Peak RSS and cold load on Windows and macOS are **[Unknown]** for
+every row.
+
+### 9.4 Redistribution constraints
+
+YazSes's engines fetch weights from the publisher to the user's machine. Bundling,
+mirroring or re-quantizing and hosting them would be a new act of distribution. This is an
+engineering summary, not legal advice.
+
+| Licence | Rows | What hosting a copy or conversion would need |
+|---|---|---|
+| MIT | Whisper conversions, distil, ggml files, Moonshine English | Keep the copyright and licence notice |
+| CC-BY-4.0 | Parakeet v2/v3, TDT-CTC 110M, their conversions | Attribution, licence link, and a statement that the files were changed |
+| NVIDIA Open Model License, OpenMDW-1.1 | Nemotron and EOU rows | Terms review first; still held (section 4) |
+| Community (non-commercial), CC-BY-NC-SA, GPL, AGPL | some Moonshine legacy and Vosk models | Excluded (section 4) |
+
+### 9.5 Measurement method and proposed thresholds
+
+Use the [pinned protocol](2026-11-03-pinned-offline-asr-evaluation-protocol.md) and
+ADR-033 unchanged. Additions for this question:
+
+- **Pairs:** base.en `int8` vs `float32`; Parakeet v2 INT8 vs FP32; Moonshine base
+  `float` vs `quantized` vs `quantized_4bit`. One factor per pair, same host, same PCM.
+- **Memory:** follow the 2026-10-21 method in
+  [benchmarks](../../docs/benchmarks.md#memory) (fresh process, offline cache, RSS after
+  load and peak), and name the sampler. Repeat on a CPU with VNNI and one without.
+- **Names and code:** a public text list of person names, identifiers, paths and command
+  lines, rendered by a pinned local TTS voice. Score exact match per item. Synthetic speech
+  can show that two precisions *differ*; it cannot show that either is good enough for
+  people. Accent and real-name evidence needs a licensed corpus (#797). Long prompts:
+  concatenated licensed clips at 30, 64 and 120 s; Moonshine's adapter splits above 64 s,
+  so record the split.
+- **Negative cases:** digital silence and noise (count inserted words), a 0.05 s buffer,
+  an unsupported `compute_type`, a missing or altered weight file, an INT8 load that falls
+  back to FP32, and a network attempt with the cache complete. Each is its own row.
+
+**Proposed thresholds, not approved by anyone.** They are starting points for the owner.
+
+| Verdict | Condition for a lower-precision arm against its higher-precision pair |
+|---|---|
+| Stop | any new fallback or network attempt; more words inserted on silence; fewer exact matches on the name/code list by more than 2 %; upper 95 % bound of the WER difference above +0.5 points (ADR-033's placeholder) |
+| Go to a second machine | no stop condition, and either download or peak RSS falls by at least 25 % |
+| Defer | anything else, including a non-VNNI and VNNI disagreement |
+
+### 9.6 Recommendation
+
+- **Adopt, as research only:** the three same-checkpoint pairs in 9.5, once the #793
+  analyzer can reject an arm whose identity does not match.
+- **Defer:** distil-small.en, whisper.cpp, parakeet.cpp, sherpa-onnx.
+- **Reject for now:** a new default, a new GGUF engine, and hosting converted weights.
+- **No ADR is proposed.** Nothing here changes an accepted decision.
+
+Still open: every accuracy, RSS and cold-start cell marked unknown; the recipes behind the
+Moonshine 4-bit and Parakeet INT8 files; whether the ggml files on the Hub (repository last
+changed 2024-10-29) match what the current `quantize` tool produces.
