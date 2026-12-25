@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: losing the microphone to another app was reported wrongly or not at all
+
+- A dead `AudioRecord` (`ERROR_DEAD_OBJECT`) ended a capture as "another app took the microphone", although it only means the recorder is no longer valid. It is now reported as an error.
+- From Android 10, a capture that another app silences went on unnoticed and its audio was delivered with words missing. The capture now reports it through `onSilenced`. There is no Android app yet, so no message is shown for it.
+- Before Android 10, a recorder that would not start because another app had the microphone was reported as a generic error. It is now reported as the microphone being taken; on those versions Android gives no way to prove that this was the cause.
+
 ### Fixed — Android: app data was not excluded from backup, and a muted microphone looked like silence
 
 - The `:app` manifest now turns backup off and carries exclusion rules for Android 11 and lower and for Android 12 and higher (cloud backup and device-to-device transfer), as ADR-MOB-006 and ADR-MOB-007 require. Every data domain is excluded.
