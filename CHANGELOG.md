@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — utterances that typed nothing were recorded as typed
+
+- A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.
+
 ### Fixed — staged mode (review before commit)
 
 - **`yazses staged commit` applies the same guards as a spoken commit.** It now checks the focused window, honours Field-Aware Dictation and Suggestion-Mode, and can be undone with "scratch that". A refused commit keeps the text staged.

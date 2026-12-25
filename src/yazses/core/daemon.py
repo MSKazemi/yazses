@@ -5912,7 +5912,10 @@ class Daemon:
 
             injector = self._active_injector()
             event["final_text"] = text
-            event["injected"] = True
+            # False until delivery happens. Many handlers below consume the burst and
+            # return without typing it, and the learning corpus and the edit watcher
+            # read this, so only a path that delivered may set it True.
+            event["injected"] = False
 
             # Classify first so we know whether this burst is dictation (which
             # gets cleanup + continuation spacing) or a command (key sequence —
@@ -6497,6 +6500,7 @@ class Daemon:
                              macro_context=self._build_macro_context(),
                              keymap=self._command_keymap(event),
                              primary_modifier=self._primary_modifier())
+                event["injected"] = True
             else:
                 # Command Safety Gate (ADR-v2-065): a dictated `rm -rf` waits for a
                 # spoken "confirm" instead of typing straight into a shell. Runs
@@ -6645,14 +6649,11 @@ class Daemon:
                     inject_maybe_partial = (
                         use_streaming or int(event.get("srpace_chunks_typed", 0)) > 0
                     )
-                    # `event["injected"]` was set to True before dispatch, as the intent
-                    # to type. The call just failed, so the words did NOT reach the
-                    # window: say so on the record the corpus and the outcome gauge read,
-                    # and keep the edit watcher from reading back text that was never
-                    # typed (it would "learn" the user's untouched field as a correction).
-                    event["injected"] = False
+                    # The words did NOT reach the window (`event["injected"]` stays
+                    # False): say why on the record the outcome gauge reads.
                     event.setdefault("discard_reason", "inject_failed")
                     raise
+                event["injected"] = True
                 undelivered_chunks = []
                 self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
