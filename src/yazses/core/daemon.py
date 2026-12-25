@@ -6059,7 +6059,7 @@ class Daemon:
                 # command mode an unclassifiable burst is discarded — so "confirm"
                 # would be dropped as `command_unmatched` before anything saw it.
                 # Checked ahead of every handler for that reason.
-                if self._config.cmdsafety.enabled and self._cmdsafety.pending is not None:
+                if self._cmdsafety.pending is not None:  # [checkdigit] holds here too
                     if self._cmdsafety_answer(text, event):
                         if stream_injector is not None:
                             stream_injector.cancel()
@@ -6634,7 +6634,8 @@ class Daemon:
                 # BEFORE staged dictation on purpose — the confirm word has to be
                 # consumed as a control utterance, and the staged buffer would
                 # otherwise swallow it as ordinary text.
-                if self._config.cmdsafety.enabled:
+                # Also with [cmdsafety] off while [checkdigit] holds a number here.
+                if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
                     gated = self._cmdsafety_gate(text, event)
                     if gated is None:
                         if event.get("cmdsafety_action") == "held":
@@ -7680,6 +7681,9 @@ class Daemon:
                 "Discarded the held command — it was not confirmed."
             )
             _ = held  # kept for the log line above; deliberately never injected
+
+        if not self._config.cmdsafety.enabled:
+            return text  # here only to answer another guard's hold
 
         risk = assess_command(text)
         if self._cmdsafety.submit(text) is None:
@@ -9075,7 +9079,7 @@ class Daemon:
             text = _redact_for_typing(text, self._config.redaction)
 
         # Same order as the dictation path: the gate sees the final text.
-        if self._config.cmdsafety.enabled:
+        if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
             gated = self._cmdsafety_gate(text, event)
             if gated is None:
                 if event.get("cmdsafety_action") == "held":

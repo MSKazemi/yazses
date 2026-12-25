@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — with `[checkdigit]` on alone, saying "confirm" typed the word
+
+- With `[cmdsafety]` off, a number held by `[checkdigit]` could not be released by voice: `confirm` was typed and the number stayed held. It releases the number now, on the dictation key and the command key, and `cancel` or other speech discards it.
+
 ### Fixed — confirming held dictation typed it past staged mode and suggestion mode
 
 - With `[staged]` on, a held dictation confirmed with the command key, a face switch or a hum was typed at once. It now goes into the staged buffer, as a spoken `confirm` on the dictation key does.
