@@ -383,7 +383,9 @@ class SwitchMapper:
             # closing a microphone that is already closed is harmless, and dropping the one
             # release that matters is the failure this whole path is built to avoid.
             action = self._bindings.get(gesture)
-            if action not in HOLD_ACTIONS:
+            # Not while another gesture holds the action: that hold is newer than the one
+            # this release belongs to (a retry after a failed `release_all`).
+            if action not in HOLD_ACTIONS or self._open.get(action):
                 return False
             return self._call_release(action)
         if action not in HOLD_ACTIONS:

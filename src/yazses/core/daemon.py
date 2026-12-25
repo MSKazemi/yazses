@@ -3202,8 +3202,14 @@ class Daemon:
                 self._biosignal_starting = False
                 deferred, self._biosignal_end_deferred = self._biosignal_end_deferred, False
             if deferred:
-                with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
-                    self._on_hold_end()
+                try:
+                    with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
+                        self._on_hold_end()
+                except BaseException:
+                    with lock:
+                        # Latched: a pause asked for this end, so the release is still due.
+                        self._biosignal_end_failed = self._biosignal_latched
+                    raise
         # A pause that landed between the gate check above and the start: do not wait for
         # the next watcher tick (up to 100 ms) to close the microphone.
         self._biosignal_check_gate()

@@ -789,3 +789,23 @@ def test_a_release_that_failed_in_release_all_is_retried_by_the_physical_release
     m.release_all()
     assert m.handle(_intent("jaw_open", RELEASE)) is True
     assert len(attempts) == 2
+
+
+def test_a_retried_release_does_not_end_a_newer_hold_of_another_gesture():
+    attempts: list[int] = []
+
+    def release():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("recorder busy")
+
+    m = _mapper(
+        {"jaw_open": "hold_to_talk", "brow_raise": "hold_to_talk"}, _Calls(),
+        hold_to_talk=SwitchAction(press=lambda: None, release=release),
+    )
+    m.handle(_intent("jaw_open", PRESS))
+    m.release_all()
+    m.handle(_intent("brow_raise", PRESS))
+    assert m.handle(_intent("jaw_open", RELEASE)) is False
+    assert len(attempts) == 1
+    assert m.handle(_intent("brow_raise", RELEASE)) is True
