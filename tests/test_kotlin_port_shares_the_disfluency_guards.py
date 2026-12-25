@@ -34,6 +34,7 @@ import pytest
 
 from yazses.stt.filters.disfluency import (
     _ENGLISH_DIGIT_WORDS,
+    _FORMATTING_PAIRS,
     _NEGATIONS_BEFORE_TRIGGER,
     _PHRASE_CONTEXT_BEFORE_TRIGGER,
 )
@@ -111,3 +112,16 @@ def test_the_two_halves_have_not_been_merged() -> None:
         "the two Kotlin sets now overlap; they mirror two disjoint Python constants "
         "and an overlap means one of them has absorbed the other."
     )
+
+
+def test_the_port_keeps_the_same_formatting_pairs() -> None:
+    """A repeated "new line" asks for two line breaks on both platforms."""
+    source = KOTLIN.read_text(encoding="utf-8")
+    block = re.search(r"val\s+FORMATTING_PAIRS\s*=\s*setOf\((.*?)\n\)", source, re.DOTALL)
+    assert block, "the Android port no longer declares FORMATTING_PAIRS"
+    actual = {
+        frozenset(re.findall(r'"([^"]*)"', inner))
+        for inner in re.findall(r"setOf\(([^)]*)\)", block.group(1))
+    }
+    assert actual == set(_FORMATTING_PAIRS)
+    assert "!isFormattingPair(tokens[i], tokens[i + 1])" in source

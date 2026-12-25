@@ -282,6 +282,23 @@ private fun isSpokenDigit(token: String): Boolean {
         .split('-').any { it in ENGLISH_DIGIT_WORDS }
 }
 
+/**
+ * Pairs that voice punctuation turns into a line break or a tab. Saying one twice asks
+ * for two of them. Order is ignored because "new line new line" also repeats as
+ * "line new line new".
+ */
+private val FORMATTING_PAIRS = setOf(
+    setOf("new", "line"),
+    setOf("new", "paragraph"),
+    setOf("tab", "key"),
+)
+
+private fun isFormattingPair(first: String, second: String): Boolean =
+    setOf(
+        first.trim { it in TRAILING_PUNCTUATION }.lowercase(),
+        second.trim { it in TRAILING_PUNCTUATION }.lowercase(),
+    ) in FORMATTING_PAIRS
+
 private fun dedup2Grams(text: String): String {
     var current = text
     while (true) {
@@ -294,7 +311,8 @@ private fun dedup2Grams(text: String): String {
                 tokens[i] == tokens[i + 2] &&
                 tokens[i + 1] == tokens[i + 3] &&
                 !isSpokenDigit(tokens[i]) &&
-                !isSpokenDigit(tokens[i + 1])
+                !isSpokenDigit(tokens[i + 1]) &&
+                !isFormattingPair(tokens[i], tokens[i + 1])
             ) {
                 result += tokens[i]
                 result += tokens[i + 1]
