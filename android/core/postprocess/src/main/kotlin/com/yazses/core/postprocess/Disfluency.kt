@@ -132,16 +132,30 @@ private val ER_IS_A_WORD_IN = setOf(
 // the sentence: "do you know him", "what i mean", "is it okay so far".
 private val YOU_KNOW_GOVERNORS = setOf(
     "do", "does", "did", "don't", "doesn't", "didn't", "if", "as", "that", "what",
-    "how", "when", "where", "whether", "once", "let", "would", "will", "can",
-    "could", "should", "may", "might", "must",
+    "how", "when", "where", "whether", "once", "unless", "until", "let", "would",
+    "will", "can", "could", "should", "may", "might", "must",
 )
 private val I_MEAN_GOVERNORS = setOf(
     "what", "how", "that", "which", "whatever", "do", "does", "did", "if", "see",
 )
 private val OKAY_SO_GOVERNORS = setOf(
     "is", "it", "be", "was", "are", "that's", "it's", "looks", "seems", "you",
-    "i'm", "we're", "he's", "she's", "they're",
+    "i'm", "we're", "he's", "she's", "they're", "that", "sounds", "sound", "seemed",
+    "everything",
 )
+
+// The same evidence from the other side: a phrase that runs, with no comma, into its
+// own object is the verb ("before you know it", "you know him", "okay so far").
+private val YOU_KNOW_FOLLOWERS = setOf(
+    "me", "him", "her", "us", "them", "it", "this", "that", "these", "those", "the",
+    "a", "an", "my", "your", "his", "their", "our", "its", "how", "what", "why",
+    "who", "when", "where", "whether", "if",
+)
+private val OKAY_SO_FOLLOWERS = setOf(
+    "far", "long",
+)
+
+private val FOLLOWING_WORD = Regex("""^\s+([\p{L}\p{N}_]+)""")
 
 private fun isWordInLanguage(filler: String, code: String): Boolean =
     when (filler) {
@@ -150,8 +164,20 @@ private fun isWordInLanguage(filler: String, code: String): Boolean =
         else -> false
     }
 
-/** True when the word before [phrase] governs it, so it is not a filler. */
-private fun phraseIsInUse(phrase: String, before: String): Boolean {
+/**
+ * True when a neighbouring word binds [phrase], so it is not a filler.
+ *
+ * A comma before the phrase stays on the last word of [before], so that word no
+ * longer governs it. A comma after the phrase likewise ends it.
+ */
+private fun phraseIsInUse(phrase: String, before: String, after: String): Boolean {
+    val following = FOLLOWING_WORD.find(after)?.groupValues?.get(1)?.lowercase()
+    val followers = when (phrase) {
+        "you know" -> YOU_KNOW_FOLLOWERS
+        "okay so" -> OKAY_SO_FOLLOWERS
+        else -> emptySet()
+    }
+    if (before.isNotBlank() && following in followers) return true
     val previous = before.trimEnd().takeLastWhile { !it.isWhitespace() }
         .lowercase().replace('\u2019', '\'')
     return when (phrase) {
@@ -244,9 +270,10 @@ private fun removeFillers(text: String, fillerWords: List<String>): String {
             // Never reach inside a hyphenated token: anything still containing a
             // hyphen has at least one non-filler part, i.e. a real word.
             '-' in enclosing.trim { it in TRAILING_PUNCTUATION } -> true
-            !m.value.startsWith(",") && phraseIsInUse(
+            phraseIsInUse(
                 word.lowercase(),
                 withoutHyphenFillers.substring(0, group.first),
+                withoutHyphenFillers.substring(group.last + 1),
             ) -> true
             // "ER" and "AH" are acronyms, not a capitalised sentence start.
             word.length > 1 && word.any { it.isUpperCase() } && word.none { it.isLowerCase() } &&
