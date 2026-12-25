@@ -98,7 +98,7 @@ def test_few_shots_is_owner_only_and_content_unchanged(tmp_path, umask):
     assert _mode(p) == 0o600
     assert _mode(p.parent) == 0o700
     assert p.read_text(encoding="utf-8").startswith("# YazSes SLM few-shot examples")
-    assert load_few_shots(p) == ["open the door -> open", "héllo -> x"] * 2
+    assert load_few_shots(p) == ["open the door -> open", "héllo -> x"]  # no duplicates
 
 
 def test_corpus_db_clips_and_dirs_are_owner_only(tmp_path, cipher, umask):

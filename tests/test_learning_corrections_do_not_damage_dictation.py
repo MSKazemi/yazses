@@ -30,6 +30,7 @@ def test_punctuation_and_tiny_words_are_not_mined():
     assert pairs_from_texts("hello there", "hello, there") == []
     assert pairs_from_texts("go to see", "go too see") == []
     assert pairs_from_texts("run yaz says, now", "run YazSes, now") == [("yaz says", "YazSes")]
+    assert pairs_from_texts("call get user.", "call getUser().") == [("get user", "getUser()")]
 
 
 def test_accented_words_stay_whole():
