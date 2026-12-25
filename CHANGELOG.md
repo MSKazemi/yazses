@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Documented — open gaps on the Wayland portal pointer (#403)
+
+- `design/specs/eye-pointer-output.md` now records three things that only a live GNOME or KDE session can settle: how far a `NotifyPointerAxis` scroll moves (it may be barely visible for the three units the Mouth-Sound Switch sends), the unsent `finish` flag, and that a session the desktop closes is not noticed. No behaviour changed.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
