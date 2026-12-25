@@ -194,17 +194,29 @@ def test_the_launcher_with_yazses_off_path_prints_the_install_url_and_exits_127(
     for name in ("SYSTEMROOT", "SystemRoot", "WINDIR", "TEMP", "TMP"):
         if name in os.environ:
             env[name] = os.environ[name]
-    # The launcher has no wait after a failed spawn (it exits in the ENOENT handler), so a
-    # 30 s budget only has to cover a cold node start on a loaded hosted Windows runner
-    # (#983: one such run exceeded 30 s). 120 s stays well under the 300 s per-test timeout.
-    result = subprocess.run(
-        [NODE, str(launcher)],
-        env=env,
-        stdin=subprocess.DEVNULL,
-        capture_output=True,
-        text=True,
-        timeout=120,
+    # #983: one windows-latest run did not finish in 30 s, for a reason still unknown. The
+    # preload marks on stderr when node starts running JavaScript and when it begins to
+    # exit, so another timeout shows where it stopped: before the first marker (node
+    # start-up), between the two (the spawn of `yazses`), or after both (node's teardown).
+    probe = tmp_path / "probe.js"
+    probe.write_text(
+        'process.stderr.write("[probe] started\\n");\n'
+        'process.on("exit", () => process.stderr.write("[probe] exiting\\n"));\n',
+        encoding="utf-8",
     )
+    # 120 s stays well under the 300 s per-test timeout.
+    try:
+        result = subprocess.run(
+            [NODE, "-r", str(probe), str(launcher)],
+            env=env,
+            stdin=subprocess.DEVNULL,
+            capture_output=True,
+            text=True,
+            timeout=120,
+        )
+    except subprocess.TimeoutExpired as exc:
+        # What was written before the kill: str on Windows, bytes or None on POSIX.
+        pytest.fail(f"{exc}\nstderr before the kill: {exc.stderr!r}")
     assert result.returncode == 127
     assert INSTALL_URL in result.stderr
     assert "PATH" in result.stderr
