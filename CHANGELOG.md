@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — tray: a refused or failed restart was never shown
+
+- **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error.
+
 ### Fixed — `yazses restart` did not say why a daemon could not be stopped
 
 - On Windows, a `restart` refused because the running daemon could not be terminated now repeats the reason `yazses stop` gives, including the hint to use an elevated terminal, and still exits 1 without starting a second daemon.

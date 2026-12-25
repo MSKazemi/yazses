@@ -177,7 +177,10 @@ class WindowsTray:
             def _work() -> None:
                 from yazses.tray.fix import run_fix_action
 
-                _notify(icon, *run_fix_action(action))
+                def _later(title: str, body: str) -> None:
+                    _notify(icon, title, body)
+
+                _notify(icon, *run_fix_action(action, report=_later))
 
             threading.Thread(target=_work, name="tray-fix", daemon=True).start()
 
