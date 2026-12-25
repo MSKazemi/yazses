@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import stat
+import struct
 import sys
 import tempfile
 from pathlib import Path
@@ -148,3 +149,18 @@ def test_root_also_accepts_the_user_it_acts_for(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(ownership.os, "geteuid", lambda: 0)
     monkeypatch.setenv("SUDO_UID", "4242")
     assert {0, 4242} <= ownership.trusted_uids()
+
+
+@pytest.mark.skipif(not sys.platform.startswith("linux"), reason="SO_PEERCRED")
+def test_a_peer_uid_above_2_31_is_not_read_as_negative(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """``uid_t`` is unsigned; reading it as signed would refuse the user's own daemon."""
+    uid = 3_000_000_000
+
+    class Conn:
+        def getsockopt(self, *_args: int) -> bytes:
+            return struct.pack("iII", 1, uid, uid)
+
+    monkeypatch.setattr(ownership, "trusted_uids", lambda: frozenset({uid}))
+    assert ownership.peer_problem(Conn()) is None

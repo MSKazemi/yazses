@@ -87,8 +87,8 @@ def peer_problem(conn: socket.socket) -> str | None:
     if not sys.platform.startswith("linux") or not hasattr(socket, "SO_PEERCRED"):
         return None
     try:
-        raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("3i"))
-        _pid, uid, _gid = struct.unpack("3i", raw)
+        raw = conn.getsockopt(socket.SOL_SOCKET, socket.SO_PEERCRED, struct.calcsize("iII"))
+        _pid, uid, _gid = struct.unpack("iII", raw)  # uid_t is unsigned
     except (OSError, struct.error):
         return None
     if uid in trusted_uids():
