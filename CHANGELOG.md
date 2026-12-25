@@ -24,6 +24,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The default filler filter no longer deletes words that carry the sentence: "do you know
   him", "before you know it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language`
   is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
+  With `[stt] language` empty, the language Whisper detected is used. The Android port has
+  the same word guards (Kotlin not compiled here).
 
 ### Fixed — default text clean-up dropped repeated number words
 
