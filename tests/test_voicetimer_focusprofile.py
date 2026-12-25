@@ -105,6 +105,15 @@ def test_parse_timer_reads_hyphenated_and_joined_units(text, seconds):
         ("break in 20 minutes", 1200),
         ("pomodoro timer 25 minutes", 1500),
         ("25 minute pomodoro timer please", 1500),
+        ("Alright, set a timer for 5 minutes", 300),
+        ("go ahead and set a timer for 5 minutes", 300),
+        ("can you just set a timer for 5 minutes", 300),
+        ("let me set a timer for 5 minutes", 300),
+        ("let's do a 5 minute timer", 300),
+        ("get me a 5 minute timer", 300),
+        ("schedule a break in 30 minutes", 1800),
+        ("in 5 minutes set an alarm", 300),
+        ("one more 5 minute timer", 300),
     ],
 )
 def test_parse_timer_reads_a_command_that_opens_the_utterance(text, seconds):
@@ -120,6 +129,10 @@ def test_parse_timer_reads_a_command_that_opens_the_utterance(text, seconds):
         "turn the timer off",
         "timer off",
         "the timer, cancel",
+        "never mind, cancel the timer",
+        "just cancel the timer",
+        "I want to cancel the timer",
+        "I need you to cancel the timer",
     ],
 )
 def test_parse_timer_reads_a_polite_or_trailing_cancel(text):
@@ -142,6 +155,12 @@ def test_parse_timer_reads_a_polite_or_trailing_cancel(text):
         "break the 5 minute rule",
         "I forgot to cancel the timer",
         "stop using the timer",
+        "take the 5 minute break out",
+        "take a look at the timer for 5 minutes",
+        "run the timer tests in 5 minutes",
+        "I need to talk about the alarm in 5 minutes",
+        "we need to fix the timer in 2 hours",
+        "add a note about the break in 10 minutes",
     ],
 )
 def test_parse_timer_leaves_edits_and_sentences_alone(text):

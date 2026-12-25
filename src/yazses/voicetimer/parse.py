@@ -119,13 +119,18 @@ def format_duration(seconds: int) -> str:
 # break to 10 minute break" set a timer, and this runs before spoken editing.
 _LEAD = (  # politeness and fillers before the command
     r"^[\W_]*(?:(?:hey|ok|okay|so|um|uh|and|now|then|also|please|kindly|yazses|computer"
-    r"|(?:can|could|would|will)\s+you|i(?:'d|’d|\s+would)\s+like\s+you\s+to)\b[\s,.!:;-]*)*"
+    r"|alright|all\s+right|yeah|yes|oh|hmm|well|actually|just|maybe|never\s*mind|thank\s+you"
+    r"|go\s+ahead\s+and|let\s+me|(?:can|could|would|will)\s+you"
+    # "i need to stop the timer", "i'd like you to set one"
+    r"|(?:i|we)(?:\s+(?:want|need)|(?:'d|’d|\s+would)\s+like)(?:\s+you)?\s+to)\b[\s,.!:;-]*)*"
 )
 _WORD = r"[\w'’.-]+[\s,:]+"
 _ARTICLE = r"(?:a|an|another)"
 _DETERMINER = r"(?:the|my|our|your|this|that|all|a|an)"
 _AMOUNT = rf"(?:(?:{_QUANTITY}|{_TENS}|{_UNIT}|quarters|hundred|thousand|and|of)(?![a-z])[\s,-]*)"
 _KEYWORD = r"(?:timer|alarm|break)\b"
+# Words between "take a" and the keyword: not "take a look at the timer"
+_GAP = r"(?:(?!(?:the|at|about|of|to|that)\b)[\w'’.-]+[\s,:]+)"
 # "replace timer 5 minutes with ...": not a word that names a kind of timer
 _EDIT_VERB = (
     r"(?:change|replace|delete|remove|erase|undo|redo|insert|type|write|select|copy|cut|paste"
@@ -136,17 +141,22 @@ _SET_COMMAND = re.compile(
     + "(?:"
     # "remind me in an hour", "in 10 minutes remind me to stretch"
     + rf"(?:(?:in|after)\s+)?(?:{_AMOUNT}+(?:from\s+now[\s,]+)?)?remind(?:er)?\b"
-    # "set a timer for ...", "let's take a 5 minute break"
-    + r"|(?:(?:i|we)\s+(?:need|want)|i(?:'d|’d|\s+would)\s+like|let(?:'s|’s|\s+us)\s+(?:take|have|set|start)"
-    + r"|set|start|begin|create|run|give\s+me|take|have)\b[\s,]+"
+    # "set a timer for ...", "in 5 minutes set an alarm"
+    + rf"|(?:(?:in|after|for)\s+{_AMOUNT}+)?"
+    + r"(?:set|start|begin|create|launch|schedule|let(?:'s|’s|\s+us)\s+(?:set|start))\b[\s,]+"
     + rf"(?:(?:me|us|up)\s+)*(?:{_WORD}){{0,8}}?{_KEYWORD}"
+    # "let's take a 5 minute break", "I need a 5 minute timer". These verbs open ordinary
+    # sentences too, so an article or an amount has to follow.
+    + r"|(?:(?:i|we)\s+(?:need|want)|i(?:'d|’d|\s+would)\s+like|let(?:'s|’s|\s+us)\s+(?:take|have|do)"
+    + r"|run|give\s+me|get\s+me|take|have)\b[\s,]+"
+    + rf"(?:(?:me|us)\s+)*(?=(?:{_ARTICLE}\b|{_AMOUNT})){_GAP}{{0,6}}?{_KEYWORD}"
     # "make" and "add" also open edits ("make the 5 minute break ..."), so they need "a"
-    + rf"|(?:make|add|put)\s+(?:(?:me|us|in|on)\s+)*{_ARTICLE}\s+(?:{_WORD}){{0,6}}?{_KEYWORD}"
+    + rf"|(?:make|add|put)\s+(?:(?:me|us|in|on)\s+)*{_ARTICLE}\s+{_GAP}{{0,6}}?{_KEYWORD}"
     # "timer 5min", "break in 20 minutes", "pomodoro timer for 25 minutes"
     + rf"|(?:{_ARTICLE}\s+)?(?:(?!{_DETERMINER}\b|{_EDIT_VERB})[a-z'-]+\s+){{0,2}}?{_KEYWORD}"
     + rf"(?=\W*$|[\s,:.-]+(?:(?:for|in|of|after)\b|please\b|\d|{_AMOUNT}))"
     # "a half-hour timer", "25 minute pomodoro timer please"
-    + rf"|(?:(?:{_ARTICLE}|new|quick|short)\s+)*{_AMOUNT}+(?:[a-z']+[\s-]+){{0,2}}?{_KEYWORD}"
+    + rf"|(?:(?:{_ARTICLE}|one\s+more|new|quick|short)\s+)*{_AMOUNT}+(?:[a-z']+[\s-]+){{0,2}}?{_KEYWORD}"
     + r"(?=\W*$|[\s,.!-]+(?:please|for|to|from\s+now|starting|now|thanks|thank\s+you)\b)"
     + ")",
     re.IGNORECASE,
