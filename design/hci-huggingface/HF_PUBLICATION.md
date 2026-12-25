@@ -236,3 +236,85 @@ This check is not a review of the playbook and approves nothing.
   MkDocs build was run. The design-tier hook turns links that leave the published `docs/` and
   `design/` pages into GitHub addresses, which a strict build does not fetch; this file has no such
   link.
+
+## 9. External documentation and ownership evidence (2026-12-08)
+
+Status: proposed documentation update for #698, not an owner decision or publication
+approval. Repository baseline: `80906807a417e93e7ad1f37707c616d35744bfa6`. This supplements the
+2026-12-04 link check in section 8 and does not replace the earlier dated evidence.
+
+### 9.1 Provider documentation checked
+
+These are provider documentation landing pages retrieved on 2026-12-08. The retrieval
+service may return indexed snapshots rather than a fresh origin response. This is
+documentary evidence, not a check of the maintainer's authenticated account settings.
+
+| Source | Finding relevant to this playbook | Consequence |
+|---|---|---|
+| [Repository settings](https://huggingface.co/docs/hub/repositories-settings) | Renaming or transferring a repository redirects its previous address and preserves likes and downloads; organization-to-self transfers require admin rights. Transfers between unrelated personal accounts are not supported. Private repositories are hidden from public search and visitors cannot access them. | Apply these rules to repositories, not Collections. Confirm actual rights before any approved transfer. A visibility change cannot retract copies already downloaded. |
+| [Collections](https://huggingface.co/docs/hub/collections) | Both personal and organization Collections can reference repositories owned by other users. Editing an organization Collection requires at least Write access. Private Collections are not public profile entries. | A personal YazSes Collection can curate the existing Spaces, dataset, paper and upstream models without transferring those repositories. Do not assume the repository-transfer redirect behavior also applies to a Collection. |
+| [Organization access control](https://huggingface.co/docs/hub/organizations-security) | Contributor, Write and Admin are distinct roles; Write has broad repository permissions and Admin additionally manages organization membership. | Do not grant roles to contributors merely to let them propose a card correction. GitHub remains the contribution and review surface. |
+| [Static HTML Spaces](https://huggingface.co/docs/hub/spaces-sdks-static) | A static Space uses `sdk: static` and an HTML entry point; the provider describes this hosting mode as free. A static Space can nevertheless contain scripts, embeds and build steps. | Use the existing synthetic demo, with local assets only and no external build dependency or optional OAuth integration. Free hosting is not proof of offline behavior or privacy. |
+| [Trusted Publishers](https://huggingface.co/docs/hub/trusted-publishers) | Repository publishers issue short-lived, repository-scoped credentials; Write access is required to manage a publisher. GitHub repository, branch and workflow claims can constrain the identity. | Preserve the existing manual, owner-gated publish process for the separately approved product assets. This HCI playbook does not add a destination, trigger a run or authorize account changes. |
+| [Two-factor authentication](https://huggingface.co/docs/hub/security-2fa) | The provider documents its account-level 2FA mechanism. | Keep 2FA as a project governance requirement; whether it is enabled on any specific account remains unverified. |
+| [Model cards](https://huggingface.co/docs/hub/model-cards) and [Dataset cards](https://huggingface.co/docs/hub/datasets-cards) | The Hub has dedicated card documentation for models and datasets. | Retain the stricter project templates in section 4, including provenance, limitations and licensing review. A card alone is not a licence grant or a validation result. |
+
+### 9.2 Observed repository state versus live state
+
+At the baseline commit, [the publication manifest](../../huggingface/manifest.json)
+records three personally owned product destinations (`showcase`, `benchmarks`,
+`demo-space`), one organization card destination (`org-card`), and an approved
+Collection with `owner: "yazses"`. The [public explanation](../../docs/hugging-face.md)
+links that organization Collection. Sections 1 and 2 of this playbook remain
+consistent with #698's default for **new** resources: personal ownership under
+`mskazemi`. Existing organization assets need an explicit reconciliation decision;
+the approved manifest entries are not an instruction to transfer or delete them.
+
+The public `mskazemi` and `yazses` profile pages, the documented organization
+Collection URL, anonymous Collection-list API requests for both owners, and the
+personal showcase and benchmark dataset pages were attempted through web retrieval
+on 2026-12-08 but did not return usable page content. This is an access limitation,
+not proof of a 404, deletion, private visibility or service outage. The last
+verified listings in section 2 remain dated 2026-11-05. No authenticated account,
+runtime logs, credentials, current Collection identifiers, contents or owner roles
+were inspected. Do not promote any artifact to newly verified live on this basis.
+
+### 9.3 Recommendation for owner review (not approved)
+
+| Option | Benefit | Cost/risk |
+|---|---|---|
+| Retain the existing organization Collection as canonical | No new Collection or changed links | Retains the discrepancy with the personal-first policy unless explicitly recorded as an exception. |
+| Designate a dedicated personal Collection as canonical, retaining existing organization assets | Matches #698's default and #721's intended personal curation; no repository transfers necessary | Requires owner confirmation and verification of existing personal Collections; possible duplicated curation if both remain active. |
+| Transfer or retire existing organization assets | May consolidate ownership | Higher disruption to existing references and permissions; requires a separate decision and rollback plan. |
+
+Recommend the second option **only after owner review**. First inspect existing
+personal Collections; reuse an appropriate dedicated one if present, rather than
+creating duplicates. If the owner chooses a different option, document it as an
+explicit decision in #698/#721 and reconcile the same canonical files. Do not
+transfer or remove any existing artifact as part of this documentation issue.
+
+### 9.4 Completion and implementation handoff
+
+The documentary source check is delivered here. The following items remain open:
+
+- Owner: select the canonical Collection and approve any exceptions to the
+  personal-first default. Verify the actual account permissions and 2FA privately;
+  record only the resulting approval and public identifiers, not credentials.
+- Local implementer: after review, run `uv run --group docs mkdocs build --strict`
+  and the repository's citation and private-tier tests at the exact proposed commit.
+  Report the commands and actual outcomes. The earlier successful build does not
+  validate this edit.
+- Local implementer: for #721/#727, use anonymous read-only Hub metadata to verify
+  the two owners' Collections and the manifest destinations. Record the observed
+  UTC time, canonical identifier, visibility and result for each; distinguish an
+  inaccessible response from a missing resource. No demo execution, upload,
+  account changes or publish commands are needed for this check.
+- Only after an explicit decision: prepare a separate scoped change if needed to
+  reconcile the manifest, public links and launch matrix. Do not change
+  `owner_approved`, create a Collection, trigger the publication workflow or
+  publish an HCI artifact within #698. Keep #701's publication gate blocked until
+  its independent evidence and owner review are complete.
+
+No new Hub asset, account change, paid resource, user-data collection, deployment
+or runtime dependency is part of this update. #698 remains open pending review
+and the outstanding verification. This document proposes no product feature.
