@@ -34,6 +34,11 @@ def build_span_index(words) -> list[Span]:
     return spans
 
 
+#: A quoted phrase. A quote mark touching a letter is an apostrophe, so "what's the last
+#: word, isn't it" quotes nothing and "'don't'" quotes the whole word.
+_QUOTED = re.compile(r"""(?<![a-z0-9])(["'])(.+?)\1(?![a-z0-9])""")
+
+
 def _merge(spans: list[Span]) -> tuple[float, float]:
     """Merge a non-empty span list into one (t_start, t_end) window. Callers guard non-empty."""
     return (min(s.t_start for s in spans), max(s.t_end for s in spans))
@@ -50,10 +55,10 @@ def resolve_playback_target(utterance: str, spans: list[Span]):
     u = (utterance or "").lower()
     if not u:
         return None
-    quoted = re.findall(r"['\"]([^'\"]+)['\"]", u)
+    quoted = [m[1] for m in _QUOTED.findall(u)]
     # Position words are matched whole and outside quotes: "thatched" is not "that",
     # and "play 'elastic'" does not ask for the last word.
-    said = set(re.findall(r"[a-z]+", re.sub(r"['\"][^'\"]+['\"]", " ", u)))
+    said = set(re.findall(r"[a-z]+", _QUOTED.sub(" ", u)))
     if "last" in said or {"that", "word"} <= said:
         return _merge([spans[-1]])
     if "first" in said:

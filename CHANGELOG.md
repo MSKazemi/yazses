@@ -10,9 +10,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Field-Aware Dictation no longer drops the decimal point or minus sign in a number field
   ("3.5" was typed as 35, "-5" as 5).
-- Echo playback no longer replays the last or first word when the requested word only
-  contains "last", "first" or "that" ("play the word thatched").
 - The check-digit guard no longer holds a dictated IPv4 address such as 192.168.100.200.
+
+### Fixed — find/replace, screenplay quotes and Echo playback matched words inside what you said
+
+- `yazses findreplace` split at the first "with", "to", "for" or "by", so "replace thank you for coming with goodbye" looked for "thank you". It now prefers the verb's own separator, and "substitute butter for margarine" puts butter in place of margarine.
+- `yazses screenplay` turned every "quote" into an opening quotation mark. It now does so only for a "quote ... unquote" pair.
+- Echo playback treated "plastic" as "last" and "thatched" as "that": "last", "first" and "that" now match whole words only, outside quotes.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

@@ -16,6 +16,12 @@ from yazses.fieldaware.profile import apply_profile, profile_for_role
         ("1.000.000", "1000000"),
         ("42.", "42"),
         ("COVID-19", "19"),
+        (".5", ".5"),
+        ("-.5", "-.5"),
+        ("1,00,000", "100000"),
+        ("1,234.56", "1234.56"),
+        ("1.234,56", "1234,56"),
+        ("0,125", "0,125"),
     ],
 )
 def test_number_field_keeps_sign_and_decimal_mark(said, typed):
@@ -30,6 +36,7 @@ def test_number_field_keeps_sign_and_decimal_mark(said, typed):
         ("play the word 'thatched'", (0.5, 1.0)),
         ("play that word", (1.0, 1.5)),
         ("play the last word", (1.0, 1.5)),
+        ("what's the last word, isn't it", (1.0, 1.5)),
     ],
 )
 def test_echo_matches_position_words_whole(phrase, window):

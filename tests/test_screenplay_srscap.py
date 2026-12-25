@@ -58,3 +58,9 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "screenplay" in slugs and "srscap" in slugs
     assert Config().screenplay.enabled is False and Config().srscap.enabled is False
+
+
+def test_a_lone_quote_stays_a_word():
+    assert smart_quote_dialogue("he got a quote from the plumber") == (
+        "he got a quote from the plumber")
+    assert smart_quote_dialogue("a quote then quote no unquote") == "a quote then “no”"
