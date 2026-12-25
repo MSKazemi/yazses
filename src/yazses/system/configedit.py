@@ -301,6 +301,18 @@ def install_file(temp: Path, target: Path, before: os.stat_result | None) -> Non
     _fsync_parent(target.parent)
 
 
+def _discard(temp: Path) -> None:
+    """Remove a leftover temporary file without hiding what went wrong.
+
+    Called from ``finally``: an error raised here would replace the one being reported,
+    and would skip releasing the config lock.
+    """
+    try:
+        temp.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def set_config_key(path, section: str, key: str, value, *, quote: bool | None = None) -> str:
     """Set one config key while excluding concurrent YazSes config writers.
 
@@ -334,7 +346,7 @@ def set_config_key(path, section: str, key: str, value, *, quote: bool | None = 
         return description.replace(name, str(p))
     finally:
         if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+            _discard(temp_path)
         lock.release()
 
 
@@ -377,7 +389,7 @@ def replace_text_atomic(path, text: str) -> None:
             temp.write_text(text, encoding="utf-8")
             install_file(temp, target, before)
         finally:
-            temp.unlink(missing_ok=True)
+            _discard(temp)
 
 
 def _fsync_parent(path: Path) -> None:
@@ -482,7 +494,7 @@ def set_config_keys_atomic(
             return tuple(descriptions)
     finally:
         if temp_path is not None:
-            temp_path.unlink(missing_ok=True)
+            _discard(temp_path)
         lock.release()
 
 
