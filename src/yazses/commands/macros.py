@@ -163,14 +163,13 @@ def load_macros(path: Path | str | None) -> MacroTable:
             log.warning("duplicate macro trigger %r ignored (first wins)", trigger)
             continue
         body = entry.get(mtype, [] if mtype == "actions" else "")
-        if not isinstance(body, list if mtype == "actions" else str):
-            log.warning("skipping macro %r: %r has the wrong type", trigger, mtype)
-            continue
-        if mtype == "actions":
+        if mtype == "actions" and isinstance(body, list):
             macros[norm] = Macro(trigger=norm, type=mtype,
                                  actions=tuple(_parse_actions(body)))
-        else:
+        elif mtype != "actions" and isinstance(body, str):
             macros[norm] = Macro(trigger=norm, type=mtype, template=body)
+        else:
+            log.warning("skipping macro %r: %r has the wrong type", trigger, mtype)
     return MacroTable(macros)
 
 
