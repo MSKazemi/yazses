@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — captures were lost after `corpus destroy` until a restart
 
-- The running daemon kept writing to the database `yazses corpus destroy` had deleted, so later dictations were silently lost. Its corpus writer now opens the database and key for each operation. The next capture starts a new corpus if `[learning] enabled` is still on in the config file, a dictation still queued when you ran `forget` or `destroy` is not written, and no open handle is left to stop Windows deleting the files.
+- The running daemon kept writing to the database `yazses corpus destroy` had deleted, so later dictations were silently lost. Its corpus writer now opens the database and key for each operation. The next capture starts a new corpus if `[learning] enabled` is still on in the config file, a dictation still queued when you ran `forget` or `destroy` is not written, and no open handle is left to stop Windows deleting the files. An entry written while `forget` or `destroy` runs is removed again, a missing `corpus.key` is not replaced under an existing corpus, and Spoken Recall no longer creates an empty corpus after `destroy`.
 
 ### Fixed — forgotten dictations lived on in data derived from them
 

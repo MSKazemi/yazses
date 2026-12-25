@@ -4,7 +4,7 @@ import pytest
 from yazses.config import LearningConfig
 from yazses.learning.capture import CorpusWriter, build_writer, open_store
 from yazses.learning.crypto import Cipher, load_or_create_key
-from yazses.learning.store import CorpusStore, destroy_files
+from yazses.learning.store import CorpusStore, destroy_files, mark_forgotten
 
 
 @pytest.fixture
@@ -137,5 +137,39 @@ def test_an_event_queued_before_destroy_is_not_written_after_it(tmp_path):
             destroy_files(tmp_path)
         w.flush()
         assert not (tmp_path / "corpus.db").exists()
+    finally:
+        w.stop()
+
+
+def test_an_event_written_while_forget_runs_is_taken_back_out(tmp_path, monkeypatch):
+    w = build_writer(tmp_path, LearningConfig(enabled=True))
+    assert w is not None
+    real = CorpusStore.add_event
+
+    def _add_then_forget(store, *args):
+        event_id = real(store, *args)
+        mark_forgotten(tmp_path)  # another process, mid-write
+        return event_id
+
+    monkeypatch.setattr(CorpusStore, "add_event", _add_then_forget)
+    try:
+        w.write(_event(), audio=np.zeros(800, dtype=np.float32))
+        w.flush()
+        assert _raw_texts(tmp_path) == []
+        assert not list((tmp_path / "clips").glob("*.wav.enc"))
+    finally:
+        w.stop()
+
+
+def test_a_missing_key_is_not_replaced_under_an_existing_corpus(tmp_path):
+    w = build_writer(tmp_path, LearningConfig(enabled=True))
+    assert w is not None
+    try:
+        w.write(_event())
+        w.flush()
+        (tmp_path / "corpus.key").unlink()
+        w.write(_event())
+        w.flush()
+        assert not (tmp_path / "corpus.key").exists()
     finally:
         w.stop()

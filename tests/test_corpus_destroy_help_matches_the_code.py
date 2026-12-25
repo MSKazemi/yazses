@@ -4,8 +4,8 @@ The help read "Irreversibly delete the entire learning corpus (database + audio 
 the docs said "wipe the whole corpus", "erase everything" and "delete it all". The code
 (`CorpusStore.destroy`) unlinks `corpus.db` and the `clips/*.wav.enc` files, nothing else:
 `corpus.key` (which also keys `voiceprint.enc` and `participants/`), meeting transcripts,
-scratch notes survive (`few_shots.toml`, plain text copied from the corpus, goes too). A privacy control that over-claims is worse
-than one that under-claims, so this runs the real command and holds every surface that
+and scratch notes survive; `few_shots.toml`, plain text copied from the corpus, goes too.
+A privacy control that over-claims is worse than one that under-claims, so this runs the real command and holds every surface that
 describes it to the measured result.
 """
 from __future__ import annotations

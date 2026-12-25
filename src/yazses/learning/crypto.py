@@ -69,6 +69,14 @@ def load_or_create_key(data_dir: Path) -> bytes:
     return key
 
 
+def has_key(data_dir: Path) -> bool:
+    """True when a non-empty key file is on disk."""
+    try:
+        return (data_dir / _KEY_FILENAME).stat().st_size > 0
+    except OSError:
+        return False
+
+
 class BadKeyError(ValueError):
     """The key is not a usable AES-256 key."""
 

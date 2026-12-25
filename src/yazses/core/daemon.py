@@ -9393,6 +9393,9 @@ class Daemon:
         try:
             from yazses.learning.capture import open_store
             from yazses.recall.query import rank_events
+            if not (self._platform.paths.data_dir / "corpus.db").exists():
+                # Opening a store would recreate a destroyed corpus.
+                return {"ok": True, "query": query, "hits": []}
             store = open_store(self._platform.paths.data_dir)
             try:
                 records = [(e.final_text, e.ts) for e in store.events() if e.final_text]

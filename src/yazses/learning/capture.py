@@ -24,7 +24,7 @@ from pathlib import Path
 import numpy as np
 
 from yazses.config import LearningConfig
-from yazses.learning.crypto import Cipher, load_or_create_key
+from yazses.learning.crypto import Cipher, has_key, load_or_create_key
 from yazses.learning.store import (
     PRUNE_EVERY_EVENTS,
     CorpusStore,
@@ -120,6 +120,16 @@ class CorpusWriter:
             ):
                 yield None
                 return
+            if (self._data_dir / "corpus.db").exists() and not has_key(self._data_dir):
+                # A new key here would leave one corpus under two keys, and take the
+                # place a backup of the old one has to be restored to.
+                log.warning(
+                    "corpus.key is missing from %s; nothing is being written to the "
+                    "corpus. Restore it, or run `yazses corpus destroy --i-mean-it`.",
+                    self._data_dir,
+                )
+                yield None
+                return
             # Opened now, so the key is the one on disk now.
             store = self._reopen()
             try:
@@ -181,7 +191,11 @@ class CorpusWriter:
                 with self._opened(new_since=token) as store:
                     if store is None:
                         continue
-                    store.add_event(event, audio, sample_rate)
+                    event_id = store.add_event(event, audio, sample_rate)
+                    # `forget`/`destroy` in another process may have run during the write.
+                    if token != self._forget_token():
+                        store.delete_event(event_id)
+                        continue
                 self._since_prune += 1
                 if self._since_prune >= PRUNE_EVERY_EVENTS:
                     self._since_prune = 0

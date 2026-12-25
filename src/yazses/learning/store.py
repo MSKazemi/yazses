@@ -244,6 +244,9 @@ def destroy_files(data_dir: Path) -> None:
 
     A damaged database or key must not keep the recordings on disk.
     """
+    # Marked before and after: a daemon writing while this runs then sees the token
+    # differ and takes its event back out (`CorpusWriter._run`).
+    mark_forgotten(data_dir)
     clips = data_dir / "clips"
     for clip in clips.glob("*.wav.enc"):
         clip.unlink(missing_ok=True)
@@ -594,6 +597,7 @@ class CorpusStore:
         ``few_shots.toml`` if it was written in that window.
         """
         cutoff = time.time() - minutes * 60.0
+        mark_forgotten(self._dir)  # before and after, as in `destroy_files`
         removed = self._delete_where("ts >= ?", (cutoff,))
         self._delete_orphan_clips(lambda mtime: mtime >= cutoff)
         # An example copied from an event in the window was written after it, so the
@@ -607,6 +611,12 @@ class CorpusStore:
             # whose whole promise is that the thing is gone "now".
             self._conn.execute("VACUUM")
         return removed
+
+    def delete_event(self, event_id: int) -> None:
+        """Remove one event and its clip."""
+        # The clip first: deleting the row fails if the database was unlinked meanwhile.
+        (self._clips / f"{event_id}.wav.enc").unlink(missing_ok=True)
+        self._delete_where("id = ?", (event_id,))
 
     def prune(self, retention_days: int, max_mb: int) -> int:
         """Evict events older than ``retention_days``, then trim to ``max_mb``.
