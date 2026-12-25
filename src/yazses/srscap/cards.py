@@ -8,7 +8,13 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
-_CUE = re.compile(r"\b(?:remember that|note that|remember|learn that)\b\s+(.+)$", re.IGNORECASE)
+# Whisper punctuates the pause after a cue ("Remember that, ..."). A bare "remember" takes
+# that punctuation only as the opening word, so "as far as I remember, ..." is not a cue.
+_CUE = re.compile(
+    r"(?:\b(?:remember,?\s+that|note,?\s+that|learn,?\s+that)\b[,:.]?"
+    r"|^\W*remember\b[,:.]|\bremember\b)\s+(.+)$",
+    re.IGNORECASE,
+)
 _ISA = re.compile(r"^(.*?)\s+\b(is|was|are|were|means|equals|equal to)\b\s+(.+?)\.?$", re.IGNORECASE)
 
 
@@ -41,7 +47,7 @@ def detect_fact(utterance: str):
     m = _ISA.match(cue.group(1).strip())
     if not m:
         return None
-    return Fact(m.group(1).strip(), m.group(2).lower(), m.group(3).strip().rstrip("."))
+    return Fact(m.group(1).strip(), m.group(2).lower(), m.group(3).strip().rstrip(".!\u2026"))
 
 
 def to_cloze(fact: Fact) -> Card:
