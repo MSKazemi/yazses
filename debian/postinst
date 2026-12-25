@@ -20,6 +20,7 @@ case "$1" in
             done
         fi
         echo ""
+        echo "A YazSes that is already running keeps the old version until: yazses restart"
         echo "YazSes installed. Complete setup (once per user):"
         echo "  sudo usermod -aG input \$USER   # keyboard access"
         echo "  systemctl --user enable --now yazses.service"

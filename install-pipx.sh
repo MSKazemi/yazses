@@ -91,6 +91,7 @@ systemctl --user enable yazses.service
 # 5. Done
 echo ""
 echo "  ✓ YazSes installed and enabled"
+echo "  A YazSes that was already running keeps the old version until: yazses restart"
 echo ""
 
 if [ "${NEEDS_RELOGIN:-0}" = "1" ]; then
