@@ -4919,7 +4919,15 @@ def stop(
         _clear_stop_request(platform)  # still running: a later crash is not this stop
         typer.echo(f"YazSes was not stopped: {exc}", err=True)
         raise typer.Exit(1) from None
-    typer.echo("YazSes stopped. Start it again with `yazses start`.")
+    # The signal only asks: on Linux and macOS the daemon may still be typing the last
+    # dictation. Say "stopped" once the process is gone, and not before.
+    if _wait_for_daemon_exit(pid):
+        typer.echo("YazSes stopped. Start it again with `yazses start`.")
+    else:
+        typer.echo(
+            f"YazSes is still stopping (process {pid} has not exited); it may still be "
+            "finishing the last dictation. Run `yazses start` once it has exited."
+        )
     if meeting_active:
         _warn_meeting_ended()
     if not noted:

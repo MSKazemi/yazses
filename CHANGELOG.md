@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses stop` said "stopped" while the daemon was still running
+
+- On Linux and macOS `yazses stop` only sent the signal before printing "YazSes stopped", while the daemon could still be transcribing and typing the last dictation for several seconds. It now waits up to 10 seconds for the process to exit; if it has not, it says the daemon is still stopping and names the process. Exit status is unchanged.
+
 ### Fixed — stopping YazSes dropped a dictation still being transcribed
 
 - A dictation ended by the command key, a toggle or hands-free auto-stop, the recording cap or a switch is transcribed and typed on a background thread, and on Windows so is every ordinary one. Stopping or restarting the daemon during that time killed the thread and the text was lost. Shutdown now waits up to 8 seconds for it to finish, and `yazses restart` no longer force-kills a daemon that is still exiting after one second. No new recording starts once shutdown has begun.

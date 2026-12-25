@@ -125,6 +125,8 @@ def platform(monkeypatch, tmp_path):
 
     p = _Platform()
     monkeypatch.setattr(cli, "get_platform", lambda: p)
+    # The stub pid is not ours to probe: whatever holds it must not slow the test.
+    monkeypatch.setattr(cli, "_wait_for_daemon_exit", lambda *_a, **_k: True)
     return p, seen
 
 
