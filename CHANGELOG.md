@@ -48,6 +48,12 @@ A deeply nested `meeting.json`, `quality.json` or face gesture calibration file,
 level too large to be a number, a bad `reps`, `interval` or `ease` in `srscap.json`, and an
 enormous outline `level` no longer end in a traceback.
 
+### Fixed — spoken notes-to-self could be lost
+
+- With `[recall] scratch`, "Note to self, buy milk" (punctuation after the trigger, as Whisper
+  writes it) was not recognised and the note was discarded.
+- With voice timers also on, "remind me that ... 20 minutes" set a timer and the note was not saved.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
