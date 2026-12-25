@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — confirming held dictation typed it past staged mode and suggestion mode
+
+- With `[staged]` on, a held dictation confirmed with the command key, a face switch or a hum was typed at once. It now goes into the staged buffer, as a spoken `confirm` on the dictation key does.
+- With `[suggestmode]` on, the same confirms typed it without the suggestion markup. It is wrapped now, and "scratch that" can remove it.
+- With `[checkdigit]` and `[cmdsafety]` both on, saying `confirm` on the dictation key held the failing number again. It is delivered now.
+
 ### Fixed — confirming held text in command mode typed nothing, and a half-run command typed its own words
 
 - With `[cmdsafety]` on, saying `confirm` with the command key for held text (a snippet, `spell ...`, `code ...`) said "Confirmed" and discarded it. It is typed now.
