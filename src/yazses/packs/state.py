@@ -27,6 +27,7 @@ from __future__ import annotations
 
 import copy
 import json
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any
@@ -63,6 +64,9 @@ DAMAGED = "damaged"
 UNAVAILABLE = "unavailable"
 
 _FORMAT = 1
+#: A build directory's name is joined to the pack root and deleted by garbage collection,
+#: so a damaged file must not be able to say ``..``, ``""`` or an absolute path.
+_COMPONENT = re.compile(r"b-[A-Za-z0-9-]+")
 
 
 # ---- state.json --------------------------------------------------------------
@@ -83,7 +87,7 @@ def parse_state(text: str | None) -> dict[str, Any]:
     builds = data.get("builds")
     if isinstance(builds, dict):
         for comp, rec in builds.items():
-            if not (isinstance(comp, str) and isinstance(rec, dict)):
+            if not (_COMPONENT.fullmatch(comp) and isinstance(rec, dict)):
                 continue
             raw_packs = rec.get("packs")
             packs: dict[Any, Any] = raw_packs if isinstance(raw_packs, dict) else {}
