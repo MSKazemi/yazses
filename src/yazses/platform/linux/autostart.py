@@ -24,6 +24,15 @@ def service_path() -> Path:
     return Path.home() / ".config" / "systemd" / "user" / SERVICE_NAME
 
 
+def _quote(path: str) -> str:
+    """One ExecStart word: systemd splits on whitespace and expands ``%`` specifiers."""
+    path = path.replace("%", "%%")
+    if not any(c.isspace() or c in "\"'\\" for c in path):
+        return path
+    escaped = path.replace("\\", "\\\\").replace('"', '\\"')
+    return f'"{escaped}"'
+
+
 def resolve_daemon_command() -> str:
     """The ExecStart command for however YazSes happens to be installed here.
 
@@ -32,15 +41,19 @@ def resolve_daemon_command() -> str:
     from some other environment would otherwise silently become what starts at login,
     which is the sort of thing that "works" until an upgrade moves it.
     """
-    sibling = Path(sys.executable).resolve().parent / "yazses-daemon"
+    # `absolute()`, never `resolve()`: a venv's `python` is a symlink to the base
+    # interpreter, and following it leaves the venv -- the sibling script is missed and
+    # the module fallback runs a Python that cannot import yazses.
+    interpreter = Path(sys.executable).absolute()
+    sibling = interpreter.parent / "yazses-daemon"
     if sibling.exists():
-        return str(sibling)
+        return _quote(str(sibling))
     found = shutil.which("yazses-daemon")
     if found:
-        return str(Path(found).resolve())
+        return _quote(str(Path(found).resolve()))
     # No console script (running from a source checkout, or a broken install): drive the
     # module through this exact interpreter, which is always correct if less pretty.
-    return f"{Path(sys.executable).resolve()} -m yazses.main"
+    return f"{_quote(str(interpreter))} -m yazses.main"
 
 
 def unit_text(exec_start: str) -> str:

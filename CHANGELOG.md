@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Linux autostart could point systemd at a Python without YazSes
+
+- From a virtual environment (whose `python` is a symlink), the generated `yazses.service` followed the link to the system interpreter: the `yazses-daemon` beside the venv was missed, so the unit ran another install's script from `PATH`, or `/usr/bin/python3 -m yazses.main`, which fails at login. The venv's own script and interpreter are used now.
+- A path containing spaces or `%` is now quoted and escaped in `ExecStart`, and `doctor` and the service health check read such a path whole.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

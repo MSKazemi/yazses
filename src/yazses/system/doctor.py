@@ -2349,7 +2349,7 @@ def _systemd_execstart() -> str | None:
     out = r.stdout.strip()
     if not out:
         return None
-    m = re.search(r"path=([^\s;]+)", out)
+    m = re.search(r"path=([^;\n]+?)\s*(?:;|$)", out)
     return m.group(1) if m else None
 
 
