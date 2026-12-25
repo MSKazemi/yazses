@@ -27,12 +27,36 @@ class KokoroTtsBackend:
     # Class-level default so instances built without `__init__` (the tests' fakes)
     # and every existing caller see "no listener".
     _playback_listener: PlaybackListener | None = None
-    #: Why the latest `speak` could not play, or None. `speak` never raises, so a
-    #: caller that must know the text was heard (`ask_human`) reads this.
-    last_speak_error: Exception | None = None
-    #: True once the last :meth:`speak` started playing anything, so a caller can tell
-    #: a failure nobody heard from one that cut the speech off part-way.
-    last_speak_played: bool = False
+    @property
+    def _outcome(self) -> threading.local:
+        """How the calling thread's latest `speak` went.
+
+        Per thread, because read-back (`yazses say`) and `ask_human` speak through this
+        one object: a shared flag let one caller read the other's result.
+        """
+        # Made on first use so instances built without `__init__` (the tests' fakes)
+        # work; `setdefault` keeps two first callers on the same object.
+        return self.__dict__.setdefault("_outcome_local", threading.local())
+
+    @property
+    def last_speak_error(self) -> Exception | None:
+        """Why this thread's latest `speak` could not play, or None. `speak` never
+        raises, so a caller that must know the text was heard (`ask_human`) reads this."""
+        return getattr(self._outcome, "error", None)
+
+    @last_speak_error.setter
+    def last_speak_error(self, value: Exception | None) -> None:
+        self._outcome.error = value
+
+    @property
+    def last_speak_played(self) -> bool:
+        """True once this thread's latest `speak` started playing anything, so a caller
+        can tell a failure nobody heard from one that cut the speech off part-way."""
+        return getattr(self._outcome, "played", False)
+
+    @last_speak_played.setter
+    def last_speak_played(self, value: bool) -> None:
+        self._outcome.played = value
 
     def __init__(self, config) -> None:
         from kokoro_onnx import Kokoro  # optional `tts` extra; raises if absent

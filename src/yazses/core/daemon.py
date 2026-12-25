@@ -11376,11 +11376,22 @@ class Daemon:
                 "deferred": True,
             }
 
+        speaker = self._ask_human_speaker()
         if mcp_on:
-            self._ask_human_hold_seq = self._hold_seq
+            # Claim the utterance in the same step as reading the hold count, on the
+            # thread that will speak: a hold from here on cancels the question even if
+            # `speak` has not been entered yet (see `_speak_readback`).
+            with self._lock:
+                self._ask_human_hold_seq = self._hold_seq
+                begin = getattr(speaker, "begin", None)
+                if begin is not None:
+                    try:
+                        begin()
+                    except Exception:  # noqa: BLE001 - a claim must never break the question
+                        log.debug("ask_human speech claim failed", exc_info=True)
         service = AskHumanService(
             budget=budget,
-            speaker=self._ask_human_speaker(),
+            speaker=speaker,
             listener=self._ask_human_listener,
             max_per_hour=self._config.mcp.ask_human_per_hour,
             enabled=self._config.mcp.ask_human,
@@ -11389,6 +11400,7 @@ class Daemon:
             # sees.
             is_holding=lambda: self._state.state == TrayState.RECORDING,
             clock=time.monotonic,
+            interrupted=lambda: self._hold_seq != self._ask_human_hold_seq,
         )
         try:
             return {"ok": True, "answer": service.ask(question, caller=caller, timeout_s=timeout_s)}

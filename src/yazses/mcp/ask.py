@@ -76,11 +76,14 @@ class AskHumanService:
         is_holding: Callable[[], bool],
         clock: Callable[[], float],
         budget: InterruptBudget | None = None,
+        interrupted: Callable[[], bool] | None = None,
     ) -> None:
         self._speaker = speaker
         self._listener = listener
         self._enabled = enabled
         self._is_holding = is_holding
+        #: Whether the user started dictating since this question began.
+        self._interrupted = interrupted
         self._clock = clock
         #: A caller that builds a service per request MUST pass one shared budget,
         #: or every request starts with an empty hour and the limit never bites.
@@ -190,6 +193,13 @@ class AskHumanService:
                 ) from exc
 
             if not (answer or "").strip():
+                if self._interrupted is not None and self._interrupted():
+                    raise Refusal(
+                        "A dictation interrupted the question before an answer was heard. "
+                        "The question was spoken, at least in part, so it counts toward "
+                        "this hour's limit.",
+                        deferred=True,
+                    )
                 # Distinct from an empty answer on purpose. "They said nothing
                 # meaningful" and "they never answered" are different facts, and an
                 # agent will act differently on each.
