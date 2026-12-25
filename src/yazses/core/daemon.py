@@ -5266,11 +5266,20 @@ class Daemon:
                 return None  # the clip in the recorder is the user's dictation now
             self._side_take = None
             audio = self._recorder.stop()
-            if getattr(self._recorder, "stream_interrupted", False) is True:
-                log.warning("Input device lost while recording an answer or a re-speak; "
-                            "discarding it.")
-                return audio[:0]
-            return audio
+            if getattr(self._recorder, "stream_interrupted", False) is not True:
+                return audio
+        # Outside the lock: a new hold waits on it, and a toast can be slow.
+        log.warning("Input device lost while recording an answer or a re-speak; "
+                    "discarding it.")
+        self._notify_mic(
+            "🎤 Microphone disconnected",
+            "The input device stopped delivering audio while you were speaking, so that "
+            "answer or correction was discarded. Check that it is connected, or choose "
+            "another with: yazses audio use <name>",
+            actions=False,
+        )
+        self._earcon.play("error")
+        return audio[:0]
 
     def _on_switch_hold_start(self, leaked: int = 0) -> None:
         """Hold-start from a face switch: no keyboard key is down."""

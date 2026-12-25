@@ -96,8 +96,11 @@ def test_a_side_take_cut_off_by_a_lost_device_is_discarded(mocker, sandbox_paths
     d = _daemon(mocker)
     d._config.punch_in.record_seconds = 0.0
     d._recorder.stream_interrupted = True
+    notify = mocker.patch.object(d, "_notify_mic")
     assert d._record_respeak() == ""
     assert d._engine.calls == 0
+    notify.assert_called_once()
+    d._earcon.play.assert_called_with("error")
 
 
 def test_no_side_take_opens_between_release_and_stop(mocker, sandbox_paths):
