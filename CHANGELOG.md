@@ -501,6 +501,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the one already running, so the change waited for the next login while the command
   reported success. Reloading restarts a daemon that launchd started. Run from inside that
   daemon, the new item is saved and loads at the next login instead.
+- macOS: `yazses autostart disable` no longer stops a daemon that launchd started. It
+  removes the login item and leaves the running daemon until you stop it or log out.
 
 ### Fixed — the AUR package lacked a dependency, the `ydotoold` unit and a menu entry
 
