@@ -1935,7 +1935,8 @@ meeting as `in progress` until it has a result, and `meeting summary` writes not
 A crash releases the meeting by itself; there is no lock to remove by hand.
 
 An id is the local time the meeting started (`YYYYMMDD-HHMMSS`). A second meeting started
-within the same second takes the next free second.
+within the same second takes the next free second. The id is the meeting folder's name, so
+if you rename the folder, use the new name.
 
 ### Where the notes are, and whether to believe them
 

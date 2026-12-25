@@ -208,7 +208,8 @@ The snap on X11, and YazSes on a BSD, grab the hotkey through X11. Such a layout
 separate Right Alt key there, so with the default `right_alt` YazSes grabs the AltGr key
 instead, and AltGr characters cannot be typed while it is the hotkey. To keep them, choose
 another key with `yazses hotkey set`, then run `yazses restart`. A hotkey that the layout
-does not have at all is reported in the log with an error that names the fix.
+does not have at all is reported in the log with an error that names the fix. So is a key
+that X11 refuses to grab because another program already uses it, alone or with a modifier.
 
 ## `yazses start` says it started, but `yazses status` says "not running"
 

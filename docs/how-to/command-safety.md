@@ -30,7 +30,7 @@ Dictate something destructive and nothing is typed:
 
 ```
 you say:   "rm dash rf slash home slash work"
-YazSes:    ⚠ Held: recursive/forced delete. Say "confirm" to run it.
+YazSes:    ⚠ Held: recursive/forced delete. Say "confirm" to type it.
 you say:   "confirm"
 YazSes:    types  rm -rf /home/work
 ```
@@ -115,6 +115,9 @@ Saying "confirm" releases what is held, including a number held by the check-dig
 "Cancel that" or "scratch that" cancels what is held instead of deleting the previous
 dictation. Saying anything else on the dictation key discards a held command. A sentence
 that only mentions a reboot or shutdown is typed as usual.
+
+With [staged mode](../use-cases/voice-input-for-ai-agents.md) on, confirming a held dictation
+adds it to the staged text instead of typing it; it is typed when you commit.
 
 ## Change the words
 

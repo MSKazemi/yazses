@@ -300,7 +300,8 @@ you name. That is worth stating plainly rather than rounding down to "nothing
 leaves your machine", because it is an HTTP request and `llm_endpoint` is a string you can
 edit.
 
-**YazSes refuses to send it anywhere but this machine.** Before any request is made, the
+**YazSes refuses to send it anywhere but this machine.** A loopback request bypasses any
+HTTP proxy, and redirects are not followed. Before any request is made, the
 endpoint is checked to be a loopback address — `localhost`, anything in `127.0.0.0/8`, or
 `::1`. Point it at a LAN box, a VPS, or a hosted API and **cleanup switches itself off and
 logs why**, rather than quietly posting your dictation to it.
