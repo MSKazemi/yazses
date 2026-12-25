@@ -1856,7 +1856,9 @@ class Daemon:
         takes to enter RECORDING, so a press cannot slip in between "idle" and the
         unload. `detach_if_idle` never blocks and refuses while any decode is counted in,
         so a decode outside the hold path (a meeting chunk, a spoken answer, a streaming
-        window) is never cut short either. The model is dropped after the lock is
+        window) is never cut short either. `ask_human` and Punch-In record while the
+        state stays IDLE, so a side take counts as use: otherwise a long one would lose
+        the model under the speaker and wait for a reload afterwards. The model is dropped after the lock is
         released: its native destructor is not instant, and a press must not wait on it.
         """
         engine = self._idle_unload_engine
@@ -1866,6 +1868,11 @@ class Daemon:
             if not self._state.ready or self._state.state not in (
                 TrayState.IDLE, TrayState.PAUSED,
             ):
+                return False
+            # Read without `_side_lock`, which is taken before `self._lock`, never
+            # after. A take that starts just after this read prefetches the model.
+            if self._side_take is not None:
+                engine.touch()
                 return False
             released = engine.detach_if_idle()
         if released is None:

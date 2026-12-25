@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `[stt] idle_unload_s` could release the model while `ask_human` or Punch-In was recording
+
+- Those two record without leaving the idle state, so a take longer than the remaining keep-alive lost the model mid-sentence and then waited for a reload. Such a recording now counts as use. Only affects installs that set `idle_unload_s`.
+
 ### Fixed — turning streaming off during a hold typed the text twice
 
 - `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
