@@ -58,6 +58,10 @@ ENTRY_MODULES = {
     # `scripts/analyze_eye_eval.py`; it reads result files offline and must not be imported
     # at daemon start. An evaluation entry point, not debt.
     "eyeeval.analysis",
+    # The semantic-coverage record for the field study (EYE-GROUND-004, #444). Its caller
+    # is `scripts/measure_semantic_coverage.py`; the daemon must not collect it. An
+    # evaluation entry point, not debt.
+    "grounding.coverage",
     # The ADR-028 pack mounter. Its caller is the PyInstaller runtime hook
     # `packaging/windows/rthook_yazses_packs.py`, which runs before any yazses import in
     # the frozen app; nothing in the package may import it (packs must be on sys.path
