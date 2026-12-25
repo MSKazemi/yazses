@@ -374,7 +374,7 @@ class LlmCleaner:
             if self._cut_off(choice.get("finish_reason")):
                 return None
             return str(choice["text"])
-        except (KeyError, IndexError, TypeError) as exc:
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
             logger.debug("LLM cleanup: unexpected completion structure (%s)", exc)
             return None
 
@@ -458,7 +458,7 @@ class LlmCleaner:
             if self._cut_off(choice.get("finish_reason")):
                 return None
             content = choice["message"]["content"]
-        except (KeyError, IndexError, TypeError) as exc:
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
             logger.debug("LLM cleanup: unexpected chat-completion structure (%s)", exc)
             return None
         return _strip_think(content) if isinstance(content, str) else None

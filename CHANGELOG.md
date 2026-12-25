@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a malformed reply from the cleanup model logged a traceback
+
+- When the first entry of the model's `choices` list was not an object, LLM cleanup now treats the reply as unexpected and keeps your text, without logging an "unexpected" error with a traceback.
+
 ### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
 
 - A voice rewrite whose result has more lines than the selection is now refused and the selection is left as it was, because a typed newline is Return and can submit in a terminal or chat box. Adding lines is still allowed for "turn this into a bulleted list" and for "rewrite/reword/rephrase this as or into" a list, checklist, steps, lines, paragraphs, poem, haiku or limerick. Any other wording that expects new lines is now refused too.
