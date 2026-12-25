@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — gaze "close this" destroyed the window instead of asking it to close
+
+- "close this" ran `xdotool windowclose`, which destroys the X window, so an editor with unsaved work could not prompt. It now sends a close request (`xdotool windowquit`, or the same `_NET_CLOSE_WINDOW` message through python-xlib where xdotool is older than 3.20210804). If that fails, nothing is closed and a warning is logged.
+
 ### Fixed — an unplugged or missing biosignal device was reported as running
 
 - A biosignal source that could not open its device (busy, unplugged, missing optional package), or lost it mid-stream, records the reason and reports itself unavailable without raising. The runner did not read that: it logged "Biosignal source streaming", stayed `running` with an empty `last_error` for the rest of the daemon's life, and never said the switches were dead. It now stops, releases any held squeeze and puts the source's reason in `last_error` and the log. No config, IPC or CLI change.

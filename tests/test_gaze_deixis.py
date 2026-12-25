@@ -9,6 +9,7 @@ no X11, no heavy deps.
 """
 from __future__ import annotations
 
+import subprocess
 from dataclasses import replace
 
 import numpy as np
@@ -210,9 +211,21 @@ def test_xdotool_close_and_minimize_argv():
     d.close(42)
     d.minimize(43)
     assert calls == [
-        ["xdotool", "windowclose", "42"],
+        ["xdotool", "windowquit", "42"],
         ["xdotool", "windowminimize", "43"],
     ]
+
+
+def test_xdotool_close_without_windowquit_never_destroys_the_window():
+    calls, requests = [], []
+
+    def old_xdotool(argv):
+        calls.append(argv)
+        raise subprocess.CalledProcessError(1, argv)
+
+    XdotoolDesktop(runner=old_xdotool, close_request=requests.append).close(42)
+    assert calls == [["xdotool", "windowquit", "42"]]
+    assert requests == [42]
 
 
 # ---- daemon _try_deixis -----------------------------------------------------
