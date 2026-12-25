@@ -44,18 +44,36 @@ _WORD_IN_LANGUAGE = {
 _PHRASE_IN_USE_AFTER = {
     "you know": frozenset(
         """do does did don't doesn't didn't if as that what how when where whether once
-        let would will can could should may might must""".split()
+        unless until let would will can could should may might must""".split()
     ),
     "i mean": frozenset("what how that which whatever do does did if see".split()),
     "okay so": frozenset(
         """is it be was are that's it's looks seems you i'm we're he's she's
-        they're""".split()
+        they're that sounds sound seemed everything""".split()
     ),
 }
 
+# The same evidence from the other side: a phrase that runs, with no comma, into its
+# own object is the verb ("before you know it", "you know him", "okay so far").
+_PHRASE_IN_USE_BEFORE = {
+    "you know": frozenset(
+        """me him her us them it this that these those the a an my your his their
+        our its how what why who when where whether if""".split()
+    ),
+    "okay so": frozenset({"far", "long"}),
+}
 
-def _phrase_is_in_use(phrase: str, before: str) -> bool:
-    """True when the word before ``phrase`` governs it, so it is not a filler. Pure."""
+
+def _phrase_is_in_use(phrase: str, before: str, after: str) -> bool:
+    """True when a neighbouring word binds ``phrase``, so it is not a filler. Pure.
+
+    A comma before the phrase stays on the last word of ``before``, so that word no
+    longer governs it. A comma after the phrase likewise ends it.
+    """
+    following = re.match(r"\s+(\w+)", after)
+    if before.strip() and following and following.group(1).lower() in _PHRASE_IN_USE_BEFORE.get(
+            phrase, ()):
+        return True
     words = before.split()
     if not words:
         return False
@@ -371,8 +389,10 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         if '-' in enclosing.strip(_TRAILING_PUNCTUATION):
             return matched
         at_start = _is_utterance_initial(text, m.start())
-        if not matched.startswith(",") and _phrase_is_in_use(
-            m.group(1).lower(), text[: m.start(1)]
+        if _phrase_is_in_use(
+            m.group(1).lower(),
+            text[: m.start(1)],
+            text[m.end(1):],
         ):
             return matched
         # "ER" and "AH" are acronyms, not a capitalised sentence start.

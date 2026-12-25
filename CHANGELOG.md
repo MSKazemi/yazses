@@ -14,7 +14,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   line break after "a"; self-repair reading "let me make that clear" as a correction;
   diacritics added inside URLs, paths and addresses; auto-pairing closing an inch mark.
 - The default filler filter no longer deletes words that carry the sentence: "do you know
-  him", "what i mean", "is it okay so far", all-caps "ER" / "AH", and, when `[stt] language`
+  him", "before you know it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language`
   is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
 
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
