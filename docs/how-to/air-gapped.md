@@ -21,6 +21,7 @@ to verify the claim rather than take it on trust.
 |---|---|---|
 | The Whisper model | first use of each model | copy the cache directory |
 | Diarization models | only when you run `yazses transcribe --download-models` | copy the data directory |
+| The latency governor's second model (`[latency]`, default `tiny.en`) | the first time a busy CPU calls for it | run `yazses model download tiny.en`, then copy the cache |
 | The package itself | install | `pip download` on a connected machine |
 | Optional feature models (read-back voice, camera face model, Parakeet/Moonshine, Cocktail voiceprint) and feature packages | first enable / first use | enable and use each once on the connected machine, then copy the caches |
 | **Anything else** | never, unless you enable `[general] update_check` | — |
