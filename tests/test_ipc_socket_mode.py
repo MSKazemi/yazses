@@ -10,7 +10,9 @@ from pathlib import Path
 
 import pytest
 
+from yazses.ipc import ownership
 from yazses.ipc import server as server_mod
+from yazses.ipc.client import IpcUntrustedError, JsonRpcClient
 from yazses.ipc.server import JsonRpcServer
 
 pytestmark = pytest.mark.skipif(sys.platform == "win32", reason="Unix-domain socket modes")
@@ -84,3 +86,65 @@ def test_every_directory_the_server_creates_is_owner_only(mask: int) -> None:
                 srv.shutdown()
     finally:
         os.umask(old)
+
+
+def test_a_directory_of_another_user_is_refused_by_both_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _short_dir() as d:
+        path = Path(d) / "app" / "s.sock"
+        path.parent.mkdir()
+        other = os.geteuid() + 1
+        monkeypatch.setattr(ownership, "trusted_uids", lambda: frozenset({other}))
+        with pytest.raises(PermissionError, match="another user"):
+            JsonRpcServer.unix(path).serve_in_thread()
+        assert not path.exists()
+        client = JsonRpcClient.unix(path)
+        assert not client.is_reachable()
+        with pytest.raises(IpcUntrustedError, match="another user"):
+            client.call("status")
+
+
+def test_a_symlink_is_accepted_only_from_a_trusted_user(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    with _short_dir() as d:
+        (Path(d) / "real").mkdir()
+        (Path(d) / "rt").symlink_to(Path(d) / "real")
+        path = Path(d) / "rt" / "s.sock"
+        assert ownership.socket_dir_problem(path) is None
+        real_lstat = os.lstat
+
+        def lstat(target, **kwargs):
+            st = real_lstat(target, **kwargs)
+            if str(target) != str(path.parent):
+                return st
+            fields = list(st[:10])
+            fields[stat.ST_UID] = os.geteuid() + 1
+            return os.stat_result(fields)
+
+        monkeypatch.setattr(ownership.os, "lstat", lstat)
+        problem = ownership.socket_dir_problem(path)
+        assert problem is not None and "symlink" in problem
+
+
+def test_world_writable_directory_is_refused_by_client_and_tightened_by_server() -> None:
+    with _short_dir() as d:
+        path = Path(d) / "app" / "s.sock"
+        path.parent.mkdir()
+        path.parent.chmod(0o777)
+        with pytest.raises(IpcUntrustedError, match="writable by every user"):
+            JsonRpcClient.unix(path).call("status")
+        srv = JsonRpcServer.unix(path)
+        srv.serve_in_thread()
+        try:
+            assert stat.S_IMODE(os.stat(path.parent).st_mode) == 0o755
+            assert JsonRpcClient.unix(path).is_reachable()
+        finally:
+            srv.shutdown()
+
+
+def test_root_also_accepts_the_user_it_acts_for(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(ownership.os, "geteuid", lambda: 0)
+    monkeypatch.setenv("SUDO_UID", "4242")
+    assert {0, 4242} <= ownership.trusted_uids()

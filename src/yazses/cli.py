@@ -13,7 +13,7 @@ from typer.core import TyperGroup
 
 from yazses import branding
 from yazses.hotkeys.names import SETTABLE_HOTKEYS, SUPPORTED_HOTKEYS, canonical
-from yazses.ipc.client import IpcCallError, IpcTimeoutError, IpcUnreachableError
+from yazses.ipc.client import IpcCallError, IpcTimeoutError, IpcUnreachableError, IpcUntrustedError
 from yazses.ipc.protocol import METHOD_NOT_FOUND
 from yazses.platform import get_paths, get_platform
 from yazses.system.logtail import tail_records
@@ -84,6 +84,8 @@ def _ipc_failure_message(exc: IpcCallError, running: bool | None) -> str:
             f"YazSes did not answer{waited}. It may still be doing what you asked — check "
             "`yazses status` before running this again, and `yazses logs` if it stays slow."
         )
+    if isinstance(exc, IpcUntrustedError):
+        return exc.error.message
     if isinstance(exc, IpcUnreachableError):
         if running:
             return (

@@ -18,6 +18,7 @@ import time
 from collections.abc import Callable
 from pathlib import Path
 
+from yazses.ipc.ownership import socket_dir_problem
 from yazses.ipc.protocol import (
     HANDLER_FAILED,
     INTERNAL_ERROR,
@@ -72,7 +73,11 @@ class JsonRpcServer:
         self._handlers[method] = handler
 
     def serve_in_thread(self) -> None:
+        # Judged before creating anything, so nothing is made through another user's
+        # symlink, and again after, for a level someone else created in between.
+        self._refuse_untrusted_dirs()
         self._make_private_dirs(self._socket_path.parent)
+        self._refuse_untrusted_dirs()
         # Stale socket from a crashed daemon would block bind; remove it.
         if self._socket_path.exists():
             try:
@@ -108,6 +113,17 @@ class JsonRpcServer:
         self._thread.start()
         log.info("IPC server listening on %s", self._socket_path)
 
+    def _refuse_untrusted_dirs(self) -> None:
+        problem = socket_dir_problem(self._socket_path, repair=True)
+        if problem is None:
+            return
+        message = (
+            f"Not opening the IPC socket {self._socket_path}: {problem}. "
+            "Remove that directory, or set XDG_RUNTIME_DIR to one only you can use."
+        )
+        log.error(message)
+        raise PermissionError(message)
+
     @staticmethod
     def _make_private_dirs(directory: Path) -> None:
         """Create *directory*, giving every level that is missing mode 0o700.
@@ -116,7 +132,7 @@ class JsonRpcServer:
         no ``XDG_RUNTIME_DIR`` one of those is ``/tmp/runtime-<uid>``: under a loose
         umask other accounts could replace the socket in it, and ``platformdirs``
         then refused it, so no later command could find the daemon. A directory that
-        already exists is left as it is.
+        already exists is left to :func:`~yazses.ipc.ownership.socket_dir_problem`.
         """
         missing: list[Path] = []
         while not directory.exists() and directory != directory.parent:
