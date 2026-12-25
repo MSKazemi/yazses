@@ -12,6 +12,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A closed-set value written in another case was accepted but not obeyed: `[redaction] mode = "Mask"` did not mask. It is now read as the documented spelling.
 - `[snippets] entries` that was not a table was accepted as written. It now falls back with a message, and a non-text entry in a text table (`[snippets.entries]`, `[profiles.app]`, `[emg] command_map` and the like) is converted or ignored on its own.
 - Changing a setting removed the comment on that line.
+- Saving to a file with CRLF line endings rewrote them as the platform's own.
 - Saving face-gesture switches kept old entries written as `[[ facegesture.switches ]]`, cut a `[[facegesture.switches]]` line out of a multi-line string, and refused a file whose entry had a multi-line value.
 
 ### Fixed — a missing `corpus.key` was replaced with a new one

@@ -171,6 +171,14 @@ def _unparseable_refusal(path: Path) -> str:
     )
 
 
+def _crlf_newline(path: Path) -> str | None:
+    """``"\\r\\n"`` if the file at *path* uses CRLF, else ``None`` (the platform's own).
+
+    Text is read with universal newlines, so without this a save would rewrite every line.
+    """
+    return "\r\n" if path.exists() and b"\r\n" in path.read_bytes() else None
+
+
 def _write_edit(path: Path, before: str, after: str) -> None:
     """Write *after*, unless the edit is what would stop the file parsing.
 
@@ -179,7 +187,7 @@ def _write_edit(path: Path, before: str, after: str) -> None:
     """
     if not _parses(after) and _parses(before):
         raise ConfigEditValidationError(_unparseable_refusal(path))
-    path.write_text(after, encoding="utf-8")
+    path.write_text(after, encoding="utf-8", newline=_crlf_newline(path))
 
 
 def _set_config_key_unlocked(path, section: str, key: str, value, *, quote: bool | None = None) -> str:
@@ -401,7 +409,10 @@ def replace_text_atomic(path, text: str) -> None:
         try:
             if before is None:
                 temp.unlink()  # mkstemp made it 0600; a new file gets the usual mode
-            temp.write_text(text, encoding="utf-8")
+            newline = _crlf_newline(target)
+            if newline:
+                text = text.replace(newline, "\n")  # or it would be written as \r\r\n
+            temp.write_text(text, encoding="utf-8", newline=newline)
             install_file(temp, target, before)
         finally:
             _discard(temp)
