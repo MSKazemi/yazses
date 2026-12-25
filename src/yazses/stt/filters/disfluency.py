@@ -300,7 +300,16 @@ def _drop_all_filler_hyphen_tokens(text: str, fillers: frozenset[str]) -> str:
 # therefore stays exactly where it was.
 _SEAM = "\x00"
 _KEPT_TOKEN = "\x01"
-_STARTS_WITH_PUNCTUATION = re.compile(r"[.,;:!?…]+(?=[^\s.,;:!?…])")
+_STARTS_WITH_PUNCTUATION = re.compile(
+    r"[.,;:!?…]+(?=[^\s.,;:!?…])")
+# What a filler removed from position 0 leaves behind: the seam, spaces, punctuation
+# attached to the filler or standing alone, and CJK punctuation. Punctuation after a
+# space that runs into a word ("... .env") is not matched.
+_LEADING_LEFTOVERS = re.compile(
+    rf"^(?:{_SEAM}|\s+|[{_CJK_CLAUSE_PUNCTUATION}{_CJK_SENTENCE_END}]"
+    rf"|(?<={_SEAM})[{_TRAILING_PUNCTUATION}]+"
+    rf"|[{_TRAILING_PUNCTUATION}]+(?=\s|{_SEAM}|$))+"
+)
 
 
 def _tidy_orphaned_punctuation(text: str) -> str:
@@ -427,9 +436,7 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
 
     out = pattern.sub(_replacer, text)
     if removed_leading:
-        out = out.lstrip(
-            _TRAILING_PUNCTUATION + _CJK_CLAUSE_PUNCTUATION + _CJK_SENTENCE_END + _SEAM + ' '
-        )
+        out = _LEADING_LEFTOVERS.sub('', out)
     if out != text:
         out = _tidy_orphaned_punctuation(out)
     return out
