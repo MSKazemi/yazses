@@ -248,6 +248,7 @@ def main() -> int:
     known = set(seen.get("ids", []))
 
     found: list[dict] = []
+    reached = 0
     for index, (topic, query) in enumerate(QUERIES):
         if index:
             time.sleep(_REQUEST_GAP_S)
@@ -256,11 +257,16 @@ def main() -> int:
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             print(f"  {topic:32s} unreachable ({exc})", file=sys.stderr)
             continue
+        reached += 1
         papers = _parse(xml_text, topic, since)
         fresh = [p for p in papers if p["id"] not in known]
         found.extend(fresh)
         known.update(p["id"] for p in fresh)
         print(f"  {topic:32s} {len(papers):3d} in window, {len(fresh):3d} new", flush=True)
+
+    if not reached:
+        print("ERROR: no query reached arXiv; nothing written", file=sys.stderr)
+        return 1
 
     today = date.today()
     digest = _render(found, args.days, today)
@@ -270,13 +276,22 @@ def main() -> int:
 
     WATCH_DIR.mkdir(parents=True, exist_ok=True)
     out = WATCH_DIR / f"{today.isoformat()}-digest.md"
-    out.write_text(digest, encoding="utf-8")
+    # An earlier run today may hold papers this one now counts as seen, and notes
+    # written under them, so it is never overwritten.
+    run = 1
+    while found and out.exists():
+        run += 1
+        out = WATCH_DIR / f"{today.isoformat()}-{run}-digest.md"
+    keep = out.exists()
+    if not keep:
+        out.write_text(digest, encoding="utf-8")
     SEEN_PATH.write_text(
         json.dumps({"ids": sorted(known), "last_run": today.isoformat()},
                    indent=2) + "\n",
         encoding="utf-8",
     )
-    print(f"\nwrote {out.relative_to(ROOT)} ({len(found)} new)")
+    verb = "kept" if keep else "wrote"
+    print(f"\n{verb} {out.relative_to(ROOT)} ({len(found)} new)")
     print(f"wrote {SEEN_PATH.relative_to(ROOT)} ({len(known)} known)")
 
     # Only when there is something to report. A sweep that found nothing is the
