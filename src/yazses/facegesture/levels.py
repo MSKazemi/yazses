@@ -37,7 +37,6 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from yazses.facegesture.calibration import Baseline, Reading
-from yazses.system.configedit import replace_text_atomic
 
 __all__ = [
     "ACTIVE",
@@ -425,6 +424,10 @@ def _write(path: Path, captures: list[LevelCapture]) -> None:
     path = Path(path)
     payload = {"version": 1, "levels": [c.to_dict() for c in captures]}
     path.parent.mkdir(parents=True, exist_ok=True)
+    # Imported here: only a write needs it, and these modules otherwise import nothing
+    # from the rest of YazSes (test_facegesture_detector_edges guards that).
+    from yazses.system.configedit import replace_text_atomic
+
     replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
 
 

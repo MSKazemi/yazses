@@ -120,7 +120,7 @@ def test_deixis_after_a_failed_retarget_touches_no_window(phrase, notify) -> Non
 
 def test_a_paused_hold_takes_no_sample_and_moves_no_focus() -> None:
     targeter, backend, desktop = _targeter()
-    daemon = _daemon()
+    daemon = _daemon(route_dictation=True)
     daemon._gaze_targeter = targeter
     daemon._handsfree_safety = gate = HandsFreeSafety()
     gate.pause("paused by the user")
@@ -166,7 +166,7 @@ def test_a_confirm_button_shown_before_the_pause_does_not_act(notify) -> None:
 
 def test_resume_restores_gaze_routing_and_deixis() -> None:
     targeter, _, desktop = _targeter()
-    daemon = _daemon()
+    daemon = _daemon(route_dictation=True)
     daemon._gaze_targeter = targeter
     daemon._handsfree_safety = gate = HandsFreeSafety()
     gate.pause("paused by the user")
