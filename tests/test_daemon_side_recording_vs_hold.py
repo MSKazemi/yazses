@@ -11,6 +11,7 @@ import numpy as np
 from yazses.config import Config
 from yazses.core.daemon import Daemon
 from yazses.platform import get_platform
+from yazses.platform.base import TrayState
 
 
 class _Rec:
@@ -133,3 +134,13 @@ def test_no_side_take_opens_while_a_capped_clip_is_being_collected(mocker, sandb
     d._on_hold_end()
     assert taken and set(taken) == {None}
     assert d._hold_closing is False
+
+
+def test_the_device_monitor_waits_for_a_side_take(mocker, sandbox_paths):
+    d = _daemon(mocker)
+    d._state.state = TrayState.IDLE
+    token = d._start_side_recording()
+    assert not d._audio_idle()  # a PortAudio re-init would close the open stream
+    assert d._recording_in_flight()
+    d._stop_side_recording(token)
+    assert d._audio_idle() and not d._recording_in_flight()

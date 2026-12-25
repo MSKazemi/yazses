@@ -1,0 +1,49 @@
+"""A take kept by ``max_record_seconds`` is still the open hold for every other source.
+
+The cap closes the microphone under a keyboard hold and keeps the clip for that key's
+release (#1020). The state reads IDLE meanwhile, so the hold-owner check let a switch or
+the other key start a recording, which discarded the whole kept take while its key was
+still down, and then ignored that key's release as foreign.
+"""
+from __future__ import annotations
+
+import pytest
+
+from tests.test_recorder_cap_ends_hold import (  # noqa: F401 - fixtures
+    _capped_key_hold,
+    _cleanup,
+    _daemon,
+    _speak,
+    sd,
+)
+from yazses.platform.base import TrayState
+
+
+@pytest.mark.parametrize("press, release", [
+    (lambda d: d._on_switch_hold_start(0), lambda d: d._on_switch_hold_end()),
+    (lambda d: d._on_command_hold_start(0), lambda d: d._on_command_hold_end()),
+])
+def test_another_source_does_not_discard_the_kept_take(sd, press, release):  # noqa: F811
+    d = _daemon(sd)
+    _capped_key_hold(d)
+
+    press(d)  # the dictation key has not come up
+    assert d._state.state is not TrayState.RECORDING
+    release(d)
+    assert d._engine.calls == 0
+
+    d._on_hold_end()  # the key comes up
+    assert d._engine.calls == 1
+    assert len(d._injector.injected) == 1
+
+
+def test_the_other_source_records_again_once_the_take_is_typed(sd):  # noqa: F811
+    d = _daemon(sd)
+    _capped_key_hold(d)
+    d._on_hold_end()
+
+    d._on_switch_hold_start(0)
+    assert d._state.state is TrayState.RECORDING
+    _speak(d, 0.5)
+    d._on_switch_hold_end()
+    assert d._engine.calls == 2

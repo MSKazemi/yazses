@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a switch could discard a dictation stopped at the recording cap
+
+- After `max_record_seconds` closed the microphone under a held key, a face, EMG or biosignal switch, or the other hotkey, could start a recording before that key came up. The kept dictation was discarded and the key-up was ignored. Such a press is now refused until the key is released. Pressing the same key again still recovers from a lost key-up.
+- The input-device monitor could restart PortAudio while a spoken answer (`ask_human`) or a Punch-In re-speak was recording. It now waits for that recording to end.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.
