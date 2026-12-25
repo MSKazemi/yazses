@@ -96,3 +96,64 @@ Separate community QA from publishable human-participant research as #815 requir
 - Not read: `facegesture/detector.py` internals, `gaze/clicks.py`, `gaze/association.py`, the `contract/` vectors, and ADR-v2-148 beyond what the code docstrings quote.
 - No external standard or paper was consulted, so there is **no** Verified-primary-source claim in this note.
 - Not decided: which policy (or none) to adopt. P0 is the default if nothing is decided.
+
+## 8. Addendum 2026-12-25: re-check, concept contract, replay cases and decision
+
+**Baseline:** `main` at `ad0420a7`. Sections 1-7 keep their `1698395d` line numbers. Tags are as above. Read statically; no test, camera or desktop session was run.
+
+### 8.1 What changed, and two gaps sections 3 and 4 do not record
+
+`handsfree resume` changed after the first baseline (#1015, #1033): naming sources no longer lifts the pause (`handsfree/safety.py` `resume`). The C4 default still reads the same. Not every other statement above was re-derived.
+
+- **G-A. `handsfree pause` does not gate gaze, even with `[handsfree_safety]` on.** [Verified-in-code] `_build_handsfree_safety` (`core/daemon.py:4079`) registers only the Head-Pointer and gesture chords as initial sources, nothing under `gaze/` refers to the gate, and neither the retarget at hold start (`daemon.py:4900`) nor `_try_deixis` (`daemon.py:9104`) asks it or `user_paused`. The pause reply says "all hands-free input", and `handsfree/safety.py:6` lists gaze routing among the consumers that ask. So after a pause, a key hold can still move focus by gaze, and "close this" can still act. It needs a hold or another route that opens a recording; it is not a runaway. #1017 covers the gate-off case only, and the #816 note's "a pause denies every registered camera source" is accurate only because gaze is not registered. Whether a pause *should* stop gaze is a maintainer decision.
+- **G-B. A failed retarget leaves the previous hold's decision in place.** [Verified-in-code] `GazeTargeter.retarget` (`gaze/targeter.py:151`) clears `last_grounding` on entry but assigns `last_decision` only on its successful exits. `list_windows` runs `xdotool` with `check=True` and a 2 s timeout (`gaze/desktop.py:59-69`), so it can raise (`targeter.py:193`). The daemon logs a warning and carries on (`daemon.py:4904`), and `_try_deixis` then reads the older decision. "close this" can therefore target a window chosen during an earlier hold; `confirm_destructive` (on by default) still asks if that decision was gaze-routed, `focus` and `minimize` do not. Not reproduced by a run.
+
+Both are reported here, not fixed.
+
+### 8.2 Concept contract, version 0.1 (not a schema, not implemented)
+
+This names the states #815 asks for, over the types that exist. The missing types are the ones [`kernel-contract-fit.md`](kernel-contract-fit.md) rows 3, 4 and 8 already list. [Proposal]
+
+| Stage | Holds | Exists today | Leaves the stage on |
+|---|---|---|---|
+| Observed | channel, value, confidence, capture time, epoch | `TargetSnapshot`; gate epochs (not attached to gaze, see G-A) | fresh and confident → Targeted; else Abstained |
+| Targeted | one target or the alternatives, and whether the user chose it or it was inferred | `GroundingResult`, `Signal.explicit`, `RouteDecision.used_gaze` | one target → Proposed; several or none → Abstained |
+| Proposed | verb, target, consequence, the hold it belongs to | none | reversible → Executing; irreversible → Awaiting confirmation |
+| Awaiting confirmation | the proposal and an expiry | cmdsafety `ConfirmGate`; the deixis toast | explicit yes → Executing; no, timeout, pause or epoch change → Cancelled |
+| Executing | the frozen proposal | `window_action`, `commit_click` | → Verified or Unverified |
+| Verified / Unverified | what was observed afterwards | none (`ActionOutcome` records what the actuator reported) | terminal; Unverified is never reported as success |
+| Abstained / Cancelled | a reason the user can read | `Recovery.feedback`, `UnresolvedReason` | terminal; a retry starts at Observed |
+
+Two invariants follow from 8.1: a proposal may only use observations from its own hold (G-B), and a pause cancels every state before Executing (G-A).
+
+### 8.3 Synthetic replay cases and acceptance
+
+No harness or fixture is added; building one is new scope under ADR-030. These extend R2-R4 of the [measurement protocol](2026-11-06-hands-free-measurement-protocol.md) §10. All values would be invented, with a fake clock and fake desktop. [Proposal]
+
+| ID | Script | Accept |
+|---|---|---|
+| A1 | Confident gaze on window 1; next hold `list_windows` raises; "close this" | no action on window 1; feedback |
+| A2 | Gate on; pause; hold; "close this" | no window action, no focus change |
+| A3 | Gaze below confidence; "close this"; default config | records today's C4 result (focused window closes); the expected value is the maintainer's to set |
+| A4 | Gaze on window 1, pointer over window 2; "select", then "close this" | each action uses only its own declared target; no silent substitution |
+| A5 | Face lost mid-hold (gaze and head pose stale together) | no new action; no replay after resume |
+| A6 | Two candidates inside the tie distance | `AMBIGUOUS`, no entity |
+| A7 | Pause while a confirmation is open, then answer yes | cancelled |
+
+Report wrong-target and unintended actions, abstentions, and actions per task with their denominators (measures P2, S2 and S3 of that protocol), and stop success (P3). Stop and recovery accept only if no action is dispatched after the stop and none is replayed from before it. A synthetic pass shows the rules behave as written, not that a person can use them.
+
+### 8.4 What would count against each policy
+
+| Policy | Evidence that would reject it | Obtainable without people? |
+|---|---|---|
+| P0 | any of A1, A2, A5 or A7 dispatches an action | yes |
+| P1 | no observable event tells a deliberately steered pointer from one left where it lay | partly: the event design yes, its reliability no |
+| P2 | disagreement abstention fires on a large share of correct actions | no; needs consented recordings. The share that is "too large" must be fixed before looking |
+
+### 8.5 Privacy and review gates
+
+Replay cases carry invented window ids, points and times only. A human study would involve camera-derived pose and gaze, which can identify a person and can reveal disability; it stays behind #425, #427 and the [consent and review-gate note](2026-11-06-codesign-consent-and-review-gates.md). Nothing here authorises recording, upload or recruitment. Webcam gaze coarseness and X11-only window routing limit what any result would generalise to.
+
+### 8.6 Decision
+
+**No-go on a proposed ADR update for an arbitration layer.** P0 remains. There is no evidence that P1 or P2 helps, and the two concrete problems found are defects in existing paths that need no new policy. Revisit if #695 or the validation matrix records real-device sessions, or if a second consumer of gaze plus head pose is proposed.
