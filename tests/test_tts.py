@@ -229,3 +229,18 @@ def test_a_playback_failure_is_recorded_for_callers_that_must_be_heard(monkeypat
     b = _backend()
     b.speak("hello there.")
     assert isinstance(b.last_speak_error, OSError)
+    assert b.last_speak_played is False
+
+
+def test_a_cut_off_playback_is_recorded_as_partly_played(monkeypatch):
+    import sys
+
+    class _Lost(_FakeSounddevice):
+        def wait(self):
+            raise OSError("output lost")
+
+    monkeypatch.setitem(sys.modules, "sounddevice", _Lost())
+    b = _backend()
+    b.speak("hello there.")
+    assert isinstance(b.last_speak_error, OSError)
+    assert b.last_speak_played is True

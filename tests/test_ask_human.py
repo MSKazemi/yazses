@@ -127,12 +127,17 @@ def test_the_budget_is_shared_between_callers() -> None:
 def test_a_question_that_could_not_be_spoken_costs_nothing() -> None:
     """No speakers, a busy device, the user walked away. The agent should not lose
     its hour to a question nobody heard."""
-    svc = _service(max_per_hour=1, listener=_Listener(raises=TimeoutError("no answer")))
+    class _Flaky(_Speaker):
+        def speak(self, text: str) -> None:
+            super().speak(text)
+            if len(self.said) == 1:
+                raise OSError("device busy")
+
+    svc = _service(max_per_hour=1, speaker=_Flaky())
     with pytest.raises(Refusal):
         svc.ask("q", caller="a", timeout_s=1)
     # The slot was not consumed, so a working attempt still goes through.
-    svc_ok = _service(max_per_hour=1)
-    assert svc_ok.ask("q", caller="a", timeout_s=1)
+    assert svc.ask("q", caller="a", timeout_s=1)
 
 
 def test_silence_is_reported_as_silence_not_as_an_empty_answer() -> None:

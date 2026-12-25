@@ -5,9 +5,8 @@ The budget used to be checked (``allow``) before the question was spoken and cha
 ``_handle_ask_human`` takes no lock, so N agents could all pass ``allow()`` before any of
 them was charged: with ``max_per_hour = 1``, eight concurrent calls spoke eight questions.
 
-The slot is now reserved atomically with the check and handed back when nothing was heard.
-Unanswered questions stay uncharged (audit AGT-02 is a maintainer decision, unchanged);
-only the concurrency hole is closed.
+The slot is now reserved atomically with the check, charged once the question was spoken
+(answered or not, audit AGT-02) and handed back when nothing reached the user.
 """
 from __future__ import annotations
 
@@ -102,24 +101,60 @@ def test_a_refusal_for_a_question_in_flight_is_a_deferral() -> None:
         t.join(5)
 
 
-def test_a_failed_question_hands_its_slot_back() -> None:
-    def broken(_t: float) -> str:
-        raise RuntimeError("no mic")
+def test_a_question_nobody_heard_hands_its_slot_back() -> None:
+    class _Broken:
+        def speak(self, text: str) -> None:
+            raise RuntimeError("no audio device")
 
-    service = _service(listener=broken, max_per_hour=1)
+    service = _service(speaker=_Broken(), max_per_hour=1)
     for _ in range(3):  # never charged, so never spent
         with pytest.raises(Refusal, match="could not be asked"):
             service.ask("anyone?", caller="a", timeout_s=1)
 
 
-def test_an_unanswered_question_hands_its_slot_back() -> None:
-    """AGT-02 is unchanged: silence is not charged."""
+def test_an_unanswered_question_is_charged() -> None:
     speaker = _Speaker()
     service = _service(speaker=speaker, listener=lambda _t: "", max_per_hour=1)
-    for _ in range(3):
-        with pytest.raises(Refusal, match="No answer"):
+    with pytest.raises(Refusal, match="No answer"):
+        service.ask("anyone?", caller="a", timeout_s=1)
+    with pytest.raises(Refusal) as info:
+        service.ask("anyone?", caller="a", timeout_s=1)
+    assert info.value.deferred is False
+    assert len(speaker.said) == 1
+
+
+def test_a_listening_failure_after_the_question_is_charged() -> None:
+    def broken(_t: float) -> str:
+        raise RuntimeError("no mic")
+
+    speaker = _Speaker()
+    service = _service(speaker=speaker, listener=broken, max_per_hour=1)
+    with pytest.raises(Refusal, match="was spoken"):
+        service.ask("anyone?", caller="a", timeout_s=1)
+    with pytest.raises(Refusal, match="budget"):
+        service.ask("anyone?", caller="a", timeout_s=1)
+    assert len(speaker.said) == 1
+
+
+@pytest.mark.parametrize("played, spoken_twice", [(False, True), (True, False)])
+def test_a_playback_failure_is_charged_only_if_something_played(
+    played: bool, spoken_twice: bool
+) -> None:
+    class _Cut(_Speaker):
+        last_speak_error: Exception | None = None
+        last_speak_played = False
+
+        def speak(self, text: str) -> None:
+            super().speak(text)
+            self.last_speak_error = OSError("output lost")
+            self.last_speak_played = played
+
+    speaker = _Cut()
+    service = _service(speaker=speaker, max_per_hour=1)
+    for _ in range(2):
+        with pytest.raises(Refusal):
             service.ask("anyone?", caller="a", timeout_s=1)
-    assert len(speaker.said) == 3
+    assert len(speaker.said) == (2 if spoken_twice else 1)
 
 
 def test_an_answered_question_is_charged_exactly_once() -> None:

@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the MCP `transcribe` tool passed invented text to an agent unmarked
+
+- `yazses transcribe` warns when the audio carried no signal, when a speech detector found no speech, and when speaker labels look unreliable. The MCP tool returned the text without any of these. It now puts a warning line above the text in the same result; a clean transcript is returned unchanged.
+
+### Changed — a spoken `ask_human` question counts even if nobody answers
+
+- An unanswered question was refunded, so an agent could keep speaking questions past `[mcp] ask_human_per_hour`. A question now counts once it has been spoken, including when listening or transcription then fails. It is still refunded when nothing reached you (no working voice, or playback failed before any sound).
+
 ### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
 
 - A voice rewrite whose result has more lines than the selection is now refused and the selection is left as it was, because a typed newline is Return and can submit in a terminal or chat box. Adding lines is still allowed for "turn this into a bulleted list" and for "rewrite/reword/rephrase this as or into" a list, checklist, steps, lines, paragraphs, poem, haiku or limerick. Any other wording that expects new lines is now refused too.
