@@ -47,3 +47,25 @@ def test_a_cancel_during_synthesis_plays_nothing_and_does_not_listen(monkeypatch
             service.ask("anyone?", caller="a", timeout_s=1)
         assert info.value.deferred is True
     assert played == [] and listened == []
+
+
+def test_a_hold_still_down_after_the_question_does_not_restart_the_recorder():
+    holding: list[bool] = []
+
+    class _Speaker:
+        def speak(self, _text):
+            holding.append(True)  # the user presses the hotkey part way through
+
+    listened: list[float] = []
+    service = AskHumanService(
+        speaker=_Speaker(),
+        listener=lambda t: listened.append(t) or "x",
+        max_per_hour=1,
+        enabled=True,
+        is_holding=lambda: bool(holding),
+        clock=lambda: 0.0,
+    )
+    with pytest.raises(Refusal, match="started talking") as info:
+        service.ask("anyone?", caller="a", timeout_s=1)
+    assert info.value.deferred is True
+    assert listened == []

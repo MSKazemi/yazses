@@ -137,8 +137,17 @@ class AskHumanService:
                 # this can say so.
                 if getattr(self._speaker, "last_speak_played", None) is False:
                     raise Refusal(
-                        "The question was stopped before any of it was spoken. It does "
-                        "not count toward this hour's limit; try again shortly.",
+                        "The question was stopped before any of it was spoken, or speech "
+                        "playback failed. It does not count toward this hour's limit; try "
+                        "again shortly.",
+                        deferred=True,
+                    )
+                # A hold that cut the question off part way is still recording on the
+                # same recorder: starting it again would discard what the user said.
+                if self._is_holding():
+                    raise Refusal(
+                        "The user started talking while the question was being asked. It "
+                        "does not count toward this hour's limit; try again shortly.",
                         deferred=True,
                     )
                 answer = self._listener(wait)
