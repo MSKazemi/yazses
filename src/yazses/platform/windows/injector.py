@@ -192,6 +192,25 @@ def resolve_key_combo(combo: str) -> tuple[list[int], int] | None:
     return mod_vks, vk
 
 
+def _send_input(inputs, what: str) -> None:
+    """``SendInput``, raising unless Windows took every event.
+
+    A short count means input was blocked outright (another program's
+    ``BlockInput``, the secure desktop). Returning normally would record the words as
+    typed, or let a replacement type over text that was never erased. An elevated
+    window is NOT reported here: UIPI drops the input and ``SendInput`` still counts
+    it as sent. The no-text-target guard catches that case before typing
+    (integrity.py).
+    """
+    sent = _load_user32().SendInput(len(inputs), inputs, ctypes.sizeof(_INPUT))
+    if sent != len(inputs):
+        raise RuntimeError(
+            f"SendInput sent {sent}/{len(inputs)} {what} events "
+            f"(lastError={ctypes.get_last_error()}): keyboard input is blocked right now "
+            "(another program, or the secure desktop)."
+        )
+
+
 class WindowsInjector:
     """InjectorBackend for Windows."""
 
@@ -205,18 +224,7 @@ class WindowsInjector:
             inputs[i].ki = _KEYBDINPUT(
                 wVk=vk, wScan=scan, dwFlags=flags, time=0, dwExtraInfo=INJECTED_TAG
             )
-        sent = _load_user32().SendInput(len(inputs), inputs, ctypes.sizeof(_INPUT))
-        if sent != len(inputs):
-            err = ctypes.get_last_error()
-            # A short count means input was blocked outright (another program's
-            # BlockInput, the secure desktop). An elevated window is NOT reported here:
-            # UIPI drops the input and SendInput still counts it as sent. The
-            # no-text-target guard catches that case before typing (integrity.py).
-            log.warning(
-                "SendInput sent %d/%d events (lastError=%d): keyboard input is blocked "
-                "right now (another program, or the secure desktop).",
-                sent, len(inputs), err,
-            )
+        _send_input(inputs, "text")
 
     def inject_backspaces(self, count: int) -> None:
         if count <= 0:
@@ -233,12 +241,7 @@ class WindowsInjector:
             up.ki = _KEYBDINPUT(
                 wVk=VK_BACK, wScan=0, dwFlags=KEYEVENTF_KEYUP, time=0, dwExtraInfo=INJECTED_TAG
             )
-        sent = _load_user32().SendInput(len(inputs), inputs, ctypes.sizeof(_INPUT))
-        if sent != len(inputs):
-            log.warning(
-                "SendInput sent %d/%d backspace events (lastError=%d)",
-                sent, len(inputs), ctypes.get_last_error(),
-            )
+        _send_input(inputs, "backspace")
 
     def inject_key_sequence(self, keys: list[str]) -> None:
         if not keys:
@@ -273,9 +276,4 @@ class WindowsInjector:
         if not all_inputs:
             return
         arr = (_INPUT * len(all_inputs))(*all_inputs)
-        sent = _load_user32().SendInput(len(arr), arr, ctypes.sizeof(_INPUT))
-        if sent != len(arr):
-            log.warning(
-                "SendInput sent %d/%d key events (lastError=%d)",
-                sent, len(arr), ctypes.get_last_error(),
-            )
+        _send_input(arr, "key")
