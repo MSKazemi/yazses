@@ -59,6 +59,9 @@ _MAX_ACTIONS = 8
 _MAX_APPS = 128
 _MAX_WINDOWS = 32
 
+#: How many distinct windows one instance remembers for `window_key`.
+_MAX_WINDOW_KEYS = 32
+
 #: The pseudo-action that means "give this node keyboard focus" (Component.grabFocus).
 FOCUS_ACTION = "focus"
 
@@ -217,6 +220,9 @@ class AtspiAccessibility:
         self._clock = clock
         self._handles: dict[str, Any] = {}
         self._generation = 0
+        self._window_key = ""
+        self._windows: list[tuple[Any, str]] = []
+        self._window_serial = 0
         self._lock = threading.Lock()
 
     def _module(self) -> Any | None:
@@ -247,6 +253,7 @@ class AtspiAccessibility:
         """
         with self._lock:
             self._handles = {}
+            self._window_key = ""
             self._generation += 1
             prefix = f"s{self._generation}n"
         if window_id is not None or region is not None:
@@ -261,11 +268,27 @@ class AtspiAccessibility:
                       clock=self._clock, captured_at_s=self._clock(), id_prefix=prefix)
         with self._lock:
             self._handles = dict(result.handles)
+            self._window_key = self._key_for(root)
         # Counts and the stop reason only -- never a label.
         log.debug("AT-SPI snapshot: %d node(s) read, %d labelled%s.",
                   result.visited, len(result.candidates),
                   f", stopped at {result.stopped}" if result.stopped else "")
         return result.candidates
+
+    def _key_for(self, window: Any) -> str:
+        """A token that is the same for the same window node. Call with the lock held."""
+        for node, key in self._windows:
+            if node == window:
+                return key
+        self._window_serial += 1
+        key = f"w{self._window_serial}"
+        self._windows = [*self._windows[-(_MAX_WINDOW_KEYS - 1):], (window, key)]
+        return key
+
+    def window_key(self) -> str:
+        """Which window the latest snapshot read, or ``""``. Opaque; no title in it."""
+        with self._lock:
+            return self._window_key
 
     def perform(self, entity_id: str, action: str) -> bool:
         """Run *action* on the node *entity_id* of the latest snapshot. False on any doubt."""

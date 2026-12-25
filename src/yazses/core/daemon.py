@@ -603,6 +603,11 @@ class Daemon:
     #: burst is open for it: set by `_on_hold_start`, cleared when a release or the cap
     #: takes the burst, so a cap and a release can never both end it (#1020).
     _cap_seq: int | None = None
+    #: Numbers each reset of the focused-target fields, so a probe that answers after
+    #: a newer burst began is dropped. Guarded by `_lock`.
+    _probe_seq: int = 0
+    #: Meeting post-passes still running; `_meeting_finalizing` is true while any is.
+    _meetings_in_post_pass: int = 0
     #: The open burst was started by a face switch or biosignal hold (no keyboard key is
     #: down), so the cap may type its text at once (#1020).
     _hold_keyless: bool = False
@@ -7182,18 +7187,36 @@ class Daemon:
     def _detect_target_async(self) -> None:
         """Resolve whether there's a text target for this burst, off the hot path."""
         with self._lock:
+            self._probe_seq += 1
+            seq = self._probe_seq
             self._state.target_ok = None
             self._state.target_block = None
+            # Unknown until the probe answers: a role left from the previous window
+            # would refuse (or shape) this burst for a field it is not typed into.
+            self._state.app_class = ""
+            self._state.field_role = ""
         detector = self._target_detector
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 
         threading.Thread(
-            target=self._probe_target, args=(detector,), name="target-detect", daemon=True
+            target=self._probe_target, args=(detector, seq),
+            name="target-detect", daemon=True,
         ).start()
 
-    def _probe_target(self, detector: TargetDetector) -> None:
-        """Ask *detector* about the focused window and record the answer. Blocks."""
+    def _probe_target(
+        self, detector: TargetDetector, seq: int | None = None
+    ) -> tuple[bool | None, str | None, str]:
+        """Ask *detector* about the focused window and record the answer. Blocks.
+
+        *seq* is the burst the question was asked for (None: the latest one, as of
+        now). An answer that arrives after a newer burst reset the fields is not
+        recorded: it describes a window that burst may not be typing into. Returns
+        ``(target_ok, target_block, field_role)`` for the caller's own use either way.
+        """
+        if seq is None:
+            with self._lock:
+                seq = self._probe_seq
         try:
             ok = detector.resolve()
             block = getattr(detector, "last_block_reason", None)
@@ -7205,10 +7228,12 @@ class Daemon:
             app_class = ""
             field_role = ""
         with self._lock:
-            self._state.target_ok = ok
-            self._state.target_block = block
-            self._state.app_class = app_class
-            self._state.field_role = field_role
+            if seq == self._probe_seq:
+                self._state.target_ok = ok
+                self._state.target_block = block
+                self._state.app_class = app_class
+                self._state.field_role = field_role
+        return ok, block, field_role
 
     def _handle_staged(self, request: Request) -> dict[str, object]:
         """`yazses staged status|commit|discard|undo` over IPC.
@@ -7262,11 +7287,16 @@ class Daemon:
         text = self._continued(result.text)
         try:
             detector = self._target_detector
+            ok, block, role = None, None, None
             if detector is not None:
-                self._probe_target(detector)
+                ok, block, role = self._probe_target(detector)
             self._recheck_input_block()
             with self._lock:
                 target_ok = self._state.target_ok
+            # A hold that began meanwhile reset the shared answer; this commit's
+            # own one still stands. (A block is `_recheck_input_block`'s to decide.)
+            if target_ok is None and ok is False and block is None:
+                target_ok = False
             if (
                 self._config.injection.target_guard != "off"
                 and target_ok is False
@@ -7278,7 +7308,7 @@ class Daemon:
                             "pending": self.staged_state()}
                 return _kept("no text field is focused; the text is still staged")
             if self._config.fieldaware.enabled:
-                shaped = self._fieldaware_shape(text, event)
+                shaped = self._fieldaware_shape(text, event, role)
                 if shaped is None:
                     return _kept("the focused field does not take dictation; "
                                  "the text is still staged")
@@ -8884,7 +8914,9 @@ class Daemon:
             # notice that earlier clauses are already on screen.
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
 
-    def _fieldaware_shape(self, text: str, event: dict) -> str | None:
+    def _fieldaware_shape(
+        self, text: str, event: dict, role: str | None = None
+    ) -> str | None:
         """Shape dictation for the focused field, or ``None`` to refuse it entirely.
 
         Field-Aware Dictation (ADR-v2-047). The role comes from AT-SPI and only from
@@ -8904,8 +8936,9 @@ class Daemon:
         try:
             from yazses.fieldaware.profile import apply_profile, profile_for_role
 
-            with self._lock:
-                role = self._state.field_role
+            if role is None:
+                with self._lock:
+                    role = self._state.field_role
             if not role:
                 return text
             profile = profile_for_role(role)
@@ -9812,6 +9845,7 @@ class Daemon:
             self._meeting_controller = None
             self._meeting_recorder = None
             self._meeting_lock = None
+            self._meetings_in_post_pass += 1
             self._meeting_finalizing = True
             # A dictation may be recording alongside the meeting. Its latch watchers read
             # any other state as "ended elsewhere" and would leave its microphone open.
@@ -9829,10 +9863,7 @@ class Daemon:
             log.exception("Meeting stop/capture failed")
             if meeting_lock is not None:
                 meeting_lock.release()
-            with self._lock:
-                self._meeting_finalizing = False
-                if self._state.state == TrayState.TRANSCRIBING:
-                    self._state.state = TrayState.IDLE
+            self._end_meeting_post_pass()
             return {"ok": False, "reason": f"could not stop meeting: {exc}"}
 
         def _finalize() -> None:
@@ -9878,14 +9909,21 @@ class Daemon:
                 # Before the flag: once `finalizing` reads false, `recover` must work.
                 if meeting_lock is not None:
                     meeting_lock.release()
-                with self._lock:
-                    self._meeting_finalizing = False
-                    if self._state.state == TrayState.TRANSCRIBING:
-                        self._state.state = TrayState.IDLE
+                self._end_meeting_post_pass()
 
         threading.Thread(target=_finalize, name="meeting-finalize", daemon=True).start()
         return {"ok": True, "meeting_id": controller.meeting_id,
                 "dir": str(controller.dir), "finalizing": True}
+
+    def _end_meeting_post_pass(self) -> None:
+        """One meeting's post-pass is over; a later meeting's may still be running."""
+        with self._lock:
+            self._meetings_in_post_pass -= 1
+            if self._meetings_in_post_pass > 0:
+                return
+            self._meeting_finalizing = False
+            if self._state.state == TrayState.TRANSCRIBING:
+                self._state.state = TrayState.IDLE
 
     def _announce_meeting_result(self, info: dict) -> None:
         """Tell the user how the meeting came out, and where. Never raises.
@@ -11154,12 +11192,12 @@ class Daemon:
                     # Compare-and-set: this runs on its own thread, long after the
                     # request. If the user has since started dictating or a meeting,
                     # that state is the truth and this failure does not own it.
-                    if (
-                        generation == self._remote_generation
-                        and self._state.state == TrayState.REMOTE_SETUP
-                    ):
-                        self._state.state = self._resting_state()
-                    self._state.last_error = str(exc)
+                    # A stopped or replaced attempt owns neither the state nor
+                    # the reported error.
+                    if generation == self._remote_generation:
+                        if self._state.state == TrayState.REMOTE_SETUP:
+                            self._state.state = self._resting_state()
+                        self._state.last_error = str(exc)
 
         threading.Thread(target=_connect, name="remote-connect", daemon=True).start()
         return {"ok": True, "state": "connecting"}

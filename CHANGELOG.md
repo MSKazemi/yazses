@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a slow background answer could overwrite a newer one
+
+- A focused-window check that answered after the next burst had started replaced that burst's result: the text-target verdict, the application used for per-app profiles, and the field role, including the password field Field-Aware Dictation refuses. A late answer is now ignored.
+- `yazses staged commit` judges the window it checked itself, even if a hold starts while it is checking.
+- A meeting write-up that finished while a later one was still running reported that none was; a stopped or replaced `yazses remote` connection could still set the last error when it failed.
+
 ### Fixed — utterances that typed nothing were recorded as typed
 
 - A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.
@@ -44,6 +50,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
 - With `[streaming] enabled`, a decoder error on the final decode was treated as an empty transcription: the live partials were erased, nothing was said, and it counted as a silent clip. It is now reported as a failure, and in plain dictation the partials stay where they were typed. They are still removed in staged mode, for a command-key burst and with `[cmdsafety]` on.
+### Fixed — reading the focused window and the clipboard
+
+- Voice Pilot: a held click is now refused if another window has focus when you say "confirm". Before, a "Send" or "Delete" held in one window could click the same-named button in another.
+- `[context] use_clipboard`: a copy that a password manager marked as secret (`x-kde-passwordManagerHint`) is no longer read into the decoder prompt.
+- Session Bookmarks: the AT-SPI search for the focused element is bounded and abandoned if an application hangs, so it can no longer stall dictation, and it looks in the active window first.
+- Text-target guard and Field-Aware Dictation: after you switch from an accessible window to an application that sends no accessibility events, the previous field's state is no longer applied there. The focus is now unknown, which never diverts or refuses dictation.
+- The focused field's role and application are cleared at the start of every burst, so a burst no longer inherits them (a password field's refusal, a per-app profile) from the one before.
+- `[context]`: on Wayland the highlighted text is read with `wl-paste` rather than `xclip`, which could return stale XWayland content; on X11 the clipboard is read with `xclip` even when `wl-paste` is installed.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
