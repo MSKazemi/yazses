@@ -30,14 +30,16 @@ Hands-Free Auto-Stop, one tap starts a recording that stops itself when you fall
 Some other things open the microphone without that key, and each is something you turned on or
 ran yourself:
 
+- Holding the separate command key, if you set `[hotkey] command_key`, records a command.
 - Vocal Morse (while it listens for its entry hum or is in Morse mode), the Mouth-Sound Switch
   and the Vocal Joystick (while armed) keep the microphone **open** so that they can hear your
   sounds. `yazses handsfree pause` closes it.
 - `ask_human` (see [Other programs you connect](#other-programs-you-connect)) records your
   answer after speaking a connected agent's question aloud.
 - Punch-In records a re-spoken phrase.
-- `yazses enroll`, `yazses verify`, `yazses mic-level`, `yazses doctor --mic`, the microphone
-  step of `yazses setup` and the *Re-calibrate* button record when you use them.
+- `yazses enroll`, `yazses enroll-voice`, `yazses verify`, `yazses mic-level`,
+  `yazses doctor --mic`, the microphone step of `yazses setup` and the *Re-calibrate* button
+  record when you use them.
 
 Audio is processed in memory on your device and then discarded. Outside Meeting Mode, audio is
 never written to disk, never logged, and never transmitted anywhere — unless you explicitly opt
@@ -322,8 +324,8 @@ already-transcribed text, and only when you have turned cleanup on.
 ## Other programs you connect
 
 `yazses mcp-server` does nothing until an MCP client on your machine (an AI assistant or
-editor that you configured) starts it. It talks to that client over pipes and opens no network
-connection. It does hand text to the client: the transcript of a file the client asks it to
+editor that you configured) starts it. It talks to that client over pipes and listens on no network
+port. Like `yazses transcribe`, it downloads a speech model that is not on your machine yet. It does hand text to the client: the transcript of a file the client asks it to
 `transcribe`, and, only if you set `[mcp] ask_human = true`, your spoken answer to a question
 it asked.
 
