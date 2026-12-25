@@ -19,7 +19,7 @@ from pathlib import Path
 import numpy as np
 
 from yazses.config import LearningConfig
-from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
+from yazses.learning.crypto import Cipher, has_key, load_or_create_key
 from yazses.learning.store import PRUNE_EVERY_EVENTS, CorpusStore, damage_advice
 
 log = logging.getLogger(__name__)
