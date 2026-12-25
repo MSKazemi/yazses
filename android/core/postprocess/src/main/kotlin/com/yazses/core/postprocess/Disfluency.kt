@@ -109,6 +109,16 @@ private val PHRASE_CONTEXT_WORDS = setOf(
 
 private val DOUBLE_SPACE = Regex("""  +""")
 
+/*
+ * Stand-ins [removeFillers] leaves where it took a filler out, so the punctuation
+ * repair acts at that seam only. SEAM marks an ordinary removal. KEPT_TOKEN marks one
+ * whose following punctuation starts the next word (".env", ":wq"), which therefore
+ * stays exactly where it was.
+ */
+private const val SEAM = '\u0000'
+private const val KEPT_TOKEN = '\u0001'
+private val STARTS_WITH_PUNCTUATION = Regex("""[.,;:!?…]+(?=[^\s.,;:!?…])""")
+
 private fun isProtected(token: String): Boolean =
     token.any { it.isUpperCase() } || '_' in token || '/' in token || '.' in token
 
@@ -197,11 +207,16 @@ private fun removeFillers(text: String, fillerWords: List<String>): String {
         if (keep) {
             result.append(m.value)
         } else {
-            if (atStart) removedLeading = true
+            // Punctuation that follows after a space and runs straight into a word is
+            // the start of that word, not something the filler left behind.
+            val ownToken = m.value.last().isWhitespace() &&
+                STARTS_WITH_PUNCTUATION.matchAt(withoutHyphenFillers, m.range.last + 1) != null
+            if (atStart && !ownToken) removedLeading = true
             // When the match swallowed the parenthetical's opening comma it also
             // swallowed the space in front of it; returning nothing would glue the
             // neighbours together. The collapse at the end tidies any doubling.
             if (m.value.trimStart().startsWith(",")) result.append(' ')
+            result.append(if (ownToken) KEPT_TOKEN else SEAM)
         }
         last = m.range.last + 1
     }
@@ -210,7 +225,7 @@ private fun removeFillers(text: String, fillerWords: List<String>): String {
     var out = result.toString()
     if (removedLeading) {
         out = out.trimStart {
-            it in TRAILING_PUNCTUATION || it in CJK_CLAUSE_PUNCTUATION || it in CJK_SENTENCE_END || it == ' '
+            it in TRAILING_PUNCTUATION || it in CJK_CLAUSE_PUNCTUATION || it in CJK_SENTENCE_END || it == SEAM || it == ' '
         }
     }
     if (out != withoutHyphenFillers) out = tidyOrphanedPunctuation(out)
@@ -229,12 +244,16 @@ private fun enclosingToken(text: String, startIn: Int, endIn: Int): String {
  * Repair punctuation left stranded by removing a filler.
  *
  * Only applied when the filler pass actually removed something, so text nobody
- * touched keeps whatever punctuation was dictated.
+ * touched keeps whatever punctuation was dictated. The space before a separator is
+ * closed only where a filler was removed (SEAM): a space the user dictated elsewhere
+ * ("add a :hover rule") is theirs.
  */
 private fun tidyOrphanedPunctuation(text: String): String =
     text
         .replace(Regex(""",\s*,"""), ",")
-        .replace(Regex("""\s+([,;:])"""), "$1")
+        .replace(Regex("""(?:\s*\x00)+\s*(?=[,;:])"""), "")
+        .replace(SEAM.toString(), "")
+        .replace(KEPT_TOKEN.toString(), "")
         .replace(Regex("""[,;:\uFF0C\u3001\uFF1B\uFF1A]\s*$"""), "")
 
 // ---- Rule B: consecutive 2-gram dedup --------------------------------------

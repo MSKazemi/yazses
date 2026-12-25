@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: filler removal and voice punctuation changed text they should not
+
+- The Android port had both faults described below: removing a filler deleted spaces before `,` `;` `:` elsewhere (and a leading dot), and voice punctuation rewrote words inside hyphenated compounds. It now behaves like the desktop.
+
 ### Fixed — spoken "change X to Y" failed on backslashes and on names like C++
 
 - A replacement containing a backslash (`C:\Users`) raised an error or was turned into a line break, and a target ending in a symbol (`C++`) was never found. The replacement is now literal and both work.

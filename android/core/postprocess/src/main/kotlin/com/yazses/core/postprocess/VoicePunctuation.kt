@@ -14,6 +14,9 @@ package com.yazses.core.postprocess
  * decoder's mark glued to the phrase's end is dropped, and a pause mark (or the very
  * symbol being inserted) directly before it is replaced. The spoken mark wins. Any other
  * sentence mark before the phrase is kept.
+ *
+ * A phrase that is part of a hyphenated compound ("comma-separated", "period-correct")
+ * is an ordinary word and is left alone.
  */
 private val FORMATTING: List<Pair<String, String>> = listOf(
     "new paragraph" to "\n\n",
@@ -41,6 +44,13 @@ private const val ASR_MARK = "[,.;:!?]"
 /** The pause marks a spoken mark may replace when they come right before it. */
 private val PAUSE_MARKS = setOf(",", ";", ":")
 
+/*
+ * A phrase must not touch a word character or a hyphen: `\b` matches beside a hyphen.
+ * Spelled with Unicode categories because `\w` is ASCII-only on the JVM.
+ */
+private const val NOT_AFTER_WORD = """(?<![\p{L}\p{N}_-])"""
+private const val NOT_BEFORE_WORD = """(?![\p{L}\p{N}_-])"""
+
 // Spaces only: "tab key tab key" is two deliberate tabs, not a run to squash.
 private val DOUBLED_SPACES = Regex(""" {2,}""")
 
@@ -48,12 +58,17 @@ private val SYMBOL_FOR: Map<String, String> = ATTACH_LEFT.toMap()
 
 /** Group 1 is the decoder's mark before the phrase, if any; group 2 is the spoken phrase. */
 private val ATTACH_PATTERN = Regex(
-    """($ASR_MARK)?\s*\b(${ATTACH_LEFT.joinToString("|") { Regex.escape(it.first) }})\b$ASR_MARK*""",
+    """($ASR_MARK)?\s*$NOT_AFTER_WORD""" +
+        """(${ATTACH_LEFT.joinToString("|") { Regex.escape(it.first) }})""" +
+        """$NOT_BEFORE_WORD$ASR_MARK*""",
     RegexOption.IGNORE_CASE,
 )
 
 private val FORMATTING_PATTERNS: List<Pair<Regex, String>> = FORMATTING.map { (phrase, replacement) ->
-    Regex("""\s*\b${Regex.escape(phrase)}\b$ASR_MARK*\s*""", RegexOption.IGNORE_CASE) to replacement
+    Regex(
+        """\s*$NOT_AFTER_WORD${Regex.escape(phrase)}$NOT_BEFORE_WORD$ASR_MARK*\s*""",
+        RegexOption.IGNORE_CASE,
+    ) to replacement
 }
 
 private fun attach(match: MatchResult): String {
