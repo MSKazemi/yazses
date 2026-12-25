@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a failed commit or final decode could lose dictated text (#796)
+
+- A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
+- With `[streaming] enabled`, a decoder error on the final decode was treated as an empty transcription: the live partials were erased, nothing was said, and it counted as a silent clip. It is now reported as a failure, and in plain dictation the partials stay where they were typed. They are still removed in staged mode, for a command-key burst and with `[cmdsafety]` on.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

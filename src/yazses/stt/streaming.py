@@ -115,7 +115,11 @@ class StreamingEngine:
             return result
 
     def commit(self) -> str:
-        """Stop streaming, decode final audio, return full final transcript."""
+        """Stop streaming, decode final audio, return full final transcript.
+
+        A decoder error propagates: unlike a missed partial, returning "" here would
+        read as silence and the caller would erase the partials already typed.
+        """
         self._stop_token.set()
         if self._thread:
             self._thread.join(timeout=2.0)
@@ -123,7 +127,7 @@ class StreamingEngine:
             audio = _concat(self._buffer)
         if audio.size == 0:
             return ""
-        return self._decode_once(audio)
+        return self._engine.decode_window(audio)
 
     def reset(self) -> None:
         """Reset state for next utterance."""

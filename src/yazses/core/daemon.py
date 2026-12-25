@@ -773,6 +773,7 @@ class Daemon:
         # Staged dictation (#294): when on, a burst lands here for review instead
         # of typing straight into the focused app. Off by default.
         self._staged = StagedBuffer()
+        self._no_target_copied = False  # set by `_handle_no_target`
         # Send to (ADR-031): the last burst this daemon typed, kept only while
         # [sendto] is on, so "send to Claude" without staged mode has a text to hand
         # over. In memory, one burst, never logged. The opener is the injectable seam
@@ -5298,6 +5299,9 @@ class Daemon:
         # on screen (a paced burst that typed its first clauses, or a streaming commit).
         # Only the wording of the "not typed" notice depends on it.
         inject_maybe_partial = False
+        # Staged bursts a spoken commit took out of the buffer that have not reached
+        # the window (or the clipboard) yet. The `finally` puts them back.
+        undelivered_chunks: list[str] = []
 
         try:
             audio = self._recorder.stop()
@@ -5615,7 +5619,17 @@ class Daemon:
             t_decode = time.monotonic()
             if use_streaming:
                 assert self._stream_engine is not None
-                text = self._stream_engine.commit()
+                try:
+                    text = self._stream_engine.commit()
+                except Exception:
+                    # A failed decode is not silence. In plain dictation the partials
+                    # already typed are the only text left of this take, so the error
+                    # handler below must not erase them. Staged, command and
+                    # command-safety bursts still take them back.
+                    if not (command_mode or self._config.staged.enabled
+                            or self._config.cmdsafety.enabled):
+                        stream_injector = None
+                    raise
             else:
                 # Adaptive Latency Governor (ADR-v2-073): on a loaded machine this
                 # is a smaller model at a narrower beam. `self._engine` whenever
@@ -6458,10 +6472,12 @@ class Daemon:
                 # buffer contents and falls through to the ordinary injection path
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
+                    chunks_before = list(self._staged.chunks)
                     staged_text = self._stage_or_commit(text, event)
                     if staged_text is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
+                    undelivered_chunks = chunks_before
                     text = staged_text
                     event["final_text"] = text
 
@@ -6476,6 +6492,8 @@ class Daemon:
                     and self._handle_no_target(text)
                 ):
                     event["discard_reason"] = "no_target"
+                    if self._no_target_copied:
+                        undelivered_chunks = []  # the clipboard has the text
                     if use_streaming and stream_injector is not None:
                         stream_injector.cancel()
                     return
@@ -6557,6 +6575,7 @@ class Daemon:
                     event["injected"] = False
                     event.setdefault("discard_reason", "inject_failed")
                     raise
+                undelivered_chunks = []
                 self._last_dictation_monotonic = time.monotonic()
                 self._last_dictation_tail = text[-1:]
                 if self._config.revise.enabled:
@@ -6608,6 +6627,11 @@ class Daemon:
             # waited for the overlapped hotkey release yet: wait here, so a hold-end
             # never leaves a ydotool running into the next hold.
             self._await_hotkey_release()
+            if undelivered_chunks:
+                # In front of anything staged since, with the burst boundaries intact,
+                # so "scratch that" still removes one burst.
+                self._staged.chunks[:0] = undelivered_chunks
+                self._notify_staged("Not committed; the text is still staged.")
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
             # return value through each early return. The per-burst result was always
@@ -7769,6 +7793,9 @@ class Daemon:
         ``warn`` → notify but let the caller type as usual. ``off`` never reaches here.
         """
         action = self._config.injection.target_guard
+        # Whether the suppressed text is safe on the clipboard; a staged commit keeps
+        # its buffer when it is not.
+        self._no_target_copied = False
         with self._lock:
             block = self._state.target_block
         if block == "elevated":
@@ -7777,6 +7804,7 @@ class Daemon:
             from yazses.system.clipboard import set_clipboard
 
             copied = set_clipboard(text)
+            self._no_target_copied = bool(copied)
             log.info("No text target -- transcript %s the clipboard.",
                      "copied to" if copied else "could NOT be copied to")
             body = (
@@ -7809,6 +7837,7 @@ class Daemon:
             from yazses.system.clipboard import set_clipboard
 
             copied = set_clipboard(text)
+            self._no_target_copied = bool(copied)
             log.info("Focused window is elevated -- transcript %s the clipboard.",
                      "copied to" if copied else "could NOT be copied to")
             body = (
