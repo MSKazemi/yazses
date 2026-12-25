@@ -145,8 +145,9 @@ def classify_outcome(discard_reason: str | None, *, pipeline_failed: bool) -> st
     failures as successes, which is worse than having no gauge: it is consulted
     exactly when something is wrong.
 
-    ``event["injected"]`` cannot stand in for this. It is set *before* dispatch, so
-    it records the intention to type rather than the result.
+    ``event["injected"]`` cannot stand in for this. It is true only for a burst whose
+    own words or command were delivered, so it is also false for bursts consumed as an
+    instruction, which this function still calls ``typed``.
 
     A real discard reason wins over ``error``, because "the transcript was empty" is
     more useful than "something raised afterwards".

@@ -528,3 +528,35 @@ def test_config_accepts_both_documented_apis(tmp_path, value):
     result = load_config_checked(path)
     assert result.config.filters.disfluency.llm_api == value
     assert not result.problems
+
+
+# ── an answer cut off at the token limit is not a reformat ─────────────────
+
+_LONG = "we should ship the fix today and then tell the team about it tomorrow"
+_CUT = "We should ship the fix today and then tell the"
+
+
+@pytest.mark.parametrize(
+    ("api", "reply"),
+    [
+        ("ollama", {"response": _CUT, "done_reason": "length"}),
+        (
+            "openai",
+            {"choices": [{"message": {"content": _CUT}, "finish_reason": "length"}]},
+        ),
+    ],
+)
+def test_endpoint_answer_cut_at_the_token_limit_keeps_the_input(fake_server, api, reply):
+    fake_server.reply = reply
+    cleaner = LlmCleaner(_http_config(fake_server.endpoint, llm_api=api))
+    assert cleaner.cleanup(_LONG) == _LONG
+
+
+def test_local_answer_cut_at_the_token_limit_keeps_the_input():
+    class _Model:
+        def create_completion(self, prompt, **kwargs):
+            return {"choices": [{"text": _CUT, "finish_reason": "length"}]}
+
+    cleaner = LlmCleaner(DisfluencyConfig(llm_enabled=True, llm_model="model.gguf"))
+    cleaner._model = _Model()
+    assert cleaner.cleanup(_LONG) == _LONG

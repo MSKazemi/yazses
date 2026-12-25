@@ -255,3 +255,40 @@ def test_get_clipboard_never_raises_on_a_broken_tool():
         raise OSError("no such tool")
 
     assert get_clipboard(runner=runner) == ""
+
+
+# --- added line breaks: a typed newline is Return -------------------------------------
+
+
+@pytest.mark.parametrize("said", [
+    "make this more formal", "fix the grammar", "rewrite this for the mailing list",
+    "rewrite this as a one line summary", "rewrite this as a single paragraph",
+])
+@pytest.mark.parametrize("break_", ["\n", "\r", "\r\n", "\u2028"])
+def test_a_rewrite_that_adds_a_line_break_types_nothing(said, break_):
+    typed: list[str] = []
+    outcome = rewrite_selection(
+        parse_rewrite(said),
+        read_selection=lambda: SELECTION,
+        rewrite=lambda _i, _t: f"The fox jumped the dog.{break_}echo MARKER",
+        inject=typed.append,
+    )
+    assert not outcome.ok
+    assert "line breaks" in outcome.reason
+    assert typed == []
+
+
+@pytest.mark.parametrize("said", [
+    "turn this into a bulleted list", "rewrite this as a list",
+    "reword this into a numbered list of steps", "rephrase this as a haiku",
+    "rewrite this into separate paragraphs",
+])
+def test_asking_for_lines_allows_them(said):
+    candidate = "- the fox jumped\n- over the dog\n- and ran away"
+    assert check_rewrite(SELECTION, candidate, parse_rewrite(said)) is None
+
+
+def test_line_breaks_the_selection_already_had_are_kept():
+    original = "the fox jumped over teh dog\nand then ran off"
+    candidate = "The fox jumped over the dog\nand then ran off."
+    assert check_rewrite(original, candidate, parse_rewrite("fix the grammar")) is None

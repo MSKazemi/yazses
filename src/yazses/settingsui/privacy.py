@@ -23,7 +23,7 @@ def _cleanup(cfg: Config) -> Fact:
 
     settings = cfg.filters.disfluency
     if not settings.llm_enabled:
-        return Fact("AI cleanup", "Off", "When on, it rewrites punctuation and paragraphs.")
+        return Fact("AI cleanup", "Off", "When on, it rewrites punctuation and capitals.")
     if settings.llm_model:
         return Fact("AI cleanup", "On", "Uses a model file on this computer.")
     local = is_loopback_endpoint(settings.llm_endpoint)

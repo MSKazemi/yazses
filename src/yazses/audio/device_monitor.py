@@ -75,6 +75,8 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     "command_unmatched",
     "command_no_text_target",
     "timeline_no_text_target",
+    # A command (or "redo") held because staged text is pending: heard and decoded.
+    "staged_pending",
     "revise_no_text_target",
     # "accept" was heard and decoded; the predicted suggestion was not typed because
     # no text field had focus -- the same downstream refusal as the three above.

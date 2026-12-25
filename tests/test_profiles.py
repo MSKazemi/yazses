@@ -1,6 +1,8 @@
 from unittest.mock import MagicMock
 
-from yazses.config import ProfilesConfig
+import pytest
+
+from yazses.config import DisfluencyConfig, ProfilesConfig
 from yazses.core.daemon import _TONE_INSTRUCTIONS, Daemon
 from yazses.postprocess.profiles import resolve_profile
 
@@ -70,3 +72,45 @@ def test_verbatim_and_default_send_no_custom_prompt():
     assert _cleaner_daemon("verbatim") is None
     assert _cleaner_daemon("default") is None
     assert _cleaner_daemon("") is None
+
+
+# --- LLM cleanup must not press Return on its own ----------------------------------
+
+
+@pytest.mark.parametrize(
+    ("tone", "base", "said", "model", "typed"),
+    [
+        # The model added a line: join it, keep the rest of the cleanup.
+        ("", None, "run it now", "Run it\nnow.", "Run it now."),
+        ("casual", None, "run it now", "Run it\r\n\r\nnow.", "Run it now."),
+        ("", "BASE RULES.", "run it now", "Run it\u2028now.", "Run it now."),
+        ("", None, "run it now", "Run it\rnow.", "Run it now."),
+        ("", None, "run it now\n\n", "Run it\nnow.", "Run it now.\n\n"),
+        # The source's own break stays, the added one goes.
+        ("", None, "one two\nthree four", "One\ntwo.\nThree\u2029four.",
+         "One two.\nThree four."),
+        # A prompt that refuses lines does not ask for them.
+        ("Tidy this. No line breaks.", None, "milk eggs", "Milk\neggs", "Milk eggs"),
+        ("", "Do not add new lines or bullet points.", "milk eggs", "Milk\neggs",
+         "Milk eggs"),
+        ("Fix it. No paragraphs, lists, or line breaks.", None, "milk eggs", "Milk\neggs",
+         "Milk eggs"),
+        ("Don't change words, format as a list.", None, "milk eggs", "- milk\n- eggs",
+         "- milk\n- eggs"),
+        # Lines that were already there (spoken "new line") may stay.
+        ("", None, "one\ntwo", "One\nTwo.", "One\nTwo."),
+        # The user's own prompt asked for lines.
+        ("Format as a bulleted markdown list.", None, "milk eggs", "- milk\n- eggs",
+         "- milk\n- eggs"),
+        ("", "Put one item per line.", "milk eggs", "milk\neggs", "milk\neggs"),
+    ],
+)
+def test_cleanup_adds_lines_only_when_the_users_prompt_asks(tone, base, said, model, typed):
+    daemon = Daemon.__new__(Daemon)
+    daemon._cleaner = MagicMock()
+    daemon._cleaner.cleanup.return_value = model
+    daemon._config = MagicMock()
+    daemon._config.filters.disfluency.llm_system_prompt = (
+        DisfluencyConfig().llm_system_prompt if base is None else base
+    )
+    assert Daemon._clean_dictation(daemon, said, {}, tone) == typed

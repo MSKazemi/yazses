@@ -13,6 +13,7 @@ import dataclasses
 import functools
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -83,10 +84,10 @@ from yazses.commands.grammar import CommandIntent, IntentType, classify
 from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
-from yazses.config import Config, RedactionConfig, load_config
+from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
-from yazses.mcp.budget import InterruptBudget
+from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
     PRIMARY_MODIFIER_CTRL,
@@ -150,6 +151,12 @@ _ASK_HUMAN_POLL_S = 0.05
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
+#: Commands that only move or scroll, so they still reach the app while staged text is
+#: pending. Anything not listed is held: it could edit or submit the document.
+_RUNS_WHILE_STAGED = frozenset({
+    "page_up", "page_down", "line_home", "line_end",
+    "arrow_up", "arrow_down", "arrow_left", "arrow_right",
+})
 #: How often a latched toggle recording (`[hotkey] mode = "toggle"`, #869) is checked
 #: against the `max_record_seconds` cap and for having ended some other way.
 _TOGGLE_POLL_S = 0.1
@@ -424,6 +431,42 @@ _TONE_INSTRUCTIONS: dict[str, str] = {
 
 
 
+#: A user-written cleanup prompt that asks for output made of lines: "format as a
+#: bulleted markdown list", "one item per line". Never applied to the built-in prompt,
+#: whose "paragraph breaks" wording is not the user asking for Return to be pressed.
+#: Match through `_prompt_wants_lines`, which drops negated requests first.
+_PROMPT_WANTS_LINES = re.compile(
+    r"\b(?:list|lists|checklist|bullet|bullets|bulleted|steps|lines|per\s+line|"
+    r"new\s+line|line\s+breaks?|paragraphs|poem|haiku|limerick)\b",
+    re.I,
+)
+
+#: "no line breaks", "do not add new lines", "never use bullets or lists": the same
+#: words, refused. Only the listed filler words may sit between the negation and the
+#: keyword, so "do not change words, format as a list" still asks for a list.
+_PROMPT_REFUSES_LINES = re.compile(
+    r"\b(?:no|not|never|without|avoid|don['\u2019]?t)\s+"
+    r"(?:(?:add|adding|use|using|insert|inserting|include|including|create|make|produce|"
+    r"output|put|introduce|format|break|split|it|them|this|the|text|into|as|in|a|an|any|"
+    r"new|extra|additional|more|markdown|bulleted|numbered|one|each|item|items)\s+){0,5}?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r"(?:\s+points?)?"
+    # "... lists, steps or line breaks": commas only continue a series that ends in
+    # or/nor/and, so "no paragraphs, bulleted list" still asks for the list.
+    + r"(?:(?:\s*,\s*(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")*\s*,?\s*\b(?:or|nor|and)\s+(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")?",
+    re.I,
+)
+
+
+def _prompt_wants_lines(prompt: str) -> bool:
+    """True if a user-written cleanup prompt asks for output made of lines. Pure."""
+    return _PROMPT_WANTS_LINES.search(_PROMPT_REFUSES_LINES.sub(" ", prompt)) is not None
+
+
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
     """Redaction Ink (ADR-v2-046) for dictated text on its way to the keyboard.
 
@@ -602,6 +645,8 @@ class Daemon:
     _hold_start_failed: bool = False
     #: Numbers each burst; the open burst's number is `_cap_seq` (#1020).
     _hold_seq: int = 0
+    #: `_hold_seq` when the `ask_human` question in progress began.
+    _ask_human_hold_seq: int | None = None
     #: The number of the burst a `max_record_seconds` cap may still end, or None when no
     #: burst is open for it: set by `_on_hold_start`, cleared when a release or the cap
     #: takes the burst, so a cap and a release can never both end it (#1020).
@@ -657,6 +702,9 @@ class Daemon:
         # one, and each would then enjoy a full hour (audit AGT-01). The limit is
         # applied per request, so a changed `[mcp] ask_human_per_hour` still lands.
         self._ask_human_budget = InterruptBudget(max_per_hour=self._config.mcp.ask_human_per_hour)
+        # Held by the one `ask_human` exchange or Punch-In re-speak using the speaker and
+        # the microphone. Never waited for: the second caller is told to try again.
+        self._side_mic_turn = threading.Lock()
         self._hotkey: HotkeyBackend | None = None
         # Optional dedicated command key (force-command mode). Runs its own
         # listener in a background thread; _command_mode is set while held.
@@ -5005,11 +5053,22 @@ class Daemon:
             except Exception as exc:
                 log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
 
-        if (
+        stream_live = (
             self._stream_engine is not None
             and self._config.streaming.enabled
             and not self._command_mode  # commands never stream-type live
-        ):
+        )
+        if stream_live and self._config.staged.enabled:
+            # Staged mode promises nothing is typed before a commit, and a partial is
+            # typed text: taking it back afterwards is too late for a terminal. The
+            # burst takes the batch path, so no partial is produced at all.
+            stream_live = False
+            self._warn_feature_inert(
+                "streaming",
+                "[staged] holds text until you commit it, so no live partials are typed",
+            )
+        if stream_live:
+            assert self._stream_engine is not None
             self._stream_engine.start()
             # Seed with pre-speech padding so voice onset isn't lost
             if self._padding_buffer is not None:
@@ -5941,7 +6000,10 @@ class Daemon:
 
             injector = self._active_injector()
             event["final_text"] = text
-            event["injected"] = True
+            # False until delivery happens. Many handlers below consume the burst and
+            # return without typing it, and the learning corpus and the edit watcher
+            # read this, so only a path that delivered may set it True.
+            event["injected"] = False
 
             # Classify first so we know whether this burst is dictation (which
             # gets cleanup + continuation spacing) or a command (key sequence —
@@ -6126,6 +6188,11 @@ class Daemon:
                     action, count, scope = t_cmd
                     if use_streaming and stream_injector is not None:
                         stream_injector.cancel()
+                    # While something is staged this edits the buffer, never the
+                    # committed text in the document.
+                    if self._config.staged.enabled and not self._staged.is_empty:
+                        self._timeline_on_staged(action, count, scope, event)
+                        return
                     # Both branches below return before ever reaching the
                     # no-text-target guard on the dictation path ~250 lines down,
                     # so they replayed history into whatever window had focus.
@@ -6177,6 +6244,7 @@ class Daemon:
                 # *committed* burst and leave the pending one to be typed later.
                 if self._config.staged.enabled and not self._staged.is_empty:
                     self._staged.undo()
+                    event["injected"] = False
                     event["intent_type"] = "revise"
                     event["staged_action"] = "undo"
                     self._notify_staged("Removed the last staged burst.")
@@ -6491,23 +6559,17 @@ class Daemon:
                 # recent burst, so consecutive hold-to-talk utterances don't
                 # glue together at the boundary ("words together" + "I mean"
                 # -> "... togetherI mean"). Suppressed before closing punctuation.
-                if self._config.injection.continuation_window_ms > 0:
-                    window_s = self._config.injection.continuation_window_ms / 1000.0
-                    had_recent = (
-                        self._last_dictation_monotonic is not None
-                        and (time.monotonic() - self._last_dictation_monotonic) <= window_s
-                    )
-                    text = continuation_prefix(
-                        text,
-                        had_recent_injection=had_recent,
-                        previous_tail=getattr(self, "_last_dictation_tail", ""),
-                    ) + text
+                text = self._continued(text)
                 event["final_text"] = text
 
             if not is_dictation:
                 assert intent is not None
                 if use_streaming and stream_injector is not None:
                     stream_injector.cancel()
+                # While text is pending, the shared dictation key edits the buffer,
+                # not the document. The command key stays a deliberate act.
+                if not command_mode and self._hold_while_staged(intent, event):
+                    return
                 # Command Safety Gate (ADR-v2-065) on the branch that EXECUTES.
                 # `_run_terminal` types the payload and presses Return, so this is the
                 # only dispatch that runs something rather than typing it.
@@ -6526,6 +6588,7 @@ class Daemon:
                              macro_context=self._build_macro_context(),
                              keymap=self._command_keymap(event),
                              primary_modifier=self._primary_modifier())
+                event["injected"] = True
             else:
                 # Command Safety Gate (ADR-v2-065): a dictated `rm -rf` waits for a
                 # spoken "confirm" instead of typing straight into a shell. Runs
@@ -6581,13 +6644,15 @@ class Daemon:
                 # buffer contents and falls through to the ordinary injection path
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
-                    chunks_before = list(self._staged.chunks)
-                    staged_text = self._stage_or_commit(text, event)
+                    taken: list[str] = []
+                    staged_text = self._stage_or_commit(text, event, taken)
                     if staged_text is None:
+                        event["injected"] = False  # held in the buffer, not typed
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
-                    undelivered_chunks = chunks_before
-                    text = staged_text
+                    undelivered_chunks = taken
+                    # The prefix added above went with the "commit that" utterance.
+                    text = self._continued(staged_text)
                     event["final_text"] = text
 
                 # "No text target" guard: if there was no editable field focused, don't
@@ -6601,6 +6666,8 @@ class Daemon:
                     and self._handle_no_target(text)
                 ):
                     event["discard_reason"] = "no_target"
+                    if event.get("staged_action") == "commit":
+                        event["injected"] = False
                     if self._no_target_copied:
                         undelivered_chunks = []  # the clipboard has the text
                     if use_streaming and stream_injector is not None:
@@ -6634,14 +6701,8 @@ class Daemon:
                 # is not dressed up as a suggestion, and after the continuation space
                 # so the marker wraps the words and not the separator.
                 if self._config.suggestmode.enabled:
-                    from yazses.suggestmode.critic import to_criticmarkup
-
-                    _lead = text[: len(text) - len(text.lstrip())]
-                    _body = text.strip()
-                    if _body:
-                        text = _lead + to_criticmarkup("insert", _body)
-                        event["suggestmode"] = True
-                        event["final_text"] = text
+                    text = self._as_suggestion(text, event)
+                    event["final_text"] = text
 
                 # Interruptible Proofreading (ADR-v2-108): a barge-in during the last
                 # read-back armed "replace from the word being read". Last before the
@@ -6678,27 +6739,13 @@ class Daemon:
                         or int(event.get("srpace_chunks_typed", 0)) > 0
                         or bool(getattr(failure, "maybe_partial", False))
                     )
-                    # `event["injected"]` was set to True before dispatch, as the intent
-                    # to type. The call just failed, so the words did NOT reach the
-                    # window: say so on the record the corpus and the outcome gauge read,
-                    # and keep the edit watcher from reading back text that was never
-                    # typed (it would "learn" the user's untouched field as a correction).
-                    event["injected"] = False
+                    # The words did NOT reach the window (`event["injected"]` stays
+                    # False): say why on the record the outcome gauge reads.
                     event.setdefault("discard_reason", "inject_failed")
                     raise
+                event["injected"] = True
                 undelivered_chunks = []
-                self._last_dictation_monotonic = time.monotonic()
-                self._last_dictation_tail = text[-1:]
-                if self._config.revise.enabled:
-                    self._ledger.record(text)
-                if self._timeline is not None:
-                    self._timeline.record(text)
-                # Send to (ADR-031): the burst "send to Claude" hands over when staged
-                # mode is off. Only while the feature is on — off, nothing is kept.
-                if self._config.sendto.enabled:
-                    self._sendto_last_burst = text
-                # Read-Back Loop: speak the final transcript back (dictation only).
-                self._maybe_read_back(text)
+                self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
                 # Returns at once -- the model runs on its own thread, and a result that
                 # arrives after the next hold has started is dropped unseen.
@@ -6741,7 +6788,8 @@ class Daemon:
             if undelivered_chunks:
                 # In front of anything staged since, with the burst boundaries intact,
                 # so "scratch that" still removes one burst.
-                self._staged.chunks[:0] = undelivered_chunks
+                self._staged.requeue(undelivered_chunks)
+                event["injected"] = False  # before the corpus and edit watcher read it
                 self._notify_staged("Not committed; the text is still staged.")
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
@@ -7230,24 +7278,27 @@ class Daemon:
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 
-        def _run() -> None:
-            try:
-                ok = detector.resolve()
-                block = getattr(detector, "last_block_reason", None)
-                app_class = detector.get_app_class()
-                field_role = detector.get_field_role()
-            except Exception:
-                ok = None
-                block = None
-                app_class = ""
-                field_role = ""
-            with self._lock:
-                self._state.target_ok = ok
-                self._state.target_block = block
-                self._state.app_class = app_class
-                self._state.field_role = field_role
+        threading.Thread(
+            target=self._probe_target, args=(detector,), name="target-detect", daemon=True
+        ).start()
 
-        threading.Thread(target=_run, name="target-detect", daemon=True).start()
+    def _probe_target(self, detector: TargetDetector) -> None:
+        """Ask *detector* about the focused window and record the answer. Blocks."""
+        try:
+            ok = detector.resolve()
+            block = getattr(detector, "last_block_reason", None)
+            app_class = detector.get_app_class()
+            field_role = detector.get_field_role()
+        except Exception:
+            ok = None
+            block = None
+            app_class = ""
+            field_role = ""
+        with self._lock:
+            self._state.target_ok = ok
+            self._state.target_block = block
+            self._state.app_class = app_class
+            self._state.field_role = field_role
 
     def _handle_staged(self, request: Request) -> dict[str, object]:
         """`yazses staged status|commit|discard|undo` over IPC.
@@ -7259,29 +7310,7 @@ class Daemon:
         action = str((request.params or {}).get("action") or "status").lower()
 
         if action == "commit":
-            result = self._staged.commit()
-            if not result.committed:
-                return {"ok": False, "committed": False, "detail": "nothing staged",
-                        "pending": self.staged_state()}
-            # Same injector the dictation path uses, so the backend, the target
-            # guard's absence here, and the failure mode are all the familiar ones.
-            injector = self._injector
-            if injector is None:
-                # Put it back rather than losing what the user dictated.
-                self._staged.chunks.append(result.text)
-                return {"ok": False, "committed": False, "detail": "no injector available",
-                        "pending": self.staged_state()}
-            try:
-                self._forget_typed_text()
-                injector.inject(result.text)
-            except Exception as exc:
-                self._staged.chunks.append(result.text)
-                return {"ok": False, "committed": False, "detail": str(exc),
-                        "pending": self.staged_state()}
-            self._last_dictation_monotonic = time.monotonic()
-            self._last_dictation_tail = result.text[-1:]
-            return {"ok": True, "committed": True, "text": result.text,
-                    "pending": self.staged_state()}
+            return self._commit_staged_by_request()
 
         if action == "discard":
             dropped = self._staged.discard()
@@ -7292,7 +7321,111 @@ class Daemon:
             removed = self._staged.undo()
             return {"ok": removed, "pending": self.staged_state()}
 
-        return {"ok": True, "pending": self.staged_state()}
+        # Everything pending, for review on request. Only in this reply: `status`
+        # carries `staged_state()`, which feeds reports and must stay short.
+        return {"ok": True, "pending": self.staged_state(), "text": self._staged.text}
+
+    def _commit_staged_by_request(self) -> dict[str, object]:
+        """`yazses staged commit`: type the buffer under the same guards speech has.
+
+        No hold preceded this, so the target is looked up now instead of trusting the
+        answer left over from the last one. Whatever refuses or fails, the bursts go
+        back in front of the buffer with their boundaries intact. The exception is the
+        no-text-target guard having put the text on the clipboard, as for speech.
+        """
+        result = self._staged.commit()
+        if not result.committed:
+            return {"ok": False, "committed": False, "detail": "nothing staged",
+                    "pending": self.staged_state()}
+
+        def _kept(detail: str) -> dict[str, object]:
+            self._staged.requeue(list(result.chunks))
+            return {"ok": False, "committed": False, "detail": detail,
+                    "pending": self.staged_state()}
+
+        with self._lock:
+            remote = self._remote_injector
+        if remote is None and self._injector is None:
+            return _kept("no injector available")
+
+        event: dict = {}
+        text = self._continued(result.text)
+        try:
+            detector = self._target_detector
+            if detector is not None:
+                self._probe_target(detector)
+            self._recheck_input_block()
+            with self._lock:
+                target_ok = self._state.target_ok
+            if (
+                self._config.injection.target_guard != "off"
+                and target_ok is False
+                and self._handle_no_target(text)
+            ):
+                if self._no_target_copied:
+                    return {"ok": False, "committed": False,
+                            "detail": "no text field is focused; copied to the clipboard",
+                            "pending": self.staged_state()}
+                return _kept("no text field is focused; the text is still staged")
+            if self._config.fieldaware.enabled:
+                shaped = self._fieldaware_shape(text, event)
+                if shaped is None:
+                    return _kept("the focused field does not take dictation; "
+                                 "the text is still staged")
+                text = shaped
+            text = self._as_suggestion(text, event)
+            injector = self._active_injector()
+            # The caret may have moved since anything recorded earlier was typed.
+            self._forget_typed_text()
+            injector.inject(text)
+        except Exception as exc:
+            return _kept(str(exc))
+        self._record_typed(text)
+        return {"ok": True, "committed": True, "text": result.text,
+                "pending": self.staged_state()}
+
+    def _continued(self, text: str) -> str:
+        """*text* with the separator it needs when it continues a recent burst."""
+        window_ms = self._config.injection.continuation_window_ms
+        if window_ms <= 0:
+            return text
+        had_recent = (
+            self._last_dictation_monotonic is not None
+            and (time.monotonic() - self._last_dictation_monotonic) <= window_ms / 1000.0
+        )
+        return continuation_prefix(
+            text,
+            had_recent_injection=had_recent,
+            previous_tail=getattr(self, "_last_dictation_tail", ""),
+        ) + text
+
+    def _as_suggestion(self, text: str, event: dict) -> str:
+        """Suggestion-Mode (ADR-v2-113): wrap *text* as a proposed insertion."""
+        if not self._config.suggestmode.enabled:
+            return text
+        from yazses.suggestmode.critic import to_criticmarkup
+
+        lead = text[: len(text) - len(text.lstrip())]
+        body = text.strip()
+        if not body:
+            return text
+        event["suggestmode"] = True
+        return lead + to_criticmarkup("insert", body)
+
+    def _record_typed(self, text: str) -> None:
+        """What a typed burst leaves behind: spacing state, undo records, Send to, echo."""
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = text[-1:]
+        if self._config.revise.enabled:
+            self._ledger.record(text)
+        if self._timeline is not None:
+            self._timeline.record(text)
+        # Send to (ADR-031): the burst "send to Claude" hands over when staged
+        # mode is off. Only while the feature is on — off, nothing is kept.
+        if self._config.sendto.enabled:
+            self._sendto_last_burst = text
+        # Read-Back Loop: speak the final transcript back (dictation only).
+        self._maybe_read_back(text)
 
     def staged_state(self) -> dict[str, object]:
         """The buffer as the CLI, the tray and the overlay see it."""
@@ -7840,7 +7973,67 @@ class Daemon:
         if use_streaming and stream_injector is not None:
             stream_injector.cancel()
 
-    def _stage_or_commit(self, text: str, event: dict) -> str | None:
+    def _hold_while_staged(self, intent: CommandIntent, event: dict) -> bool:
+        """Keep a command off the document while staged text is pending.
+
+        "undo" and "undo that" drop the last burst instead of pressing Ctrl+Z. Any
+        other command that would edit or submit ("new line", "press enter", "run the
+        tests") does nothing and says so. False when the command should run.
+        """
+        if not self._config.staged.enabled or self._staged.is_empty:
+            return False
+        if intent.action in _RUNS_WHILE_STAGED:
+            return False
+        event["injected"] = False  # whatever follows, nothing reaches the document
+        if intent.action in ("undo", "undo_n"):
+            try:
+                count = int(intent.args.get("n", 1))
+            except (TypeError, ValueError):
+                count = 1
+            self._undo_staged(count, event)
+            return True
+        event["discard_reason"] = "staged_pending"
+        event["command_mode"] = True  # an instruction, not an attempt to dictate
+        self._notify_staged(
+            "Not done: text is still staged. Commit or discard it first, "
+            "or use the command key."
+        )
+        return True
+
+    def _undo_staged(self, count: int, event: dict) -> None:
+        """Drop up to *count* of the newest staged bursts and say so."""
+        removed = 0
+        while removed < count and self._staged.undo():
+            removed += 1
+        event["staged_action"] = "undo"
+        self._notify_staged("Removed the last staged burst." if removed == 1
+                            else f"Removed {removed} staged bursts.")
+
+    def _timeline_on_staged(
+        self, action: str, count: int, scope: str, event: dict
+    ) -> None:
+        """A timeline "undo" or "redo" spoken while staged text is pending.
+
+        The buffer holds whole bursts and no redo history, so what it cannot do
+        exactly ("the last word", "redo") changes nothing and says so.
+        """
+        event["injected"] = False  # this edits the buffer or nothing, never the document
+        if action == "undo" and scope in ("last", "burst"):
+            self._undo_staged(count, event)
+        elif action == "undo" and scope == "all":
+            self._staged.discard()
+            event["staged_action"] = "discard"
+            self._notify_staged("Discarded everything pending.")
+        else:
+            event["discard_reason"] = "staged_pending"
+            event["command_mode"] = True
+            self._notify_staged(
+                "Not done: while text is staged, only a whole burst can be undone."
+            )
+
+    def _stage_or_commit(
+        self, text: str, event: dict, taken: list[str] | None = None
+    ) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.
 
         A spoken commit returns the **buffer contents**, not the utterance that
@@ -7849,6 +8042,9 @@ class Daemon:
         path still applies, including the no-text-target guard, which staged mode
         has no business bypassing. Everything else (staging, undo, discard, an
         empty commit) is terminal and returns None.
+
+        A commit adds the bursts it took to *taken*, so the caller can put exactly
+        those back if the text is not delivered.
         """
         action = staged_classify(text, spoken_commands=self._config.staged.spoken_commit)
 
@@ -7873,6 +8069,8 @@ class Daemon:
                 # than letting a commit look like it silently failed.
                 self._notify_staged("Nothing staged to commit.")
                 return None
+            if taken is not None:
+                taken.extend(result.chunks)
             return result.text
 
         # Ordinary dictation: stage it. A runaway buffer is a bug, not a workflow.
@@ -7883,7 +8081,10 @@ class Daemon:
             )
             event["staged_action"] = "full"
             return None
-        self._staged.stage(text)
+        if not self._staged.stage(text):
+            event["staged_action"] = "blank"
+            self._notify_staged("Nothing added: there is no staged text to follow yet.")
+            return None
         event["staged_action"] = "stage"
         event["staged_pending_words"] = count_words(self._staged.text)
         added = count_words(text)
@@ -8506,7 +8707,10 @@ class Daemon:
         """Apply optional LLM cleanup to dictation text; record it in *event*.
 
         Returns *text* unchanged when cleanup is dormant or its guards reject the
-        reformatted output. Never raises — :meth:`LlmCleaner.cleanup` swallows
+        reformatted output. When the result has more lines than *text*, the added
+        breaks are joined into spaces, because a typed newline is Return and can
+        submit in a terminal or chat box; only a user-written prompt that asks for
+        lines may add them. Never raises — :meth:`LlmCleaner.cleanup` swallows
         backend errors internally.
         """
         if self._cleaner is None:
@@ -8525,6 +8729,18 @@ class Daemon:
             custom_prompt = f"{base_prompt} {instruction}" if instruction else tone
 
         cleaned = self._cleaner.cleanup(text, custom_prompt)
+        if len(cleaned.splitlines()) > len(text.strip().splitlines()):
+            # Only what the user wrote themselves counts: a complete custom prompt
+            # from an app profile, or an edited `llm_system_prompt`.
+            if custom_prompt is not None and custom_prompt == tone:
+                user_prompt = tone
+            else:
+                user_prompt = self._config.filters.disfluency.llm_system_prompt
+                if user_prompt == DisfluencyConfig().llm_system_prompt:
+                    user_prompt = ""
+            if not _prompt_wants_lines(user_prompt):
+                log.info("LLM cleanup added line breaks; joining them into spaces.")
+                cleaned = join_added_lines(text, cleaned)
         if cleaned != text:
             event["llm_cleaned_text"] = cleaned
             event["final_text"] = cleaned
@@ -8564,7 +8780,15 @@ class Daemon:
             return {"ok": False, "reason": "daemon still loading; try again in a moment"}
         if not self._ledger.last_text():
             return {"ok": False, "reason": "nothing to correct"}
-        respoken = str(request.params.get("respoken", "")) or self._record_respeak()
+        respoken = str(request.params.get("respoken", ""))
+        if not respoken:
+            if not self._side_mic_turn.acquire(blocking=False):
+                return {"ok": False, "reason": "the microphone is answering a spoken "
+                                               "question; try again in a moment"}
+            try:
+                respoken = self._record_respeak()
+            finally:
+                self._side_mic_turn.release()
         if not respoken:
             return {"ok": False, "reason": "no respoken phrase captured"}
         choose = int(request.params.get("choose", 0))
@@ -11179,9 +11403,44 @@ class Daemon:
         budget = self._ask_human_budget
         budget.max_per_hour = limit
 
+        # An exchange owns the speaker and the microphone from the first word of the
+        # question to the end of the answer. A second one would be spoken into the
+        # first one's recording, and its words handed to the wrong caller.
+        mcp_on = self._config.mcp.ask_human
+        if mcp_on and self._mic_holds_other_voices():
+            return {
+                "ok": False,
+                "reason": "A meeting or voice enrolment is being recorded; nothing is "
+                          "asked aloud or listened to during it. Try again later.",
+                "retry_after_s": None,
+                "deferred": True,
+            }
+        turn = self._side_mic_turn
+        if mcp_on and not turn.acquire(blocking=False):
+            return {
+                "ok": False,
+                "reason": "The microphone is busy with another spoken question or a "
+                          "Punch-In re-speak; try again shortly.",
+                "retry_after_s": HOLD_RETRY_S,
+                "deferred": True,
+            }
+
+        speaker = self._ask_human_speaker()
+        if mcp_on:
+            # Claim the utterance in the same step as reading the hold count, on the
+            # thread that will speak: a hold from here on cancels the question even if
+            # `speak` has not been entered yet (see `_speak_readback`).
+            with self._lock:
+                self._ask_human_hold_seq = self._hold_seq
+                begin = getattr(speaker, "begin", None)
+                if begin is not None:
+                    try:
+                        begin()
+                    except Exception:  # noqa: BLE001 - a claim must never break the question
+                        log.debug("ask_human speech claim failed", exc_info=True)
         service = AskHumanService(
             budget=budget,
-            speaker=self._ask_human_speaker(),
+            speaker=speaker,
             listener=self._ask_human_listener,
             max_per_hour=self._config.mcp.ask_human_per_hour,
             enabled=self._config.mcp.ask_human,
@@ -11190,6 +11449,7 @@ class Daemon:
             # sees.
             is_holding=lambda: self._state.state == TrayState.RECORDING,
             clock=time.monotonic,
+            interrupted=lambda: self._hold_seq != self._ask_human_hold_seq,
         )
         try:
             return {"ok": True, "answer": service.ask(question, caller=caller, timeout_s=timeout_s)}
@@ -11200,6 +11460,21 @@ class Daemon:
                 "retry_after_s": refusal.retry_after_s,
                 "deferred": refusal.deferred,
             }
+        finally:
+            if mcp_on:
+                turn.release()
+
+    def _mic_holds_other_voices(self) -> bool:
+        """Whether an open recording would put other speech into an agent's answer.
+
+        A meeting records other people, and what they say may never reach an agent
+        (ADR-019). Enrolment would record the spoken question as the user's voice.
+        """
+        with self._lock:
+            return (
+                self._meeting_controller is not None
+                or self._state.state == TrayState.ENROLLING
+            )
 
     def _ask_human_speaker(self):
         """The TTS backend, or one that raises if speech is unavailable.
@@ -11213,6 +11488,10 @@ class Daemon:
             return tts
 
         class _Unavailable:
+            #: `AskHumanService` refuses a "null" voice with a message saying how to
+            #: install one, without opening the microphone.
+            name = "null"
+
             def speak(self, text: str) -> None:
                 raise RuntimeError(
                     "no text-to-speech backend is configured "
@@ -11259,6 +11538,16 @@ class Daemon:
             no_speech_s=mcp.ask_human_no_speech_s,
         )
         outcome: str | None = None
+        # A meeting can start while the question is being read out.
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started; not listening.")
+            return ""
+        # A hold that barged in on the question and was already released leaves the
+        # recorder free, but the user has spoken over the question: do not listen.
+        asked_at = self._ask_human_hold_seq
+        if asked_at is not None and self._hold_seq != asked_at:
+            log.info("ask_human: a hold interrupted the question; not listening.")
+            return ""
         token = self._start_side_recording()
         if token is None:
             log.info("ask_human: a dictation is using the microphone; not listening.")
@@ -11280,11 +11569,15 @@ class Daemon:
             return ""
         log.info("ask_human: listening ended (%s) after %.1f s.", outcome,
                  time.monotonic() - started)
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started while listening; "
+                     "no answer is taken.")
+            return ""
         if outcome == NO_SPEECH:
             # Nothing crossed the gate, so there is nothing to decode -- and decoding a
             # quiet room is how Whisper hands back the words it was primed with (#598).
             return ""
-        if audio is None or not len(audio):
+        if not len(audio):
             return ""
         return (engine.transcribe(audio) or "").strip()
 
