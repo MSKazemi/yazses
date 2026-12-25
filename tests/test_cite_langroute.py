@@ -62,6 +62,50 @@ def test_resolve_title_word_alone_is_weak():
     assert resolve_citation("cite attention", entries) is None
 
 
+@pytest.mark.parametrize(
+    "first",
+    [
+        "@article{a,\n  author={Smith, Ann},\n  year={2017}}\n",
+        "@article{a, author={Smith, Ann}, year={2017}}\n",
+        "@article{a,\n  author={Smith, Ann},\n  year = 2017\n}\n",
+        "@article{a,\n  author={Smith, Ann},\n  year={2017}\n",  # never closed
+    ],
+)
+def test_one_entry_never_swallows_the_next(first):
+    entries = parse_bibtex(first + "@article{b,\n  author={Jones, Bob},\n  year={2018}\n}\n")
+    assert resolve_citation("smith 2017", entries).key == "a"
+    assert resolve_citation("jones 2018", entries).key == "b"
+
+
+@pytest.mark.parametrize("name", [r'M{\"u}ller, Hans', r'M\"{u}ller, Hans', "Müller, Hans"])
+def test_accented_surname(name):
+    entries = parse_bibtex("@article{m, author = {%s}, year = 2015}" % name)
+    assert format_citation(entries[0], "apa") == "Müller (2015)"
+    assert resolve_citation("muller 2015", entries).key == "m"
+    assert resolve_citation("müller", entries).key == "m"
+
+
+@pytest.mark.parametrize(
+    ("written", "printed", "spoken"),
+    [
+        (r"S{\o}rensen, Ann", "Sørensen", "sorensen"),
+        (r"{\L}ukasz, Jan", "Łukasz", "lukasz"),
+        (r"Wei{\ss}, Ann", "Weiß", "weiss"),
+        (r"Jan van~der~Berg", "van der Berg", "berg"),
+    ],
+)
+def test_latex_letters_and_ties(written, printed, spoken):
+    entries = parse_bibtex("@article{k, author = {%s}, year = 2015}" % written)
+    assert format_citation(entries[0], "apa") == f"{printed} (2015)"
+    assert resolve_citation(spoken, entries).key == "k"
+
+
+def test_braced_organisation_is_one_author():
+    entries = parse_bibtex('@book{w, author = {{Food and Agriculture Organization}}, year = "2020"}')
+    assert format_citation(entries[0], "apa") == "Food and Agriculture Organization (2020)"
+    assert resolve_citation("agriculture 2020", entries).key == "w"
+
+
 # ---- language routing ------------------------------------------------------
 
 def _registry():
