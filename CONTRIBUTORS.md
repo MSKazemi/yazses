@@ -162,6 +162,11 @@ found defects that no amount of reading the code here would have surfaced.
   ([#571](https://github.com/MSKazemi/yazses/pull/571),
   [#573](https://github.com/MSKazemi/yazses/pull/573),
   [#576](https://github.com/MSKazemi/yazses/pull/576))
+- [@bferanmi806-sketch](https://github.com/bferanmi806-sketch) (Enoch) — the first
+  device-level test of the Android model verifier, run on a real device or emulator
+  against a bundled asset
+  ([#674](https://github.com/MSKazemi/yazses/issues/674) →
+  [#1008](https://github.com/MSKazemi/yazses/pull/1008))
 - [@bhuvanvkunte-ux](https://github.com/bhuvanvkunte-ux) — Windows 11 showcase entry: dictation
   into Notepad, Chrome, VS Code and PowerShell with a built-in microphone and an Indian English
   accent, including the note that a few words came out wrong

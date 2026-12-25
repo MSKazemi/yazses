@@ -255,7 +255,7 @@
       "login": "YuuGR1337",
       "name": "Elkero",
       "avatar_url": "https://avatars.githubusercontent.com/u/241930202?v=4",
-      "profile": "https://github.com/YuuGR1337",
+      "profile": "https://github.com/MSKazemi/yazses/commits?author=YuuGR1337",
       "contributions": [
         "doc",
         "translation",
@@ -311,7 +311,7 @@
       "login": "HarshRajSinghania",
       "name": "Harsh Raj Singhania",
       "avatar_url": "https://avatars.githubusercontent.com/u/40535627?v=4",
-      "profile": "https://github.com/HarshRajSinghania",
+      "profile": "https://github.com/MSKazemi/yazses/commits?author=HarshRajSinghania",
       "contributions": [
         "doc"
       ]
@@ -491,6 +491,16 @@
       "contributions": [
         "doc",
         "userTesting"
+      ]
+    },
+    {
+      "login": "bferanmi806-sketch",
+      "name": "Enoch",
+      "avatar_url": "https://avatars.githubusercontent.com/u/277080233?v=4",
+      "profile": "https://github.com/bferanmi806-sketch",
+      "contributions": [
+        "code",
+        "test"
       ]
     }
   ]
