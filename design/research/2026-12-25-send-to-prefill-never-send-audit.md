@@ -23,13 +23,13 @@ with a fake opener · **[V]** vendor documentation, read 2026-12-25 · **[U]** n
 
 | Claim | Code | Test |
 |---|---|---|
-| Three targets in a read-only table, custom schemes only, no web fallback | `sendto/targets.py:250-260` | `test_sendto_targets.py` |
-| The whole text is one percent-encoded query value; it cannot add a parameter (such as a folder), a fragment or a line break | `sendto/targets.py:354-368` | `test_send_to_never_submits.py` |
-| Over 14,000 code points, or a link over 32,000 characters, is refused, not cut | `sendto/targets.py:392-410` | `test_sendto_targets.py` |
-| Control characters other than tab, CR and LF are refused | `sendto/targets.py:277` | `test_w2_w06_sendto_c1_controls.py` |
+| Three targets in a read-only table, custom schemes only, no web fallback | `sendto/targets.py:72-78` | `test_sendto_targets.py` |
+| The whole text is one percent-encoded query value; it cannot add a parameter (such as a folder), a fragment or a line break | `sendto/targets.py:176-190` | `test_send_to_never_submits.py` |
+| Over 14,000 code points, or a link over 32,000 characters, is refused, not cut | `sendto/targets.py:214-232` | `test_sendto_targets.py` |
+| Control characters other than tab, CR and LF are refused | `sendto/targets.py:99,211` | `test_w2_w06_sendto_c1_controls.py` |
 | The `sendto` package imports no injector, subprocess or socket; the daemon's hand-off method does not touch the injector | `sendto/`, `core/daemon.py:7173-7199` | `test_send_to_never_submits.py` (source scan) |
 | The opener is called at most once; logs carry the target and length, never the text or link | `sendto/handoff.py:138-171` | `test_sendto_handoff.py`, `test_platform_url_opener_seam.py` |
-| The spoken phrase is the whole utterance, anchored | `sendto/targets.py:282-284` | `test_sendto_targets.py`, `test_sendto_daemon.py` |
+| The spoken phrase is the whole utterance, anchored | `sendto/targets.py:104-106` | `test_sendto_targets.py`, `test_sendto_daemon.py` |
 | Linux: portal first, `xdg-open` only if the portal never had the link, or once after `Response` 2 | `platform/linux/fileopen.py` | `test_platform_url_opener_seam.py` (fake D-Bus) |
 
 These tests use fake openers and fake D-Bus, `NSWorkspace` and `os.startfile` layers. They prove
@@ -127,11 +127,11 @@ desktop is **[U]**. A fix would remove only the chunks that were handed over.
 
 ### F2. A pending hand-off counts as success and clears the staged buffer
 
-`platform/linux/fileopen.py:283-287` returns `"pending"` when the portal has not answered in
+`platform/linux/fileopen.py:247-252` returns `"pending"` when the portal has not answered in
 5 seconds, for example while an app chooser is open. `open_url` returns normally, `hand_off`
 reports success (`sendto/handoff.py:165-171`), and `core/daemon.py:7196-7197` discards the
 buffer. If the user then cancels the chooser, or the portal reports failure, the only record is a
-debug log line (`platform/linux/fileopen.py:326-336`) and the staged text is gone. **[C]** Each
+debug log line (`platform/linux/fileopen.py:295-304`) and the staged text is gone. **[C]** Each
 half is tested (`test_no_response_yet_is_a_hand_off_and_the_connection_is_kept`,
 `test_the_staged_buffer_is_handed_off_and_then_cleared`). The same applies to an `xdg-open` still
 running after 5 seconds, and to the unpredicted-handle `"accepted"` outcome. On every OS, "the
