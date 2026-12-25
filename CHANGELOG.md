@@ -38,6 +38,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `yazses meeting enroll` with a name such as `D:x`, `bob:x` or `NUL` could write the voiceprint outside the participants folder, into a hidden data stream or to a device on Windows. Those characters now become `_`, device names get a trailing `_`, and very long names are shortened. Profiles already saved keep loading and are still replaced by re-enrolling the same name.
 
+### Fixed — `yazses mcp-server` could end on an odd request id
+
+- A request whose `id` was a deeply nested array could end the MCP session, and `1e400` or `NaN` was written back as invalid JSON. An `id` that is not a string, a finite number or null is now refused with `-32600` and a null id.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.

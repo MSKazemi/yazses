@@ -32,6 +32,7 @@ from yazses.ipc.protocol import (
     INVALID_REQUEST,
     JSONRPC_VERSION,
     METHOD_NOT_FOUND,
+    _is_valid_id,
 )
 
 #: What this server implements. A client that asks for another revision is
@@ -275,6 +276,12 @@ def handle(request: dict[str, Any], tools: tuple[ToolSpec, ...]) -> dict[str, An
     """
     rid = request.get("id")
     method = request.get("method")
+
+    # The id is echoed into the reply, so it must be one that can be written back:
+    # `1e400` parses to inf (written as the non-JSON token `Infinity`), and a deeply
+    # nested array can parse yet be too deep to encode, which ended the session.
+    if not _is_valid_id(rid):
+        return _error(None, INVALID_REQUEST, "Request id must be a string or a number.")
 
     if not isinstance(method, str):
         return _error(rid, INVALID_REQUEST, "Request has no method.")
