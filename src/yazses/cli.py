@@ -1272,6 +1272,7 @@ def meeting_notes(
         except OSError as exc:
             typer.echo(f"Could not write the notes: {exc}", err=True)
             raise typer.Exit(1)
+        store.record_edit(d, {"has_notes": True})
         if previous:
             typer.echo(f"Previous notes kept in {previous}")
         typer.echo(f"Wrote {out}")
