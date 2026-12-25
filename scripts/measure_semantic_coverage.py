@@ -103,7 +103,8 @@ def main(
     result = walk(
         root,
         PyatspiOps(atspi),
-        TreeLimits(max_nodes=5000, budget_s=10.0),
+        # A depth cut is not reported in `stopped`, so only the node count may bound it.
+        TreeLimits(max_nodes=5000, max_depth=5000, budget_s=10.0),
         clock=time.monotonic,
         captured_at_s=time.monotonic(),
     )

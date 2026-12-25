@@ -161,6 +161,19 @@ def test_collector_reads_the_active_window(capsys):
     assert "Private title" not in out and "Save" not in out
 
 
+def test_collector_reads_below_the_daemons_depth_bound(capsys):
+    node = _Node("Deep", "push button")
+    for _ in range(60):  # web content nests this far
+        node = _Node("", "section", [node])
+    window = _Node("w", "frame", [node], flags=("showing", "active"))
+    code = _collector().main(
+        ["--environment", "linux-x11", "--app-class", "browser", "--delay", "0"],
+        atspi=_desktop(window), sleep=lambda s: None,
+    )
+    assert code == 0
+    assert json.loads(capsys.readouterr().out)["actionable_nodes"] == 1
+
+
 def test_collector_says_when_there_is_no_window():
     code = _collector().main(
         ["--environment", "linux-x11", "--app-class", "form", "--delay", "0"],
