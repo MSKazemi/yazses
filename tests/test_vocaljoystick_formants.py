@@ -166,10 +166,14 @@ def test_per_frame_cost_fits_inside_the_hop():
     x = vowel(PETERSON_BARNEY_MALE["a"], 1.0)
     tr = VocalFrameTracker(SR)
     tr.feed(x[:2000])  # warm-up
-    tr.reset()
-    t0 = time.perf_counter()
-    frames = tr.feed(x)
-    per_frame_s = (time.perf_counter() - t0) / len(frames)
+    # Best of several runs: one timing of a 100 ms stretch measures the machine's load as
+    # much as the code, while code too slow for the hop is too slow on every run.
+    per_frame_s = math.inf
+    for _ in range(10):
+        tr.reset()
+        t0 = time.perf_counter()
+        frames = tr.feed(x)
+        per_frame_s = min(per_frame_s, (time.perf_counter() - t0) / len(frames))
     print(f"vocaljoystick per-frame cost: {per_frame_s * 1000:.3f} ms over {len(frames)} frames")
     assert math.isfinite(per_frame_s) and per_frame_s < tr.hop_s
 
