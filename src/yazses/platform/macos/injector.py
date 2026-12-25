@@ -3,7 +3,14 @@
 Text injection uses ``CGEventKeyboardSetUnicodeString`` so any Unicode the STT
 engine produces (em-dashes, smart quotes, accented characters) goes through
 unchanged. Each CGEvent can carry at most ~20 UTF-16 code units, so the input
-is chunked.
+is chunked. Line breaks and tabs are the exception: they go out as the Return and Tab
+keys, because Apple documents that an application framework may ignore an event's
+Unicode string and translate its virtual keycode instead (keycode 0 is "a").
+
+Every event's modifier flags are set explicitly. A new event takes them from the
+current state of the keyboard, so a modifier the user is still holding (the
+hold-to-talk key, during streaming partials) would turn a BackSpace into a word
+delete and a Return into a shortcut.
 
 Backspace uses the macOS Delete virtual keycode (``kVK_Delete = 0x33``), which
 is what every Mac keyboard labels as "Backspace".
@@ -12,6 +19,7 @@ is what every Mac keyboard labels as "Backspace".
 from __future__ import annotations
 
 import logging
+import re
 
 log = logging.getLogger(__name__)
 
@@ -101,6 +109,48 @@ def _utf16_chunks(text: str) -> list[list[int]]:
     return chunks
 
 
+#: Characters typed as the key they stand for rather than as a Unicode string.
+_CONTROL_KEY = {"\n": _KEYCODE["return"], "\r": _KEYCODE["return"], "\t": _KEYCODE["tab"]}
+
+
+def _text_steps(text: str) -> list[int | list[int]]:
+    """What types *text*, in order: a keycode to press, or UTF-16 units to send. Pure.
+
+    ``\\r\\n`` is one Return.
+    """
+    steps: list[int | list[int]] = []
+    for part in re.split(r"([\n\r\t])", text.replace("\r\n", "\n")):
+        keycode = _CONTROL_KEY.get(part)
+        if keycode is not None:
+            steps.append(keycode)
+        else:
+            steps.extend(_utf16_chunks(part))
+    return steps
+
+
+def _set_modifiers(event, wanted: int = 0) -> None:
+    """Give *event* exactly the *wanted* modifiers, whatever is physically held.
+
+    The other bits (the ones an arrow or function key carries) are left as they are.
+    """
+    from Quartz import (  # type: ignore[import-not-found]
+        CGEventGetFlags,
+        CGEventSetFlags,
+        kCGEventFlagMaskAlternate,
+        kCGEventFlagMaskCommand,
+        kCGEventFlagMaskControl,
+        kCGEventFlagMaskShift,
+    )
+
+    held = (
+        kCGEventFlagMaskAlternate
+        | kCGEventFlagMaskCommand
+        | kCGEventFlagMaskControl
+        | kCGEventFlagMaskShift
+    )
+    CGEventSetFlags(event, (CGEventGetFlags(event) & ~held) | wanted)
+
+
 class MacosInjector:
     """InjectorBackend for macOS."""
 
@@ -114,13 +164,16 @@ class MacosInjector:
             kCGHIDEventTap,
         )
 
-        for chunk in _utf16_chunks(text):
+        for step in _text_steps(text):
+            keycode, chunk = (step, None) if isinstance(step, int) else (0, step)
             for is_down in (True, False):
-                event = CGEventCreateKeyboardEvent(None, 0, is_down)
+                event = CGEventCreateKeyboardEvent(None, keycode, is_down)
                 if event is None:
                     log.warning("CGEventCreateKeyboardEvent returned NULL")
                     return
-                CGEventKeyboardSetUnicodeString(event, len(chunk), chunk)
+                _set_modifiers(event)
+                if chunk is not None:
+                    CGEventKeyboardSetUnicodeString(event, len(chunk), chunk)
                 CGEventPost(kCGHIDEventTap, event)
 
     def inject_backspaces(self, count: int) -> None:
@@ -137,6 +190,7 @@ class MacosInjector:
                 event = CGEventCreateKeyboardEvent(None, KVK_DELETE, is_down)
                 if event is None:
                     return
+                _set_modifiers(event)
                 CGEventPost(kCGHIDEventTap, event)
 
     def inject_key_sequence(self, keys: list[str]) -> None:
@@ -145,7 +199,6 @@ class MacosInjector:
         from Quartz import (  # type: ignore[import-not-found]
             CGEventCreateKeyboardEvent,
             CGEventPost,
-            CGEventSetFlags,
             kCGEventFlagMaskAlternate,
             kCGEventFlagMaskCommand,
             kCGEventFlagMaskControl,
@@ -175,6 +228,5 @@ class MacosInjector:
                 event = CGEventCreateKeyboardEvent(None, keycode, is_down)
                 if event is None:
                     continue
-                if flags:
-                    CGEventSetFlags(event, flags)
+                _set_modifiers(event, flags)
                 CGEventPost(kCGHIDEventTap, event)

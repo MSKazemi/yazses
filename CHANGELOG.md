@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — macOS typing: line breaks, tabs and held modifier keys
+
+- A line break or tab in dictated text or a snippet is now pressed as Return or Tab. It was sent as text on keycode 0, which is the "a" key, and Apple documents that an application may use the keycode and ignore the text.
+- Typed text, BackSpace and command keys no longer inherit a modifier you are still holding, such as the hold-to-talk key while live partials are typed (Option + BackSpace deletes a whole word). Not tested on a Mac.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

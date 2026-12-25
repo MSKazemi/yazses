@@ -350,7 +350,10 @@ def test_every_linux_windows_key_name_is_known_on_macos_too():
 
 
 class _FakeQuartz(types.ModuleType):
-    """The CoreGraphics names `MacosInjector.inject_key_sequence` touches."""
+    """The CoreGraphics names `MacosInjector` touches.
+
+    A new event starts with ``held``, as a real one takes the keyboard's state.
+    """
 
     kCGEventFlagMaskAlternate = 1 << 19
     kCGEventFlagMaskCommand = 1 << 20
@@ -361,9 +364,19 @@ class _FakeQuartz(types.ModuleType):
     def __init__(self) -> None:
         super().__init__("Quartz")
         self.posted: list[tuple[int, bool, int]] = []
+        self.strings: list[str] = []
+        self.held = 0
 
     def CGEventCreateKeyboardEvent(self, source, keycode, is_down):  # noqa: N802
-        return {"keycode": keycode, "down": is_down, "flags": 0}
+        return {"keycode": keycode, "down": is_down, "flags": self.held}
+
+    def CGEventGetFlags(self, event):  # noqa: N802
+        return event["flags"]
+
+    def CGEventKeyboardSetUnicodeString(self, event, length, units):  # noqa: N802
+        if event["down"]:
+            data = b"".join(u.to_bytes(2, "little") for u in units[:length])
+            self.strings.append(data.decode("utf-16-le"))
 
     def CGEventSetFlags(self, event, flags):  # noqa: N802
         event["flags"] = flags
@@ -388,6 +401,27 @@ def test_cmd_z_posts_z_with_the_command_flag(quartz):
 def test_an_unknown_key_posts_nothing(quartz):
     MacosInjector().inject_key_sequence(["cmd+NotAKey", "Return"])
     assert quartz.posted == [(0x24, True, 0), (0x24, False, 0)]
+
+
+def test_line_breaks_and_tabs_are_pressed_as_keys_not_sent_as_text(quartz):
+    MacosInjector().inject("a\r\nb\tc\n")
+    assert quartz.strings == ["a", "b", "c"]
+    downs = [keycode for keycode, down, _ in quartz.posted if down]
+    assert downs == [0, 0x24, 0, 0x30, 0, 0x24]
+
+
+def test_a_held_modifier_does_not_reach_what_is_typed(quartz):
+    other = 1 << 23  # not a modifier: the bit an arrow key carries
+    shift = _FakeQuartz.kCGEventFlagMaskShift
+    quartz.held = other | _FakeQuartz.kCGEventFlagMaskAlternate
+    injector = MacosInjector()
+    injector.inject("a\n")
+    injector.inject_backspaces(1)
+    injector.inject_key_sequence(["Return"])
+    assert {flags for _, _, flags in quartz.posted} == {other}
+    quartz.posted.clear()
+    injector.inject_key_sequence(["shift+Left"])
+    assert {flags for _, _, flags in quartz.posted} == {other | shift}
 
 
 # ---- the daemon on a macOS-platform fake -------------------------------------
