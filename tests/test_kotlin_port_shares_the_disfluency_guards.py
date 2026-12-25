@@ -37,6 +37,7 @@ from yazses.stt.filters.disfluency import (
     _NEGATIONS_BEFORE_TRIGGER,
     _PHRASE_CONTEXT_BEFORE_TRIGGER,
     _PHRASE_IN_USE_AFTER,
+    _PHRASE_IN_USE_BEFORE,
     _WORD_IN_LANGUAGE,
 )
 
@@ -56,6 +57,8 @@ PAIRS = {
     "YOU_KNOW_GOVERNORS": _PHRASE_IN_USE_AFTER["you know"],
     "I_MEAN_GOVERNORS": _PHRASE_IN_USE_AFTER["i mean"],
     "OKAY_SO_GOVERNORS": _PHRASE_IN_USE_AFTER["okay so"],
+    "YOU_KNOW_FOLLOWERS": _PHRASE_IN_USE_BEFORE["you know"],
+    "OKAY_SO_FOLLOWERS": _PHRASE_IN_USE_BEFORE["okay so"],
 }
 
 
