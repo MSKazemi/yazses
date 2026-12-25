@@ -223,11 +223,11 @@ def test_revision_lookup_captures_before_parsing() -> None:
     start = script.index("store_revision() {")
     lookup = script[start:script.index("\n}", start)]
 
-    assert "rows=$(snapcraft revisions yazses 2>/dev/null) || return 0" in lookup, (
+    assert "rows=$(snapcraft revisions yazses 2>/dev/null) || return \"${2:-0}\"" in lookup, (
         "the store query must be captured into a variable and its status swallowed; "
         "assigning the pipeline directly kills the step on the first transient failure"
     )
-    # A single `|` only. The lookarounds exclude the `||` of `|| return 0`, which
+    # A single `|` only. The lookarounds exclude the `||` of `|| return`, which
     # is the very construct that swallows the status this test is here to protect.
     assert not re.search(r"snapcraft revisions[^\n]*(?<!\|)\|(?!\|)", lookup), (
         "`snapcraft revisions` must not be piped into awk — that is the form that died"
@@ -511,6 +511,20 @@ def test_a_forced_upload_that_adds_no_revision_fails(tmp_path: Path) -> None:
 
     assert result.returncode == 1, result.stdout + result.stderr
     assert "release yazses" not in calls.read_text(encoding="utf-8")
+
+
+@needs_the_workflow_runner
+def test_a_forced_upload_with_an_unreadable_baseline_fails(tmp_path: Path) -> None:
+    """A failed query is not "no prior revision": the old one would pass as new."""
+    table = (
+        "    [ -s \"$SNAPCRAFT_CALLS\" ] || exit 1\n"
+        "    printf '388\\t2026-08-24T11:43:49Z\\tamd64\\t2.31.0\\tlatest/stable\\n'"
+    )
+    fake_bin, calls = _fake_store(tmp_path, table)
+    result = _run_publish(tmp_path, fake_bin, calls, "amd64", FORCE_UPLOAD="true")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert not calls.exists(), "nothing may be uploaded or released without a baseline"
 
 
 def test_force_upload_is_reachable_from_the_workflow_ui() -> None:
