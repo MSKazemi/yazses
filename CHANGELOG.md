@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "Scratch that…" was not recognised
+
+- A trailing ellipsis no longer defeats "scratch that" and "undo that" (also "discard that" in staged mode): the words were typed or staged instead.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
