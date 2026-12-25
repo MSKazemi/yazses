@@ -201,3 +201,55 @@ def test_a_plain_injection_failure_still_uses_the_absolute_wording(mocker, sandb
     d = _daemon(_BrokenInjector())
     d._on_hold_end()
     assert "What you just said was not typed." in toasts.call_args.args[1]
+
+
+# ---- a take lost before the injector is lost all the same ------------------------------
+
+
+class _BrokenEngine:
+    def transcribe(self, *a, **k):
+        raise RuntimeError("decoder fell over")
+
+
+def test_each_take_lost_in_decode_is_announced(mocker, sandbox_paths):
+    toasts = mocker.patch("yazses.system.notify.notify")
+    d = _daemon(_WorkingInjector())
+    d._engine = _BrokenEngine()
+    for _ in range(3):
+        d._on_hold_end()
+    assert toasts.call_count == 3
+    for call in toasts.call_args_list:
+        assert "What you just said was not typed." in call.args[1], call.args
+
+
+def test_each_take_lost_in_a_text_stage_is_announced(mocker, sandbox_paths):
+    toasts = mocker.patch("yazses.system.notify.notify")
+    mocker.patch("yazses.core.daemon.clean_text", side_effect=ValueError("bad filter"))
+    d = _daemon(_WorkingInjector())
+    for _ in range(3):
+        d._on_hold_end()
+    assert toasts.call_count == 3
+    assert "was not typed" in toasts.call_args.args[1]
+
+
+def test_a_streaming_decode_failure_does_not_claim_nothing_was_typed(mocker, sandbox_paths):
+    toasts = mocker.patch("yazses.system.notify.notify")
+    d = _daemon(_WorkingInjector())
+    d._config.streaming.enabled = True
+    d._stream_engine = mocker.MagicMock()
+    d._stream_engine.commit.side_effect = RuntimeError("decoder fell over")
+    d._stream_injector = mocker.MagicMock()
+    d._on_hold_end()
+    assert "may not have been fully typed" in toasts.call_args.args[1]
+
+
+def test_a_take_lost_in_a_late_text_stage_is_announced(mocker, sandbox_paths):
+    toasts = mocker.patch("yazses.system.notify.notify")
+    mocker.patch("yazses.gec.guard.fix_articles", side_effect=ValueError("bad filter"))
+    injector = _WorkingInjector()
+    d = _daemon(injector)
+    d._config.gec.enabled = True
+    for _ in range(2):
+        d._on_hold_end()
+    assert toasts.call_count == 2
+    assert "was not typed" in toasts.call_args.args[1]

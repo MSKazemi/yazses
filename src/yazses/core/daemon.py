@@ -5876,6 +5876,9 @@ class Daemon:
         # on screen (a paced burst that typed its first clauses, or a streaming commit).
         # Only the wording of the "not typed" notice depends on it.
         inject_maybe_partial = False
+        # Dictation that is being shaped and has not reached the window yet.
+        # `event["injected"]` is already True by then, so it cannot say this.
+        unsent_dictation = False
         # Staged bursts a spoken commit took out of the buffer that have not reached
         # the window (or the clipboard) yet. The `finally` puts them back.
         undelivered_chunks: list[str] = []
@@ -6209,6 +6212,7 @@ class Daemon:
                     if not (command_mode or self._config.staged.enabled
                             or self._config.cmdsafety.enabled):
                         stream_injector = None
+                        inject_maybe_partial = True  # they stay on screen
                     raise
             else:
                 # Adaptive Latency Governor (ADR-v2-073): on a loaded machine this
@@ -6741,6 +6745,7 @@ class Daemon:
             with self._lock:
                 app_class = self._state.app_class
 
+            unsent_dictation = is_dictation
             from yazses.postprocess.profiles import resolve_profile
             profile = resolve_profile(app_class, self._config.profiles)
 
@@ -7221,6 +7226,7 @@ class Daemon:
                     event.setdefault("discard_reason", "inject_failed")
                     raise
                 event["injected"] = True
+                unsent_dictation = False
                 undelivered_chunks = []
                 self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
@@ -7246,7 +7252,16 @@ class Daemon:
             # per-fault silence exists for faults that repeat *without* costing
             # anything; here the second and third lost sentence are exactly what the
             # user must not miss.
-            if event.get("discard_reason") == "inject_failed":
+            # A take that died before delivery (decode, or a text stage) lost its words
+            # just as a failed injection did.
+            if unsent_dictation:
+                event["injected"] = False  # neither the corpus nor the edit watcher
+            if event.get("discard_reason") == "inject_failed" or (
+                clip is not None
+                and not command_mode
+                and not event.get("discard_reason")
+                and not event.get("injected")
+            ):
                 self._report_failure(
                     exc, INJECT, lost_text=True, text_maybe_partial=inject_maybe_partial
                 )
