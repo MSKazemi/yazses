@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
+
+- With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.

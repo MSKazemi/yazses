@@ -283,6 +283,34 @@ def mark_forgotten(data_dir: Path) -> None:
         )
 
 
+def _forget_few_shots(data_dir: Path, cutoff: float) -> bool:
+    """Delete the few-shot file if it was written at or after ``cutoff``."""
+    # An example copied from an event in the window was written after it, so the
+    # file is at least that new. It has no per-line times: the whole file goes.
+    few_shots = data_dir / FEW_SHOTS_FILE
+    if few_shots.exists() and few_shots.stat().st_mtime >= cutoff:
+        few_shots.unlink(missing_ok=True)
+        return True
+    return False
+
+
+def forget_without_database(data_dir: Path, minutes: float) -> int:
+    """`forget` when corpus.db is gone: delete the clips and few-shot file of the window.
+
+    Opens nothing and creates no database. Returns the number of files removed.
+    """
+    cutoff = time.time() - minutes * 60.0
+    mark_forgotten(data_dir)  # before and after, as in `destroy_files`
+    removed = 0
+    for clip in (data_dir / "clips").glob("*.wav.enc"):
+        if clip.stat().st_mtime >= cutoff:
+            clip.unlink(missing_ok=True)
+            removed += 1
+    removed += _forget_few_shots(data_dir, cutoff)
+    mark_forgotten(data_dir)
+    return removed
+
+
 def forget_token(data_dir: Path) -> str:
     """A value that changes when events are deleted on request."""
     try:
@@ -614,11 +642,7 @@ class CorpusStore:
         mark_forgotten(self._dir)  # before and after, as in `destroy_files`
         removed = self._delete_where("ts >= ?", (cutoff,))
         self._delete_orphan_clips(lambda mtime: mtime >= cutoff)
-        # An example copied from an event in the window was written after it, so the
-        # file is at least that new. It has no per-line times: the whole file goes.
-        few_shots = self._dir / FEW_SHOTS_FILE
-        if few_shots.exists() and few_shots.stat().st_mtime >= cutoff:
-            few_shots.unlink(missing_ok=True)
+        _forget_few_shots(self._dir, cutoff)
         mark_forgotten(self._dir)
         if removed:
             # Also reclaim what earlier deletes left behind: this is the one command
