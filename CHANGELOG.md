@@ -31,6 +31,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The job that signs and publishes the APT repository started after any successful workflow named "Release", including one run by a pull request from a fork, and would have signed that run's `.deb` files. It now accepts only this repository's own tag pushes and manual re-publishes of a tag. No past release run came from a pull request.
 - Release automation no longer treats a failed GitHub or Snap Store query as success: a checksum or channel job keeps waiting, and a forced snap upload fails if it adds no new revision, or if the store cannot be queried for the previous one before uploading.
+
 ### Fixed — some of what you said could reach the log at the default level
 
 - Vocabulary correction logged each heard and corrected word; the log now holds the count, and the words only at `DEBUG`.
@@ -157,6 +158,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
 - An HTTP redirect from the cleanup endpoint was followed, so a local server could make
   YazSes contact another host and type its answer. Redirects are now refused.
+
 ### Fixed — a missing `corpus.key` was replaced with a new one
 
 - Starting the daemon or opening the corpus, or a voiceprint command, made a new `corpus.key` when the old one was missing, leaving the earlier dictations and voiceprints unreadable and putting a new key where a backup had to go. A key is now made only when nothing is encrypted yet. Otherwise the daemon and CLI say what is still there and what to do; dictation is unaffected, and `yazses corpus status` and `forget` still work.
@@ -249,6 +251,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — macOS: `restart` could signal an unrelated process after a crash
 
 - The macOS lifecycle read only `daemon.pid`, not the daemon's instance lock as Linux and Windows do. After a crash or power cut the file kept a PID that macOS could give to another program, and `yazses restart` sent that program SIGTERM. With the file missing, a running daemon was reported as not running. The lock now decides.
+
 ### Fixed — `hotkey set` accepted the command key as the dictation key
 
 - Setting the dictation key to the key already used for commands reported success, and the daemon then turned the command key off. It is now refused, as `hotkey command` already refuses the same clash.
@@ -260,6 +263,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — commands reported a saved setting that an unreadable `config.toml` discards
 
 - With a `config.toml` that does not parse, `features enable`/`disable`, `hotkey set`/`command`, `audio use`, `inject-backend` and `handsfree enable`/`disable` wrote into it and reported success, although YazSes uses defaults for the whole file, and `camera use --save`/`--clear` ended in a traceback. All of them now name the problem, change nothing and exit 1. `handsfree disable` still pauses the running inputs first.
+
 ### Fixed — spoken or model-written text could change the structure of the notes (#803)
 
 - Meeting minutes (`notes.md`), Markdown transcripts (`-f md`, including after `meeting relabel` and from the Settings export) and `live-transcript.md` wrote transcript and model text verbatim, so something said in a meeting could add a heading, raw HTML or a remote image that is fetched when the file is previewed. That text is now escaped; ordinary names, technical terms and punctuation read as before, and the other formats are unchanged. Bare URLs are left as they are. `summary.md` can no longer be broken out of its code block by a speaker name. Files already on disk are not rewritten until they are re-rendered.
@@ -275,6 +279,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — `meeting list` and `meeting summary` ignored a later relabel or notes run
 
 - `yazses meeting relabel` re-rendered the transcript but left `meeting.json` and `summary.md` as they were, so merged or renamed speakers still showed under their old names and count. `yazses meeting notes` wrote `notes.md` but the meeting still read as having no notes. Both now update the meeting's record.
+
 ### Fixed — spoken "close the window" destroyed the window instead of asking it to close
 
 - With `[windowctl]` enabled, "close the window" ran `xdotool windowclose`, which destroys the X window, so an editor with unsaved work could not prompt. It now sends the same close request as gaze "close this" (`xdotool windowquit`, or `_NET_CLOSE_WINDOW` through python-xlib where xdotool is older than 3.20210804). If that fails, nothing is closed and a warning is logged.
@@ -286,6 +291,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — an unplugged or missing biosignal device was reported as running
 
 - A biosignal source that could not open its device (busy, unplugged, missing optional package), or lost it mid-stream, records the reason and reports itself unavailable without raising. The runner did not read that: it logged "Biosignal source streaming", stayed `running` with an empty `last_error` for the rest of the daemon's life, and never said the switches were dead. It now stops, releases any held squeeze and puts the source's reason in `last_error` and the log. No config, IPC or CLI change.
+
 ### Fixed — the daemon and the CLI did not check who owned the socket directory
 
 - Without `XDG_RUNTIME_DIR` the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. Unix only; no IPC method changed.
@@ -293,6 +299,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — the daemon could create its socket directory with loose permissions
 
 - When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700).
+
 ### Fixed — dictated text on the clipboard was not marked as sensitive
 
 - Windows, `[injection] backend = "clipboard"`: the dictation is now written with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0, so it stays out of clipboard history (Win+V) and is not synced to your other devices. Restoring your previous text keeps whichever of these it already had and adds none.
@@ -989,6 +996,7 @@ An independent review of the camera switch found seven defects, all fixed with f
 ### Added — tray: a Camera toggle and a held/released line (#924)
 
 The tray menu (Linux, Windows and macOS) gains a **Camera** entry, checked while the camera is ON, that does what `yazses camera on|off` does: one click releases the webcam for every YazSes camera feature, another takes it back, and voice dictation is untouched. A line under it says whether YazSes holds the device right now and which features do ("Camera held by: gaze"), that it is released, or which feature could not reopen it. The entry only appears when a camera feature is enabled, so an install without one sees no new menu item. The daemon `status` reply gains a `camera` block (`state`, `holders`, `failures`, `consumers`) from the same switch; no new config key or IPC method. The Linux menu rebuilds on open and the Windows menu on change, so the checkmark follows a CLI switch; the macOS menu is updated on the tray's status poll. Tested on fake status payloads and a stand-in `pystray`; the Qt and macOS menus themselves were not run on a real desktop or Mac.
+
 ### Added — `yazses camera list` and `yazses camera use <name-or-path>`: pick the webcam by name, not by guessed index (#924)
 
 `yazses camera list` shows every camera with its index, its name and its stable `/dev/v4l/by-id/...` path (Linux reads `/sys/class/video4linux` and `/dev/v4l/by-id`; other systems briefly open indexes 0 to 7 and call them `Camera N`, which cannot see a camera something else holds). `yazses camera use "Logitech C920"` (a name, part of a name, an index or a by-id path) switches every camera feature to that camera at once: the camera goes OFF, the shared source, the face switch and gaze are pointed at the new index, and it comes back ON, with no restart. A name that is missing or matches two cameras changes nothing and prints the list to choose from; two identical webcams are told apart by index or path. `yazses camera status` now names the chosen camera. The choice is runtime-only and is **not** saved: a restarted daemon uses `camera_index` from config again (saving it needs a config key, which the ADR-030 freeze leaves to the owner). The `camera` IPC method gains the `list` and `use` actions (`target` param). The resolver is a pure module, `yazses.perception.devices`.
