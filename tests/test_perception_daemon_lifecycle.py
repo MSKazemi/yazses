@@ -34,6 +34,9 @@ from yazses.core.daemon import Daemon
 from yazses.perception import PerceptionSample, SharedPerceptionSource, SourceState
 from yazses.platform import get_platform
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 #: The camera stack's top-level modules. Any lookup of these from a default daemon is
 #: a probe the issue says must not happen.
 _CAMERA_MODULES = ("cv2", "mediapipe")

@@ -47,6 +47,9 @@ from yazses.platform.base import TrayState
 from yazses.pointer.base import PointerButton, PointerCapabilities
 from yazses.system.features import feature_status, unwired_slugs
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 
 class FakeRecorder:
     """Stands in for `AudioRecorder`: records start/stop, and pushes chunks on request."""
