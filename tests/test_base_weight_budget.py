@@ -89,7 +89,10 @@ def os_backend_packages() -> frozenset[str]:
 
 #: Ceiling on ``yazses.*`` modules each probe may load, excluding `os_backend_packages()`.
 #:
-#: Recorded on Linux / CPython 3.14 on 2026-10-21: daemon **73**, help **25**. The
+#: Help recorded on Linux / CPython 3.14 on 2026-10-21: **25**. Daemon re-recorded on
+#: 2026-12-25 on CPython 3.11: **78** (73 on 2026-10-21; later fixes had used up the
+#: headroom, and the last two are ``core.inflight`` and ``inject.erase``, both
+#: standard-library-only code that every start needs for safe shutdown and erasing). The
 #: count does not depend on the OS by construction -- no module either probe loads
 #: imports a ``yazses`` module under a module-scope platform or version branch, which
 #: :func:`test_the_module_count_cannot_depend_on_the_os` asserts -- so the same ceiling
@@ -97,7 +100,7 @@ def os_backend_packages() -> frozenset[str]:
 #: check cannot see (an import made by a function a module calls at import time on one
 #: OS only); it is a review signal, not an allowance. Raising one is allowed -- say why
 #: in the PR; the number changing is the point of the diff.
-MAX_YAZSES_MODULES: dict[str, int] = {"daemon": 76, "help": 28}
+MAX_YAZSES_MODULES: dict[str, int] = {"daemon": 81, "help": 28}
 
 _HELP_PROBE = """
 import contextlib, io, sys
