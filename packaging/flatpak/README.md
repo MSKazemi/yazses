@@ -19,6 +19,7 @@ entire problem disappears.
 | `com.mskazemi.YazSes.desktop` | The launcher the metainfo's `<launchable>` names. Without it the app has no app-grid entry and Flathub's linter rejects the listing |
 | `com.mskazemi.YazSes.svg` | The app icon, installed as `hicolor/scalable/apps/<app-id>.svg`. A byte copy of `contrib/icons/yazses.svg` — a Flathub repository is flat and cannot reach into `contrib/`; guarded against drift by `tests/test_icon_assets.py` |
 | `python3-yazses.json` | Generated dependency modules — every wheel, including `yazses` itself, pinned by URL and SHA-256. Committed; regenerate via the Flatpak workflow, never by hand |
+| `flathub.json` | Limits Flathub to `x86_64`. Flathub also builds `aarch64` by default, and the generated wheels are `x86_64` only, so there is no `aarch64` Flatpak |
 | `SUBMISSION.md` | The resubmission pack: why flathub#9765 closed, the filled-in PR body, and the demo-video shot list |
 
 ## The app ID is permanent

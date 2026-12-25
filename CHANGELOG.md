@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Flathub would have tried an aarch64 Flatpak build that could not work
+
+- The generated dependency wheels are x86_64 only, but Flathub also builds aarch64 by default. A new `packaging/flatpak/flathub.json` limits the build to x86_64.
+
 ### Fixed — the Flatpak dependency generator picked an onnxruntime that NumPy 2 cannot load
 
 - It resolved for `manylinux2014`, so it chose onnxruntime 1.16.3 next to NumPy 2.4.6; onnxruntime before 1.19 does not import under NumPy 2, and faster-whisper's voice-activity detection needs it. It now resolves for `manylinux_2_28` and fails if that pair comes back. The committed `python3-yazses.json` still has the old pair until the Flatpak workflow is run with `regenerate`. No Flatpak was built or run to check this.
