@@ -161,3 +161,13 @@ def test_the_daemon_builds_its_budget_up_front() -> None:
 
     d = Daemon(config=Config(), platform=get_platform())
     assert isinstance(d._ask_human_budget, InterruptBudget)
+
+
+def test_a_failure_reply_does_not_carry_the_exception_text() -> None:
+    def broken(_t: float) -> str:
+        raise RuntimeError("/home/SENTINEL/device")
+
+    service = _service(listener=broken)
+    with pytest.raises(Refusal, match="could not be asked") as info:
+        service.ask("anyone?", caller="a", timeout_s=1)
+    assert "SENTINEL" not in str(info.value)

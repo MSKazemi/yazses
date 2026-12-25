@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
+
+- A voice rewrite whose result has more lines than the selection is now refused and the selection is left as it was, because a typed newline is Return and can submit in a terminal or chat box. Adding lines is still allowed for "turn this into a bulleted list" and for "rewrite/reword/rephrase this as or into" a list, checklist, steps, lines, paragraphs, poem, haiku or limerick. Any other wording that expects new lines is now refused too.
+- With `[context] use_git`, the directory name and branch now have control and format characters removed (zero-width joiners are kept) and are each cut to 64 characters before they reach the decoder prompt.
+- When `ask_human` fails while speaking or listening, the agent now gets a fixed message instead of the exception text. The exception type is logged as a warning and the detail at DEBUG.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

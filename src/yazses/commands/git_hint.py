@@ -16,6 +16,7 @@ here returns ``None``/``[]`` rather than raising.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +29,12 @@ _MAX_WALK_UP = 64
 #: ``HEAD``, ``commondir`` and a ``.git`` pointer file are one line each. Reading more than
 #: this means the file is not what it claims to be, and it is ignored.
 _MAX_POINTER_BYTES = 4096
+
+#: Longest name or branch taken into the decoder prompt. A directory or ``HEAD`` in a
+#: cloned or unpacked tree is someone else's text.
+_MAX_TERM_CHARS = 64
+#: Zero-width (non-)joiners are format characters that Persian and Indic names need.
+_JOINERS = "\u200c\u200d"
 
 _REF_PREFIX = "ref:"
 _HEADS = "refs/heads/"
@@ -157,13 +164,24 @@ def git_hint(start: Path | None) -> GitHint | None:
         return None
 
 
+def _clean_term(term: str) -> str:
+    """*term* without control or format characters, on one line, length-capped. Pure."""
+    kept = "".join(
+        ch if ch in _JOINERS or not unicodedata.category(ch).startswith(("C", "Z")) else " "
+        for ch in term
+    )
+    return " ".join(kept.split())[:_MAX_TERM_CHARS].rstrip()
+
+
 def hint_terms(hint: GitHint | None, max_terms: int = 48) -> list[str]:
     """Prompt terms from a :class:`GitHint`: name, branch, then the branch's words.
 
     ``GitHint("yazses", "fix-tray-crash")`` → ``["yazses", "fix-tray-crash", "fix",
     "tray", "crash"]``. The branch is split with the spoken-separator table in
     ``gitvoice/plan.py`` (:func:`split_ref_words`), so a branch is heard as the words a
-    user says for it. De-duplicated case-insensitively; capped at *max_terms*.
+    user says for it. Control characters are stripped and
+    the name and branch are each cut to 64 characters. De-duplicated
+    case-insensitively; capped at *max_terms*.
     """
     if hint is None or max_terms <= 0:
         return []
@@ -176,10 +194,11 @@ def hint_terms(hint: GitHint | None, max_terms: int = 48) -> list[str]:
             seen.add(key)
             terms.append(term)
 
-    add(hint.repo_name)
-    if hint.branch:
-        add(hint.branch)
-        for word in split_ref_words(hint.branch):
+    add(_clean_term(hint.repo_name))
+    branch = _clean_term(hint.branch or "")
+    if branch:
+        add(branch)
+        for word in split_ref_words(branch):
             if len(word) > 1 and _HAS_LETTER.search(word):
                 add(word)
     return terms[:max_terms]

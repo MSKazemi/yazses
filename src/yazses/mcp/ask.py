@@ -137,8 +137,16 @@ class AskHumanService:
                 # The slot is *not* charged: speaking or listening can fail after
                 # permission was granted (no audio device, the user walked away), and
                 # an agent should not lose its hour to a question nobody heard.
-                log.debug("ask_human failed while speaking or listening", exc_info=True)
-                raise Refusal(f"The question could not be asked: {exc}") from exc
+                # The exception text stays here: it can hold local paths, device
+                # names or a command line with the question in it, and the reply
+                # goes to the agent. The traceback is DEBUG for the same reason.
+                log.warning("ask_human failed while speaking or listening (%s).",
+                            type(exc).__name__)
+                log.debug("ask_human failure detail", exc_info=True)
+                raise Refusal(
+                    "The question could not be asked: speaking or listening failed on "
+                    "this machine (see the YazSes log)."
+                ) from exc
 
             if not (answer or "").strip():
                 # Distinct from an empty answer on purpose. "They said nothing

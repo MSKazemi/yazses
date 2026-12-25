@@ -155,7 +155,9 @@ has.** Getting it wrong is not a worse suggestion, it is lost text. So each
 instruction carries its own plausibility band — "make this shorter" returning
 something longer has not followed the instruction, and "fix the grammar" that
 halves the text has deleted content — and a model that answers with a preamble
-("Sure, here is…") is refused as having treated the prompt as chat. **Every
+("Sure, here is…") is refused as having treated the prompt as chat. A result
+with more lines than the selection is refused too, unless the instruction asked
+for a list or lines, because a typed newline is Return. **Every
 rejection leaves the selection untouched**, and the original is put on the
 clipboard *before* the model runs, so the undo path exists before the risky step
 rather than after it. Off by default under `[commands] rewrite`.
