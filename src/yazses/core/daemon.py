@@ -84,6 +84,7 @@ from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, RedactionConfig, load_config
+from yazses.core.inflight import InFlight
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import InterruptBudget
@@ -409,13 +410,19 @@ _RECAL_LEAD_S = 1.5
 # How long a newly started daemon waits for an older one it asked to stop to give up the
 # lock. An idle daemon tears down in ~0.5 s (measured: the IPC accept loop's 0.5 s poll
 # dominates). But `_shutdown` now releases the lock LAST, so the wait covers every step's
-# bounded join: voice-health 2 s, streaming decoder up to 4 s, device monitor 1 s,
+# bounded join: a dictation in flight up to 8 s, voice-health 2 s, streaming decoder up to 4 s, device monitor 1 s,
 # perception 2 s (+2 s lease), each hands-free mic stream 2 s, remote tunnel 5 s, IPC 2 s,
 # and -- if a meeting is being recorded -- the live-transcript drain, up to 30 s. A wait
 # shorter than that sum makes the successor give up and exit while the old daemon also
 # exits, leaving no daemon at all, so this errs long: it costs nothing when the old
 # daemon is quick, because the loop returns the moment the lock is free.
 _TAKEOVER_WAIT_S = 45.0
+
+# How long teardown waits for a dictation another thread is still transcribing or typing.
+# Inside the 10 s that `yazses restart` and the Windows `stop` give a daemon to exit
+# before they force it, and far inside systemd's stop timeout (the unit sets no
+# TimeoutStopSec, so it is the manager's default, normally 90 s).
+_INFLIGHT_WAIT_S = 8.0
 
 # How long a starting daemon keeps asking an unreachable lock holder for its status. The
 # holder takes the lock a moment before it opens its socket, so a first miss is not yet
@@ -427,6 +434,17 @@ _TONE_INSTRUCTIONS: dict[str, str] = {
     "formal": "Use a formal, professional tone.",
 }
 
+
+
+def _in_flight(method: Callable[..., None]) -> Callable[..., None]:
+    """Mark a `Daemon` method as dictation work that shutdown waits for."""
+
+    @functools.wraps(method)
+    def wrapper(self: Daemon, *args: Any, **kwargs: Any) -> None:
+        with self._bursts_in_flight().track():
+            method(self, *args, **kwargs)
+
+    return wrapper
 
 
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
@@ -4693,6 +4711,9 @@ class Daemon:
             with self._lock:
                 recording = self._state.state == TrayState.RECORDING
                 level = self._state.audio_level
+            if self._stop_event.is_set():
+                turn.cancel()  # shutting down: a take still open is not typed
+                return
             if not recording:
                 turn.cancel()  # the recording ended another way (mic lost, paused, shutdown)
                 return
@@ -4877,6 +4898,9 @@ class Daemon:
     def _on_hold_start(self, leaked: int) -> None:
         # A face switch or biosignal hold, not a key (#1020): see `_keyless_hold`.
         keyless = self._is_keyless_hold()
+        stopping = getattr(self, "_stop_event", None)
+        if stopping is not None and stopping.is_set() is True:
+            return  # shutting down: a new recording could never be typed
         # Bursts stay ordered: a capped burst still being transcribed on its own thread
         # finishes before this one opens the microphone.
         self._join_cap_thread()
@@ -5168,6 +5192,12 @@ class Daemon:
         if thread is not None and thread is not threading.current_thread():
             thread.join()
 
+    def _bursts_in_flight(self) -> InFlight:
+        # Created on first use, so a partly built daemon has one too. `setdefault` is
+        # atomic: two threads ending their first bursts cannot each keep their own.
+        return self.__dict__.setdefault("_bursts", InFlight())
+
+    @_in_flight
     def _end_capped_hold(self, seq: int) -> None:
         """End a hold-to-talk recording that reached `max_record_seconds` (#1020).
 
@@ -5227,6 +5257,7 @@ class Daemon:
             capped, self._hold_capped = self._hold_capped, False
         return capped
 
+    @_in_flight
     def _on_hold_end(self, *, from_cap: bool = False) -> None:
         # `from_cap`: called by `_end_capped_hold` (#1020), not by a key or switch release.
         # A face switch's or biosignal's release, not a key's: see `_keyless_hold`.
@@ -11484,6 +11515,12 @@ class Daemon:
                 biosignal.stop()
             except Exception:
                 log.exception("Biosignal source stop raised")
+        # A burst being transcribed or typed on another thread would die with the
+        # process. Waited for here, while the injector, the streaming engine, the corpus
+        # writer and the instance lock it uses are all still up. It starts nothing.
+        if not self._bursts_in_flight().wait_idle(_INFLIGHT_WAIT_S):
+            log.warning("A dictation was still being transcribed or typed after %d s; "
+                        "stopping without waiting for the rest of it.", int(_INFLIGHT_WAIT_S))
         if self._voicehealth:
             try:
                 self._voicehealth.close()

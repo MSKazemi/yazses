@@ -1769,10 +1769,13 @@ def _restart_daemon(platform) -> None:
             pass
     _kill_yazses_daemons(signal.SIGTERM)
     time.sleep(1)
+    # The old process must be *gone*, not merely asked, before the new one exists.
+    # #330: two live daemons on one pipe answered `status` in turn. Waited for before
+    # the force kill too: a daemon that was asked to stop may still be typing the last
+    # dictation, and a kill one second later cut it off.
+    gone = _wait_for_daemon_exit(pid) if pid else True
     _kill_yazses_daemons(_force_kill_signal())  # force any survivor (no-op where unavailable)
-    if pid:
-        # The old process must be *gone*, not merely asked, before the new one
-        # exists. #330: two live daemons on one pipe answered `status` in turn.
+    if not gone:
         _wait_for_daemon_exit(pid)
     lock_path = platform.paths.data_dir / "daemon.lock"
     # Unlinking a lock file a live daemon still holds lets a second instance create a

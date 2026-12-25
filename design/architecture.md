@@ -250,6 +250,7 @@ across partials cannot be recognised.
 | File | Role |
 |---|---|
 | `daemon.py` | Orchestrator — owns state machine, IPC, pipeline wiring, signal handling |
+| `inflight.py` | Pure: counts the threads transcribing or typing a dictation, so `daemon.py::_shutdown` can wait for them (bounded) before it closes what they use |
 | `takeover.py` | Pure: a starting daemon replaces the one holding the lock only when that one is strictly older |
 | `dictation_pause.py` | Pure rules for pausing dictation ([ADR-037](adr/adr-037-dictation-pause.md), **Proposed**): which capture paths a pause refuses, what happens to an open burst, and tickets that void a recording a pause interrupted. **Not wired**: nothing imports it, and `TrayState.PAUSED` is never set |
 
