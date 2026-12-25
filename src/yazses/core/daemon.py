@@ -89,6 +89,7 @@ from yazses.ipc.protocol import Request
 from yazses.mcp.budget import InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
+    PRIMARY_MODIFIER_CMD,
     PRIMARY_MODIFIER_CTRL,
     HotkeyBackend,
     InjectorBackend,
@@ -7514,7 +7515,7 @@ class Daemon:
 
             notify(
                 "YazSes \u2014 re-ask timed out",
-                "Your dictation is on the clipboard \u2014 paste it (Ctrl+V)." if copied
+                f"Your dictation is on the clipboard \u2014 paste it ({self._paste_chord()})." if copied
                 else "Your dictation could not be copied; dictate it again.",
             )
         except Exception:  # pragma: no cover - notification is never load-bearing
@@ -7762,6 +7763,10 @@ class Daemon:
         except Exception:
             log.debug("Staged notification failed", exc_info=True)
 
+    def _paste_chord(self) -> str:
+        """The paste keystroke to name in a "it is on the clipboard" notice."""
+        return "Cmd+V" if self._primary_modifier() == PRIMARY_MODIFIER_CMD else "Ctrl+V"
+
     def _handle_no_target(self, text: str) -> bool:
         """Handle a dictation with no text target. Returns True if injection was suppressed.
 
@@ -7781,7 +7786,7 @@ class Daemon:
                      "copied to" if copied else "could NOT be copied to")
             body = (
                 "No text field was focused, so your dictation was copied to the clipboard "
-                "— click where you want it and paste (Ctrl+V)."
+                f"— click where you want it and paste ({self._paste_chord()})."
                 if copied
                 else "No text field was focused and the clipboard copy failed; "
                 "click into a text field and dictate again."
@@ -9957,7 +9962,8 @@ class Daemon:
         with self._lock:
             self._state.last_error = f"proofreading correction not typed ({outcome.result})"
         if outcome.notice is not None:
-            self._notify_mic(*outcome.notice, actions=False)
+            title, body = outcome.notice
+            self._notify_mic(title, body.replace("Ctrl+V", self._paste_chord()), actions=False)
         return False
 
     def _replace_last_burst(
@@ -10005,7 +10011,8 @@ class Daemon:
         except Exception:  # noqa: BLE001 - bookkeeping must never break recovery
             log.debug("%s: last_error update failed", label, exc_info=True)
         if outcome.notice is not None:
-            self._notify_mic(*outcome.notice, actions=False)
+            title, body = outcome.notice
+            self._notify_mic(title, body.replace("Ctrl+V", self._paste_chord()), actions=False)
         return outcome
 
     @staticmethod

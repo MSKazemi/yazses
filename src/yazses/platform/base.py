@@ -449,6 +449,19 @@ def require_local_scheme(url: str) -> None:
 
 
 @runtime_checkable
+class ClipboardWriter(Protocol):
+    """Puts text on the system clipboard and leaves it there for the user to paste.
+
+    For the copy-instead-of-type fallbacks, on an OS where no command-line tool does it
+    (Windows, macOS). The text was spoken, so an implementation marks it to be kept out
+    of clipboard history and sync where the OS has a way, and writes nothing rather than
+    writing it unmarked. A failure raises, and its message never carries the text.
+    """
+
+    def write_text(self, text: str) -> None:
+        ...
+
+
 class UrlOpener(Protocol):
     """Hands a custom-scheme URL to the program the OS registered for that scheme.
 
