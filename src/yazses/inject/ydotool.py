@@ -605,11 +605,16 @@ class YdotoolInjector:
             unicode_injector.ensure_producible(
                 "".join(run for is_ascii, run in runs if not is_ascii)
             )
-            for is_ascii, run in runs:
-                if is_ascii:
-                    self._type_ascii_run(run)
-                else:
-                    unicode_injector.inject(run)
+            for index, (is_ascii, run) in enumerate(runs):
+                try:
+                    if is_ascii:
+                        self._type_ascii_run(run)
+                    else:
+                        unicode_injector.inject(run)
+                except Exception as exc:
+                    if index:  # the earlier runs are on screen
+                        exc.nothing_sent = False  # type: ignore[attr-defined]
+                    raise
         finally:
             unicode_injector.close()
 

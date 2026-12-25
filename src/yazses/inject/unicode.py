@@ -733,6 +733,10 @@ class UnicodeInjector:
     def inject_key_sequence(self, keys: list[str]) -> None:
         if not keys:
             return
+        # An unknown name raises here, before any key of the run is pressed.
+        for combo in keys:
+            for part in filter(None, combo.split("+")):
+                _keycode_for_name(part)
         _, keyboard = self._ready()
         for combo in keys:
             _tap_combo(keyboard, combo)

@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import logging
 import os
-import subprocess
 
 from yazses.inject.auto import get_injector
 from yazses.inject.base import BaseInjector
 from yazses.inject.clipboard import ClipboardInjector
-from yazses.inject.portal import PortalSessionInterrupted
+from yazses.inject.sent import nothing_was_sent
 from yazses.pointer.base import PointerSink, PointerUnsupportedError
 
 log = logging.getLogger(__name__)
@@ -19,7 +18,7 @@ class LinuxInjector:
     """InjectorBackend that auto-selects the best Linux backend at construction.
 
     Tries the focus-aware backend first (xdotool / ydotool / wtype) and falls
-    back to clipboard-paste if that backend fails at runtime.
+    back to clipboard-paste if that backend fails before sending anything.
     """
 
     def __init__(self, fallback_to_clipboard: bool | None = None) -> None:
@@ -58,20 +57,40 @@ class LinuxInjector:
         ydotool 0.1.8 refused every command line it was handed and exited 0.
         """
         log.warning(
-            "%s backend failed (%s: %s) — using the clipboard fallback",
+            "%s backend failed (%s: %s %s) — using the clipboard fallback",
             type(self._primary).__name__, type(exc).__name__, exc,
+            str(getattr(exc, "stderr", None) or "").strip()[:200],
         )
+
+    def _may_replay(self, what: str, exc: Exception) -> bool:
+        """True when the clipboard fallback may repeat the failed request.
+
+        Only when the primary provably sent nothing (`inject/sent.py`). Otherwise
+        repeating it would delete the user's own text or type the words twice.
+        """
+        if self._fallback is None:
+            return False
+        if nothing_was_sent(exc):
+            self._fell_back(what, exc)
+            return True
+        log.warning(
+            "%s backend failed during %s (%s: %s %s) — not repeating it, part may "
+            "have been sent",
+            type(self._primary).__name__, what, type(exc).__name__, exc,
+            str(getattr(exc, "stderr", None) or "").strip()[:200],
+        )
+        return False
 
     def inject(self, text: str) -> None:
         try:
             self._primary.inject(text)
-        except PortalSessionInterrupted:
-            # Part of the text may be on screen; pasting all of it would duplicate it.
-            raise
         except Exception as exc:
-            if self._fallback is None:
+            if not self._may_replay("injection", exc):
+                if not nothing_was_sent(exc):
+                    # The daemon then says the words may be partly typed.
+                    exc.maybe_partial = True  # type: ignore[attr-defined]
                 raise
-            self._fell_back("injection", exc)
+            assert self._fallback is not None
             self._fallback.inject(text)
 
     def inject_backspaces(self, count: int) -> None:
@@ -79,18 +98,14 @@ class LinuxInjector:
             return
         try:
             self._primary.inject_backspaces(count)
-        except (subprocess.TimeoutExpired, PortalSessionInterrupted):
-            # Part of the run may already have been sent. Replaying all of it would
-            # delete that many characters again -- the user's own text.
-            raise
         except Exception as exc:
-            if self._fallback is None:
+            if not self._may_replay("backspace", exc):
                 raise
-            self._fell_back("backspace", exc)
+            assert self._fallback is not None
             self._fallback.inject_backspaces(count)
 
     def inject_key_sequence(self, keys: list[str]) -> None:
-        """Delegate to the primary backend, clipboard on failure (#544), not on timeout.
+        """Delegate to the primary backend, clipboard if it sent nothing (#544).
 
         The backends own their Wayland/X11 tool dispatch — this method used to
         hand-roll its own, which had no fallback path at all and needed the
@@ -101,13 +116,10 @@ class LinuxInjector:
             return
         try:
             self._primary.inject_key_sequence(keys)
-        except (subprocess.TimeoutExpired, PortalSessionInterrupted):
-            # As in `inject_backspaces`: a replayed selection or delete over-reaches.
-            raise
         except Exception as exc:
-            if self._fallback is None:
+            if not self._may_replay("key sequence", exc):
                 raise
-            self._fell_back("key sequence", exc)
+            assert self._fallback is not None
             self._fallback.inject_key_sequence(keys)
 
     def pointer_sink(self) -> PointerSink:

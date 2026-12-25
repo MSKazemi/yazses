@@ -87,7 +87,10 @@ class WtypeInjector:
         # slow setting cannot time out mid-string and trigger a second, pasted copy.
         timeout = 10.0 if not delay else typing_timeout(len(text), delay, default_s_per_char=0.0)
         with hide_payload():
-            subprocess.run(wtype_type_argv(text, delay), check=True, timeout=timeout)
+            subprocess.run(
+                wtype_type_argv(text, delay), check=True, timeout=timeout,
+                stderr=subprocess.PIPE, text=True, errors="replace",
+            )
 
     def inject_backspaces(self, count: int) -> None:
         if count <= 0:
@@ -95,9 +98,15 @@ class WtypeInjector:
         args: list[str] = []
         for _ in range(count):
             args += ["-k", "BackSpace"]
-        subprocess.run(["wtype"] + args, check=True, timeout=10)
+        subprocess.run(
+            ["wtype"] + args, check=True, timeout=10,
+            stderr=subprocess.PIPE, text=True, errors="replace",
+        )
 
     def inject_key_sequence(self, keys: list[str]) -> None:
         if not keys:
             return
-        subprocess.run(wtype_key_argv(keys), check=True, timeout=10)
+        subprocess.run(
+            wtype_key_argv(keys), check=True, timeout=10,
+            stderr=subprocess.PIPE, text=True, errors="replace",
+        )

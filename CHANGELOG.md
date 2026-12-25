@@ -32,6 +32,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   the command could delete your own text. YazSes now drops its undo history and tells you to
   delete the rest by hand. "Scratch that" and "undo" also keep each other's history current,
   so using one after the other cannot erase the same burst twice.
+- Linux: the clipboard fallback now repeats a failed typing, BackSpace or key request only when
+  the typing tool provably sent nothing (it is missing, cannot connect or refused the command).
+  Any other failure is reported instead, so it can no longer delete your own text or type the
+  words twice.
 
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 

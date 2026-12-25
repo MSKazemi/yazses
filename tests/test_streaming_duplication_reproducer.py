@@ -16,7 +16,7 @@ Under the fixed `timeout=10` that `XdotoolInjector` had before `e0debe7e`
 ("fix(streaming): stop the correction pass deleting text it never typed (#153)"), a
 long text is typed once by the killed xdotool and again by the clipboard paste. The
 commit's selection used to be replayed as well and ran past the partials into text
-the user had already written; `LinuxInjector` no longer replays a timed-out key run.
+the user had already written; `LinuxInjector` no longer replays a timed-out run.
 The last two tests pin both, so the model cannot quietly stop charging for
 keystrokes. The long-dictation test is green since that commit and goes red again if
 the xdotool timeouts (`_timeout_for`, `pacing.typing_timeout`) are put back to a
@@ -174,19 +174,20 @@ def _fixed_ten_second_timeout(monkeypatch):
     )
 
 
-def test_the_model_types_twice_under_a_fixed_timeout(x11_linux_injector, monkeypatch):
-    """The red half of the red/green, for the duplication.
+def test_a_timed_out_type_is_not_pasted_again(x11_linux_injector, monkeypatch):
+    """The model still charges for keystrokes, and a killed type is not repeated.
 
     Kept in the suite so a later edit to `_Screen` that stopped charging for
     keystrokes fails here, rather than turning the tests above green for the wrong
-    reason. A killed xdotool leaves ~833 characters on screen; `LinuxInjector` reads
-    the timeout as a broken backend and the clipboard pastes the whole text again.
+    reason. A killed xdotool leaves ~833 characters on screen. `LinuxInjector` used to
+    paste the whole text again after it; now the timeout surfaces.
     """
     injector, screen = x11_linux_injector
     _fixed_ten_second_timeout(monkeypatch)
     _partials, final = _sentence_partials(40)
-    injector.inject(final)
-    assert screen.text == "KEEP THIS. " + final[:833] + final
+    with pytest.raises(subprocess.TimeoutExpired):
+        injector.inject(final)
+    assert screen.text == "KEEP THIS. " + final[:833]
 
 
 def test_a_timed_out_erase_is_not_replayed_into_the_users_text(

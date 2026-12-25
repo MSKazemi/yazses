@@ -267,7 +267,7 @@ def test_falling_back_to_the_clipboard_is_logged(caplog):
 
     class _Broken:
         def inject(self, text):
-            raise yd.YdotoolCliError("unrecognised option '-d'")
+            raise yd.YdotoolOptionError("unrecognised option '-d'")
 
     class _Fallback:
         def __init__(self):
