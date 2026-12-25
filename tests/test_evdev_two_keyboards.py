@@ -20,7 +20,7 @@ def _device(fd):
         path=f"/dev/input/event{fd}",
         name=f"kbd{fd}",
         capabilities=lambda: {ecodes.EV_KEY: [_KEY]},
-        active_keys=lambda: [],
+        active_keys=lambda: [_KEY],
         close=lambda: None,
     )
 
@@ -76,10 +76,46 @@ def test_a_lost_release_waits_for_the_other_keyboard():
     lis = _listener(calls)
     lis._handle_key(7, 1, 0.0)
     lis._handle_key(8, 1, 0.1)
+    lis._keyboards[7].active_keys = lambda: []
     lis._resync(7, lis._keyboards[7])
     assert calls == ["start"]
     lis._handle_key(8, 0, 0.2)
     assert calls == ["start", "end"]
+
+
+def test_a_release_from_another_device_ends_a_grabbed_keyboards_hold():
+    calls: list[str] = []
+    lis = _listener(calls)
+    lis._handle_key(7, 1, 0.0)
+    lis._keyboards[7].active_keys = lambda: []  # released, but the event went elsewhere
+    lis._handle_key(8, 0, 0.2)
+    assert calls == ["start", "end"]
+
+
+def test_a_readable_device_with_nothing_left_to_read_is_kept(mocker):
+    lis = _listener([])
+    devices = list(lis._keyboards.values())
+    lis._keyboards.clear()
+
+    def nothing():
+        raise BlockingIOError
+
+    for dev in devices:
+        dev.read = nothing
+    mocker.patch.object(lis, "_find_keyboards", return_value=devices)
+    mocker.patch.object(lis, "_rescan")
+
+    passes: list[int] = []
+
+    def select(fds, *_args):
+        passes.append(1)
+        lis._stopping = len(passes) == 2
+        return (fds[:1] if len(passes) == 1 else []), [], []
+
+    mocker.patch.object(evdev_hold.select, "select", side_effect=select)
+    drop = mocker.patch.object(lis, "_drop")
+    lis.run()
+    drop.assert_not_called()
 
 
 def test_a_raising_callback_is_logged_and_the_next_hold_still_works(caplog):

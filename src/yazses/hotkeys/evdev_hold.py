@@ -178,9 +178,27 @@ class EvdevHoldListener:
             self._down.add(fd)
         elif value == 0:
             self._down.discard(fd)
+            self._forget_released()
             if self._down:
                 return
         self._handle_event(value, t)
+
+    def _forget_released(self) -> None:
+        """Drop holders whose key is up although no release arrived from them.
+
+        A remapper (keyd, kanata) that grabs a keyboard while the hotkey is down
+        takes the release with it: it arrives from the remapper's own device, and
+        the grabbed one would be counted as holding for ever.
+        """
+        for fd in list(self._down):
+            dev = self._keyboards.get(fd)
+            if dev is None:
+                continue
+            try:
+                if self._key_code not in dev.active_keys():
+                    self._down.discard(fd)
+            except OSError:
+                pass  # the device is going; the next read drops it
 
     def run(self) -> None:
         for kb in self._find_keyboards():
@@ -202,6 +220,10 @@ class EvdevHoldListener:
                     continue
                 try:
                     events = list(dev.read())
+                except BlockingIOError:
+                    # Asking for the key state discards that device's queued key
+                    # events, so one that was readable may have nothing left.
+                    continue
                 except OSError:
                     if self._stopping:
                         return
