@@ -4869,7 +4869,14 @@ def stop(
         noted = True
     except Exception:  # noqa: BLE001 — a missing note must never stop the stop
         noted = False
-    platform.lifecycle.stop_daemon(pid)
+    try:
+        platform.lifecycle.stop_daemon(pid)
+    except ProcessLookupError:
+        pass  # it exited on its own before the signal
+    except OSError as exc:
+        _clear_stop_request(platform)  # still running: a later crash is not this stop
+        typer.echo(f"Could not stop YazSes: {exc}", err=True)
+        raise typer.Exit(1) from None
     typer.echo("YazSes stopped. Start it again with `yazses start`.")
     if not noted:
         typer.echo("  (note: a running tray icon may restart it; quit the tray to stop fully.)")
