@@ -18,6 +18,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   Any other failure is reported instead, so it can no longer delete your own text or type the
   words twice. Dictated text that may not have arrived is copied to the clipboard, not pasted
   (unless `fallback_to_clipboard` is off). A stopped `ydotoold` still uses the fallback.
+- After such a failure, the clipboard keeps your original text for a voice rewrite, and the whole
+  text (not one clause) under `[srpace]`. With re-ask on, words dictated into a password field
+  are refused before they can be held, so they never reach the clipboard.
 
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
