@@ -4273,6 +4273,7 @@ def verify(
     from yazses.system import miclevel
     from yazses.system.verify import verify as run_verify
 
+    _require_positive(seconds, "--seconds")
     platform = get_platform()
     cfg = load_config(platform.paths.config_file)
     threshold = cfg.accessibility.vad_threshold
@@ -5497,6 +5498,12 @@ def _microphone_failed(what: str, exc: Exception) -> typer.Exit:
     return typer.Exit(1)
 
 
+def _require_positive(value: float, option: str) -> None:
+    """Refuse a zero, negative or NaN duration before anything acts on it."""
+    if not value > 0:
+        raise typer.BadParameter(f"{value:g} is not a positive number.", param_hint=f"'{option}'")
+
+
 def _calibrate_mic(*, seconds: float = 4.0, set_threshold: bool = False) -> bool:
     """Measure the room, then measure the voice, and put the gate between them.
 
@@ -5639,6 +5646,7 @@ def mic_level(
     The threshold follows your ROOM (about twice its level, provisional), so speaking
     louder in step 2 cannot raise it. A recording too short to trust is refused.
     """
+    _require_positive(seconds, "--seconds")
     if not _calibrate_mic(seconds=seconds, set_threshold=set_threshold):
         raise typer.Exit(code=1)
 
@@ -10145,6 +10153,7 @@ def corpus_forget(
     """Delete recently captured events (e.g. after dictating something private)."""
     from yazses.learning.capture import open_store
 
+    _require_positive(minutes, "--minutes")
     platform = get_platform()
     if not (platform.paths.data_dir / "corpus.db").exists():
         typer.echo("No corpus to forget from.")

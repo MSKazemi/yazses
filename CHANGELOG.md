@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a negative or NaN duration was acted on
+
+- `yazses corpus forget --minutes -5` (or `nan`) reported "Forgot 0 event(s)" and exited 0, so a mistyped request to delete private dictation looked successful. `verify` and `mic-level` reported a bad `--seconds` as a broken microphone. All three now refuse a value that is not positive.
+
 ### Fixed — one unreadable corpus event broke recall, coach and tune
 
 - A single learning-corpus event that could not be decrypted made `yazses recall`, `coach` and `tune` fail, and silently turned off corpus-based biasing and the correction dictionary. Such events are now skipped with a warning that gives their number, and are not deleted by being skipped; `corpus forget`, retention and the size limit still apply to them. When no event can be decrypted, for example with a different `corpus.key`, the commands say so instead of showing an empty history or a traceback.
