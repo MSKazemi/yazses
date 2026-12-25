@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Field-Aware Dictation did not guard commands that type
+
+- With `[fieldaware]` on, only dictation refused a password field. Spoken snippets, spelling and code, macros, commands that type a name, number or shell command (including a held one you confirm), "rewrite", voice edits, timeline redo and Punch-In now refuse it too; "rewrite" does not read the selection there. Key-only commands run as before.
+
 ### Fixed — a slow background answer could overwrite a newer one
 
 - A focused-window check that answered after the next burst had started replaced that burst's result: the text-target verdict, the application used for per-app profiles, and the field role, including the password field Field-Aware Dictation refuses. A late answer is now ignored.

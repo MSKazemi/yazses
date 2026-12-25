@@ -79,6 +79,7 @@ from yazses.audio.speech_presence import (
 from yazses.audio.vad_calibrated import is_silent_calibrated
 from yazses.cmdsafety.classify import ConfirmGate
 from yazses.commands.dispatch import dispatch as cmd_dispatch
+from yazses.commands.dispatch import types_text
 from yazses.commands.grammar import CommandIntent, IntentType, classify
 from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
@@ -4615,8 +4616,12 @@ class Daemon:
         from yazses.gesture.runtime import no_echo_injector
 
         # A failing command must not fall back to typing its own name (see no_echo_injector).
+        injector = self._fieldaware_guard(
+            intent, self._active_injector(), {}, self._current_field_role())
+        if injector is None:
+            return
         self._forget_typed_text(intent.action)
-        cmd_dispatch(intent, no_echo_injector(self._active_injector(), intent.raw_text),
+        cmd_dispatch(intent, no_echo_injector(injector, intent.raw_text),
                      keymap=self._command_keymap(),
                      primary_modifier=self._primary_modifier())
 
@@ -6144,6 +6149,8 @@ class Daemon:
                         )
                         if op is None:
                             break  # history exhausted — stop, don't keep pressing keys
+                        if op.insert and self._fieldaware_refuses(event):
+                            break  # before the backspaces: no half-applied step
                         if op.backspaces:
                             injector.inject_key_sequence(["BackSpace"] * op.backspaces)
                         if op.insert:
@@ -6507,8 +6514,11 @@ class Daemon:
                 # never cancel itself.)
                 if intent.action == "undo" and getattr(self, "_biosignal", None) is not None:
                     self._biosignal_note_cancelled()
+                guarded = self._fieldaware_guard(intent, injector, event)
+                if guarded is None:
+                    return
                 self._forget_typed_text(intent.action)
-                cmd_dispatch(intent, injector,
+                cmd_dispatch(intent, guarded,
                              macro_table=self._macro_table,
                              macro_context=self._build_macro_context(),
                              keymap=self._command_keymap(event),
@@ -7608,8 +7618,13 @@ class Daemon:
         intent, self._cmdsafety_intent = self._cmdsafety_intent, None
         if intent is None:
             return False
+        # A switch or hum confirms with no hold, so ask which field is focused now.
+        injector = self._fieldaware_guard(
+            intent, self._active_injector(), {}, self._current_field_role())
+        if injector is None:
+            return True
         self._forget_typed_text(intent.action)
-        cmd_dispatch(intent, self._active_injector(),
+        cmd_dispatch(intent, injector,
                      macro_table=self._macro_table,
                      macro_context=self._build_macro_context(),
                      keymap=self._command_keymap(),
@@ -8769,6 +8784,11 @@ class Daemon:
             }
         from yazses.inject.replace import RESCUED, RESTORED, Wording
 
+        if self._fieldaware_refuses({}, self._current_field_role()):
+            return {"ok": False, "applied": False,
+                    "reason": "the focused field does not take dictation",
+                    "old": last, "new": corrected, "candidates": cand_view}
+
         # The same erase-then-retype as `_try_spoken_edit`, under the same recovery
         # rule (Interruptible Proofreading's, decided 2026-10-23): a correction that
         # cannot be typed after the erase has the erased words typed back, or put on
@@ -8884,6 +8904,10 @@ class Daemon:
                 return True
             text = gated
 
+        # Refused like dictation, but never reshaped: a snippet or code is typed as built.
+        if self._fieldaware_refuses(event):
+            return True
+
         try:
             self._forget_typed_text()
             self._active_injector().inject(text)
@@ -8976,6 +9000,50 @@ class Daemon:
         if shaped != text:
             event["fieldaware_shaped"] = True
         return shaped
+
+    def _current_field_role(self) -> str:
+        """The focused widget's role now, for typing that no dictation hold preceded."""
+        detector = getattr(self, "_target_detector", None)
+        if detector is None:
+            return ""
+        try:
+            return detector.get_field_role()
+        except Exception:
+            return ""
+
+    def _fieldaware_refuses(self, event: dict, role: str | None = None) -> bool:
+        """Whether Field-Aware Dictation refuses the field, for the non-dictation paths.
+
+        The same answer dictation gets (and the same log and notice), without the
+        shaping. Off, or with an unknown role, nothing is refused.
+        """
+        if not self._config.fieldaware.enabled:
+            return False
+        return self._fieldaware_shape("", event, role) is None
+
+    def _fieldaware_guard(
+        self, intent: CommandIntent, injector, event: dict, role: str | None = None
+    ):
+        """The injector to run *intent* with, or ``None`` when the field refuses it.
+
+        A command that types content is refused. A key-only command still runs, but
+        cannot fall back to typing its own words into a refused field.
+        """
+        if not self._config.fieldaware.enabled:
+            return injector
+        from yazses.fieldaware.profile import profile_for_role
+
+        if role is None:
+            with self._lock:
+                role = self._state.field_role
+        if not role or not profile_for_role(role).refuse:
+            return injector
+        if types_text(intent, self._macro_table):
+            self._fieldaware_refuses(event, role)
+            return None
+        from yazses.gesture.runtime import no_echo_injector
+
+        return no_echo_injector(injector, intent.raw_text)
 
     def _run_spoken_action(self, result, event: dict) -> None:
         """Carry out a spoken capability's action. Never raises into the hot path."""
@@ -9197,6 +9265,9 @@ class Daemon:
 
         event["intent_type"] = "rewrite"
         event["intent_action"] = intent.action
+        # Before the selection is read: a password must reach neither model nor clipboard.
+        if self._fieldaware_refuses(event):
+            return True
         cleaner = self._cleaner
         if cleaner is None:
             log.warning("Rewrite needs a local model — set [filters.disfluency] "
@@ -9587,6 +9658,8 @@ class Daemon:
             result = apply_edit(last, phrase)
             if not result.changed:
                 return False
+            if self._fieldaware_refuses(event):
+                return True
             from yazses.inject.replace import Wording
 
             # Erase, then type the edited burst. If the typing fails after the erase,
