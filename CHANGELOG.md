@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — one damaged audio clip stopped `yazses tune` re-transcribing the rest
+
+- A corpus clip cut short by a crash or power loss fails to decrypt, and that error ended the whole re-transcription pass. The clip is now skipped with a warning.
+
 ### Fixed — a damaged or BOM-prefixed data file was emptied by the next write
 
 - The acronym glossary, clipboard history, outline, review deck and word goal load a file they cannot read as empty, so the next write replaced its whole content. A UTF-8 byte-order mark, which several Windows editors add, was enough. The mark is now accepted, and an unreadable file is first copied to `<name>.damaged` beside it. Delete that copy if you do not need it.

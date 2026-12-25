@@ -156,7 +156,12 @@ def retranscribe(
     for rec in candidates:
         if limit is not None and updated >= limit:
             break
-        loaded = store.load_audio(rec.id)
+        try:
+            loaded = store.load_audio(rec.id)
+        except Exception:
+            # A clip cut short by a crash or power loss fails to decrypt.
+            log.warning("Unreadable audio clip for event %d", rec.id, exc_info=True)
+            continue
         if loaded is None:
             continue
         audio, sr = loaded
