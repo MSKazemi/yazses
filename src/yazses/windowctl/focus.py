@@ -31,6 +31,7 @@ from dataclasses import dataclass
 from typing import Callable, Protocol, runtime_checkable
 
 from yazses.fileopen.match import fuzzy_rank
+from yazses.gaze.desktop import XdotoolDesktop
 from yazses.windowctl.actions import Screen, UnsupportedAction, plan
 from yazses.windowctl.commands import WmAction
 
@@ -156,8 +157,13 @@ def focus_by_name(query: str, backend: WindowBackend | None) -> WindowRef | None
 class XdotoolWindows:
     """WindowBackend over the `xdotool` CLI (X11 only)."""
 
-    def __init__(self, runner: Callable[[list[str]], str] | None = None) -> None:
+    def __init__(
+        self,
+        runner: Callable[[list[str]], str] | None = None,
+        close_request: Callable[[int], None] | None = None,
+    ) -> None:
         self._run = runner or self._default_runner
+        self._close_request = close_request
 
     @staticmethod
     def _default_runner(argv: list[str]) -> str:
@@ -244,6 +250,16 @@ class XdotoolWindows:
         except UnsupportedAction as exc:
             log.info("windowctl: cannot perform %s: %s", action, exc)
             return False
+        if window and action.kind == "close":
+            # Not the plain step loop: an xdotool without `windowquit` needs the
+            # python-xlib request that gaze's "close this" already sends.
+            try:
+                XdotoolDesktop(self._run, self._close_request).close(window)
+            except Exception:
+                log.warning("Could not ask the window to close; nothing was closed.")
+                log.debug("windowctl close failed", exc_info=True)
+                return False
+            return True
         for argv in steps:
             try:
                 self._run(argv)

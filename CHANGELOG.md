@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — spoken "close the window" destroyed the window instead of asking it to close
+
+- With `[windowctl]` enabled, "close the window" ran `xdotool windowclose`, which destroys the X window, so an editor with unsaved work could not prompt. It now sends the same close request as gaze "close this" (`xdotool windowquit`, or `_NET_CLOSE_WINDOW` through python-xlib where xdotool is older than 3.20210804). If that fails, nothing is closed and a warning is logged.
+
 ### Fixed — gaze "close this" destroyed the window instead of asking it to close
 
 - "close this" ran `xdotool windowclose`, which destroys the X window, so an editor with unsaved work could not prompt. It now sends a close request (`xdotool windowquit`, or the same `_NET_CLOSE_WINDOW` message through python-xlib where xdotool is older than 3.20210804). If that fails, nothing is closed and a warning is logged.

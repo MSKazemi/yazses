@@ -12,6 +12,8 @@ injected runner.
 """
 from __future__ import annotations
 
+import subprocess
+
 import pytest
 
 from yazses.windowctl.actions import Screen, UnsupportedAction, plan, snap_rect
@@ -99,8 +101,7 @@ def test_geometry_actions_refuse_to_guess_a_screen_size() -> None:
 def test_close_asks_politely_so_unsaved_work_can_still_prompt() -> None:
     """A misheard 'close the window' must not be able to destroy work."""
     steps = plan(WmAction("close"), "42")
-    assert steps == [["xdotool", "windowclose", "42"]]
-    assert "windowkill" not in str(steps)
+    assert steps == [["xdotool", "windowquit", "42"]]
 
 
 def test_an_unknown_kind_raises_instead_of_silently_succeeding() -> None:
@@ -179,6 +180,37 @@ def test_no_active_window_is_a_failure_not_a_pretend_success() -> None:
 def test_an_unsupported_action_is_a_failure_not_an_exception() -> None:
     """This runs inside a hold-release; an exception there surfaces nowhere."""
     assert XdotoolWindows(_Runner()).perform(WmAction("teleport")) is False
+
+
+class _OldXdotool(_Runner):
+    """An xdotool from before 3.20210804: `windowquit` is an unknown command."""
+
+    def __call__(self, argv: list[str]) -> str:
+        out = super().__call__(argv)
+        if argv[1] == "windowquit":
+            raise subprocess.CalledProcessError(1, argv)
+        return out
+
+
+def test_close_reaches_xdotool_as_a_close_request() -> None:
+    runner, requests = _Runner(), []
+    assert XdotoolWindows(runner, requests.append).perform(WmAction("close")) is True
+    assert runner.calls[-1] == ["xdotool", "windowquit", "77"]
+    assert requests == []
+
+
+def test_close_without_windowquit_never_destroys_the_window() -> None:
+    runner, requests = _OldXdotool(), []
+    assert XdotoolWindows(runner, requests.append).perform(WmAction("close")) is True
+    assert requests == [77]
+    assert [c[1] for c in runner.calls] == ["getactivewindow", "windowquit"]
+
+
+def test_close_that_cannot_be_requested_is_a_failure() -> None:
+    def no_display(window_id: int) -> None:
+        raise OSError("no display")
+
+    assert XdotoolWindows(_OldXdotool(), no_display).perform(WmAction("close")) is False
 
 
 # ── the two grammars must not fight ──────────────────────────────────────────
