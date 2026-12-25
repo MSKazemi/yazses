@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — changing one setting could leave `config.toml` unparseable
+
+- `yazses hotkey set`, `audio use`, the Settings window and the other one-key writers could produce a file that no longer parsed, after which every setting fell back to its default: a section header with a comment, indented or spaced (`[hotkey]  # mine`) was not found and a second one was appended, and replacing a value written over several lines left its remaining lines behind. Both are now edited in place, and an edit that would still break a working file is refused with the file unchanged.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
