@@ -34,7 +34,8 @@ Usage
     python scripts/check-release-channels.py --version 2.18.2 --core-only
     python scripts/check-release-channels.py --version 2.18.2 --format json
 
-Exit status is 1 if any channel lacks the version OR could not be reached.
+Exit status is 1 if any channel lacks the version OR could not be reached. The
+exception is --core-only, the demotion question: only a definite absence is 1.
 """
 
 from __future__ import annotations
@@ -64,8 +65,17 @@ UNKNOWN = None
 
 
 def _verdict(status: int, published: bool) -> bool | None:
-    """Map an HTTP status onto the tri-state. Status 0 means 'never answered'."""
-    return UNKNOWN if status == 0 else published
+    """Map an HTTP status onto the tri-state.
+
+    Status 0 means 'never answered'. 429 and 5xx mean the server answered that it
+    could not answer, which says nothing about the package either.
+    """
+    return UNKNOWN if status == 0 or status == 429 or status >= 500 else published
+
+
+def _github_api_verdict(status: int, published: bool) -> bool | None:
+    """`_verdict` for api.github.com, where an exhausted rate limit is a 403."""
+    return UNKNOWN if status == 403 else _verdict(status, published)
 
 # The channels CI itself produces. These are the ones whose absence means the
 # release is actively broken for a user on that OS, so they alone justify
@@ -187,7 +197,7 @@ def check_release_assets(version: str) -> dict[str, tuple[bool | None, str]]:
         miss = f"release v{version} not found (HTTP {status})"
         if status == 0:
             miss = _http_detail(status, body, "github.com")
-        return {k: (_verdict(status, False), miss) for k in ("deb", "dmg", "exe")}
+        return {k: (_github_api_verdict(status, False), miss) for k in ("deb", "dmg", "exe")}
     names = [a["name"] for a in data.get("assets", [])]
     out = {}
     for key, suffix in (("deb", ".deb"), ("dmg", ".dmg"), ("exe", ".exe")):
@@ -301,7 +311,7 @@ def check_winget(version: str) -> tuple[bool | None, str]:
         f"manifests/m/MSKazemi/YazSes/{version}"
     )
     status, body = _get(url)
-    return _verdict(status, status == 200), _http_detail(status, body, "winget-pkgs")
+    return _github_api_verdict(status, status == 200), _http_detail(status, body, "winget-pkgs")
 
 
 def check_chocolatey(version: str) -> tuple[bool | None, str]:
@@ -625,6 +635,11 @@ def main() -> int:
             else:
                 print("**Every checked channel has this version.**")
 
+    # --core-only decides whether release-complete.yml demotes the release, so it
+    # fails only on a channel that answered "no": an outage or a rate limit must
+    # not relabel a release. The full report still fails on it.
+    if args.core_only:
+        return 1 if missing else 0
     # Both are failures: one says a channel is behind, the other says we cannot
     # prove it is not. Neither should be reported as a complete release.
     return 1 if (missing or unknown) else 0

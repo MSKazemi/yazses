@@ -9,8 +9,41 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — the AUR package lacked a dependency, the `ydotoold` unit and a menu entry
 
 - The PKGBUILD did not depend on `python-jeepney`, a base Linux dependency that Wayland injection through the desktop portal imports.
-- Its post-install text says to run `systemctl --user enable --now ydotoold.service`, but the package did not install that unit (Arch's `ydotool` names its own `ydotool.service`). It now does.
+- Its post-install text says to run `systemctl --user enable --now ydotoold.service`, but the package did not install that unit (Arch's `ydotool` names its own `ydotool.service`). It now does, and the text says to run `yazses setup` first for `/dev/uinput` access.
 - It now installs the Settings application-menu entry and icons, as the `.deb` does.
+
+### Fixed
+
+- Windows: uninstalling now closes the tray first. It used to restart the daemon the
+  uninstaller had just stopped, leaving both running. The sign-in entry written by
+  `yazses start` is removed too.
+- `.deb`: `apt remove` now stops and disables each logged-in user's service (it ran
+  `systemctl --user` where it reached nothing) and removes the `/usr/bin` links; an
+  upgrade no longer disables the service, and a dangling link no longer fails it.
+
+### Fixed — the checksum workflow passed an artifact that had no checksum
+
+- The last step of `checksums.yml` only compared timestamps, so an installer attached while the checksum file was being made, or one whose download failed, could be missing from `SHA256SUMS.txt` in a green run. The step now runs `scripts/verify-release-assets.py`, which also fails and names it.
+
+### Fixed — APT publish commits did not say what they published
+
+- `scripts/update-apt-repo.sh` named an undefined variable in its commit message. Publishing still worked, but each commit read `apt: publish yazses` with no version and the job log showed `DEB_FILE: unbound variable`. The message now names the published package, version and architecture.
+
+### Fixed — the release asset check passed an artifact that had no checksum
+
+- `scripts/verify-release-assets.py` only compared timestamps and, with `--deep`, hashed the files `SHA256SUMS.txt` names, so an installer with no line in that file passed. Both modes now fail and name it. The default mode now downloads `SHA256SUMS.txt`.
+
+### Fixed — the `.deb`'s bundled `install.sh` removed a working YazSes and then failed
+
+- The `.deb` shipped `scripts/install-local.sh`, a source-checkout installer, as `/usr/share/yazses/install.sh`. Run from there it disabled the user service, uninstalled the uv tool and then failed to build from `/usr/share`. The script now changes nothing outside a YazSes checkout, and the `.deb` no longer ships it.
+
+### Fixed — a rate limit or server error could demote a complete release
+
+- `scripts/check-release-channels.py` reported HTTP 429 and 5xx (and a GitHub API 403 rate limit) as "not published". Those are now "could not check", and `--core-only`, which decides whether a release is marked pre-release, fails only on a definite absence. The full report still fails on anything it cannot verify.
+
+### Fixed — re-running the pipx installer or upgrading the `.deb` left the old YazSes in place
+
+- `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails (for example offline), the install carries on with the installed version and a warning names the command to run.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
