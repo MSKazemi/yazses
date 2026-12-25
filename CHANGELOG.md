@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — re-running the pipx installer or upgrading the `.deb` left the old YazSes in place
+
+- `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails during a `.deb` install (for example offline), a warning names the command to run.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

@@ -4,8 +4,10 @@ case "$1" in
     configure)
         CALLER="${SUDO_USER:-}"
         if [ -n "$CALLER" ] && [ "$CALLER" != "root" ]; then
+            # `pipx install` exits 0 without changing anything when yazses is already
+            # installed, so success is followed by an upgrade, not treated as one.
             su - "$CALLER" -c \
-                "pipx install 'yazses[desktop]' 2>/dev/null || pipx upgrade yazses"
+                "if pipx install 'yazses[desktop]' 2>/dev/null; then pipx upgrade yazses || echo 'WARNING: yazses was not upgraded; the installed version remains. Run: pipx upgrade yazses' >&2; else pipx upgrade yazses; fi"
             su - "$CALLER" -c "pipx ensurepath"
             # The packaged unit's ExecStart is /usr/bin/yazses-daemon but pipx installs into
             # the user's ~/.local/bin; without these links the service crash-loops (203/EXEC).

@@ -104,7 +104,9 @@ if [ "$1" = "configure" ]; then
             # source (it publishes no wheels), so it is the step most likely to fail on
             # a given machine — and silencing it produced a dpkg configure failure with
             # no diagnostic whatsoever, which is the least actionable failure possible.
-            su - "$CALLER" -c "pipx install 'yazses[desktop]' || pipx upgrade yazses"
+            # `pipx install` exits 0 without changing anything when yazses is already
+            # installed, so success is followed by an upgrade, not treated as one.
+            su - "$CALLER" -c "if pipx install 'yazses[desktop]'; then pipx upgrade yazses || echo 'WARNING: yazses was not upgraded; the installed version remains. Run: pipx upgrade yazses' >&2; else pipx upgrade yazses; fi"
             su - "$CALLER" -c "pipx ensurepath"
             # The packaged unit's ExecStart is /usr/bin/yazses-daemon, but pipx installs
             # into the user's ~/.local/bin. Without these links the service crash-loops

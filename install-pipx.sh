@@ -30,7 +30,10 @@ sudo apt-get install -y pipx build-essential python3-dev
 
 # 2. Install YazSes via pipx
 info "Installing YazSes..."
-pipx install yazses || pipx upgrade yazses
+# `pipx install` exits 0 without changing anything when yazses is already installed,
+# so it cannot be `install || upgrade`: always follow with the upgrade.
+pipx install yazses || warn "pipx install failed; trying an upgrade instead."
+pipx upgrade yazses
 pipx ensurepath
 YZ="$(command -v yazses || echo "$HOME/.local/bin/yazses")"
 
