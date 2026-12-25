@@ -9,7 +9,10 @@ from __future__ import annotations
 
 import subprocess
 
-# What the tool prints when it gives up before its first key event.
+# What the tool prints (on stderr) when it gives up before its first key event.
+# Checked against upstream: xdotool `xdo.c`/`xdotool.c` ("can't open display" is printed
+# by 3.2016 releases, later ones print only the second line) and wtype `main.c`, where
+# all four are raised while parsing arguments or before the virtual keyboard exists.
 _STARTUP_ERRORS = {
     "xdotool": ("can't open display", "failed creating new xdo instance"),
     "wtype": (
@@ -41,11 +44,8 @@ def nothing_was_sent(exc: BaseException) -> bool:
         return not isinstance(exc, UnicodeDecodeError)  # that one reads a tool's output
     if isinstance(exc, PortalUnavailable | UnicodeInjectorError | YdotoolOptionError):
         return True
-    if isinstance(exc, YdotoolCliError):
-        return (
-            isinstance(exc.__cause__, FileNotFoundError)
-            or "failed to connect socket" in str(exc).lower()
-        )
+    if isinstance(exc, YdotoolCliError):  # `run_ydotool` flags a refused connection
+        return isinstance(exc.__cause__, FileNotFoundError)
     if isinstance(exc, subprocess.CalledProcessError):
         argv = exc.cmd if isinstance(exc.cmd, list | tuple) else []
         markers = _STARTUP_ERRORS.get(str(argv[0]) if argv else "", ())
