@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — live streaming partials were typed into password fields
+
+- With `[fieldaware]` and `[streaming]` both on, partial text was typed into a password field while you were still holding the key, and only erased on release. No partials are typed once the field is known to be a password field, including one focused partway through the hold. An unknown field behaves as before.
+
 ### Fixed — Field-Aware Dictation did not guard commands that type
 
 - With `[fieldaware]` on, only dictation refused a password field. Spoken snippets, spelling and code, macros, commands that type a name, number or shell command (including a held one you confirm), "rewrite", voice edits, timeline redo and Punch-In now refuse it too; "rewrite" does not read the selection there. Key-only commands run as before.

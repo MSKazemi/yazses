@@ -8161,11 +8161,19 @@ class Daemon:
         Nothing is typed live while Redaction Ink masks. A partial is a few words of a
         burst, so a secret split across two of them cannot be recognised, and taking
         it back afterwards is too late for a screen share or a terminal.
+
+        Nor into a field Field-Aware Dictation refuses: the refusal on release erases
+        the partials, but the password box has held them by then. Once such a field is
+        seen the burst types no more, even if focus moves on. An unknown role types,
+        as for dictation.
         """
         redaction = self._config.redaction
         type_live = not (redaction.enabled and redaction.mode == "mask")
         while not stop.is_set():
             partial = self._stream_engine.get_partial() if self._stream_engine else None
+            # Asked per partial, not only at hold start: focus can move mid-hold.
+            if type_live and partial and partial.text and self._field_refuses_partials():
+                type_live = False
             if (
                 type_live
                 and partial
@@ -8185,6 +8193,22 @@ class Daemon:
                 silence_s = self._stream_engine.prefix_stable_for_ms() / 1000.0
                 self._endpoint_prewarm_tick(self._stream_engine._last_emitted, silence_s)
             stop.wait(timeout=0.05)
+
+    def _field_refuses_partials(self) -> bool:
+        """Whether this burst's field, or the one focused now, refuses dictation.
+
+        Silent: the release path is what tells the user.
+        """
+        if not self._config.fieldaware.enabled:
+            return False
+        from yazses.fieldaware.profile import profile_for_role
+
+        with self._lock:
+            burst_role = self._state.field_role
+        return any(
+            profile_for_role(role).refuse
+            for role in (burst_role, self._current_field_role())
+        )
 
     def _endpoint_prewarm_tick(
         self, partial_text: str, silence_s: float, now: float | None = None
