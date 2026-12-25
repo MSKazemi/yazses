@@ -144,17 +144,20 @@ def load_macros(path: Path | str | None) -> MacroTable:
 
     for entry in entries:
         if not isinstance(entry, dict):
-            log.warning("skipping macro entry that is not a table: %r", entry)
+            log.warning("skipping macro entry that is not a table (%s)", type(entry).__name__)
             continue
         trigger = entry.get("trigger", "")
         mtype = entry.get("type", "")
         # A non-string trigger reached `normalize`, which strips it. Checked here rather
         # than there so `normalize` stays a pure text function with one job.
         if not isinstance(trigger, str) or not isinstance(mtype, str):
-            log.warning("skipping macro entry with a non-string trigger/type: %r", entry)
+            # Keys only: the values are what the user wrote, and may be private.
+            log.warning("skipping macro entry with a non-string trigger/type; keys: %s",
+                        sorted(entry))
             continue
         if not trigger or mtype not in _VALID_TYPES:
-            log.warning("skipping invalid macro entry: %r", entry)
+            log.warning("skipping invalid macro entry (trigger %r); keys: %s",
+                        trigger, sorted(entry))
             continue
         norm = normalize(trigger)
         if not norm:

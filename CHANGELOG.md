@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — some of what you said could reach the log at the default level
+
+- Vocabulary correction logged each heard and corrected word; the log now holds the count, and the words only at `DEBUG`.
+- A failed check digit logged its message, which can repeat the dictated number; it is now shown only.
+- Where notifications are written to the log (Windows, macOS, no `notify-send`), the re-ask question, bookmark names and Voice Pilot labels are withheld from it.
+- A skipped `macros.toml` entry is described by its keys, not its contents.
+- `yazses-agent` running without the full injector no longer returns the typed text in its error when a keystroke tool fails.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
