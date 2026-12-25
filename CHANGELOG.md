@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the system-wide bash completion command failed with "Permission denied"
+
+- `contrib/completion/README.md` redirected `sudo curl` output into `/etc/bash_completion.d/`. The redirect runs as your own user, so the write was refused. The command now uses `curl -o`, which writes the file under `sudo`.
+
 ### Fixed — the TextLink example reader ignored a baud rate it could not set
 
 - `examples/maixcam2-text-link/host_reader.py --baud N` with a rate termios has no constant for, and without pyserial, read the serial port at its old rate and printed nothing, with no message. It now says that pyserial is needed and exits 2. Research example only; YazSes itself is unchanged.
