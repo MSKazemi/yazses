@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `handsfree pause` did not stop gaze routing or "close this" with the global stop on
+
+- With `[handsfree_safety]` on, a pause stopped the camera-driven pointer and switches but not gaze: the next key hold could still move focus to the window you looked at, and "close this", "focus that" or "minimize that" could still act. While paused, a hold now takes no gaze sample and changes no focus, and those phrases are refused with a notification (they are not typed). A "Close it" button shown before the pause no longer acts during it. `yazses handsfree resume` restores both. With the global stop off nothing changes here (#1017). No config key, IPC method or flag changed.
+
+### Fixed — "close this" could act on a window chosen during an earlier hold
+
+- If reading the window list failed at the start of a hold (for example `xdotool` timing out), the previous hold's gaze target was kept, and "close this", "focus that" or "minimize that" could act on it. The target is now dropped at the start of every hold, so after a failure those phrases find no target and do nothing.
+
 ### Fixed — the Settings Pause button stays enabled with the global stop off (#1036)
 
 - With `[handsfree_safety]` off the hands-free page cannot see the microphone inputs (Vocal Joystick, Mouth-Sound Switch, Vocal Morse), so it could disable Pause while one of them was still running. With the gate off, Pause now stays enabled whenever YazSes is running; at worst it finds nothing to stop. With the global stop on, Pause also stays enabled while a source resumed by name can act during a pause. No config key, IPC method or flag changed.

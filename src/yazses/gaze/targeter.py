@@ -152,6 +152,17 @@ class GazeTargeter:
         except Exception:
             log.warning("Gaze could not release the camera.", exc_info=True)
 
+    def forget(self) -> None:
+        """Drop what the last retarget() remembered, so no later command acts on it.
+
+        A gaze target belongs to the hold it was sampled in and is never replayed
+        (ADR-v2-148): called at the start of every retarget(), and by the daemon when a
+        hold is not allowed to sample at all.
+        """
+        self.last_decision = None
+        self.last_grounding = None
+        self.last_activated = False
+
     def retarget(self, activate: bool = True) -> RouteDecision:
         """Sample gaze, remember the decision, and (optionally) focus the target.
 
@@ -170,9 +181,8 @@ class GazeTargeter:
         the routing decision is final and cannot change it: an exact element is an
         addition to the answer, never a correction of it.
         """
+        self.forget()  # first: a call below that raises must not leave the old target
         focused = self._desktop.focused_window()
-        self.last_grounding = None
-        self.last_activated = False
         if self._topology_guard is not None and self._topology_guard.suspended():
             if not self._suspension_logged:
                 # Once per suspension, not once per hold: the state is sticky until a

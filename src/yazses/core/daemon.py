@@ -4944,14 +4944,19 @@ class Daemon:
         # With only deixis on (route_dictation off), snapshot the decision
         # without focusing so "close this" still knows the looked-at window.
         if self._gaze_targeter is not None:
-            try:
-                self._gaze_targeter.retarget(
-                    activate=self._config.gaze.route_dictation
-                )
-            except Exception as exc:
-                log.warning("Gaze retarget failed: %s", exc)
-            if getattr(self._gaze_targeter, "last_activated", False) is True:
-                self._forget_typed_text()
+            if self._handsfree_paused():
+                # `handsfree pause` with the global stop on: no sample, no focus change, and
+                # no earlier hold's target left for a deixis command to act on.
+                self._gaze_targeter.forget()
+            else:
+                try:
+                    self._gaze_targeter.retarget(
+                        activate=self._config.gaze.route_dictation
+                    )
+                except Exception as exc:
+                    log.warning("Gaze retarget failed: %s", exc)
+                if getattr(self._gaze_targeter, "last_activated", False) is True:
+                    self._forget_typed_text()
         if leaked > 0 and self._injector is not None:
             try:
                 self._injector.inject_backspaces(leaked)
@@ -9149,6 +9154,22 @@ class Daemon:
             log.debug("Voice stop word feedback failed", exc_info=True)
         return True
 
+    def _handsfree_paused(self) -> bool:
+        """Is the global stop on and the user's pause in force (ADR-v2-148)?
+
+        Read by gaze routing and deixis, which are no gate *source*: a source that never
+        samples would hold the gate at PAUSED for ever. False while the gate is off. A gate
+        that cannot answer counts as paused.
+        """
+        gate = self._handsfree_safety
+        if gate is None:
+            return False
+        try:
+            return bool(gate.status().user_paused)
+        except Exception:
+            log.warning("Hands-free safety state unavailable; gaze does not act.", exc_info=True)
+            return True
+
     def _try_deixis(self, phrase: str, event: dict) -> bool:
         """Act on a gaze-deixis command ("close this", "focus that").
 
@@ -9169,6 +9190,15 @@ class Daemon:
             return False
         event["intent_type"] = "deixis"
         event["intent_action"] = intent.action
+        if self._handsfree_paused():
+            # Consumed, so it is not typed; said out loud, so it is not mistaken for a miss.
+            event["discard_reason"] = "deixis_paused"
+            log.info("Deixis %r refused: hands-free input is paused.", intent.action)
+            self._deixis_cannot_act(
+                intent,
+                "Hands-free input is paused. Run `yazses handsfree resume`, then say it again.",
+            )
+            return True
         decision = getattr(targeter, "last_decision", None)
         refuse_fallback = bool(getattr(self._config.gaze, "refuse_destructive_fallback", False))
         if decision is None or decision.target is None:
@@ -9276,6 +9306,10 @@ class Daemon:
 
         def on_action(key: str) -> None:
             if key != "do" or targeter is None:
+                return
+            if self._handsfree_paused():
+                # Paused after the toast was shown: the button must not act either.
+                log.info("Deixis %r not run: hands-free input is paused.", intent.action)
                 return
             try:
                 self._forget_typed_text()
