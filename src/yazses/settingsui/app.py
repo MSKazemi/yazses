@@ -1987,6 +1987,11 @@ class SettingsWindow:
         language_started, language_error = self._start_language_profile_apply()
         if language_error:
             speech_errors.append(language_error)
+        # Custom / advanced stores nothing of its own, so choosing it is settled by this
+        # Apply. Left on the old profile, the page stayed "unapplied" for ever and choosing
+        # that profile again was taken as no change, so nothing was written.
+        if not self._selected_language_profile():
+            self._profile_baseline = ""
 
         # Re-sync every checkbox with what actually landed: a row that failed
         # keeps its staged position (so Apply can be retried) but must not be

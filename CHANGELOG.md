@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Settings: the Custom / advanced language profile could not be applied
+
+- After you switched the language profile to **Custom / advanced** and clicked Apply, the Speech page stayed marked as having unapplied changes (and closing the window kept asking about them). Choosing the previous profile again was then treated as no change: Apply said "Nothing to apply." and the config kept the custom language.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
