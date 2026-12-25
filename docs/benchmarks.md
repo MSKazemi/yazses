@@ -1246,14 +1246,14 @@ discover. Artifacts: `probes/ami16-maxspk.json` (0.5) and
 
 The withdrawn claim is **not** replaced by its opposite. Rows 3 and 4 are a properly
 paired comparison — same sixteen meetings, same segmentation (identical `missed_pct` of
-8.66 % and an identical 30 714.0 s of scored reference time, as it must be, since the cap
+8.66 % and an identical 30 714.0 s of scored reference time, as it must be, since the count
 touches only clustering) — and per recording it is a coin flip with a very long tail:
 
 | | strict (collar 0) | collar 250 ms |
 |---|---|---|
-| recordings the cap improved | 7 | 6 |
-| recordings the cap worsened | 7 | 8 |
-| unchanged (the cap never bound) | 2 | 2 |
+| recordings the supplied count improved | 7 | 6 |
+| recordings the supplied count worsened | 7 | 8 |
+| unchanged (free clustering had already found four) | 2 | 2 |
 | exact sign test | *p* = 1.0 | *p* = 0.79 |
 | mean Δ DER | +2.71 [−1.64, +7.60] | +3.46 [−1.15, +8.65] |
 | time-weighted Δ DER | +1.96 [−3.39, +7.69] | +2.84 [−2.93, +9.09] |
@@ -1267,13 +1267,14 @@ resamples, seed 20260824, from
 `analyze_diarization.py`.
 
 **The mechanism is worth knowing, because it says when to use the flag.** Free clustering
-*over*-splits: 6 to 9 clusters in a four-person room. Over-splitting is cheap under DER —
-after the Hungarian mapping, a speaker split in two loses only the smaller fragment. A
-*forced merge* is not cheap: capping TS3003b at four took it from 15.53 % to 44.25 %,
-because two real speakers collapsed into one cluster and every frame of one of them is
-now confusion. That asymmetry is the whole result. Note also ES2004a, where free
-clustering found **two** speakers for four — a *maximum* cannot fix under-splitting, so
-the cap is not even a safety net in the direction people expect.
+finds 2 to 9 clusters on these recordings, and mostly *over*-splits: 12 of the 16 get more
+clusters than they have speakers (5 to 9 of them), 2 get exactly four, and 2 get too few.
+Over-splitting is cheap under DER — after the Hungarian mapping, a speaker split in two
+loses only the smaller fragment. A *forced merge* is not cheap: pinning TS3003b at four
+took it from 15.53 % to 44.25 %, and the increase is almost all speaker confusion. That
+asymmetry is the whole result. The supplied count works in both directions, because it is
+an exact count and not a maximum: on ES2004a, where free clustering found **two** speakers
+for four, it produced four, though DER barely moved (39.39 % to 38.82 %).
 
 **What the count reliably buys is the count**, not the transcript: mean speaker-count
 error 2.06 → 0.06, right in 15 of 16 recordings against 2 of 16. If a downstream step
@@ -1447,8 +1448,8 @@ where it does drop (13.8–19.1 s) no verdict moves. One recording fires under e
 — `IS1009d`, 6 labels for 4 speakers — and it is a genuine over-split.
 
 **On real meetings the guard almost never fires, and that is the honest headline.** Twelve
-of the sixteen AMI recordings *are* over-split at the shipped threshold — nine of them
-produce 6 to 9 labels for 4 people — and the guard catches **one**. Zero false alarms on
+of the sixteen AMI recordings *are* over-split at the shipped threshold — eleven of them
+produce 6 to 9 labels and one produces 5 — and the guard catches **one**. Zero false alarms on
 the four that are not over-split, so every warning it did give was true; but recall is
 1 in 12, not something a reader should discover by installing it.
 

@@ -10,6 +10,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - AMI diarization with four speakers supplied gets the count right in 15 of 16 recordings, not 16 (docs/benchmarks.md; dated correction in ADR-v2-133).
 - `docs/benchmarks.md`: the onset `p` value at the shipped 300 ms is 0.375; the clean-audio greedy-beam `p` against beam 5 is 0.019; the beam 8 paragraph now says which pairs were tested; FLEURS exact match is 0.6 % against 0.0 %; the memory baseline was measured on 2026-07-30 (also `docs/models.md`).
+- The speaker-count section of `docs/benchmarks.md` no longer calls a supplied count a maximum or a cap: on the sherpa backend it pins the exact count, and took ES2004a from 2 speakers found to 4. Free clustering finds 2 to 9 clusters on the AMI test split, not 6 to 9, and eleven (not nine) of the over-split recordings get 6 to 9 labels (also a dated correction in ADR-v2-133, and the column description in `huggingface/benchmarks/README.md`).
 - The streaming figures now say they have no public artifact and how the published `streaming_latency.csv` run differs from them.
 - `[stt] model` reference: `small.en` costs about 0.3 s more than `base.en` on a five-second burst, not half a second.
 
