@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Tests — the suite can no longer touch the real desktop or user files
+
+- A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory, the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
+
 ### Fixed — a sandbox could silently use the real runtime directory
 
 - platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.

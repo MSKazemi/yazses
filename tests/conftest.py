@@ -3,12 +3,18 @@ import itertools
 import logging
 import os
 import sys
+import warnings
 from pathlib import Path
 
 import numpy as np
 import pytest
 
+from tests._host_guard import GUARD as _HOST_GUARD
 from yazses.system.proc import process_alive
+
+# At import, not in a fixture: collection, module-scoped fixtures and threads that
+# outlive their test are covered too. See `tests/_host_guard.py`.
+_HOST_GUARD.install()
 
 
 @pytest.fixture
@@ -783,3 +789,62 @@ def pytest_collection_modifyitems(config, items):
             f"{len(too_long)} test id(s) exceed {MAX_TEST_ID_CHARS} characters, which breaks "
             f"`pytest -v` on CI runners. Pass an explicit id=...:\n{shown}"
         )
+
+
+@pytest.fixture(autouse=True)
+def _report_what_the_host_guard_refused():
+    """Name the test that reached for the real desktop, even if it swallowed the error."""
+    _HOST_GUARD.drain()
+    yield
+    for message in _HOST_GUARD.drain():
+        warnings.warn(message, stacklevel=1)
+
+
+@pytest.fixture(autouse=True)
+def _no_test_may_type_or_take_the_real_daemons_pipe(monkeypatch):
+    """The routes the audit hook cannot see: native calls and Windows named pipes.
+
+    A test that fakes any of these names still wins, because it patches after this.
+    """
+    refusal = "the test suite may not touch the real user's desktop"
+
+    if sys.platform == "win32":
+        from yazses.platform.windows import clipboard, injector, ipc, pointer
+
+        def _mute(load):
+            def _load():
+                user32 = load()
+                user32.SendInput = lambda *a, **k: 0
+                user32.SetCursorPos = lambda *a, **k: 0
+                return user32
+
+            return _load
+
+        for module in (injector, clipboard, pointer):
+            monkeypatch.setattr(module, "_load_user32", _mute(module._load_user32))
+
+        import ctypes
+
+        enter = clipboard._Clipboard.__enter__
+
+        def _enter(self):
+            if isinstance(self._user32, ctypes.CDLL):
+                raise OSError(refusal)
+            return enter(self)
+
+        monkeypatch.setattr(clipboard._Clipboard, "__enter__", _enter)
+
+        # A pipe name is made of the user and the socket's stem, not its directory, so
+        # a server on `tmp_path / "daemon.sock"` would share the running daemon's.
+        name = ipc._pipe_name_from_path
+        monkeypatch.setattr(
+            ipc, "_pipe_name_from_path", lambda path: f"{name(path)}-pytest-{os.getpid()}"
+        )
+    elif sys.platform == "darwin":
+        try:
+            import Quartz
+        except ImportError:
+            pass
+        else:
+            for call in ("CGEventPost", "CGEventPostToPid", "CGWarpMouseCursorPosition"):
+                monkeypatch.setattr(Quartz, call, lambda *a, **k: None, raising=False)
