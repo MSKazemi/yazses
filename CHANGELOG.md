@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses report` copied misplaced config values verbatim
+
+- A value written above the first `[section]` header (`initial_prompt = "…"`), or a table written as `[[snippets]]`, went into the diagnostic bundle unredacted, and a config problem quoted it again. Such entries are now described by size only.
+
 ### Fixed — changing one setting could leave `config.toml` unparseable
 
 - `yazses hotkey set`, `audio use`, the Settings window and the other one-key writers could produce a file that no longer parsed, after which every setting fell back to its default: a section header with a comment, indented or spaced (`[hotkey]  # mine`) was not found and a second one was appended, and replacing a value written over several lines left its remaining lines behind. Both are now edited in place, and an edit that would still break a working file is refused with the file unchanged.
