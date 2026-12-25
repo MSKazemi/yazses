@@ -9,6 +9,8 @@ import re
 
 _URL = re.compile(r"https?://\S+")
 _EMAIL = re.compile(r"\S+@\S+\.\S+")
+# "the last thing I copied a second ago": a time, not the second entry.
+_AGO = re.compile(r"\b(?:a|one|few|\d+) (?:split )?seconds? (?:ago|back)\b")
 # ordinal word → index in the newest-first list. The numbered ordinals come first: "second
 # to last" and "second most recent" also contain the words that mean the newest entry.
 _ORDINALS = (
@@ -46,7 +48,7 @@ def resolve_reference(query: str, items):
     """
     if not items:
         return None
-    q = (query or "").lower()
+    q = _AGO.sub("", (query or "").lower())
 
     if "url" in q or "link" in q:
         return next((it for it in items if _URL.search(it)), None)

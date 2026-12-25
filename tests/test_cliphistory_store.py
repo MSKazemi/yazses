@@ -44,6 +44,8 @@ def test_load_missing_and_garbage(tmp_path):
         ("second most recent", "middle"),
         ("third last", "oldest"),
         ("last", "newest"),
+        ("the last thing I copied a second ago", "newest"),
+        ("the most recent, from a few seconds ago", "newest"),
     ],
 )
 def test_a_numbered_ordinal_wins_over_last(query, expected):

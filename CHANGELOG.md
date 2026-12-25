@@ -8,8 +8,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — Prosody Ink removed line breaks; "second to last" copy gave the newest one
 
-- With `[prosody]` enabled, every line break made earlier in the pipeline ("new line", "new paragraph", spoken lists) was replaced by a space, and a burst that was only "new line" typed nothing. Line breaks are now kept.
-- `yazses cliphistory` answered "second to last", "third last" or "second most recent" with the newest entry, because "last" and "most recent" were matched first.
+- With `[prosody]` enabled, every line break made earlier in the pipeline ("new line", "new paragraph", spoken lists) was replaced by a space, and a burst that was only "new line" typed nothing. Line breaks are now kept, as are the tabs made by "tab key".
+- `yazses cliphistory` answered "second to last", "third last" or "second most recent" with the newest entry, because "last" and "most recent" were matched first. A time such as "a second ago" does not count as an ordinal.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

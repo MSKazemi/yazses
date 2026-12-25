@@ -168,7 +168,7 @@ def test_annotate_keeps_the_line_breaks_earlier_transforms_made():
     assert "item\n\nthird" in result.text
 
 
-@pytest.mark.parametrize("text", ["\n", "\n\n", "hello\n"])
+@pytest.mark.parametrize("text", ["\n", "\n\n", "hello\n", "\t", "name\tage", "hello\t"])
 def test_annotate_keeps_outer_line_breaks(text):
     words = [Word(w, 0.0, 0.2) for w in text.split()]
     result = annotate(text, np.zeros(16000), 16000, words, ProsodyConfig(enabled=True))

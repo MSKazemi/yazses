@@ -76,6 +76,11 @@ def _end_sentence(prev: str) -> str:
     return prev + "."
 
 
+def _is_asked_for(space: str) -> bool:
+    """Whitespace holding a line break or a tab is content, not word spacing."""
+    return "\n" in space or "\t" in space
+
+
 def format_prosody(
     words: list[str],
     marks: list[ProsodyMark],
@@ -94,8 +99,8 @@ def format_prosody(
     ``style="none"`` returns the plain space-joined text (extraction effectively off).
 
     ``separators[i]`` is the whitespace that stood before word ``i``. One holding a line
-    break is kept as it is, and no pause mark is added across it: the break was asked
-    for ("new line", a list) by an earlier transform.
+    break or a tab is kept as it is, and no pause mark is added across it: it was asked
+    for ("new line", "tab key", a list) by an earlier transform.
     """
     if style == "none" or not words:
         return " ".join(words)
@@ -108,7 +113,7 @@ def format_prosody(
         sep = separators[i] if separators and i < len(separators) else ""
         if i == 0:
             out.append(token)
-        elif "\n" in sep:
+        elif _is_asked_for(sep):
             out.append(sep + token)
         elif mark.pause_before_s >= paragraph_pause_s:
             if add_periods and out:
@@ -195,8 +200,8 @@ def annotate(
     matches = list(re.finditer(r"\S+", text))
     tokens = [m.group() for m in matches]
     if not tokens:
-        # A burst that is only "new line" has no words, and must still type its break.
-        kept = text if "\n" in text else ""
+        # A burst that is only "new line" or "tab key" has no words, and must still type.
+        kept = text if _is_asked_for(text) else ""
         return ProsodyResult(text=kept, paragraph_breaks=0, emphasized=0, latency_ms=0.0)
     separators = [""] + [
         text[a.end():b.start()] for a, b in zip(matches, matches[1:])
@@ -231,9 +236,14 @@ def annotate(
         style="markdown",
         separators=separators,
     )
-    breaks = max(0, rendered.count("\n\n") - text.count("\n\n"))
-    # Outer spaces are trimmed as before; outer line breaks are content.
-    rendered = (lead if "\n" in lead else "") + rendered + (trail if "\n" in trail else "")
+    # Stripped: the outer breaks are not in ``rendered`` yet.
+    breaks = max(0, rendered.count("\n\n") - text.strip().count("\n\n"))
+    # Outer spaces are trimmed as before; outer line breaks and tabs are content.
+    rendered = (
+        (lead if _is_asked_for(lead) else "")
+        + rendered
+        + (trail if _is_asked_for(trail) else "")
+    )
     emphasized_count = sum(1 for m in marks if m.emphasized)
     latency_ms = (time.monotonic() - t0) * 1000.0
     return ProsodyResult(
