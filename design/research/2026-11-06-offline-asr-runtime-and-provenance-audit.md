@@ -71,7 +71,7 @@ No product change is proposed and no engine is recommended. Items for the coordi
 - [openai/whisper repository](https://github.com/openai/whisper), licence via the GitHub REST API.
 - YazSes at `4695e49a`: `pyproject.toml`, `uv.lock`, `src/yazses/stt/{faster_whisper,parakeet,moonshine,download,decoder_settings}.py`, `src/yazses/system/hfcache.py`, `docs/models.md`. Also the installed `faster_whisper` 1.2.1 and `moonshine_onnx` 20251121 sources in the project venv.
 
-## 4. December evidence refresh and candidate freeze proposal (2026-12-08)
+## 4. December evidence refresh and candidate freeze proposal (2026-12-08, re-checked 2026-12-25)
 
 **Status:** Research only; no runtime installation, model download, benchmark, dependency
 update, redistribution, engine/default change or accepted ADR. Repository baseline:
@@ -84,18 +84,17 @@ original scopes. No duplicate integration proposal is needed.
 ### 4.1 Locked packages and upstream deltas
 
 The following locked versions were read from the current `uv.lock`; they are resolution
-records, not proof of installation on a particular device. Upstream values are the
-latest *observed* in the linked release metadata retrieved 2026-12-08; some web
-responses were indexed snapshots. No new dependency is required for this research.
+records, not proof of installation on a particular device. Upstream values are what the
+PyPI JSON API returned on 2026-12-25. No new dependency is required for this research.
 
-| Package | Locked on baseline | Upstream release evidence | Action |
+| Package | Locked on baseline | Upstream release evidence (2026-12-25) | Action |
 |---|---|---|---|
-| faster-whisper | 1.2.1 | [PyPI](https://pypi.org/project/faster-whisper/) retrieved a stale snapshot; no newer release verified today | Retain baseline; verify fresh metadata before an upgrade |
-| CTranslate2 | 4.8.1 | [4.9.2](https://pypi.org/project/ctranslate2/4.9.2/), 2026-12-04; 4.9.0 and 4.9.1 intervened | Separate controlled dependency refresh candidate, not an automatic bump |
-| onnx-asr | 0.12.0 | [Release history](https://pypi.org/project/onnx-asr/), still 0.12.0 on retrieved current index, 2026-07-15 | Do not assume revision support in released 0.12.0; [main documentation](https://github.com/istupakov/onnx-asr/blob/main/docs/usage.md) advertises it, including that existing local files ignore the revision argument |
-| useful-moonshine-onnx | 20251121 | November record only; no newer release independently verified today | Retain shipped path pending separate v2 spike |
+| faster-whisper | 1.2.1 | [1.2.1](https://pypi.org/project/faster-whisper/1.2.1/), 2025-10-31, is still the latest | Retain |
+| CTranslate2 | 4.8.1 | [4.9.5](https://pypi.org/project/ctranslate2/4.9.5/), 2026-12-24; 4.9.0 to 4.9.4 intervened (4.9.2 was latest on 2026-12-08) | Separate controlled dependency refresh candidate, not an automatic bump |
+| onnx-asr | 0.12.0 | [0.13.0](https://pypi.org/project/onnx-asr/0.13.0/), 2026-12-11 | 0.13.0 has `load_model(revision=...)` in its [tagged loader](https://github.com/istupakov/onnx-asr/blob/v0.13.0/src/onnx_asr/loader.py); 0.12.0 does not. The [tagged usage page](https://github.com/istupakov/onnx-asr/blob/v0.13.0/docs/usage.md) says the argument is ignored for existing local files. Review as its own dependency task |
+| useful-moonshine-onnx | 20251121 | [20251121](https://pypi.org/project/useful-moonshine-onnx/20251121/) is still the latest | Retain shipped path pending separate v2 spike |
 | onnxruntime | 1.28.0; 1.23.2 Intel macOS | [1.32.0](https://pypi.org/project/onnxruntime/1.32.0/), 2026-11-13; Python >=3.11 | Review separately; keep Intel Mac compatibility constraint; verify platform wheel and dependent extras before changing locks |
-| moonshine-voice | Not in lock | [0.1.6](https://pypi.org/project/moonshine-voice/), 2026-11-06; alpha metadata, no Intel Mac wheel/sdist listed | Research only; preserve existing Moonshine and November migration gates |
+| moonshine-voice | Not in lock | [0.1.6](https://pypi.org/project/moonshine-voice/0.1.6/), 2026-11-06; alpha classifier, no Intel Mac wheel and no sdist | Research only; preserve existing Moonshine and November migration gates |
 
 CTranslate2 and ONNX Runtime package/release metadata do not establish that the newer
 versions fix YazSes defects or improve dictation. Exact wheel hashes, supported
@@ -107,8 +106,8 @@ same verified model and fixtures.
 
 ### 4.2 Candidate release identities and platform costs
 
-The full commit SHAs below were independently resolved through the public GitHub
-commit API for the named tags on 2026-12-08. These are source identities, not a
+The full commit SHAs below were resolved through the public GitHub
+commit API for the named tags on 2026-12-08 and matched again on 2026-12-25. These are source identities, not a
 claim that an inspected binary is reproducibly built from them. Release-asset
 digests are published metadata; no archives were downloaded or locally hashed.
 
@@ -129,11 +128,31 @@ identities are now recorded (not approved for installation):
 These are archive download sizes, **not installed footprint, RAM, model size or
 performance**. Source-build comparators need separately pinned submodules, build
 flags, toolchains and output digest; a native optimized build is not the same arm
-as a distributed generic binary. Repository-level code licence values (NeMo-Speech.cpp
-Apache-2.0, parakeet.cpp MIT, Moonshine MIT) were recorded by the prior survey. The
-tag-specific licence API requests failed on this pass: re-read exact tagged LICENSE,
-NOTICE and bundled third-party notices before any execution/distribution decision.
-No model licence is inferred from the runtime licence.
+as a distributed generic binary.
+
+Tagged licence files, read on 2026-12-25:
+
+- NeMo-Speech.cpp v0.3.1 [LICENSE](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/v0.3.1/LICENSE): Apache-2.0.
+- parakeet.cpp v0.6.1 [LICENSE](https://github.com/mudler/parakeet.cpp/blob/v0.6.1/LICENSE): MIT.
+- Moonshine v0.1.6 [LICENSE](https://github.com/moonshine-ai/moonshine/blob/v0.1.6/LICENSE):
+  **not uniformly MIT.** Code outside `core/third-party` is MIT, as are speech-to-text
+  models by default. The legacy non-streaming non-English models it lists (Arabic,
+  Japanese, Korean, Mandarin, Spanish, Ukrainian, Vietnamese) are under the Moonshine
+  Community License, which restricts commercial use. Text-to-speech and
+  grapheme-to-phoneme data have their own terms.
+
+**[Unverified]** NOTICE, third-party notices and bundled binaries were not reviewed. Do that
+before any execution or distribution decision. No model licence is inferred from a runtime
+licence.
+
+**Newer release since the proposal.** NeMo-Speech.cpp
+[v0.4.0](https://github.com/NVIDIA/NeMo-Speech.cpp/releases/tag/v0.4.0) was published on
+2026-12-24 (tag commit `0ebf18b708e45a699177cb90814f81217eb0e598`; Linux x86_64 CPU archive
+8746220 bytes, SHA-256 `1cb7836283671914dc3148dba30ddf56a213a02309db26441856643fa4e82739`). Its notes say that `nemo-speech doctor` and the TTS
+loaders previously could load a backend library from the working directory, and that
+this is fixed. **[Theory]** Prefer v0.4.0 for a pilot, or never run a v0.3.1 binary from a
+directory others can write to. The table above keeps v0.3.1 as the 2026-12-08 record;
+moving the freeze is a reviewer's decision. v0.4.0 was not otherwise reviewed.
 
 ### 4.3 Model choices: distinguish a runtime from a new checkpoint
 
@@ -145,11 +164,11 @@ No model licence is inferred from the runtime licence.
 | Nemotron English streaming 0.6B | Cache-aware FastConformer/RNNT, not Parakeet TDT; native encoder state reuse instead of repeated whole-window inference | [Model card](https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b): NVIDIA Open Model License, March 2026 checkpoint distinct from January branch | Defer to separate streaming study #796 after terms and model revision review |
 | Nemotron 3.5 ASR Streaming 0.6B | Multilingual cache-aware FastConformer/RNNT, independent model arm | [Model card](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b): OpenMDW-1.1, 40 advertised locales **but only 32 out-of-box** (19 transcription-ready + 13 broad-coverage; 8 adaptation-ready). Italian in ready tier, Mandarin in broad tier, Persian absent | Research with separate per-locale evidence; no blanket 40-language product claim, no fine-tuning or new integration |
 | Moonshine Voice 0.1.6 | Distinct native library and model format/catalog; prior spike describes bundled ORT and CDN fetch | PyPI package MIT, checkpoint terms and individual hashes still separate | Defer runtime migration pending prior ABI/platform/egress gates; compare as system, not automatically a faster identical model |
-| Nemotron 3.5 Transcribe 30B-A4B | Speech-language model (SALM/MoE), not the 0.6B streaming model. Added official GGUFs to NeMo-Speech.cpp index in v0.3.1 | [Official GGUF card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF): OpenMDW-1.1; IQ4_NL decoder 19.0 GiB + encoder 1.6 GiB = **20.6 GiB** minimum named files, before runtime/working memory; optional draft extra | Reject for current modest-CPU dictation baseline; defer as independent long-form research only if separately justified. No GPU purchase or cloud resource. |
+| Nemotron 3.5 Transcribe 30B-A4B | Speech-language model (SALM/MoE), not the 0.6B streaming model. Added official GGUFs to NeMo-Speech.cpp index in v0.3.1 | [Official GGUF card](https://huggingface.co/nvidia/NVIDIA-Nemotron-3.5-Transcribe-30B-A4B-GGUF): OpenMDW-1.1; IQ4_NL decoder 19.0 GiB + encoder 1.6 GiB, **about 20.5 GiB** by exact byte count, before runtime/working memory; optional draft extra | Reject for current modest-CPU dictation baseline; defer as independent long-form research only if separately justified. No GPU purchase or cloud resource. |
 
 The large model's CPU capability is a vendor statement, not an observed YazSes
 result. Its file size alone makes it a different resource tier; memory mapping
-does not imply that 20.6 GiB of files needs exactly 20.6 GiB resident RAM. The release
+does not imply that 20.5 GiB of files needs exactly 20.5 GiB resident RAM. The release
 notes focus on the new SALM and GPU memory handling, so v0.3.1 is not evidence that
 Parakeet's CPU recognition improved. No upstream leaderboard value is promoted
 to a local result. Model cards describe coverage and licensing; neither proves
@@ -177,16 +196,27 @@ There are therefore three independent identity layers:
 The previously recorded Hub commits in section 2 are dated observations only.
 The [model manifest](../hci-huggingface/model-manifest.json) still distinguishes
 observed revisions from actual pinning and contains entries whose artifact hashes
-are not recorded. No production pin or manifest status is changed here. Current
-Hub revision APIs/model-file hashes were not exhaustively re-read; do not treat
-old head hashes as today's resolved weights.
+are not recorded. No production pin or manifest status is changed here. Model-file
+hashes were not read; do not treat old head hashes as today's resolved weights.
+
+**The unpinned Parakeet weights have since moved.** The
+[conversion repository's history](https://huggingface.co/istupakov/parakeet-tdt-0.6b-v2-onnx/commits/main)
+shows several commits after section 2's `0bbb45a3`, including "Update INT8 decoder
+quantization" (2026-12-20) and "Fix INT8 accuracy on CPUs without VNNI" (2026-12-23). Its
+head on 2026-12-25 was `13288b36e8b7a7e90d46f10cae60d9c5ec7b1d45`. The NVIDIA v2 base head
+also moved, to `c00e38779b028d48624b08ab3d9909952db43901` (2026-11-19, a model-card
+pointer to v3 by its commit title). **[Theory]** A fresh install and an older cache can
+now hold different INT8 weights under the same engine and model name. **[Unverified]** The
+files were not downloaded or compared, so neither the accuracy claim nor the size of the
+difference is confirmed.
 
 Cache-first is also not a universal offline guarantee. [Whisper loader](../../src/yazses/stt/faster_whisper.py)
 first tries local files, then permits a download on relevant failure; [cache helper](../../src/yazses/system/hfcache.py)
 uses Hub offline flags and can retry online when not explicitly offline. The
 native runtime installer documentation describes automatic downloads for missing
-indexed models. [Upstream install guide](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/main/docs/install.md)
-is a main-branch description, not proof of the tagged binary's exact behavior.
+indexed models. The [tagged install guide](https://github.com/NVIDIA/NeMo-Speech.cpp/blob/v0.3.1/docs/install.md)
+says commands download missing indexed defaults on first use; it is documentation, not an
+observation of the binary's behaviour.
 Use only owner-approved preparation, a verified local model path, and independent
 network isolation for a pilot. Do not start a server, use a hosted demo, or run
 an installer from this document.
