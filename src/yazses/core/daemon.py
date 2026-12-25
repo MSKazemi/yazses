@@ -5579,11 +5579,10 @@ class Daemon:
                     log.debug("Whisper detection failed; treating as voiced.",
                               exc_info=True)
 
-            use_streaming = (
-                self._config.streaming.enabled
-                and self._stream_engine is not None
-                and stream_injector is not None
-            )
+            # The injector exists only if streaming was on when this hold began, and it
+            # is what put partials on screen. Not the live config flag: turned off over
+            # IPC mid-hold, that typed the whole text again after the partials.
+            use_streaming = self._stream_engine is not None and stream_injector is not None
 
             # Involuntary-vocalization excision (ADR-v2-102): silence an isolated cough /
             # sneeze / throat-clear in the burst so Whisper never turns it into a ghost word.

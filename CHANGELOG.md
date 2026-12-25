@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — turning streaming off during a hold typed the text twice
+
+- `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
+
 ### Fixed — `yazses remote` during a recording could leave the microphone open
 
 - Starting a remote session, or the tunnel coming up, overwrote the "recording" state. A toggle or hands-free recording then stopped watching for its end and `max_record_seconds` no longer applied, so the microphone stayed open and the next press discarded what had been said. A recording, transcription or meeting in progress now keeps its state.
