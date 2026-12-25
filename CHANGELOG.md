@@ -908,6 +908,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — a test run could open the developer's own learning corpus
 
 - More test files reached the developer's real directories or devices: daemons that created or read files in the real data directory, `quickstart` tests that queried a running daemon's socket, and doctor tests that opened `/dev/input` devices. They now use sandboxed paths and an empty device list. Tests only.
+
+### Fixed — a test run could open the developer's own learning corpus
+
 - One test fixture (the dormant-features daemon) used the platform's real user directories. With `[learning]` enabled it opened the real corpus, where the writer thread applies the default retention limits on start. The fixture now uses sandboxed paths, and a test checks that. Tests only; the application is unchanged.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
