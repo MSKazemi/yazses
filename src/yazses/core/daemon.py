@@ -4965,11 +4965,22 @@ class Daemon:
             except Exception as exc:
                 log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
 
-        if (
+        stream_live = (
             self._stream_engine is not None
             and self._config.streaming.enabled
             and not self._command_mode  # commands never stream-type live
-        ):
+        )
+        if stream_live and self._config.staged.enabled:
+            # Staged mode promises nothing is typed before a commit, and a partial is
+            # typed text: taking it back afterwards is too late for a terminal. The
+            # burst takes the batch path, so no partial is produced at all.
+            stream_live = False
+            self._warn_feature_inert(
+                "streaming",
+                "[staged] holds text until you commit it, so no live partials are typed",
+            )
+        if stream_live:
+            assert self._stream_engine is not None
             self._stream_engine.start()
             # Seed with pre-speech padding so voice onset isn't lost
             if self._padding_buffer is not None:
