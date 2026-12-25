@@ -79,3 +79,60 @@ def test_control_characters_are_never_returned(method):
     text = "hello world today"
     args = (text,) if method == "cleanup" else ("Fix it.", text)
     assert getattr(cleaner, method)(*args) == "Hello world today."
+
+
+@pytest.mark.parametrize("status", [301, 302, 303, 307, 308])
+def test_a_redirect_from_the_endpoint_is_not_followed(status):
+    followed: list[str] = []
+
+    class Other(BaseHTTPRequestHandler):
+        def do_GET(self):
+            followed.append(self.path)
+            body = b'{"response": "My private sentence, injected."}'
+            self.send_response(200)
+            self.send_header("Content-Length", str(len(body)))
+            self.end_headers()
+            self.wfile.write(body)
+
+        do_POST = do_GET
+
+        def log_message(self, *args):
+            pass
+
+    class Redirect(BaseHTTPRequestHandler):
+        def do_POST(self):
+            self.rfile.read(int(self.headers["Content-Length"]))
+            self.send_response(status)
+            self.send_header("Location", f"http://127.0.0.1:{other.server_port}/x")
+            self.send_header("Content-Length", "0")
+            self.end_headers()
+
+        def log_message(self, *args):
+            pass
+
+    other = HTTPServer(("127.0.0.1", 0), Other)
+    first = HTTPServer(("127.0.0.1", 0), Redirect)
+    for server in (other, first):
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+    try:
+        config = DisfluencyConfig(
+            llm_enabled=True, llm_endpoint=f"http://127.0.0.1:{first.server_port}"
+        )
+        assert LlmCleaner(config).cleanup("my private sentence") == "my private sentence"
+    finally:
+        for server in (other, first):
+            server.shutdown()
+            server.server_close()
+    assert followed == []
+
+
+@pytest.mark.parametrize("control", ["\x0b", "\x0c", "\x1c", "\x1f", "\x85"])
+def test_a_whitespace_control_character_becomes_a_space(control):
+    cleaner = _cleaner(f"Hello{control}world today.")
+    assert cleaner.cleanup("hello world today") == "Hello world today."
+
+
+@pytest.mark.parametrize("changed", ["100,000", "100.5"])
+def test_a_number_extended_by_a_group_or_decimal_is_refused(changed):
+    original = "Please transfer 100 dollars."
+    assert _cleaner(f"Transfer {changed} dollars.").rewrite("Shorten.", original) == original

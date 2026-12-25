@@ -10,6 +10,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With `http_proxy` set (or a system proxy), cleanup sent the dictated text for a
   `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
+- An HTTP redirect from the cleanup endpoint was followed, so a local server could make
+  YazSes contact another host and type its answer. Redirects are now refused.
+- A rewrite or cleanup that turned "100" into "100,000" or "100.5" passed the number guard.
 - "Make this shorter", "make this longer" and most other spoken rewrites were refused as
   "unchanged": the model's answer went through the reformatting guards. Rewrite now keeps
   its own per-instruction checks, plus the rule that numbers must survive.
