@@ -12,7 +12,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Changed — a spoken `ask_human` question counts even if nobody answers
 
-- An unanswered question was refunded, so an agent could keep speaking questions past `[mcp] ask_human_per_hour`. A question now counts once it has been spoken, including when listening or transcription then fails. It is still refunded when nothing reached you (no working voice, or playback failed before any sound).
+- An unanswered question was refunded, so an agent could keep speaking questions past `[mcp] ask_human_per_hour`. A question now counts once it has been spoken, including when listening or transcription then fails. It is still refunded when nothing reached you (no working voice, or playback failed or was cancelled before any sound); a cancelled question also no longer opens the microphone.
 
 ### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
 

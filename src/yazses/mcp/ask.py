@@ -156,6 +156,14 @@ class AskHumanService:
                         "The question could not be asked: text-to-speech playback failed "
                         "on this machine (check the audio output; see the YazSes log)."
                     )
+                # Cancelled (a new hold cuts speech off) before any sound: nothing
+                # reached the user. Only a backend that reports this can say so.
+                if getattr(self._speaker, "last_speak_played", None) is False:
+                    raise Refusal(
+                        "The question was stopped before any of it was spoken. It does "
+                        "not count toward this hour's limit; try again shortly.",
+                        deferred=True,
+                    )
                 heard = True
                 answer = self._listener(wait)
             except Refusal:

@@ -157,6 +157,20 @@ def test_a_playback_failure_is_charged_only_if_something_played(
     assert len(speaker.said) == (2 if spoken_twice else 1)
 
 
+def test_a_question_cancelled_before_any_sound_is_not_charged() -> None:
+    class _Silenced(_Speaker):
+        last_speak_played = False
+
+    heard: list[float] = []
+    speaker = _Silenced()
+    service = _service(speaker=speaker, listener=lambda t: heard.append(t), max_per_hour=1)
+    for _ in range(2):
+        with pytest.raises(Refusal, match="before any of it") as info:
+            service.ask("anyone?", caller="a", timeout_s=1)
+        assert info.value.deferred is True
+    assert len(speaker.said) == 2 and heard == []
+
+
 def test_an_answered_question_is_charged_exactly_once() -> None:
     service = _service(max_per_hour=1)
     assert service.ask("one?", caller="a", timeout_s=1) == "yes"
