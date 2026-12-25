@@ -1258,7 +1258,7 @@ _FEATURE_DEPS: dict[str, tuple[tuple[str, ...], tuple[str, ...]]] = {
     ),
     # [cpu] pins onnxruntime; [hub] adds huggingface-hub so load_model can
     # actually download the Parakeet checkpoint on first use.
-    "stt-parakeet": (("onnx_asr",), ("onnx-asr[cpu,hub]>=0.12",)),
+    "stt-parakeet": (("onnx_asr",), ("onnx-asr[cpu,hub]>=0.13",)),
     "stt-moonshine": (("moonshine_onnx",), ("useful-moonshine-onnx>=20251121",)),
     "recimport": (
         ("sherpa_onnx",),

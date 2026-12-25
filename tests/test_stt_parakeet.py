@@ -129,6 +129,94 @@ def test_an_uncached_model_is_not_accused_of_lacking_int8_weights(monkeypatch, c
     )
 
 
+def _install_revision_aware_onnx_asr(monkeypatch, *, cached):
+    """A fake onnx-asr 0.13 over a fake Hub cache.
+
+    *cached* holds the revisions on disk (``None`` is the default branch). Loading any
+    other one fails while offline and "downloads" it otherwise.
+    """
+    from yazses.system.hfcache import offline_requested
+
+    loads: list[str | None] = []
+    downloads: list[str | None] = []
+    fake = types.ModuleType("onnx_asr")
+
+    def load_model(name, *, quantization=None, revision=None):
+        loads.append(revision)
+        if revision not in cached:
+            if offline_requested():
+                raise OSError("not in the local cache")
+            downloads.append(revision)
+            cached.add(revision)
+        return _FakeAdapter()
+
+    fake.load_model = load_model
+    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
+    monkeypatch.delenv("HF_HUB_OFFLINE", raising=False)
+    monkeypatch.delenv("TRANSFORMERS_OFFLINE", raising=False)
+    constants = sys.modules.get("huggingface_hub.constants")
+    if constants is not None:
+        monkeypatch.setattr(constants, "HF_HUB_OFFLINE", False, raising=False)
+    return loads, downloads
+
+
+def test_first_download_is_pinned_to_a_full_commit_sha(monkeypatch):
+    from yazses.stt.parakeet import DEFAULT_MODEL, PINNED_REVISIONS, ParakeetEngine
+
+    pin = PINNED_REVISIONS[DEFAULT_MODEL]
+    assert len(pin) == 40 and set(pin) <= set("0123456789abcdef")
+    _loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached=set())
+    ParakeetEngine(SttConfig(engine="parakeet"))
+    assert downloads == [pin]
+
+
+@pytest.mark.parametrize("user_offline", [False, True])
+def test_a_model_cached_before_the_pin_is_not_downloaded_again(monkeypatch, user_offline):
+    from yazses.stt.parakeet import ParakeetEngine
+
+    loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached={None})
+    if user_offline:
+        monkeypatch.setenv("HF_HUB_OFFLINE", "1")
+    ParakeetEngine(SttConfig(engine="parakeet"))
+    assert downloads == []
+    assert loads[-1] is None
+
+
+def test_a_cached_pinned_revision_wins_over_the_default_branch(monkeypatch):
+    from yazses.stt.parakeet import DEFAULT_MODEL, PINNED_REVISIONS, ParakeetEngine
+
+    pin = PINNED_REVISIONS[DEFAULT_MODEL]
+    loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached={None, pin})
+    ParakeetEngine(SttConfig(engine="parakeet"))
+    assert loads == [pin] and downloads == []
+
+
+def test_another_checkpoint_is_not_given_the_v2_revision(monkeypatch):
+    from yazses.stt.parakeet import ParakeetEngine
+
+    loads, _downloads = _install_revision_aware_onnx_asr(monkeypatch, cached=set())
+    ParakeetEngine(SttConfig(engine="parakeet", model="nemo-parakeet-tdt-0.6b-v3"))
+    assert set(loads) == {None}
+
+
+def test_an_old_onnx_asr_still_loads_and_says_it_cannot_pin(monkeypatch, caplog):
+    fake = types.ModuleType("onnx_asr")
+    loads: list[str] = []
+
+    def load_model(name, path=None, *, quantization=None):  # the 0.12 shape
+        loads.append(name)
+        return _FakeAdapter()
+
+    fake.load_model = load_model
+    monkeypatch.setitem(sys.modules, "onnx_asr", fake)
+    from yazses.stt.parakeet import ParakeetEngine
+
+    with caplog.at_level(logging.WARNING, logger="yazses.stt.parakeet"):
+        ParakeetEngine(SttConfig(engine="parakeet"))
+    assert loads
+    assert any("cannot pin" in r.message for r in caplog.records)
+
+
 def test_empty_audio_short_circuits(monkeypatch):
     eng, adapter, _loads = _engine(monkeypatch)
     assert eng.transcribe(np.array([], dtype=np.float32)) == ""
