@@ -208,3 +208,16 @@ def test_a_ref_that_climbs_out_of_the_repository_is_refused(tmp_path: Path) -> N
     (tmp_path / "secret").write_text(SHA + "\n", encoding="utf-8")
     (git / "HEAD").write_text("ref: ../secret\n", encoding="utf-8")
     assert _git_commit(tmp_path) is None
+
+
+def test_a_relative_gitdir_is_resolved_against_the_checkout(tmp_path, monkeypatch):
+    from yazses.eyeeval.provenance import _git_commit
+
+    gitdir = tmp_path / "modules" / "sub"
+    gitdir.mkdir(parents=True)
+    (gitdir / "HEAD").write_text("a" * 40 + "\n", encoding="utf-8")
+    checkout = tmp_path / "sub"
+    checkout.mkdir()
+    (checkout / ".git").write_text("gitdir: ../modules/sub\n", encoding="utf-8")
+    monkeypatch.chdir(tmp_path.parent)
+    assert _git_commit(checkout) == "a" * 12

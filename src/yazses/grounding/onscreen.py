@@ -103,7 +103,9 @@ class OnScreenReader:
 
             worker = threading.Thread(target=run, name=f"a11y-{name}", daemon=True)
             self._busy = worker
-        worker.start()
+            # Started under the lock: an unstarted thread is not alive, so a second
+            # caller would otherwise get past the check above.
+            worker.start()
         worker.join(self._timeout_s)
         if worker.is_alive():
             log.info("Accessibility %s did not answer within %.1f s; abandoned.",

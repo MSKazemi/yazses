@@ -20,7 +20,7 @@ import tempfile
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit, urlunsplit
+from urllib.parse import parse_qsl, quote, urlsplit, urlunsplit
 
 from yazses.system import install_txn
 from yazses.system.snap import dependency_install_advice, in_snap
@@ -375,7 +375,9 @@ def _direct_reference(entry: dict) -> str:
         url = "git+" + urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
         ref = query.get("rev") or query.get("tag") or query.get("branch")
         if ref:
-            url += f"@{ref}"
+            # parse_qsl decoded it; a bare `#` or `@` in a branch name would be
+            # read as the fragment or a second ref separator.
+            url += f"@{quote(ref, safe='/')}"
         subdirectory = query.get("subdirectory") or subdirectory
     else:
         url = str(entry.get("url") or "")
@@ -414,12 +416,36 @@ def _read_receipt(receipt: Path) -> tuple[str, list[str], list[str]] | None:
     return target, target_extras, withs
 
 
+def _receipt_options(receipt: Path) -> list[str]:
+    """Install flags the receipt records that a re-issue would otherwise lose. Pure.
+
+    ``uv tool install`` rewrites the receipt from its own command line, so a
+    ``--python`` pin must be passed back. uv records Git LFS as ``?lfs=true`` on
+    the source URL and takes it back only as ``--lfs``.
+    """
+    try:
+        tool = tomllib.loads(receipt.read_text(encoding="utf-8")).get("tool", {})
+    except (OSError, tomllib.TOMLDecodeError):
+        return []
+    options: list[str] = []
+    python = tool.get("python")
+    if isinstance(python, str) and python:
+        options += ["--python", python]
+    for entry in tool.get("requirements", []):
+        git = entry.get("git") if isinstance(entry, dict) else None
+        if git and dict(parse_qsl(urlsplit(str(git)).query)).get("lfs") == "true":
+            options.append("--lfs")
+            break
+    return options
+
+
 def _merged_install_argv(
     target: str,
     withs: Sequence[str],
     packages: Sequence[str],
     *,
     upgrade: bool = False,
+    options: Sequence[str] = (),
     environment: Mapping[str, str] | None = None,
 ) -> list[str]:
     """``uv tool install [--upgrade] --with … <target>`` keeping every requirement.
@@ -445,6 +471,7 @@ def _merged_install_argv(
     cmd = ["uv", "tool", "install"]
     if upgrade:
         cmd.append("--upgrade")
+    cmd += options
     for spec in merged:
         head, editable, path = spec.partition(_EDITABLE)
         if editable:
@@ -533,7 +560,9 @@ def uv_tool_upgrade_command(
     missing = [r for r in required if _requirement_name(r) not in recorded]
     if not missing:
         return None
-    return _merged_install_argv(target, withs, missing, upgrade=True)
+    return _merged_install_argv(
+        target, withs, missing, upgrade=True, options=_receipt_options(path)
+    )
 
 
 def _persist_uv_tool_extras(receipt: Path, packages: Sequence[str]) -> bool:
@@ -572,7 +601,7 @@ def _persist_uv_tool_extras(receipt: Path, packages: Sequence[str]) -> bool:
     if parsed is None:
         return False
     target, _extras, withs = parsed
-    cmd = _merged_install_argv(target, withs, packages)
+    cmd = _merged_install_argv(target, withs, packages, options=_receipt_options(receipt))
     try:
         subprocess.run(cmd, check=True)
         return True

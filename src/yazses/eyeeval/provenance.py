@@ -285,7 +285,8 @@ def _git_commit(root: Path | None = None) -> str | None:
             pointer = dot_git.read_text(encoding="utf-8").strip()
             if not pointer.startswith("gitdir:"):
                 return None
-            dot_git = Path(pointer.split(":", 1)[1].strip())
+            # A submodule's pointer is relative to the checkout, not to the cwd.
+            dot_git = root / pointer.split(":", 1)[1].strip()
         head = (dot_git / "HEAD").read_text(encoding="utf-8").strip()
         if head.startswith("ref:"):
             resolved = _resolve_git_ref(dot_git, head.split(":", 1)[1].strip())

@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — re-issuing a uv tool install lost part of its source or settings
+
+- A tool installed from a git branch with `@` or `#` in its name got a broken URL when a feature was enabled or an upgrade was re-issued; the ref is now percent-encoded. A recorded `--python` pin and Git LFS are now passed back (`--python`, `--lfs`).
+- `yazses.grounding.trace` reports a `schema_version` with non-ASCII digits as malformed instead of raising; result provenance finds the commit of a submodule checkout from any working directory; two simultaneous on-screen reads can no longer both start a worker.
+
 ### Tests — the suite can no longer touch the real desktop or user files
 
 - A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory, the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
