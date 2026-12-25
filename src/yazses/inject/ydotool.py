@@ -96,7 +96,15 @@ def run_ydotool(args: Sequence[str], timeout: float, check: bool = True) -> None
         # The command line is described, not quoted: after `--` it is the transcript,
         # and this message is logged at WARNING and kept in `last_error` (SEC-002).
         shown = " ".join(describe_argv(argv))
-        raise failure(f"{shown} -> exit {proc.returncode}: {(proc.stderr or '').strip()}")
+        said = (proc.stderr or "").strip()
+        # 1.x prints this one on **stdout** (`Client/ydotool.c` uses printf), and it is
+        # what says that nothing was typed (inject/sent.py). No other line of stdout
+        # is taken: the message is logged.
+        said = "\n".join(
+            [said, *(line for line in (proc.stdout or "").splitlines()
+                     if line.startswith("failed to connect socket"))]
+        ).strip()
+        raise failure(f"{shown} -> exit {proc.returncode}: {said}")
 
 
 def _probe_dialect() -> str:

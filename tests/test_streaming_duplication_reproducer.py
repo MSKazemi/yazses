@@ -33,6 +33,7 @@ import subprocess
 
 import pytest
 
+from yazses.inject.clipboard import CopiedAfterPartialTyping
 from yazses.inject.streaming import StreamingInjector
 from yazses.inject.xdotool import XdotoolInjector
 from yazses.platform.linux.injector import LinuxInjector
@@ -180,13 +181,14 @@ def test_a_timed_out_type_is_not_pasted_again(x11_linux_injector, monkeypatch):
     Kept in the suite so a later edit to `_Screen` that stopped charging for
     keystrokes fails here, rather than turning the tests above green for the wrong
     reason. A killed xdotool leaves ~833 characters on screen. `LinuxInjector` used to
-    paste the whole text again after it; now the timeout surfaces.
+    paste the whole text again after it; now it only copies it and reports the timeout.
     """
     injector, screen = x11_linux_injector
     _fixed_ten_second_timeout(monkeypatch)
     _partials, final = _sentence_partials(40)
-    with pytest.raises(subprocess.TimeoutExpired):
+    with pytest.raises(CopiedAfterPartialTyping) as caught:
         injector.inject(final)
+    assert isinstance(caught.value.__cause__, subprocess.TimeoutExpired)
     assert screen.text == "KEEP THIS. " + final[:833]
 
 
