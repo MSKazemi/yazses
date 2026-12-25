@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses stop` during a model download waited for the whole download
+
+- A stop (SIGTERM, `yazses stop`, `systemctl stop`) that arrived while the speech model was loading or downloading only took effect once the load had finished. The daemon kept running and kept its instance lock, and `systemctl stop` could end it with SIGKILL at its stop timeout. It now releases the socket, pid file and lock and exits within about a second. An interrupted file is downloaded again from the start next time; files already complete are reused.
+
 ### Fixed — utterances that typed nothing were recorded as typed
 
 - A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.
