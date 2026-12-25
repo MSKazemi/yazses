@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a refused spoken question stopped read-back
+
+- An `ask_human` request refused for an empty or too long question, or for the hourly limit, still cut off a read-back that was playing. Read-back is now stopped only when the question is about to be spoken.
+
 ### Fixed — speech while the microphone is open
 
 - `yazses say` and read-back no longer speak while the microphone is in use (a held or

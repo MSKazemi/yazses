@@ -77,8 +77,12 @@ class AskHumanService:
         clock: Callable[[], float],
         budget: InterruptBudget | None = None,
         interrupted: Callable[[], bool] | None = None,
+        before_speaking: Callable[[], None] | None = None,
     ) -> None:
         self._speaker = speaker
+        #: Runs once a question is admitted, just before it is spoken, so a refused
+        #: request takes nothing over. May raise :class:`Refusal`.
+        self._before_speaking = before_speaking
         self._listener = listener
         self._enabled = enabled
         self._is_holding = is_holding
@@ -146,6 +150,8 @@ class AskHumanService:
                         "text-to-speech backend on this machine (`yazses features "
                         "enable read-back` installs one; see the YazSes log)."
                     )
+                if self._before_speaking is not None:
+                    self._before_speaking()
                 self._speaker.speak(spoken)
                 failure = getattr(self._speaker, "last_speak_error", None)
                 if isinstance(failure, Exception):
