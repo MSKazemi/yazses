@@ -93,3 +93,9 @@ def test_every_postinst_that_pipx_installs_links_usr_bin():
 def test_the_debian_source_package_is_covered():
     assert REWRITE in _text(ROOT / "debian" / "rules")
     assert "/usr/bin/$bin" in _text(ROOT / "debian" / "postinst")
+
+
+def test_the_pipx_unit_passes_the_display_like_the_contrib_unit():
+    line = "PassEnvironment=DISPLAY XAUTHORITY\n"
+    assert line in (ROOT / "contrib" / "yazses.service").read_text(encoding="utf-8")
+    assert line in (ROOT / "install-pipx.sh").read_text(encoding="utf-8")
