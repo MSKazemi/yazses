@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
 - With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.
+
 ### Fixed — `tune --apply` could write back words deleted by `corpus forget`
 
 - If `yazses corpus forget` or `destroy` ran while `yazses tune --apply` was waiting at a prompt, answering yes still applied the proposal, so deleted utterances could reappear in `few_shots.toml`. Nothing more is applied after such a delete; run `tune` again. Tested with a temporary corpus only.
