@@ -11,6 +11,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A spoken address after "email me at" (or a similar contact cue) is now written as an
   address, so redaction can mask it; "underscore", "dash" and "hyphen" before the "at" are
   kept in the address. Redaction also masks phone numbers written with brackets or dots.
+- "Look at example dot com" and "it is at example dot com" are now left as spoken instead of
+  becoming an address.
 
 ### Fixed — rewriting a private file could loosen a stricter mode
 
