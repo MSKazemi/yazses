@@ -420,11 +420,17 @@ def sandbox_paths(tmp_path, monkeypatch):
 
     # Prove it, rather than trust it. This assertion is the reason the Windows failure
     # was found at all, so it stays -- a sandbox nobody checks is the original defect.
-    resolved = factory.get_paths().config_dir
-    assert root in resolved.parents or resolved == root, (
-        f"the sandbox did not take: config_dir resolved to {resolved}, outside {root}. "
-        f"A test that writes config would edit the real machine."
-    )
+    # Every resolved path, socket and pid file included, not only the config directory.
+    paths = factory.get_paths()
+    for name in (
+        "config_dir", "state_dir", "cache_dir", "log_dir", "data_dir",
+        "pid_file", "ipc_socket",
+    ):
+        resolved = getattr(paths, name)
+        assert root in resolved.parents, (
+            f"the sandbox did not take: {name} resolved to {resolved}, outside {root}. "
+            f"A test using it would touch the real machine."
+        )
 
     yield sandboxed
 

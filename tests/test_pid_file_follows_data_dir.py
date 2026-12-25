@@ -87,6 +87,8 @@ def test_the_real_linux_paths_follow_xdg_data_home(tmp_path, monkeypatch, home_f
     monkeypatch.setenv("XDG_RUNTIME_DIR", str(tmp_path / "run"))
     paths = build_paths()
     assert paths.data_dir == tmp_path / "xdg" / "yazses"
+    # platformdirs silently uses the real /run/user/<uid> for a runtime dir it rejects.
+    assert paths.state_dir == tmp_path / "run" / "yazses"
     paths.data_dir.mkdir(parents=True)
     lock = SingleInstanceLock(paths.data_dir / "daemon.lock")
     assert lock.acquire()
