@@ -31,6 +31,13 @@ The cost is the clipboard, so this is **opt-in** (``[injection] backend =
 could not be sent, when the dictation stays on the clipboard instead. Terminals where
 Ctrl+V is literal, and password fields that refuse paste, are the known
 trade-off — the same one ``inject/clipboard.py`` documents for Linux.
+
+Every dictation write also carries the three registered formats that keep it out
+of clipboard history (Win+V) and Cloud Clipboard sync, which would otherwise copy
+what was said to the user's other devices. Microsoft, "Clipboard Formats":
+https://learn.microsoft.com/en-us/windows/win32/dataxchg/clipboard-formats
+The restore does not add them to the user's own content; it puts back whichever of
+them that content already had (a password manager's copy stays excluded).
 """
 
 from __future__ import annotations
@@ -54,6 +61,14 @@ log = logging.getLogger(__name__)
 
 CF_UNICODETEXT = 13
 GMEM_MOVEABLE = 0x0002
+
+_EXCLUDE_FROM_MONITORS = "ExcludeClipboardContentFromMonitorProcessing"
+_IN_HISTORY = "CanIncludeInClipboardHistory"
+_TO_CLOUD = "CanUploadToCloudClipboard"
+
+#: Format name -> DWORD placed beside dictated text. Zero means "no" for the two
+#: ``Can*`` formats; for the first one any data at all excludes.
+_DICTATION_MARKS: dict[str, int] = {_EXCLUDE_FROM_MONITORS: 0, _IN_HISTORY: 0, _TO_CLOUD: 0}
 
 VK_CONTROL = 0x11
 VK_V = 0x56
@@ -111,6 +126,8 @@ def _load_clipboard_user32():
     user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
     user32.IsClipboardFormatAvailable.restype = wintypes.BOOL
     user32.IsClipboardFormatAvailable.argtypes = [wintypes.UINT]
+    user32.RegisterClipboardFormatW.restype = wintypes.UINT
+    user32.RegisterClipboardFormatW.argtypes = [wintypes.LPCWSTR]
     return user32
 
 
@@ -161,31 +178,86 @@ def _read_unicode_text(user32, kernel32) -> str | None:
         kernel32.GlobalUnlock(handle)
 
 
-def _write_unicode_text(user32, kernel32, text: str) -> None:
-    """Put *text* on the clipboard as CF_UNICODETEXT.
+def _register_format(user32, name: str) -> int:
+    fmt = user32.RegisterClipboardFormatW(name)
+    if not fmt:
+        raise OSError(
+            f"RegisterClipboardFormatW({name}) failed (lastError={ctypes.get_last_error()})"
+        )
+    return fmt
 
-    The clipboard takes ownership of the HGLOBAL on a successful
-    ``SetClipboardData``, so it must NOT be freed afterwards — freeing it is a
-    use-after-free the next reader pays for. It is only freed on the failure
-    path, where ownership never transferred.
+
+def _read_marks(user32, kernel32) -> dict[str, int]:
+    """The history/cloud formats the current clipboard content carries.
+
+    A value that cannot be read counts as 0, the private answer.
     """
-    encoded = text.encode("utf-16-le") + b"\x00\x00"
-    handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(encoded))
+    marks: dict[str, int] = {}
+    for name in _DICTATION_MARKS:
+        fmt = user32.RegisterClipboardFormatW(name)
+        if not fmt or not user32.IsClipboardFormatAvailable(fmt):
+            continue
+        marks[name] = 0
+        handle = user32.GetClipboardData(fmt)
+        if not handle or kernel32.GlobalSize(handle) < 4:
+            continue
+        ptr = kernel32.GlobalLock(handle)
+        if not ptr:
+            continue
+        try:
+            marks[name] = int.from_bytes(ctypes.string_at(ptr, 4), "little")
+        finally:
+            kernel32.GlobalUnlock(handle)
+    return marks
+
+
+def _global_copy(kernel32, data: bytes):
+    """A movable HGLOBAL holding *data*, ready for ``SetClipboardData``."""
+    handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
     if not handle:
-        raise OSError(f"GlobalAlloc({len(encoded)}) failed (lastError={ctypes.get_last_error()})")
+        raise OSError(f"GlobalAlloc({len(data)}) failed (lastError={ctypes.get_last_error()})")
     ptr = kernel32.GlobalLock(handle)
     if not ptr:
         kernel32.GlobalFree(handle)
         raise OSError(f"GlobalLock failed (lastError={ctypes.get_last_error()})")
     try:
-        ctypes.memmove(ptr, encoded, len(encoded))
+        ctypes.memmove(ptr, data, len(data))
     finally:
         kernel32.GlobalUnlock(handle)
-    user32.EmptyClipboard()
-    if not user32.SetClipboardData(CF_UNICODETEXT, handle):
-        err = ctypes.get_last_error()
-        kernel32.GlobalFree(handle)
-        raise OSError(f"SetClipboardData failed (lastError={err})")
+    return handle
+
+
+def _write_unicode_text(
+    user32, kernel32, text: str, marks: dict[str, int] | None = None
+) -> None:
+    """Put *text* on the clipboard as CF_UNICODETEXT, with *marks* beside it.
+
+    The marks go first, so a failure to set one leaves the text off the clipboard
+    rather than there unmarked.
+
+    The clipboard takes ownership of each HGLOBAL on a successful
+    ``SetClipboardData``, so it must NOT be freed afterwards — freeing it is a
+    use-after-free the next reader pays for. It is only freed on the failure
+    path, where ownership never transferred.
+    """
+    items = [
+        (_register_format(user32, name), value.to_bytes(4, "little"))
+        for name, value in (marks or {}).items()
+    ]
+    items.append((CF_UNICODETEXT, text.encode("utf-16-le") + b"\x00\x00"))
+    pending: list[tuple] = []
+    try:
+        for fmt, data in items:
+            pending.append((fmt, _global_copy(kernel32, data)))
+        user32.EmptyClipboard()
+        while pending:
+            fmt, handle = pending[0]
+            if not user32.SetClipboardData(fmt, handle):
+                raise OSError(f"SetClipboardData failed (lastError={ctypes.get_last_error()})")
+            pending.pop(0)
+    finally:
+        for _fmt, handle in pending:
+            kernel32.GlobalFree(handle)
 
 
 def _windows_newlines(text: str) -> str:
@@ -229,7 +301,8 @@ class WindowsClipboardInjector:
         previous: str | None = None
         with _Clipboard(user32):
             previous = _read_unicode_text(user32, kernel32)
-            _write_unicode_text(user32, kernel32, _windows_newlines(text))
+            previous_marks = _read_marks(user32, kernel32)
+            _write_unicode_text(user32, kernel32, _windows_newlines(text), _DICTATION_MARKS)
 
         time.sleep(_SETTLE_S)
         if not self._send_ctrl_v(user32):
@@ -250,7 +323,7 @@ class WindowsClipboardInjector:
         time.sleep(_PASTE_DRAIN_S)
         try:
             with _Clipboard(user32):
-                _write_unicode_text(user32, kernel32, previous)
+                _write_unicode_text(user32, kernel32, previous, previous_marks)
         except OSError:
             log.warning(
                 "Could not restore the previous clipboard contents after pasting; "

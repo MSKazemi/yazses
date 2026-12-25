@@ -6,11 +6,11 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
-from yazses.inject.payload import hide_payload
 from yazses.inject.wtype import wtype_key_argv
 from yazses.inject.xdotool import _timeout_for as xdotool_timeout_for
 from yazses.inject.xdotool import _xdotool_combo
 from yazses.inject.ydotool import YdotoolCliError, run_ydotool_keys, ydotool_key_timeout
+from yazses.system.clipboard import run_wl_copy
 from yazses.system.wayland_env import wayland_run_kwargs
 
 log = logging.getLogger(__name__)
@@ -84,13 +84,16 @@ def _copied_but_not_pasted() -> Iterator[None]:
 
 
 class ClipboardInjector:
+    """Copy, then Ctrl+V. The dictation stays on the clipboard afterwards.
+
+    It is marked sensitive only through ``wl-copy --sensitive``; see
+    ``system/clipboard.py`` for what cannot be marked.
+    """
+
     def inject(self, text: str) -> None:
         is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
         if is_wayland:
-            with hide_payload():
-                subprocess.run(
-                    ["wl-copy", "--", text], check=True, timeout=5, **wayland_run_kwargs()
-                )
+            run_wl_copy(text, runner=subprocess.run, timeout=5, **wayland_run_kwargs())
             time.sleep(_CLIPBOARD_SETTLE_S)
             with _copied_but_not_pasted():
                 _paste_wayland()
