@@ -5319,21 +5319,39 @@ class Daemon:
 
         Returns a token for `_stop_side_recording`, or None when the recorder is taken:
         a hold in progress, a capped clip waiting for its key-up, or another such take.
+        A capped clip whose key-up is taken as lost is discarded, and said so.
         """
         assert self._recorder is not None
         with self._side_lock:
             with self._lock:
                 busy = (
                     self._state.state == TrayState.RECORDING
-                    or self._capped_clip
+                    or self._awaiting_capped_key_up()
                     or self._hold_closing
                     or self._side_take is not None
                 )
+                dropped = not busy and self._capped_clip
+                if dropped:
+                    self._capped_clip = False
+                    self._capped_command_mode = False
             if busy:
                 return None
             self._recorder.start()
             token = self._side_take = object()
-            return token
+        if dropped:
+            log.warning("A dictation stopped at max_record_seconds was never released, so "
+                        "it was not typed; it is discarded as a new recording starts.")
+            self._notify_mic(
+                "🎤 Dictation discarded",
+                "A dictation stopped at max_record_seconds was never released, so it was "
+                "not typed. It has been discarded so that the microphone can be used again.",
+                actions=False,
+            )
+        return token
+
+    def _awaiting_capped_key_up(self) -> bool:
+        """True while a take the cap kept (#1020) still holds off other sources."""
+        return self._capped_clip and time.monotonic() - self._capped_at < _CAPPED_KEY_UP_WAIT_S
 
     def _stop_side_recording(self, token: object) -> np.ndarray | None:
         """Stop the take ``token`` opened; None if a hold has taken the recorder since.
@@ -5399,10 +5417,8 @@ class Daemon:
                 source,
                 # A take the cap kept (#1020) is still its source's hold: the state reads
                 # IDLE, but another source's recording would discard it.
-                recording=self._state.state == TrayState.RECORDING or (
-                    self._capped_clip
-                    and time.monotonic() - self._capped_at < _CAPPED_KEY_UP_WAIT_S
-                ),
+                recording=self._state.state == TrayState.RECORDING
+                or self._awaiting_capped_key_up(),
                 latched=autostop is not None and autostop.latched,
             )
         if holder is None:
