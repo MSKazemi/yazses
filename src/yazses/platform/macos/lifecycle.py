@@ -84,9 +84,11 @@ class MacosLifecycle:
         except PermissionError:
             return True
         # Best-effort recycle-PID guard via BSD ps (no /proc on macOS).
+        # -ww: without it ps cuts the line at the terminal's width, and a long
+        # interpreter path loses the "yazses" at the end of `python -m yazses.main`.
         try:
             result = subprocess.run(
-                ["ps", "-p", str(pid), "-o", "command="],
+                ["ps", "-ww", "-p", str(pid), "-o", "command="],
                 capture_output=True,
                 text=True,
                 check=False,
