@@ -5,7 +5,8 @@
 **Tracking:** [NEXT-ASR-02 #793](https://github.com/MSKazemi/yazses/issues/793), [research epic #787](https://github.com/MSKazemi/yazses/issues/787)  
 **Repository snapshot:** MSKazemi/yazses, main at 1598e65b708b86c2f8d5fa51749407e4a18740be (YazSes 2.48.1)  
 **Policy:** [ADR-030](../adr/adr-030-agent-era-direction.md), [ADR-011](../adr/adr-011.md), [milestone policy](../milestone-policy.md)  
-**Related proposed decision:** [ADR-033 (reproducible ASR evaluation gate)](../adr/adr-033-reproducible-asr-evaluation-gate.md), not to be confused with ADR-v2-033 (wake word)
+**Related proposed decision:** [ADR-033 (reproducible ASR evaluation gate)](../adr/adr-033-reproducible-asr-evaluation-gate.md), not to be confused with ADR-v2-033 (wake word)  
+**Later audit:** [section 10](#10-december-conformance-audit-and-next-implementation-slice-2026-12-08) updates the implementation-gap assessment; sections 1 to 9 describe the November snapshot
 
 > Evidence legend: **[R]** directly inspected repository code/documentation at the snapshot; **[P]** primary upstream publication or specification, not re-measured by YazSes; **[D]** research design choice requiring review; **[U]** unverified. No model was downloaded or benchmarked in this study. Numerical examples are mathematical test vectors, not model results.
 
@@ -198,7 +199,10 @@ No external service, cloud transcription, new default, new telemetry or user-dat
 
 **Status:** Research addendum, proposed; not an accepted ADR, implementation authorization,
 benchmark execution or default-engine decision. Audit baseline:
-`80906807a417e93e7ad1f37707c616d35744bfa6`. Issue [#793](https://github.com/MSKazemi/yazses/issues/793).
+`80906807a417e93e7ad1f37707c616d35744bfa6`; re-checked 2026-12-25 at
+`ad0420a78c2c91afdea6201b6eb67b29e4bea2a7`, with no change in between to `scripts/`,
+`src/yazses/stt/`, `pyproject.toml`, `docs/benchmarks.md` or `huggingface/`.
+Issue [#793](https://github.com/MSKazemi/yazses/issues/793).
 The November protocol and proposed ADR-033 already exist on this baseline's main branch.
 Section 1 describes the November snapshot, not today's harness. Preserve it as dated
 evidence; the following supersedes its implementation-gap assessment for this baseline.
@@ -206,28 +210,32 @@ evidence; the following supersedes its implementation-gap assessment for this ba
 ### 10.1 Current evidence and remaining gaps
 
 The following are source inspections, not observed runtime results. The cited tests
-were read, not executed. The complete tracked tree was checked for benchmark/analyzer
-paths; no general paired speaker-block analyzer for the proposed result contract was
-identified by that inventory.
+were read, not executed. A search of tracked benchmark and analyzer paths identified no
+paired **speaker-block** analyzer and no implementation of the section 7 result contract.
+Two narrower pieces do exist and are listed below: a file-level paired bootstrap for
+`bench-stt.py` run files, and an Android speed/memory record with its own validator.
 
 | Contract requirement | Current repository evidence | Conformance assessment for future comparative publication |
 | --- | --- | --- |
 | Engine identity | [bench-stt.py, check_engine](../../scripts/bench-stt.py) flags named engine mismatch and factory fallback; exit 2 by default; override labels the row. The associated [tests](../../tests/test_night_n13_bench_stt.py) explicitly accept an unidentified engine as unverified, and a model-name discrepancy as a warning. | Improved since November; **partial**. A strict comparison must reject unknown identity and verify the actual immutable model files; legitimate aliases can be resolved using a reviewed mapping, not by accepting arbitrary mismatches. |
 | Coverage | The same script enumerates existing WAV files, checks reference files and selected decode failures; exits 3 on partial coverage by default. | **Partial**. No independently frozen expected sample manifest; an absent WAV can disappear from the enumeration. Exceptional process/load failures may terminate without a complete result. Strict collection requires a row for every expected attempt, even if a process crashes before decoding. |
 | Normalization and WER | Labels Whisper normalizer or lower-fold fallback; word edit counts and normalized reference/hypothesis in JSON. Benchmark dependency group in [pyproject.toml](../../pyproject.toml) requires JiWER >=4.0.0; dev group allows >=3.0.0. Installed versions are captured. | **Partial**. Pin effective transformation/configuration and scorer version, reject lower-fold for strict English comparisons, explicitly segregate silence. CER, script-preservation and paired cohort analysis not established by this script. |
-| Provenance | JSON header records checkout commit, Python/runtime versions, CPU and OS. | **Partial**. Commit is not proof of clean source tree or effective settings; lacks complete artifact and corpus digests, lockfile, resolved weights, speaker group, effective decoder configuration and hardware profile. |
+| Provenance | JSON header records checkout commit, Python/runtime versions, CPU and OS. | **Partial**. Commit is not proof of clean source tree or effective settings; lacks complete artifact and corpus digests, lockfile, resolved weights, speaker group, effective decoder configuration (not even the requested device and compute type are written) and hardware profile. |
 | Decode latency | Warmed per-file p50/p95, nearest rank, n >= 20 for p95; RTF computed from total time and duration. [stt/latency.py](../../src/yazses/stt/latency.py) uses the same floor. | **Useful for decode-only QA**. Does not measure release-to-final, safe-sink delivery or partial churn. Completion-only percentiles must not disguise failures. |
 | Stage timing | [bench-decode-latency.py](../../scripts/bench-decode-latency.py) separates import/load/decode and several pre-decode stages; local-files-only faster-whisper load; fresh-process, warm and idle experiments. | **Complementary, partial**. Not arbitrary app delivery. Its model provenance selects the lexicographically last cache snapshot, while loading by model name; these are not guaranteed to identify the same revision. Its summarise() reports p95 for any nonempty list, unlike bench-stt. Retain descriptive exploratory timings, but apply the common research floor in strict analysis. |
-| Memory | bench-stt now uses POSIX ru_maxrss or Windows peak working set and reports N/A if unavailable. Its tests explicitly reject the previous end-of-run RSS surrogate. External adapter memory is N/A in exported results. | **Improved**. Whole-process peak is not stage-specific or process-tree peak. Record units (current MB label uses binary units), scope and method; no conversion into a child-inclusive or energy measurement. |
+| Memory | bench-stt now uses POSIX ru_maxrss or Windows peak working set and reports N/A if unavailable. Its tests explicitly reject the previous end-of-run RSS surrogate. External adapter memory is N/A in the JSON and the table row, but the console `Peak RSS` line still prints the harness process's own figure for a `--tool` run. | **Improved**. Whole-process peak is not stage-specific or process-tree peak. Record units (current MB label uses binary units), scope and method; no conversion into a child-inclusive or energy measurement. |
 | External tools | [bench_adapters.py](../../scripts/bench_adapters.py) isolates subprocesses, has timeouts and reports unavailable binaries. Calls external tools on the WAV path; in-process engines get decoded mono float32. | **Exploratory only** until input PCM equivalence, external binary/model identities, offline enforcement, child accounting and cold-versus-warm timing boundaries are demonstrated. |
 | Privacy-safe evidence | bench-stt JSON sample entries contain file names plus full normalized ref/hyp text; failed entries contain free-form reasons. | **Blocking for automatic public export**. Normalized text is still transcript data; paths, tool error output and references can disclose content. Keep existing JSON local. Never rename it a public-result contract or upload it directly. |
+| Paired comparison | [bench-moonshine-v2.py](../../scripts/bench-moonshine-v2.py) `compare` pairs two or more `bench-stt.py` run files: pooled WER and a seeded 10,000-resample 95 % percentile interval (interpolated, not nearest-rank) on the WER difference. It refuses different file-name sets or normalizers, recorded fallback, unverified engines and, unless `--allow-partial`, partial coverage. Its `record`/`run` steps can add a weight-directory SHA-256 manifest. | **Partial; reuse before writing anew**. Resamples files, not speakers, and says so (`unit: file`). Pairs by file name without PCM or reference digests, has no independent expected cohort, and accepts two lower-fold runs. |
+| Android record | [BenchResult.kt](../../android/core/bench/src/main/kotlin/com/yazses/core/bench/BenchResult.kt) (`yazses.bench.android/1`) and [BenchValidator.kt](../../android/core/bench/src/main/kotlin/com/yazses/core/bench/BenchValidator.kt) require a model SHA-256, reject duplicate clip IDs and invalid durations, and keep an unmeasured peak distinct from zero. | **Separate contract**: speed and memory only, with no edit counts, cohort manifest or pairing. A future collector needs an explicit mapping; neither schema should silently stand in for the other. |
 | Published historical data | [Benchmark page](../../docs/benchmarks.md) and [dataset card](../../huggingface/benchmarks/README.md) describe historical measurement evidence. | Preserve as historical; these artifacts do not establish that a new run meets this proposed protocol. No change to historical results is proposed here. |
 
 ### 10.2 Primary-source checks and specific methodological decisions
 
-Retrieved the following upstream documentation/landing pages on 2026-12-08 (indexed
-copies may lag the origin). These establish definitions, not local measurements or
-verified installed versions.
+Retrieved the following upstream documentation/landing pages on 2026-12-08 and
+re-checked them on 2026-12-25. These establish definitions, not local measurements or
+verified installed versions. On the second date the latest JiWER release on PyPI was
+4.0.0, the version `uv.lock` resolves.
 
 - [JiWER documentation](https://jitsi.github.io/jiwer/) explicitly defines empty-reference
   handling starting in 4.0: nonempty hypotheses on empty references count as insertions,
@@ -249,9 +257,11 @@ verified installed versions.
   serialization. CPU time is not measured energy; external-child CPU time needs its own
   measurement scope.
 - [Python resource documentation](https://docs.python.org/3/library/resource.html)
-  distinguishes current-process and waited-for-child accounting. Keep high-water
-  self RSS separate from sampled simultaneous process-tree RSS; summing separate
-  per-process peaks does not recover the tree's peak at one instant.
+  distinguishes current-process and waited-for-child accounting. The
+  [Linux getrusage(2) manual page](https://man7.org/linux/man-pages/man2/getrusage.2.html)
+  adds that the child `ru_maxrss` is that of the largest child, not of the process
+  tree. Keep high-water self RSS separate from sampled simultaneous process-tree RSS;
+  summing separate per-process peaks does not recover the tree's peak at one instant.
 - [Hugging Face Hub offline-mode documentation](https://huggingface.co/docs/huggingface_hub/package_reference/environment_variables)
   establishes that HF_HUB_OFFLINE disables Hub HTTP access; it does not establish
   general network isolation. Require verified offline execution for real pilots.
@@ -334,12 +344,14 @@ are unit-test oracles, not ASR accuracy or hardware results.
 
 ### 10.5 Engineering work packet for Claude Code (proposed, awaiting review)
 
-- Repository: public YazSes; review branch `docs/next-asr-02-conformance-793`; implementation base must be
-  re-checked against current main and the reviewed version of this addendum.
+- Repository: public YazSes; the implementation base must be re-checked against current
+  main and the reviewed version of this addendum.
 - Source issue: #793; parent #787; no milestone or approved deadline. Suggested
   priority P2 (enables reliable future comparisons, not a production incident).
 - One slice: a pure synthetic result validator/paired analyzer, with deterministic
-  report and tests for section 10.4. Reuse existing helpers/tests where sensible.
+  report and tests for section 10.4. Start from `paired_bootstrap` and
+  `check_comparable` in `scripts/bench-moonshine-v2.py` rather than writing a second,
+  unrelated comparison; reuse other helpers/tests where sensible.
   Candidate paths: `scripts/analyze_asr_evaluation.py`,
   `tests/test_asr_evaluation_analyzer.py`, and the existing research protocol;
   check current tree/branches again to avoid duplicate work. Proposed names, not
@@ -357,7 +369,7 @@ are unit-test oracles, not ASR accuracy or hardware results.
   Python standard library for pure analysis if feasible. No network/import-time
   side effects. Keep historical benchmark claims and existing community tests intact.
 - Test plan after approval: targeted analyzer tests (new candidate test path above),
-  `uv run python -m pytest tests/test_night_n13_bench_stt.py tests/test_bench_decode_latency.py tests/test_bench_adapters.py -v`,
+  `uv run python -m pytest tests/test_night_n13_bench_stt.py tests/test_bench_decode_latency.py tests/test_bench_adapters.py tests/test_bench_moonshine_v2.py -v`,
   `uv run python -m pytest tests/ -v`,
   `uv run ruff check src tests scripts`, `uv run mypy src`, and
   `uv run --group docs mkdocs build --strict`. Use existing prepared dependencies;
