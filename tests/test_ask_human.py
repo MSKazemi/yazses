@@ -471,7 +471,7 @@ def test_a_playback_failure_is_refused_without_opening_the_microphone() -> None:
     assert listener.calls == 0
 
 
-def _enabled_daemon():
+def _mcp_on_daemon():
     d = _daemon()
     d._config.mcp.ask_human = True
     return d
@@ -484,7 +484,7 @@ def _ask():
 
 
 def test_nothing_is_asked_or_recorded_during_a_meeting():
-    d = _enabled_daemon()
+    d = _mcp_on_daemon()
     d._meeting_controller = object()
 
     reply = d._handle_ask_human(_ask())
@@ -495,7 +495,7 @@ def test_nothing_is_asked_or_recorded_during_a_meeting():
 
 
 def test_a_second_question_is_refused_while_one_is_in_progress():
-    d = _enabled_daemon()
+    d = _mcp_on_daemon()
     d._side_mic_turn.acquire()
 
     reply = d._handle_ask_human(_ask())
@@ -505,7 +505,7 @@ def test_a_second_question_is_refused_while_one_is_in_progress():
 
 
 def test_the_turn_is_given_back_after_a_refusal():
-    d = _enabled_daemon()
+    d = _mcp_on_daemon()
     d._tts = None  # no voice: the service refuses
 
     assert not d._handle_ask_human(_ask())["ok"]
