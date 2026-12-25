@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.commands.slm_schema import (
@@ -56,6 +56,9 @@ class SLMRouter:
     :meth:`classify` returns ``None`` so the caller falls back to the Tier 1
     regex result transparently.
     """
+
+    #: When set, replaces ``extra_examples`` at each inference.
+    examples_loader: Callable[[], list[str]] | None = None
 
     def __init__(
         self,
@@ -168,6 +171,8 @@ class SLMRouter:
         # Escape any embedded quotes so the model receives well-formed text.
         safe = transcript.replace('"', '\\"')
         prompt = _PROMPT_TEMPLATE.format(transcript=safe, catalogue=prompt_catalogue())
+        if self.examples_loader is not None:
+            self._extra_examples = self.examples_loader()
         if self._extra_examples:
             extra = "\n".join(self._extra_examples) + "\n"
             # Insert learned examples right before the utterance under test.

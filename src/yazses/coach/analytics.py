@@ -26,8 +26,15 @@ class SpeechStats:
     type_token_ratio: float     # unique / total words, 0..1
 
 
+_WORD_RE = re.compile(
+    r"(?:[^\W_]|['\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u0900-\u0963\u0981-\u09fe\u200c])+"
+)
+
+
 def _words(text: str) -> list[str]:
-    return re.findall(r"[a-z0-9']+", (text or "").lower())
+    # Letters and digits of any script, keeping the vowel signs and ZWNJ inside a word:
+    # an ASCII-only class reported "0 words" for Persian and split "für" in two.
+    return _WORD_RE.findall((text or "").lower().replace("\u2019", "'"))
 
 
 def count_fillers(text: str) -> int:

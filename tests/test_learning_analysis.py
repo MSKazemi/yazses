@@ -149,6 +149,7 @@ def test_propose_disfluency_from_removed_words():
 
 def test_propose_few_shots_for_misfired_command():
     cfg = Config()
+    cfg.commands.slm_model_path = "router.gguf"
     events = [
         _rec(raw_text="save the world", intent_type="edit", intent_action="save", wrong_flag=True),
     ]
