@@ -120,6 +120,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - The repeated-phrase filter no longer drops repeated English number words above ten ("twenty five twenty five", "nineteen eighty nineteen eighty", "one hundred one hundred"). Number words in other languages are still not protected. The Android port has the same change, not compiled or tested.
 
+### Fixed — semantic line breaks split a sentence after "Dr." or "p.m."
+
+- With `[sembr]` on, a full stop belonging to an abbreviation ("Dr.", "e.g.", "No. 5", initials) no longer ends the
+  line. After one that can also close a sentence ("p.m.", "etc."), the line breaks only before a clear sentence
+  opener such as "The" or "It". `[stt] language` picks the abbreviations for `de`, `fr`, `es`, `tr` and `ar`;
+  other values use the English ones.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
