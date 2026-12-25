@@ -128,30 +128,85 @@ class AskHumanService:
         # Bounded by the caller, capped by us — see MAX_TIMEOUT_S.
         wait = max(1.0, min(float(timeout_s), self.MAX_TIMEOUT_S))
 
-        charged = False
+        # The budget counts interruptions, and the person has been interrupted as soon
+        # as they could hear the question -- answered or not.
+        heard = False
         try:
             try:
+                # Both real backends stay silent instead of raising, and listening
+                # after a question nobody heard would hand the caller whatever was
+                # being said in the room.
+                if getattr(self._speaker, "name", None) == "null":
+                    log.warning("ask_human: no working text-to-speech backend.")
+                    raise Refusal(
+                        "The question could not be asked: there is no working "
+                        "text-to-speech backend on this machine (`yazses features "
+                        "enable read-back` installs one; see the YazSes log)."
+                    )
                 self._speaker.speak(spoken)
+                failure = getattr(self._speaker, "last_speak_error", None)
+                if isinstance(failure, Exception):
+                    log.warning(
+                        "ask_human: the question could not be spoken (%s).",
+                        type(failure).__name__,
+                    )
+                    log.debug("ask_human playback failure detail", exc_info=failure)
+                    heard = self._partly_played()
+                    raise Refusal(
+                        "The question could not be asked: text-to-speech playback failed "
+                        "on this machine (check the audio output; see the YazSes log)."
+                    )
+                # Cancelled (a new hold cuts speech off) before any sound: nothing
+                # reached the user. Only a backend that reports this can say so.
+                if getattr(self._speaker, "last_speak_played", None) is False:
+                    raise Refusal(
+                        "The question was stopped before any of it was spoken. It does "
+                        "not count toward this hour's limit; try again shortly.",
+                        deferred=True,
+                    )
+                heard = True
                 answer = self._listener(wait)
+            except Refusal:
+                raise  # already a fixed message that is safe to send to the agent
             except Exception as exc:  # noqa: BLE001 - reported to the agent, never raised on
-                # The slot is *not* charged: speaking or listening can fail after
-                # permission was granted (no audio device, the user walked away), and
+                # Refunded only when nothing reached the user (no audio device, say):
                 # an agent should not lose its hour to a question nobody heard.
-                log.debug("ask_human failed while speaking or listening", exc_info=True)
-                raise Refusal(f"The question could not be asked: {exc}") from exc
+                # The exception text stays here: it can hold local paths, device
+                # names or a command line with the question in it, and the reply
+                # goes to the agent. The traceback is DEBUG for the same reason.
+                log.warning("ask_human failed while speaking or listening (%s).",
+                            type(exc).__name__)
+                log.debug("ask_human failure detail", exc_info=True)
+                heard = heard or self._partly_played()
+                if heard:
+                    raise Refusal(
+                        "The question was spoken, at least in part, but speaking or "
+                        "listening then failed on this machine (see the YazSes log). It "
+                        "counts toward this hour's limit."
+                    ) from exc
+                raise Refusal(
+                    "The question could not be asked: speaking or listening failed on "
+                    "this machine (see the YazSes log)."
+                ) from exc
 
             if not (answer or "").strip():
                 # Distinct from an empty answer on purpose. "They said nothing
                 # meaningful" and "they never answered" are different facts, and an
                 # agent will act differently on each.
-                raise Refusal("No answer was heard before the timeout.", retry_after_s=wait)
+                raise Refusal(
+                    "No answer was heard before the timeout. The question was spoken, so "
+                    "it counts toward this hour's limit.",
+                    retry_after_s=wait,
+                )
 
-            # Charged only now — one question asked, one answer heard.
-            self._budget.commit(now=now)
-            charged = True
             return answer.strip()
         finally:
-            if not charged:
-                # Unanswered or failed (or an unexpected BaseException): hand the
-                # reserved slot back so it is never leaked.
+            # Settle the reserved slot on every path, so it is never leaked.
+            if heard:
+                self._budget.commit(now=now)
+            else:
                 self._budget.release()
+
+    def _partly_played(self) -> bool:
+        """Whether a speech call that failed had already started playing."""
+        return getattr(self._speaker, "last_speak_played", False) is True

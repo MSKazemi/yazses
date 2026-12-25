@@ -62,9 +62,9 @@ class InterruptBudget:
     def allow(self, caller: str, *, now: float, holding: bool = False) -> Verdict:
         """May *caller* ask a question right now?
 
-        Answering does **not** consume the slot — `record` does. Speaking can fail
-        after this returns (no audio device, the user has walked away), and an
-        agent should not lose its hour to a question nobody heard.
+        Asking here does **not** consume the slot — `record` does. Speaking can fail
+        after this returns (no audio device), and an agent should not lose its hour
+        to a question nobody heard.
         """
         with self._lock:
             return self._decide(now=now, holding=holding)
@@ -73,9 +73,8 @@ class InterruptBudget:
         """:meth:`allow` and, when it says yes, hold the slot — atomically.
 
         Concurrent callers cannot both be told yes for the last slot. The hold is not a
-        charge: settle it with :meth:`commit` once the question was answered, or give it
-        back with :meth:`release` if it was not (nothing was heard, or it could not be
-        asked), which keeps the rule that an unanswered question costs no slot.
+        charge: settle it with :meth:`commit` once the question was spoken, answered or
+        not, or give it back with :meth:`release` if nothing reached the user.
         """
         with self._lock:
             verdict = self._decide(now=now, holding=holding)
@@ -131,8 +130,8 @@ class InterruptBudget:
                 retry_after_s=max(0.0, oldest + WINDOW_S - now),
             )
         if len(self._spent) + self._pending >= self.max_per_hour:
-            # Not spent: a question is being asked right now and may yet go unanswered
-            # (which costs nothing). "Not now", so the caller is told to re-ask.
+            # Not spent: a question is being asked right now and may yet fail before
+            # anyone hears it (which costs nothing). "Not now", so re-ask.
             return Verdict(
                 ok=False,
                 reason="Another spoken question is being asked right now; try again shortly.",

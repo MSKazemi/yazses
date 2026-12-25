@@ -440,6 +440,9 @@ class DisfluencyConfig:
     # Ollama's own compatibility route). Either way the endpoint must be loopback
     # unless `llm_allow_remote_endpoint` is set; this key does not change that.
     llm_api: str = "ollama"
+    # The default asks for paragraph breaks, but line breaks the model adds under it
+    # are typed as spaces, because a typed newline is Return. Only an edited prompt
+    # (or an app-profile prompt) that asks for lines lets the model add them.
     llm_system_prompt: str = (
         "Reformat only. Do not add facts and do not remove information. "
         "Preserve every proper noun, number, code identifier, and URL exactly "

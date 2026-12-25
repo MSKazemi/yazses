@@ -2263,6 +2263,10 @@ Point an MCP client at it:
 | `transcribe(path, diarize)` | Turn an audio or video file into text, entirely on this machine. Nothing is uploaded. Leave `diarize` out to follow your `[recimport] diarize` setting (off by default). | always |
 | `ask_human(question, timeout_s)` | Ask **you** a question out loud (at most 2000 characters) and return your spoken answer. | `[mcp] ask_human = true` |
 
+`transcribe` puts a bracketed warning line above the text when the audio carried
+no signal or no speech (the text is then likely invented, not heard), when speaker
+labelling failed, or when the speaker labels look unreliable.
+
 `ask_human` is the reason this exists. An agent stuck on a decision only a person
 can make otherwise has to put text on a screen and wait to be noticed; speaking is
 the cheapest interrupt you can service, because it needs neither your eyes nor your
@@ -2273,7 +2277,9 @@ offered and always refuses teaches a model to stop calling it. When on:
 
 - **`[mcp] ask_human_per_hour`** (default 3) is a budget shared by every caller, so
   it limits interruptions to *you* rather than per agent. Nothing a caller does
-  earns another slot.
+  earns another slot. A question counts once it has been spoken, whether or not
+  you answer; one that never reached you (no working voice or audio output) does
+  not count.
 - Nothing is spoken **while you are dictating**; the question waits, and costs the
   agent nothing.
 - The caller is **named** in what is spoken.

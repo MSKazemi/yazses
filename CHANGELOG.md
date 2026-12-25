@@ -33,7 +33,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — `ask_human` and Punch-In could take a dictation's microphone
 
-- Both record with the same recorder as hold-to-talk. Holding the hotkey while one of them was listening let it stop that recording: the microphone closed mid-sentence, nothing was typed, and what you said went to the asking agent (or was applied as a correction). A hold now takes the microphone over and the question or correction gets no answer; neither starts listening while a hold is in progress, including the moment after release before the recording has been collected (starting then discarded the dictation). A release with no hold behind it (a face switch whose press was refused) no longer types what they were recording.
+- Both record with the same recorder as hold-to-talk. Holding the hotkey while one of them was listening let it stop that recording: the microphone closed mid-sentence, nothing was typed, and what you said went to the asking agent (or was applied as a correction). A hold now takes the microphone over and the question or correction gets no answer; neither starts listening while a hold is in progress, including the moment after release before the recording has been collected (starting then discarded the dictation). A release with no hold behind it (a face switch whose press was refused) no longer types what they were recording. A hold that interrupts the spoken question and is released before the speech call returns now also means no listening.
 
 ### Fixed — `send to` could discard staged text that never arrived
 
@@ -44,6 +44,39 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
 - With `[streaming] enabled`, a decoder error on the final decode was treated as an empty transcription: the live partials were erased, nothing was said, and it counted as a silent clip. It is now reported as a failure, and in plain dictation the partials stay where they were typed. They are still removed in staged mode, for a command-key burst and with `[cmdsafety]` on.
+
+### Fixed — `ask_human` could record other people, or another question
+
+- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+  people's speech cannot be returned to an agent. Only one spoken question or Punch-In
+  re-speak uses the microphone at a time; a second is told to try again, instead of being
+  spoken into the first one's recording.
+
+### Fixed — the MCP `transcribe` tool passed invented text to an agent unmarked
+
+- `yazses transcribe` warns when the audio carried no signal, when a speech detector found no speech, and when speaker labels look unreliable. The MCP tool returned the text without any of these. It now puts a warning line above the text in the same result; a clean transcript is returned unchanged.
+
+### Changed — a spoken `ask_human` question counts even if nobody answers
+
+- An unanswered question was refunded, so an agent could keep speaking questions past `[mcp] ask_human_per_hour`. A question now counts once it has been spoken, including when listening or transcription then fails. It is still refunded when nothing reached you (no working voice, or playback failed or was cancelled before any sound); a cancelled question also no longer opens the microphone.
+
+### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
+
+- A voice rewrite whose result has more lines than the selection is now refused and the selection is left as it was, because a typed newline is Return and can submit in a terminal or chat box. Adding lines is still allowed for "turn this into a bulleted list" and for "rewrite/reword/rephrase this as or into" a list, checklist, steps, lines, paragraphs, poem, haiku or limerick. Any other wording that expects new lines is now refused too.
+- With `[context] use_git`, the directory name and branch now have control and format characters removed (zero-width joiners are kept) and are each cut to 64 characters before they reach the decoder prompt.
+- When `ask_human` fails while speaking or listening, the agent now gets a fixed message instead of the exception text. The exception type is logged as a warning and the detail at DEBUG.
+
+### Fixed — local LLM cleanup of dictation could add a Return
+
+- Line breaks the cleanup model adds are now typed as spaces, because a typed newline is Return and can submit in a terminal or chat box. The rest of the cleanup, such as punctuation and capitals, is kept, as are the line breaks the dictated text already had. This includes the paragraph breaks the built-in prompt asks for. An app-profile prompt, or an edited `llm_system_prompt`, that asks for lines (a list, one item per line, paragraphs) may still add them; a negated request such as "no line breaks" does not count.
+
+### Fixed — `ask_human` listened after a question that was never spoken
+
+- With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with a fixed message naming the problem (no working text-to-speech backend, or playback failed), records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
+
+### Fixed — local LLM cleanup or rewrite could drop the end of your text
+
+- When the model reached `[filters.disfluency] llm_max_tokens` (default 256) before finishing, the partial answer could pass the length and token checks and be typed in place of the whole dictation or selection. A cut-off answer is now discarded, the original text is kept and a warning is logged.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

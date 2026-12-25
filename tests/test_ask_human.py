@@ -127,12 +127,17 @@ def test_the_budget_is_shared_between_callers() -> None:
 def test_a_question_that_could_not_be_spoken_costs_nothing() -> None:
     """No speakers, a busy device, the user walked away. The agent should not lose
     its hour to a question nobody heard."""
-    svc = _service(max_per_hour=1, listener=_Listener(raises=TimeoutError("no answer")))
+    class _Flaky(_Speaker):
+        def speak(self, text: str) -> None:
+            super().speak(text)
+            if len(self.said) == 1:
+                raise OSError("device busy")
+
+    svc = _service(max_per_hour=1, speaker=_Flaky())
     with pytest.raises(Refusal):
         svc.ask("q", caller="a", timeout_s=1)
     # The slot was not consumed, so a working attempt still goes through.
-    svc_ok = _service(max_per_hour=1)
-    assert svc_ok.ask("q", caller="a", timeout_s=1)
+    assert svc.ask("q", caller="a", timeout_s=1)
 
 
 def test_silence_is_reported_as_silence_not_as_an_empty_answer() -> None:
@@ -444,3 +449,119 @@ def test_a_long_caller_name_is_cut_before_it_is_spoken() -> None:
     speaker = _Speaker()
     _service(speaker=speaker).ask("Ready?", caller="a" * 5000, timeout_s=5)
     assert len(speaker.said[0]) < AskHumanService.MAX_CALLER_CHARS + 40
+
+
+def test_a_silent_null_voice_is_refused_without_opening_the_microphone() -> None:
+    """An enabled but unavailable TTS engine degrades to a backend that says nothing."""
+    from yazses.tts.null import NullTtsBackend
+
+    listener = _Listener()
+    svc = _service(speaker=NullTtsBackend(), listener=listener, max_per_hour=1)
+    with pytest.raises(Refusal, match="text-to-speech"):
+        svc.ask("Deploy?", caller="agent", timeout_s=10)
+    assert listener.calls == 0
+
+
+def test_a_playback_failure_is_refused_without_opening_the_microphone() -> None:
+    class _Broken(_Speaker):
+        last_speak_error: Exception | None = None
+
+        def speak(self, text: str) -> None:
+            self.last_speak_error = OSError("no output device")
+
+    listener = _Listener()
+    svc = _service(speaker=_Broken(), listener=listener)
+    with pytest.raises(Refusal, match="text-to-speech playback failed") as refusal:
+        svc.ask("Deploy?", caller="agent", timeout_s=10)
+    assert "no output device" not in str(refusal.value), "no raw exception text"
+    assert listener.calls == 0
+
+
+def test_the_daemons_missing_voice_says_how_to_install_one() -> None:
+    from yazses.core.daemon import Daemon
+
+    daemon = Daemon.__new__(Daemon)
+    daemon._tts = None
+    listener = _Listener()
+    svc = _service(speaker=daemon._ask_human_speaker(), listener=listener)
+    with pytest.raises(Refusal, match="features enable read-back"):
+        svc.ask("Deploy?", caller="agent", timeout_s=10)
+    assert listener.calls == 0
+
+
+def _mcp_daemon():
+    d = _daemon()
+    d._config.mcp.ask_human = True
+    return d
+
+
+def _ask():
+    from yazses.ipc.protocol import Request
+
+    return Request(method="ask_human", params={"question": "Ship it?"}, id=1)
+
+
+def test_nothing_is_asked_or_recorded_during_a_meeting():
+    d = _mcp_daemon()
+    d._meeting_controller = object()
+
+    reply = d._handle_ask_human(_ask())
+
+    assert not reply["ok"] and reply["deferred"]
+    assert "meeting" in reply["reason"]
+    assert d._recorder.started == 0
+
+
+def test_a_second_question_is_refused_while_one_is_in_progress():
+    d = _mcp_daemon()
+    d._side_mic_turn.acquire()
+
+    reply = d._handle_ask_human(_ask())
+
+    assert not reply["ok"] and reply["deferred"]
+    assert d._recorder.started == 0
+
+
+def test_the_turn_is_given_back_after_a_refusal():
+    d = _mcp_daemon()
+    d._tts = None  # no voice: the service refuses
+
+    assert not d._handle_ask_human(_ask())["ok"]
+    assert not d._side_mic_turn.locked()
+
+
+def test_punch_in_does_not_record_while_a_question_is_in_progress():
+    from yazses.ipc.protocol import Request
+
+    d = _daemon()
+    d._config.punch_in.enabled = True
+    d._state.ready = True
+    d._ledger.last_text = lambda: "hello world"
+    d._side_mic_turn.acquire()
+
+    reply = d._handle_punch_in(Request(method="punch_in", params={}, id=1))
+
+    assert not reply["ok"]
+    assert d._recorder.started == 0
+
+
+def test_a_meeting_that_starts_during_the_question_is_not_listened_to():
+    d = _mcp_daemon()
+    d._meeting_controller = object()
+
+    assert d._ask_human_listener(1.0) == ""
+    assert d._recorder.started == 0
+
+
+def test_a_hold_that_interrupts_the_question_and_ends_means_no_listening(monkeypatch):
+    d = _mcp_daemon()
+
+    class _Interrupted(_Speaker):
+        def speak(self, text: str) -> None:
+            super().speak(text)
+            d._hold_seq += 1  # a whole press and release happened while speaking
+
+    monkeypatch.setattr(d, "_ask_human_speaker", lambda: _Interrupted())
+
+    assert not d._handle_ask_human(_ask())["ok"]
+    assert d._recorder.started == 0

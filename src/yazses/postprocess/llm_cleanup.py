@@ -19,6 +19,7 @@ paths reject the same hallucinations.
 """
 from __future__ import annotations
 
+import difflib
 import ipaddress
 import json
 import logging
@@ -171,6 +172,73 @@ def _tokens_preserved(input_text: str, output: str) -> bool:
     return all(_token_present(tok, output) for tok in _critical_tokens(input_text))
 
 
+def _word_key(word: str) -> str:
+    """A word as reformatting leaves it: case and punctuation ignored. Pure."""
+    return "".join(ch for ch in word.casefold() if ch.isalnum()) or word
+
+
+def _is_line_break(gap: str) -> bool:
+    """True if *gap* holds any character ``str.splitlines`` breaks a line on. Pure."""
+    return len(f"a{gap}b".splitlines()) > 1
+
+
+def join_added_lines(source: str, cleaned: str) -> str:
+    """*cleaned*, with line breaks only where *source* had them. Pure.
+
+    A typed newline is Return, so a break the model added becomes a space and the rest
+    of the reformatting is kept. A break the user's text already had is carried over to
+    the matching place, found by aligning the words of the two texts. A break with no
+    word left to anchor it becomes a space, so the result never has more than *source*.
+    """
+    src = re.split(r"(\s+)", source.strip())
+    out = re.split(r"(\s+)", cleaned.strip())
+    words, gaps = out[::2], out[1::2]
+    gaps = [" " if _is_line_break(gap) else gap for gap in gaps]
+
+    src_words = src[::2]
+    matcher = difflib.SequenceMatcher(
+        None, [_word_key(w) for w in src_words], [_word_key(w) for w in words], autojunk=False
+    )
+    matched = {
+        block.a + k: block.b + k
+        for block in matcher.get_matching_blocks()
+        for k in range(block.size)
+    }
+
+    carried: dict[int, str] = {}
+    for i, gap in enumerate(src[1::2]):
+        if not gaps or not _is_line_break(gap):
+            continue
+        # Gap j of the output sits between its words j and j + 1.
+        if i in matched:
+            j = matched[i]
+        elif i + 1 in matched:
+            j = matched[i + 1] - 1
+        else:
+            after = next((matched[k] for k in range(i + 2, len(src_words)) if k in matched), None)
+            before = next((matched[k] for k in range(i - 1, -1, -1) if k in matched), None)
+            if after is not None:
+                j = after - 1
+            elif before is not None:
+                j = before
+            else:
+                continue
+        j = min(max(j, 0), len(gaps) - 1)
+        carried[j] = carried.get(j, "") + gap
+    for j, gap in carried.items():
+        gaps[j] = gap
+
+    body = words[0] + "".join(gap + word for gap, word in zip(gaps, words[1:], strict=True))
+    # The cleaner strips its answer; put back a leading or trailing break of the source.
+    lead = source[: len(source) - len(source.lstrip())]
+    tail = source[len(source.rstrip()) :]
+    return (
+        (lead if _is_line_break(lead) else "")
+        + body
+        + (tail if _is_line_break(tail) else "")
+    )
+
+
 _THINK_BLOCK = re.compile(r"\A\s*<think>.*?</think>", re.DOTALL | re.IGNORECASE)
 
 
@@ -272,6 +340,22 @@ class LlmCleaner:
             self._config.llm_endpoint,
         )
 
+    def _cut_off(self, stop_reason: object) -> bool:
+        """True when the model stopped at the token limit instead of finishing.
+
+        Such an answer is the beginning of the reformatted text with the rest
+        missing, and it can still pass the length and token guards, so typing it
+        would silently lose the end of what the user said.
+        """
+        if stop_reason != "length":
+            return False
+        logger.warning(
+            "LLM cleanup: the model hit [filters.disfluency] llm_max_tokens (%d) before "
+            "finishing; keeping the original text.",
+            self._config.llm_max_tokens,
+        )
+        return True
+
     def _prompt(self, text: str, custom_prompt: str | None) -> str:
         prompt = custom_prompt if custom_prompt is not None else self._config.llm_system_prompt
         return f"{prompt}\n\nText:\n{text}\n\nReformatted:"
@@ -286,7 +370,10 @@ class LlmCleaner:
             temperature=0.0,
         )
         try:
-            return str(result["choices"][0]["text"])
+            choice = result["choices"][0]
+            if self._cut_off(choice.get("finish_reason")):
+                return None
+            return str(choice["text"])
         except (KeyError, IndexError, TypeError) as exc:
             logger.debug("LLM cleanup: unexpected completion structure (%s)", exc)
             return None
@@ -338,7 +425,7 @@ class LlmCleaner:
                 "options": {"temperature": 0.0, "num_predict": self._config.llm_max_tokens},
             },
         )
-        if body is None:
+        if body is None or self._cut_off(body.get("done_reason")):
             return None
         response = body.get("response")
         return _strip_think(response) if isinstance(response, str) else None
@@ -367,7 +454,10 @@ class LlmCleaner:
         if body is None:
             return None
         try:
-            content = body["choices"][0]["message"]["content"]
+            choice = body["choices"][0]
+            if self._cut_off(choice.get("finish_reason")):
+                return None
+            content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             logger.debug("LLM cleanup: unexpected chat-completion structure (%s)", exc)
             return None

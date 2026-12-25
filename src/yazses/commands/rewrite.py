@@ -23,6 +23,9 @@ untouched:
 * **A model that answers with the instruction** ("Sure, here is a shorter
   version:") is refused — a preamble means it treated the prompt as chat.
 * **Empty, unchanged, or absurd output** is refused.
+* **Added line breaks** are refused. A typed newline is Return, which submits in a
+  terminal or chat box, and the selected text can carry instructions that steer the
+  model. Only an instruction that itself asks for lines (a list, a poem) may add them.
 
 An LLM cannot be trusted to follow instructions; it can be checked afterwards.
 That asymmetry is the whole design.
@@ -42,6 +45,7 @@ class RewriteIntent:
     instruction: str       # what to tell the model
     min_ratio: float       # of the original length
     max_ratio: float
+    may_add_lines: bool = False  # the user's own words asked for more lines
 
 
 # Each preset carries its own plausibility band. These are not tuning knobs; they
@@ -84,6 +88,17 @@ _CUSTOM = re.compile(
 _CUSTOM_BOUNDS = (0.25, 3.0)
 
 
+# A free-form request whose result is made of lines: "as a numbered list", "into
+# separate paragraphs". Matched against the whole of what follows "as"/"into"/"to
+# be", so "for the mailing list" or "as a one line summary" do not qualify.
+_WANTS_LINES = re.compile(
+    r"(?:an?\s+)?(?:(?:short|numbered|bulleted|bullet|task|to-do|separate|two|three|four|five)\s+){0,2}"
+    r"(?:list|checklist|bullets|bullet\s+points|steps|lines|paragraphs|poem|haiku|limerick)"
+    r"(?:\s+of\s+.+)?",
+    re.I,
+)
+
+
 def parse_rewrite(text: str) -> RewriteIntent | None:
     """Recognise a rewrite request. Pure. None means "this is not one"."""
     phrase = (text or "").strip().rstrip(".!?")
@@ -92,13 +107,16 @@ def parse_rewrite(text: str) -> RewriteIntent | None:
     for pattern, action in _PATTERNS:
         if pattern.fullmatch(phrase):
             instruction, low, high = _PRESETS[action]
-            return RewriteIntent(action, instruction, low, high)
+            return RewriteIntent(action, instruction, low, high,
+                                 may_add_lines=action == "bullets")
     match = _CUSTOM.fullmatch(phrase)
     if match:
         what = match.group("what").strip()
         low, high = _CUSTOM_BOUNDS
+        preposition = phrase[: match.start("what")].split()[-1].lower()
         return RewriteIntent(
-            "custom", f"Rewrite the text as {what}. Keep the meaning.", low, high
+            "custom", f"Rewrite the text as {what}. Keep the meaning.", low, high,
+            may_add_lines=preposition != "for" and _WANTS_LINES.fullmatch(what) is not None,
         )
     return None
 
@@ -129,6 +147,12 @@ def check_rewrite(original: str, candidate: str, intent: RewriteIntent) -> Rejec
     lowered = text.lower()
     if any(lowered.startswith(p) for p in _PREAMBLES):
         return Rejection("the model replied to the instruction instead of rewriting")
+
+    # splitlines() also counts a bare CR and the Unicode line separators.
+    if not intent.may_add_lines and len(text.splitlines()) > len(original.strip().splitlines()):
+        return Rejection(
+            "the rewrite added line breaks, and typing one presses Return"
+        )
 
     original_length = len(original.strip())
     if original_length == 0:

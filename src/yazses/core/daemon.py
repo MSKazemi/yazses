@@ -13,6 +13,7 @@ import dataclasses
 import functools
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -83,10 +84,10 @@ from yazses.commands.grammar import CommandIntent, IntentType, classify
 from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
-from yazses.config import Config, RedactionConfig, load_config
+from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
-from yazses.mcp.budget import InterruptBudget
+from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
     PRIMARY_MODIFIER_CTRL,
@@ -429,6 +430,42 @@ _TONE_INSTRUCTIONS: dict[str, str] = {
 
 
 
+#: A user-written cleanup prompt that asks for output made of lines: "format as a
+#: bulleted markdown list", "one item per line". Never applied to the built-in prompt,
+#: whose "paragraph breaks" wording is not the user asking for Return to be pressed.
+#: Match through `_prompt_wants_lines`, which drops negated requests first.
+_PROMPT_WANTS_LINES = re.compile(
+    r"\b(?:list|lists|checklist|bullet|bullets|bulleted|steps|lines|per\s+line|"
+    r"new\s+line|line\s+breaks?|paragraphs|poem|haiku|limerick)\b",
+    re.I,
+)
+
+#: "no line breaks", "do not add new lines", "never use bullets or lists": the same
+#: words, refused. Only the listed filler words may sit between the negation and the
+#: keyword, so "do not change words, format as a list" still asks for a list.
+_PROMPT_REFUSES_LINES = re.compile(
+    r"\b(?:no|not|never|without|avoid|don['\u2019]?t)\s+"
+    r"(?:(?:add|adding|use|using|insert|inserting|include|including|create|make|produce|"
+    r"output|put|introduce|format|break|split|it|them|this|the|text|into|as|in|a|an|any|"
+    r"new|extra|additional|more|markdown|bulleted|numbered|one|each|item|items)\s+){0,5}?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r"(?:\s+points?)?"
+    # "... lists, steps or line breaks": commas only continue a series that ends in
+    # or/nor/and, so "no paragraphs, bulleted list" still asks for the list.
+    + r"(?:(?:\s*,\s*(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")*\s*,?\s*\b(?:or|nor|and)\s+(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")?",
+    re.I,
+)
+
+
+def _prompt_wants_lines(prompt: str) -> bool:
+    """True if a user-written cleanup prompt asks for output made of lines. Pure."""
+    return _PROMPT_WANTS_LINES.search(_PROMPT_REFUSES_LINES.sub(" ", prompt)) is not None
+
+
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
     """Redaction Ink (ADR-v2-046) for dictated text on its way to the keyboard.
 
@@ -599,6 +636,8 @@ class Daemon:
     _hold_start_failed: bool = False
     #: Numbers each burst; the open burst's number is `_cap_seq` (#1020).
     _hold_seq: int = 0
+    #: `_hold_seq` when the `ask_human` question in progress began.
+    _ask_human_hold_seq: int | None = None
     #: The number of the burst a `max_record_seconds` cap may still end, or None when no
     #: burst is open for it: set by `_on_hold_start`, cleared when a release or the cap
     #: takes the burst, so a cap and a release can never both end it (#1020).
@@ -654,6 +693,9 @@ class Daemon:
         # one, and each would then enjoy a full hour (audit AGT-01). The limit is
         # applied per request, so a changed `[mcp] ask_human_per_hour` still lands.
         self._ask_human_budget = InterruptBudget(max_per_hour=self._config.mcp.ask_human_per_hour)
+        # Held by the one `ask_human` exchange or Punch-In re-speak using the speaker and
+        # the microphone. Never waited for: the second caller is told to try again.
+        self._side_mic_turn = threading.Lock()
         self._hotkey: HotkeyBackend | None = None
         # Optional dedicated command key (force-command mode). Runs its own
         # listener in a background thread; _command_mode is set while held.
@@ -8615,7 +8657,10 @@ class Daemon:
         """Apply optional LLM cleanup to dictation text; record it in *event*.
 
         Returns *text* unchanged when cleanup is dormant or its guards reject the
-        reformatted output. Never raises — :meth:`LlmCleaner.cleanup` swallows
+        reformatted output. When the result has more lines than *text*, the added
+        breaks are joined into spaces, because a typed newline is Return and can
+        submit in a terminal or chat box; only a user-written prompt that asks for
+        lines may add them. Never raises — :meth:`LlmCleaner.cleanup` swallows
         backend errors internally.
         """
         if self._cleaner is None:
@@ -8634,6 +8679,18 @@ class Daemon:
             custom_prompt = f"{base_prompt} {instruction}" if instruction else tone
 
         cleaned = self._cleaner.cleanup(text, custom_prompt)
+        if len(cleaned.splitlines()) > len(text.strip().splitlines()):
+            # Only what the user wrote themselves counts: a complete custom prompt
+            # from an app profile, or an edited `llm_system_prompt`.
+            if custom_prompt is not None and custom_prompt == tone:
+                user_prompt = tone
+            else:
+                user_prompt = self._config.filters.disfluency.llm_system_prompt
+                if user_prompt == DisfluencyConfig().llm_system_prompt:
+                    user_prompt = ""
+            if not _prompt_wants_lines(user_prompt):
+                log.info("LLM cleanup added line breaks; joining them into spaces.")
+                cleaned = join_added_lines(text, cleaned)
         if cleaned != text:
             event["llm_cleaned_text"] = cleaned
             event["final_text"] = cleaned
@@ -8673,7 +8730,15 @@ class Daemon:
             return {"ok": False, "reason": "daemon still loading; try again in a moment"}
         if not self._ledger.last_text():
             return {"ok": False, "reason": "nothing to correct"}
-        respoken = str(request.params.get("respoken", "")) or self._record_respeak()
+        respoken = str(request.params.get("respoken", ""))
+        if not respoken:
+            if not self._side_mic_turn.acquire(blocking=False):
+                return {"ok": False, "reason": "the microphone is answering a spoken "
+                                               "question; try again in a moment"}
+            try:
+                respoken = self._record_respeak()
+            finally:
+                self._side_mic_turn.release()
         if not respoken:
             return {"ok": False, "reason": "no respoken phrase captured"}
         choose = int(request.params.get("choose", 0))
@@ -11289,6 +11354,30 @@ class Daemon:
         budget = self._ask_human_budget
         budget.max_per_hour = limit
 
+        # An exchange owns the speaker and the microphone from the first word of the
+        # question to the end of the answer. A second one would be spoken into the
+        # first one's recording, and its words handed to the wrong caller.
+        mcp_on = self._config.mcp.ask_human
+        if mcp_on and self._mic_holds_other_voices():
+            return {
+                "ok": False,
+                "reason": "A meeting or voice enrolment is being recorded; nothing is "
+                          "asked aloud or listened to during it. Try again later.",
+                "retry_after_s": None,
+                "deferred": True,
+            }
+        turn = self._side_mic_turn
+        if mcp_on and not turn.acquire(blocking=False):
+            return {
+                "ok": False,
+                "reason": "The microphone is busy with another spoken question or a "
+                          "Punch-In re-speak; try again shortly.",
+                "retry_after_s": HOLD_RETRY_S,
+                "deferred": True,
+            }
+
+        if mcp_on:
+            self._ask_human_hold_seq = self._hold_seq
         service = AskHumanService(
             budget=budget,
             speaker=self._ask_human_speaker(),
@@ -11310,6 +11399,21 @@ class Daemon:
                 "retry_after_s": refusal.retry_after_s,
                 "deferred": refusal.deferred,
             }
+        finally:
+            if mcp_on:
+                turn.release()
+
+    def _mic_holds_other_voices(self) -> bool:
+        """Whether an open recording would put other speech into an agent's answer.
+
+        A meeting records other people, and what they say may never reach an agent
+        (ADR-019). Enrolment would record the spoken question as the user's voice.
+        """
+        with self._lock:
+            return (
+                self._meeting_controller is not None
+                or self._state.state == TrayState.ENROLLING
+            )
 
     def _ask_human_speaker(self):
         """The TTS backend, or one that raises if speech is unavailable.
@@ -11323,6 +11427,10 @@ class Daemon:
             return tts
 
         class _Unavailable:
+            #: `AskHumanService` refuses a "null" voice with a message saying how to
+            #: install one, without opening the microphone.
+            name = "null"
+
             def speak(self, text: str) -> None:
                 raise RuntimeError(
                     "no text-to-speech backend is configured "
@@ -11369,6 +11477,16 @@ class Daemon:
             no_speech_s=mcp.ask_human_no_speech_s,
         )
         outcome: str | None = None
+        # A meeting can start while the question is being read out.
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started; not listening.")
+            return ""
+        # A hold that barged in on the question and was already released leaves the
+        # recorder free, but the user has spoken over the question: do not listen.
+        asked_at = self._ask_human_hold_seq
+        if asked_at is not None and self._hold_seq != asked_at:
+            log.info("ask_human: a hold interrupted the question; not listening.")
+            return ""
         token = self._start_side_recording()
         if token is None:
             log.info("ask_human: a dictation is using the microphone; not listening.")
@@ -11390,11 +11508,15 @@ class Daemon:
             return ""
         log.info("ask_human: listening ended (%s) after %.1f s.", outcome,
                  time.monotonic() - started)
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started while listening; "
+                     "no answer is taken.")
+            return ""
         if outcome == NO_SPEECH:
             # Nothing crossed the gate, so there is nothing to decode -- and decoding a
             # quiet room is how Whisper hands back the words it was primed with (#598).
             return ""
-        if audio is None or not len(audio):
+        if not len(audio):
             return ""
         return (engine.transcribe(audio) or "").strip()
 

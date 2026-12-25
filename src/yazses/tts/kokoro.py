@@ -27,6 +27,12 @@ class KokoroTtsBackend:
     # Class-level default so instances built without `__init__` (the tests' fakes)
     # and every existing caller see "no listener".
     _playback_listener: PlaybackListener | None = None
+    #: Why the latest `speak` could not play, or None. `speak` never raises, so a
+    #: caller that must know the text was heard (`ask_human`) reads this.
+    last_speak_error: Exception | None = None
+    #: True once the last :meth:`speak` started playing anything, so a caller can tell
+    #: a failure nobody heard from one that cut the speech off part-way.
+    last_speak_played: bool = False
 
     def __init__(self, config) -> None:
         from kokoro_onnx import Kokoro  # optional `tts` extra; raises if absent
@@ -136,11 +142,15 @@ class KokoroTtsBackend:
             yield np.asarray(samples, dtype="float32").tobytes()
 
     def speak(self, text: str) -> None:
+        # Reset first: a failure below must not leave the previous call's answer behind.
+        self.last_speak_played = False
+
         import sounddevice as sd
 
         from yazses.audio.devices import portaudio_in_use
 
         self._take_claim()
+        self.last_speak_error = None
         # Read-back plays while the daemon is idle: hold PortAudio so the device monitor
         # does not re-initialise it under the playback.
         with portaudio_in_use():
@@ -152,10 +162,12 @@ class KokoroTtsBackend:
                         chunk, voice=self._voice, speed=self._speed
                     )
                     sd.play(samples, sr)
+                    self.last_speak_played = True
                     self._report_chunk(chunk, samples, sr, time.monotonic())
                     sd.wait()
                 except Exception as exc:  # never let a playback error break the daemon
-                    log.debug("Kokoro speak error: %s", exc)
+                    self.last_speak_error = exc
+                    log.warning("Kokoro could not speak: %s", exc)
                     break
 
     def cancel(self) -> None:
