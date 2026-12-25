@@ -4,7 +4,7 @@ The help read "Irreversibly delete the entire learning corpus (database + audio 
 the docs said "wipe the whole corpus", "erase everything" and "delete it all". The code
 (`CorpusStore.destroy`) unlinks `corpus.db` and the `clips/*.wav.enc` files, nothing else:
 `corpus.key` (which also keys `voiceprint.enc` and `participants/`), meeting transcripts,
-scratch notes and approved few-shots survive. A privacy control that over-claims is worse
+scratch notes survive (`few_shots.toml`, plain text copied from the corpus, goes too). A privacy control that over-claims is worse
 than one that under-claims, so this runs the real command and holds every surface that
 describes it to the measured result.
 """
@@ -24,7 +24,7 @@ ROOT = Path(__file__).resolve().parents[1]
 runner = CliRunner()
 
 #: Files other features keep beside the corpus; none of them may be touched by `destroy`.
-BYSTANDERS = ("corpus.key", "voiceprint.enc", "scratch.jsonl", "few_shots.toml")
+BYSTANDERS = ("corpus.key", "voiceprint.enc", "scratch.jsonl")
 
 
 def _fake_platform(data_dir: Path):
@@ -48,6 +48,7 @@ def _measure(tmp_path, monkeypatch) -> tuple[set[str], set[str]]:
     store.close()
     for name in BYSTANDERS[1:]:
         (tmp_path / name).write_bytes(b"x")
+    (tmp_path / "few_shots.toml").write_bytes(b"x")
     (tmp_path / "meetings" / "m1").mkdir(parents=True)
     (tmp_path / "meetings" / "m1" / "transcript.md").write_text("x", encoding="utf-8")
     before = _tree(tmp_path)
@@ -69,7 +70,9 @@ def test_the_help_names_exactly_what_the_command_removes(tmp_path, monkeypatch):
     removed, after = _measure(tmp_path, monkeypatch)
     # Measured: the database and the clip files go; the key and everything else stay.
     assert "corpus.db" in removed
-    assert all(n in ("corpus.db", "clips") or n.startswith("clips/") for n in removed), removed
+    assert "few_shots.toml" in removed
+    gone = ("corpus.db", "clips", "few_shots.toml")
+    assert all(n in gone or n.startswith("clips/") for n in removed), removed
     for name in BYSTANDERS:
         assert name in after, f"{name} should survive `corpus destroy`"
     assert "meetings/m1/transcript.md" in after

@@ -80,7 +80,7 @@ You stay in control of the corpus:
 | Auto-expire old events | `retention_days` / `max_corpus_mb` under `[learning]` |
 | Scrub patterns from stored text | `redact_patterns` under `[learning]` |
 | Inspect what is stored | `yazses corpus status` |
-| Erase the corpus | `yazses corpus destroy --i-mean-it` deletes `corpus.db` and `clips/` and leaves `corpus.key`; to remove the key as well, delete `corpus.key` yourself (it also protects `voiceprint.enc` and `participants/`, so those become unreadable) |
+| Erase the corpus | `yazses corpus destroy --i-mean-it` deletes `corpus.db`, `clips/` and the plain-text examples `yazses tune` kept, and leaves `corpus.key`; to remove the key as well, delete `corpus.key` yourself (it also protects `voiceprint.enc` and `participants/`, so those become unreadable) |
 
 `redact_patterns` are regular expressions removed from every transcript column before it is
 encrypted — but a redaction cannot reach into a waveform. With `capture_audio` on (the
@@ -113,6 +113,12 @@ in the file is readable by anyone who has the machine. `forget` additionally com
 the database, which clears residue left by earlier versions. Both `forget` and retention
 also remove an audio clip in the deleted time range that no event refers to, which an
 interrupted save can leave behind.
+
+`forget` also deletes `few_shots.toml`, whole, if it was written in the deleted time range,
+and `destroy` always deletes it. A running daemon drops what it had mined from the deleted
+events at its next use, without a restart. Words you accepted into `config.toml` with
+`yazses tune --apply` (`[stt] initial_prompt`, `[filters.disfluency] filler_words`) are
+settings and stay until you edit them out.
 
 What that does not cover is the filesystem underneath: the blocks of an unlinked audio
 clip, or of a deleted journal, may survive on the disk until they are overwritten. If
@@ -183,6 +189,7 @@ not one. The other three are listed [below](#the-other-directories); the
 | `corpus.db` | the learning corpus: metadata in the clear, every transcript column encrypted | transcripts yes |
 | `clips/` | source audio for corpus events, when `capture_audio` is on | yes |
 | `corpus.key` | the machine-bound key for all four of the encrypted rows (the corpus, its clips, `voiceprint.enc` and `participants/`), mode `0600` | n/a — it *is* the key |
+| `corpus.forgotten` | a random token written by `forget` and `destroy`, so a running daemon drops what it mined | n/a — no content of yours |
 | `scratch.jsonl` | spoken notes-to-self (Ambient Scratch, off by default) | **no — plain JSON** |
 | `few_shots.toml` | utterances you approved in `yazses tune` as command-router examples | **no — plain text** |
 | `meetings/` | meeting transcripts, live transcripts, minutes, and retained recordings | **no — plain text** |
@@ -501,7 +508,7 @@ it drifts out of step with the lock file. Regenerate it yourself with
 | Action | How |
 |---|---|
 | Disable the learning corpus | Leave `[learning]` off (default), or `yazses features disable learning` |
-| Erase the learning corpus | `yazses corpus destroy --i-mean-it` (deletes `corpus.db` and `clips/` only; everything else YazSes stores is listed under [What is written to your data directory](#what-is-written-to-your-data-directory)) |
+| Erase the learning corpus | `yazses corpus destroy --i-mean-it` (deletes `corpus.db`, `clips/` and `few_shots.toml` only; everything else YazSes stores is listed under [What is written to your data directory](#what-is-written-to-your-data-directory)) |
 | Disable editor context | Nothing to disable — the daemon never reads your editor; only `yazses jump` contacts it, when you run it |
 | Disable the offline cleanup LLM | Set `llm_enabled = false` under `[filters.disfluency]` (the default) |
 | Inspect stored data | `yazses corpus status` |

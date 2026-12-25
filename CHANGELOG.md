@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — forgotten dictations lived on in data derived from them
+
+- `yazses corpus forget` and `destroy` now take effect in a running daemon: the mined correction table and personal bias terms are dropped at their next use instead of at the next restart.
+- `few_shots.toml`, which holds dictated utterances in plain text, is deleted by `destroy`, and by `forget` when it was written in the forgotten time range. The Tier 2 router reads it again at each use. `yazses tune` no longer proposes writing it when no router model (`[commands] slm_model_path`) is configured.
+- The `yazses tune` vocabulary proposal keeps the casing you typed instead of lowercasing every term.
+
 ### Fixed — learned corrections could damage later dictation
 
 - The correction dictionary applied its entries one after another, so two opposite ones ("affect" and "effect") turned both words into one. It now makes a single pass, leaves "can't" alone for an entry about "can", and no longer learns punctuation or one- and two-letter words.

@@ -543,13 +543,16 @@ def _propose_vocabulary(events: list[EventRecord], config: Config) -> Proposal |
     # produced — i.e. terms it consistently fails to hear. A model re-transcription is
     # deliberately not accepted here; see _corrected_text.
     missed: Counter[str] = Counter()
+    spellings: dict[str, Counter[str]] = {}
     existing = _primed_terms(config)
     for e in events:
         better = _corrected_text(e)
         if not better:
             continue
         raw_tokens = set(_tokens(e.raw_text))
-        for tok in _tokens(better):
+        # Count lowercased, but keep how the user wrote it: the prompt is a spelling hint.
+        for word in _WORD_RE.findall(better.replace("\u2019", "'")):
+            tok = word.lower()
             if (
                 tok not in raw_tokens
                 and tok not in existing
@@ -557,7 +560,9 @@ def _propose_vocabulary(events: list[EventRecord], config: Config) -> Proposal |
                 and _worth_priming(tok)
             ):
                 missed[tok] += 1
-    terms = [w for w, n in missed.most_common() if n >= _VOCAB_MIN_OCCURRENCES]
+                spellings.setdefault(tok, Counter())[word] += 1
+    kept = [w for w, n in missed.most_common() if n >= _VOCAB_MIN_OCCURRENCES]
+    terms = [spellings[w].most_common(1)[0][0] for w in kept]
     if not terms:
         return None
     combined = " ".join(filter(None, [config.stt.initial_prompt, " ".join(terms)]))
@@ -569,7 +574,7 @@ def _propose_vocabulary(events: list[EventRecord], config: Config) -> Proposal |
             f"{', '.join(terms)}. Priming them via initial_prompt helps Whisper "
             "spell them right."
         ),
-        evidence=sum(missed[t] for t in terms),
+        evidence=sum(missed[w] for w in kept),
         section="stt",
         key="initial_prompt",
         value=combined,
@@ -640,6 +645,10 @@ def _propose_disfluency(events: list[EventRecord], config: Config) -> Proposal |
 def _propose_few_shots(events: list[EventRecord], config: Config) -> Proposal | None:
     # False-positive commands: a command fired but the user flagged it wrong.
     # Teach the SLM these utterances are plain dictation.
+    # Only the Tier 2 router reads them: without one, do not copy dictated text into a
+    # plain file that nothing uses.
+    if not config.commands.slm_model_path.strip():
+        return None
     examples: list[str] = []
     for e in events:
         if e.wrong_flag and e.intent_type and e.intent_type != "dictate" and e.raw_text:
@@ -717,7 +726,10 @@ def apply_proposal(proposal: Proposal, config_path: Path, few_shots_path: Path) 
             write_private_text(
                 few_shots_path, existing.rstrip("\n") + "\n" + "\n".join(new) + "\n"
             )
-        return f"appended {len(new)} few-shot example(s) to {few_shots_path}"
+        return (
+            f"appended {len(new)} few-shot example(s) to {few_shots_path} (plain text; "
+            "only the Tier 2 router, [commands] slm_model_path, reads it)"
+        )
     assert proposal.section and proposal.key is not None
     return set_toml_key(config_path, proposal.section, proposal.key, proposal.value)
 

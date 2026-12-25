@@ -10198,10 +10198,11 @@ def corpus_destroy(
 ) -> None:
     """Irreversibly delete the corpus database (corpus.db) and its audio clips (clips/).
 
-    Files are unlinked, not overwritten. Nothing else is touched: the key (corpus.key,
-    which also protects your voiceprints), meeting transcripts, scratch notes, approved
-    few-shots and the other files in the data directory all stay. Works on a damaged
-    corpus. Does nothing when there is neither a database nor a clip.
+    Also deletes few_shots.toml, the utterances `yazses tune` copied from the corpus.
+    Files are unlinked, not overwritten. The key (corpus.key, which also protects your
+    voiceprints), meeting transcripts, scratch notes and settings stay, including words
+    `yazses tune --apply` wrote to config.toml. Works on a damaged corpus. Does nothing
+    when there is no database, clip or few-shot file.
     """
     from yazses.learning.store import destroy_files, has_corpus
 
