@@ -76,3 +76,29 @@ def test_snippet_triggers_in_another_script_stay_apart():
     entries = {"امضا 1": "signature", "آدرس 1": "address"}
     assert expand_snippet("آدرس 1", entries) == "address"
     assert expand_snippet("امضا 1", entries) == "signature"
+
+
+def test_vowel_signs_keep_words_apart():
+    assert expand_snippet("पति", {"पता": "address"}) is None
+    assert rank_events([("पता लिखो", 1.0)], "पति") == []
+
+
+def test_a_query_of_function_words_still_shows_recent():
+    assert [h.text for h in rank_events([("buy milk", 1.0)], "the")] == ["buy milk"]
+
+
+@pytest.mark.skipif(os.name != "posix", reason="POSIX modes")
+@pytest.mark.skipif(getattr(os, "geteuid", lambda: 1)() == 0, reason="root ignores modes")
+def test_a_read_only_file_is_not_replaced(tmp_path):
+    config = tmp_path / "config.toml"
+    config.write_text('[stt]\nmodel = "base.en"\n', encoding="utf-8")
+    words = tmp_path / "vocabulary.txt"
+    words.write_text("Kubernetes\n", encoding="utf-8")
+    config.chmod(0o400)
+    words.chmod(0o400)
+    with pytest.raises(PermissionError):
+        configedit.set_config_key(config, "stt", "model", "small.en")
+    with pytest.raises(PermissionError):
+        vocabulary.add_vocab(words, ["kubectl"])
+    assert "base.en" in config.read_text(encoding="utf-8")
+    assert not list(tmp_path.glob(".*.tmp"))

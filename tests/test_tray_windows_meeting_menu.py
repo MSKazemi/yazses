@@ -181,7 +181,7 @@ def test_clicking_the_fix_runs_it_off_the_ui_thread(tray, monkeypatch):
     ran: list[tuple[str, str]] = []
     done = threading.Event()
 
-    def _run(action):
+    def _run(action, report=None):
         ran.append((action, threading.current_thread().name))
         done.set()
         return "YazSes", "ok"

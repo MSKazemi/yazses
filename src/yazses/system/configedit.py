@@ -7,14 +7,16 @@ without disturbing the rest of the file or its comments.
 """
 from __future__ import annotations
 
+import errno
 import hashlib
 import os
 import re
 import tempfile
 import tomllib
+from contextlib import contextmanager
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Callable, Iterable
+from typing import Callable, Iterable, Iterator
 
 from yazses import tomlio
 from yazses.system.private_files import replace_file
@@ -148,6 +150,12 @@ def _parses(text: str) -> bool:
     return True
 
 
+def _unparseable_refusal(path: Path) -> str:
+    return (
+        f"{path} was not changed: this edit would leave it unparseable. "
+        "Edit it by hand."
+    )
+
 def _write_edit(path: Path, before: str, after: str) -> None:
     """Write *after*, unless the edit is what would stop the file parsing.
 
@@ -155,10 +163,7 @@ def _write_edit(path: Path, before: str, after: str) -> None:
     refusing one edit is far cheaper. A file that was already broken is still written.
     """
     if not _parses(after) and _parses(before):
-        raise ConfigEditValidationError(
-            f"{path} was not changed: this edit would leave it unparseable. "
-            "Edit it by hand."
-        )
+        raise ConfigEditValidationError(_unparseable_refusal(path))
     path.write_text(after, encoding="utf-8")
 
 
@@ -256,6 +261,57 @@ def _lock_config(path: Path) -> SingleInstanceLock:
     return lock
 
 
+#: ``strerror`` of the refusal to replace a file that is not writable.
+READ_ONLY = "file is read-only"
+
+
+class WriteFailedError(OSError):
+    """A file was not saved (a full disk, an I/O error); the old content is still there."""
+
+
+@contextmanager
+def _naming(path) -> Iterator[None]:
+    """Report an ``OSError`` against the user's file, not the temporary copy beside it."""
+    try:
+        yield
+    except PermissionError as exc:
+        raise PermissionError(exc.errno, exc.strerror, str(path)) from exc
+    except OSError as exc:
+        raise WriteFailedError(exc.errno, exc.strerror or str(exc), str(path)) from exc
+
+
+def _temp_beside(target: Path) -> Path:
+    fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
+    os.close(fd)
+    return Path(name)
+
+
+def install_file(temp: Path, target: Path, before: os.stat_result | None) -> None:
+    """Move the finished *temp* over *target*. Every writer here ends in this.
+
+    Flushed to disk first, given the old file's owner and mode (*before*, ``None`` for a
+    new file), then renamed, with the Windows retry of :func:`replace_file`.
+    """
+    with temp.open("r+b") as fh:
+        os.fsync(fh.fileno())
+    if before is not None:
+        _keep_owner_and_mode(temp, before)
+    replace_file(temp, target)
+    _fsync_parent(target.parent)
+
+
+def _discard(temp: Path) -> None:
+    """Remove a leftover temporary file without hiding what went wrong.
+
+    Called from ``finally``: an error raised here would replace the one being reported,
+    and would skip releasing the config lock.
+    """
+    try:
+        temp.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
 def set_config_key(path, section: str, key: str, value, *, quote: bool | None = None) -> str:
     """Set one config key while excluding concurrent YazSes config writers.
 
@@ -264,64 +320,75 @@ def set_config_key(path, section: str, key: str, value, *, quote: bool | None = 
     """
 
     p = Path(path)
-    lock = _lock_config(p)
+    # A symlinked config.toml (a dotfiles checkout) stays a link: its target is replaced.
+    # The lock is the target's, the one the other writers here take.
+    target = Path(os.path.realpath(p))
+    lock = _lock_config(target)
     temp_path: Path | None = None
     try:
-        # A symlinked config.toml (a dotfiles checkout) stays a link: its target is replaced.
-        target = Path(os.path.realpath(p))
-        target.parent.mkdir(parents=True, exist_ok=True)
-        fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
-        os.close(fd)
-        temp_path = Path(name)
-        existed = target.exists()
-        mode = None
-        if existed:
-            temp_path.write_bytes(target.read_bytes())
-            mode = target.stat().st_mode & 0o777
-        else:
-            temp_path.unlink()
-        try:
-            description = _set_config_key_unlocked(temp_path, section, key, value, quote=quote)
-        except ConfigEditValidationError as exc:
-            raise ConfigEditValidationError(str(exc).replace(str(temp_path), str(p))) from None
-        if mode is not None:
-            os.chmod(temp_path, mode)
-        with temp_path.open("r+b") as fh:
-            os.fsync(fh.fileno())
-        replace_file(temp_path, target)
-        temp_path = None
-        _fsync_parent(target.parent)
+        with _naming(p):
+            target.parent.mkdir(parents=True, exist_ok=True)
+            before = _writable_stat(target) if target.exists() else None
+            temp_path = _temp_beside(target)
+            name = str(temp_path)
+            if before is not None:
+                temp_path.write_bytes(target.read_bytes())
+            else:
+                temp_path.unlink()
+            try:
+                description = _set_config_key_unlocked(
+                    temp_path, section, key, value, quote=quote
+                )
+            except ConfigEditValidationError as exc:
+                raise ConfigEditValidationError(str(exc).replace(name, str(p))) from None
+            install_file(temp_path, target, before)
         return description.replace(name, str(p))
     finally:
         if temp_path is not None:
-            try:
-                temp_path.unlink()
-            except OSError:
-                pass
+            _discard(temp_path)
         lock.release()
 
 
+def _writable_stat(path: Path) -> os.stat_result:
+    """``stat`` of a file about to be replaced, refusing one marked read-only.
+
+    A rename goes over a read-only file on POSIX, where writing into it would not.
+    """
+    if not os.access(path, os.W_OK):
+        raise PermissionError(errno.EACCES, READ_ONLY, str(path))
+    return path.stat()
+
+
+def _keep_owner_and_mode(temp: Path, before: os.stat_result) -> None:
+    """Give the replacement the old file's owner (best effort) and mode."""
+    chown = getattr(os, "chown", None)
+    if chown is not None:
+        try:
+            chown(temp, before.st_uid, before.st_gid)
+        except OSError:
+            pass  # only root can give a file away; then it is already ours
+    os.chmod(temp, before.st_mode & 0o777)
+
+
 def replace_text_atomic(path, text: str) -> None:
-    """Replace *path* with *text* all at once, keeping its mode and any symlink to it."""
+    """Replace *path* with *text* all at once, keeping its mode, owner and any symlink to it.
+
+    A read-only file is refused with ``PermissionError``; any other failure to save raises
+    :class:`WriteFailedError`. Either way the old content is left as it was.
+    """
 
     target = Path(os.path.realpath(path))
-    target.parent.mkdir(parents=True, exist_ok=True)
-    try:
-        mode = target.stat().st_mode & 0o777
-    except OSError:
-        mode = None
-    fd, name = tempfile.mkstemp(prefix=f".{target.name}.", suffix=".tmp", dir=str(target.parent))
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(text)
-            fh.flush()
-            os.fsync(fh.fileno())
-        if mode is not None:
-            os.chmod(name, mode)
-        replace_file(name, target)
-    finally:
-        Path(name).unlink(missing_ok=True)
-    _fsync_parent(target.parent)
+    with _naming(path):
+        target.parent.mkdir(parents=True, exist_ok=True)
+        before = _writable_stat(target) if target.exists() else None
+        temp = _temp_beside(target)
+        try:
+            if before is None:
+                temp.unlink()  # mkstemp made it 0600; a new file gets the usual mode
+            temp.write_text(text, encoding="utf-8")
+            install_file(temp, target, before)
+        finally:
+            _discard(temp)
 
 
 def _fsync_parent(path: Path) -> None:
@@ -389,69 +456,44 @@ def set_config_keys_atomic(
                     "Config changed after this operation was planned; "
                     "re-read it and resolve the complete transaction again."
                 )
-        existed = p.exists()
-        mode = None
-        original = b""
-        if existed:
-            original = p.read_bytes()
+        with _naming(path):
+            before = _writable_stat(p) if p.exists() else None
+            temp_path = _temp_beside(p)
+            if before is not None:
+                temp_path.write_bytes(p.read_bytes())
+            else:
+                # The single-key editor distinguishes a missing file from an empty existing
+                # one so the first section starts at byte 0 rather than after a blank line.
+                temp_path.unlink()
+
+            descriptions: list[str] = []
             try:
-                mode = p.stat().st_mode & 0o777
-            except OSError:
-                mode = None
+                for change in planned:
+                    descriptions.append(
+                        _set_config_key_unlocked(
+                            temp_path,
+                            change.section,
+                            change.key,
+                            change.value,
+                            quote=change.quote,
+                        )
+                    )
+            except ConfigEditValidationError:
+                # Name the user's file, not the temporary copy the edit was tried on.
+                raise ConfigEditValidationError(_unparseable_refusal(p)) from None
 
-        fd, name = tempfile.mkstemp(
-            prefix=f".{p.name}.",
-            suffix=".tmp",
-            dir=str(p.parent),
-        )
-        os.close(fd)
-        temp_path = Path(name)
+            # Parse the complete candidate before the target path becomes visible. Through
+            # `tomlio` rather than `tomllib` directly: a value nested past the recursion limit
+            # must surface as the `TOMLDecodeError` callers handle, not as `RecursionError`.
+            tomlio.loads(temp_path.read_text(encoding="utf-8-sig"))
+            if validate is not None:
+                validate(temp_path)
 
-        if existed:
-            temp_path.write_bytes(original)
-        else:
-            # The single-key editor distinguishes a missing file from an empty existing
-            # one so the first section starts at byte 0 rather than after a blank line.
-            temp_path.unlink()
-
-        descriptions: list[str] = []
-        for change in planned:
-            descriptions.append(
-                _set_config_key_unlocked(
-                    temp_path,
-                    change.section,
-                    change.key,
-                    change.value,
-                    quote=change.quote,
-                )
-            )
-
-        # Parse the complete candidate before the target path becomes visible. Through
-        # `tomlio` rather than `tomllib` directly: a value nested past the recursion limit
-        # must surface as the `TOMLDecodeError` callers handle, not as `RecursionError`.
-        tomlio.loads(temp_path.read_text(encoding="utf-8-sig"))
-        if validate is not None:
-            validate(temp_path)
-
-        if mode is not None:
-            os.chmod(temp_path, mode)
-
-        with temp_path.open("r+b") as fh:
-            fh.flush()
-            os.fsync(fh.fileno())
-
-        os.replace(temp_path, p)
-        temp_path = None
-        _fsync_parent(p.parent)
-        return tuple(descriptions)
+            install_file(temp_path, p, before)
+            return tuple(descriptions)
     finally:
         if temp_path is not None:
-            try:
-                temp_path.unlink()
-            except FileNotFoundError:
-                pass
-            except OSError:
-                pass
+            _discard(temp_path)
         lock.release()
 
 
@@ -501,10 +543,9 @@ def set_config_table_array(path, name: str, entries: Iterable[Iterable[tuple[str
     planned = [tuple(entry) for entry in entries]
     p = Path(os.path.realpath(path))
     lock = _lock_config(p)
-    temp_path: Path | None = None
     try:
-        p.parent.mkdir(parents=True, exist_ok=True)
-        original = p.read_text(encoding="utf-8-sig") if p.exists() else ""
+        with _naming(path):
+            original = p.read_text(encoding="utf-8-sig") if p.exists() else ""
         candidate = _replace_table_array(original, name, planned)
         try:
             # `tomlio`, so deep nesting is this `TOMLDecodeError`, not a `RecursionError`.
@@ -514,25 +555,7 @@ def set_config_table_array(path, name: str, entries: Iterable[Iterable[tuple[str
                 f"[[{name}]] could not be written without breaking the config ({exc}); "
                 "edit it by hand"
             ) from exc
-        fd, tmp = tempfile.mkstemp(prefix=f".{p.name}.", suffix=".tmp", dir=str(p.parent))
-        temp_path = Path(tmp)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(candidate)
-            fh.flush()
-            os.fsync(fh.fileno())
-        if p.exists():
-            try:
-                os.chmod(temp_path, p.stat().st_mode & 0o777)
-            except OSError:
-                pass
-        os.replace(temp_path, p)
-        temp_path = None
-        _fsync_parent(p.parent)
+        replace_text_atomic(path, candidate)
         return f"set {len(planned)} [[{name}]] table(s)"
     finally:
-        if temp_path is not None:
-            try:
-                temp_path.unlink()
-            except OSError:
-                pass
         lock.release()

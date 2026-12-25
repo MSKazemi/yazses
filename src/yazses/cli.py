@@ -112,19 +112,37 @@ class _FriendlyGroup(TyperGroup):
         except IpcCallError as exc:
             typer.echo(_ipc_failure_message(exc, _daemon_is_running()), err=True)
         except PermissionError as exc:
+            from yazses.system.configedit import READ_ONLY
+
+            if exc.strerror == READ_ONLY:
+                typer.echo(
+                    f"{exc.filename} is read-only, so it was not changed.\n"
+                    "  Make it writable, then run the command again.",
+                    err=True,
+                )
+                raise typer.Exit(1)
             typer.echo(
                 f"Permission denied: {exc.filename or exc}\n"
                 "  Check that the file and its folder belong to you; running YazSes with "
                 "sudo or as another user can leave files you cannot change.",
                 err=True,
             )
+        except OSError as exc:
+            from yazses.system.configedit import WriteFailedError
+
+            if not isinstance(exc, WriteFailedError):
+                raise
+            typer.echo(f"{exc.filename} was not saved: {exc.strerror}.", err=True)
         except RuntimeError as exc:
             # Imported here: the config editor is not part of every command's start-up.
-            from yazses.system.configedit import ConfigEditBusyError
+            from yazses.system.configedit import ConfigEditBusyError, ConfigEditValidationError
 
-            if not isinstance(exc, ConfigEditBusyError):
+            if isinstance(exc, ConfigEditValidationError):
+                typer.echo(str(exc), err=True)
+            elif isinstance(exc, ConfigEditBusyError):
+                typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
+            else:
                 raise
-            typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
         raise typer.Exit(1)
 
 
@@ -1026,6 +1044,17 @@ def meeting_relabel(
         except (OSError, ValueError, KeyError) as exc:
             typer.echo(f"Could not relabel {meeting_id}: {exc}", err=True)
             raise typer.Exit(1)
+        utterances = store.load_result_view(d).utterances
+    # As `yazses transcribe` does: a --rename naming nobody must not look like success.
+    from yazses.recimport.naming import unmatched_renames
+
+    if stray := unmatched_renames(utterances, renames):
+        present = sorted({u.speaker for u in utterances if u.speaker})
+        typer.echo(
+            f"Note: --rename {', '.join(stray)} matched no speaker in this meeting"
+            + (f"; it has {', '.join(present)}." if present else "; it is not diarized."),
+            err=True,
+        )
     typer.echo(f"Re-rendered {meeting_id}:")
     for name, path in written.items():
         typer.echo(f"  {name}: {path}")
@@ -1272,6 +1301,7 @@ def meeting_notes(
         except OSError as exc:
             typer.echo(f"Could not write the notes: {exc}", err=True)
             raise typer.Exit(1)
+        store.record_edit(d, {"has_notes": True})
         if previous:
             typer.echo(f"Previous notes kept in {previous}")
         typer.echo(f"Wrote {out}")
@@ -1762,9 +1792,12 @@ def _restart_daemon(platform) -> None:
         except Exception:
             pass
     pid = platform.lifecycle.read_pid()
+    refusal: OSError | None = None
     if pid:
         try:
             platform.lifecycle.stop_daemon(pid)
+        except OSError as exc:
+            refusal = exc  # said below, if the daemon really is still there
         except Exception:
             pass
     _kill_yazses_daemons(signal.SIGTERM)
@@ -1795,6 +1828,8 @@ def _restart_daemon(platform) -> None:
             f"one, which would type everything twice.",
             err=True,
         )
+        if refusal is not None:
+            typer.echo(f"  {refusal}", err=True)
         typer.echo(
             "  Stop it yourself (`yazses stop`, or end that process), then run "
             "`yazses start`. `yazses doctor` shows what is running.",
@@ -2630,9 +2665,32 @@ def features_info(
     _echo_feature_card(found, full=True, cfg=cfg)
 
 
+def _require_readable_config(config_file) -> None:
+    """Refuse to edit a config.toml the loader cannot read.
+
+    ``load_config`` answers such a file with defaults throughout, so a key written into it
+    takes no effect, and the command would report a change that never happens.
+    """
+    from yazses import tomlio
+
+    path = Path(config_file)
+    if not path.exists():
+        return
+    try:
+        tomlio.loads(path.read_text(encoding="utf-8-sig"))
+    except (ValueError, OSError) as exc:
+        typer.echo(
+            f"Nothing was changed: {path} could not be read ({exc}), so YazSes is using the "
+            "defaults for every setting. Fix that file, then run this again.",
+            err=True,
+        )
+        raise typer.Exit(1) from None
+
+
 def _apply_feature_writes(config_file, writes) -> None:
     from yazses.system.configedit import set_config_key
 
+    _require_readable_config(config_file)
     for section, key, value, quote in writes:
         set_config_key(config_file, section, key, value, quote=quote)
 
@@ -3671,7 +3729,11 @@ def acronyms_add(
     """Register an acronym → full-form expansion in your glossary."""
     from yazses.acronyms.store import add_entry
 
-    glossary = add_entry(_acronyms_path(), acronym, " ".join(full))
+    try:
+        glossary = add_entry(_acronyms_path(), acronym, " ".join(full))
+    except ValueError as exc:
+        typer.echo(f"Nothing was saved: {exc}.", err=True)
+        raise typer.Exit(1) from None
     typer.echo(f"Saved {acronym.upper()}. Glossary now has {len(glossary)} entr(y/ies).")
 
 
@@ -3691,9 +3753,17 @@ def acronyms_list() -> None:
 @acronyms_app.command("remove", epilog=_examples("yazses acronyms remove API    drop an entry"))
 def acronyms_remove(acronym: str = typer.Argument(..., help="The acronym to remove.")) -> None:
     """Remove an acronym from your glossary."""
-    from yazses.acronyms.store import remove_entry
+    from yazses.acronyms.store import _key, load_glossary, remove_entry
 
-    glossary = remove_entry(_acronyms_path(), acronym)
+    path = _acronyms_path()
+    if _key(acronym) not in load_glossary(path):
+        typer.echo(
+            f"{acronym!r} is not in your glossary, so nothing was removed. "
+            "Run `yazses acronyms list` to see what is.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    glossary = remove_entry(path, acronym)
     typer.echo(f"Removed {acronym.upper()}. Glossary now has {len(glossary)} entr(y/ies).")
 
 
@@ -4603,6 +4673,7 @@ def audio_use(
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
+    _require_readable_config(platform.paths.config_file)
     if clear:
         set_config_key(platform.paths.config_file, "audio", "device", "")
         typer.echo("Unpinned — capture will follow the OS default input device.")
@@ -4800,6 +4871,20 @@ def hotkey_set(
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
+    _require_readable_config(platform.paths.config_file)
+    from yazses.config import load_config
+
+    # The daemon switches the command key off when both name one key, so accepting this
+    # would silently lose command mode. `hotkey command` refuses the same clash.
+    command = (load_config(platform.paths.config_file).hotkey.command_key or "").strip()
+    dictation = platform.default_hotkey if key == "auto" else key
+    if command and canonical(command) == canonical(dictation):
+        typer.echo(
+            f"{dictation!r} is your command key, so it cannot also be the dictation key. "
+            "Remove it first with `yazses hotkey command off`, or pick another key.",
+            err=True,
+        )
+        raise typer.Exit(1)
     set_config_key(platform.paths.config_file, "hotkey", "key", key)
     typer.echo(f"Hold-to-talk key set to {key!r}. Apply it:  yazses restart")
 
@@ -4829,6 +4914,7 @@ def hotkey_command(
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
+    _require_readable_config(platform.paths.config_file)
     if key.lower() in {"off", "none", "clear", "disable"}:
         set_config_key(platform.paths.config_file, "hotkey", "command_key", "")
         typer.echo("Command key removed (commands auto-detected on the dictation key).")
@@ -4894,7 +4980,14 @@ def stop(
         noted = True
     except Exception:  # noqa: BLE001 — a missing note must never stop the stop
         noted = False
-    platform.lifecycle.stop_daemon(pid)
+    try:
+        platform.lifecycle.stop_daemon(pid)
+    except ProcessLookupError:
+        pass  # it exited on its own before the signal
+    except OSError as exc:
+        _clear_stop_request(platform)  # still running: a later crash is not this stop
+        typer.echo(f"YazSes was not stopped: {exc}", err=True)
+        raise typer.Exit(1) from None
     typer.echo("YazSes stopped. Start it again with `yazses start`.")
     if not noted:
         typer.echo("  (note: a running tray icon may restart it; quit the tray to stop fully.)")
@@ -5809,6 +5902,8 @@ def inject_backend(
     if allow_portal and deny_portal:
         typer.echo("Pick one of --allow-portal or --deny-portal.")
         raise typer.Exit(2)
+    if allow_portal or deny_portal or name.strip():
+        _require_readable_config(config_file)
     if allow_portal or deny_portal:
         value = "allow" if allow_portal else "deny"
         set_config_key(config_file, "injection", "portal_consent", value, quote=True)
@@ -7166,6 +7261,7 @@ def _camera_save(target: str) -> None:
     changes += [ConfigChange(sec, "camera_index", dev.index)
                 for sec in ("gaze", "facegesture", "perception")]
     paths = get_platform().paths
+    _require_readable_config(paths.config_file)
     set_config_keys_atomic(paths.config_file, changes)
     typer.echo(f"Saved camera {dev.name!r} (index {dev.index}) to the config file.")
     if stable == dev.name and sum(1 for d in devices if d.name == dev.name) > 1:
@@ -7256,7 +7352,9 @@ def _camera_clear() -> None:
 
     changes = [ConfigChange("camera", "device", ""), ConfigChange("camera", "index", -1)]
     changes += [ConfigChange(sec, "camera_index", 0) for sec in ("gaze", "facegesture", "perception")]
-    set_config_keys_atomic(get_platform().paths.config_file, changes)
+    config_file = get_platform().paths.config_file
+    _require_readable_config(config_file)
+    set_config_keys_atomic(config_file, changes)
     typer.echo("Cleared the saved camera. Each camera feature uses its own camera_index again "
                "(reset to 0 in [gaze], [facegesture] and [perception]). Applies at the next start.")
 
@@ -8603,11 +8701,12 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
-    store = open_store(data_dir)
-    try:
-        events = store.events()
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        store = open_store(data_dir)
+        try:
+            events = store.events()
+        finally:
+            store.close()
     # Only real dictations (injected, non-discarded) carry meaningful style signal.
     samples = [
         (e.final_text, e.audio_secs or 0.0)
@@ -9083,6 +9182,7 @@ def handsfree_enable(
         if blocked is not None:
             typer.echo(f"Can't enable the hands-free preset: {feat.name}: {blocked}", err=True)
             raise typer.Exit(1)
+    _require_readable_config(platform.paths.config_file)
     set_config_key(platform.paths.config_file, "handsfree", "enabled", True)
     typer.echo("Enabled the hands-free preset. Its values are provisional starting points.")
     # Installed in turn, and every one attempted even after a failure: the camera
@@ -9118,8 +9218,7 @@ def handsfree_disable() -> None:
     from yazses.system.configedit import set_config_key
 
     platform = get_platform()
-    set_config_key(platform.paths.config_file, "handsfree", "enabled", False)
-    typer.echo("Disabled the hands-free preset.")
+    # The pause comes first: stopping the inputs must not depend on a readable config.
     try:
         client = platform.ipc_client_factory(platform.paths.ipc_socket)
         result = client.call("handsfree", action="pause")
@@ -9128,6 +9227,9 @@ def handsfree_disable() -> None:
     if isinstance(result, dict) and result.get("ok"):
         scope = ", ".join(str(x) for x in result.get("scope") or []) or "hands-free input"
         typer.echo(f"Paused now: {scope}.")
+    _require_readable_config(platform.paths.config_file)
+    set_config_key(platform.paths.config_file, "handsfree", "enabled", False)
+    typer.echo("Disabled the hands-free preset.")
     typer.echo("Apply it (releases the camera):  yazses restart")
 
 
@@ -9635,23 +9737,24 @@ def tune(
         )
         transcribe_fn = engine.transcribe
 
-    try:
-        run_tune(
-            store,
-            cfg,
-            platform.paths.config_file,
-            data_dir / "few_shots.toml",
-            do_apply=apply,
-            do_retranscribe=retranscribe,
-            transcribe_fn=transcribe_fn,
-            echo=typer.echo,
-            confirm=typer.confirm,
-            # 0 means "all", which `retranscribe` spells as None. Passing 0 through
-            # would mean "re-transcribe nothing" and look like a silent no-op.
-            limit=limit or None,
-        )
-    finally:
-        store.close()
+    with _explaining_a_damaged_corpus():
+        try:
+            run_tune(
+                store,
+                cfg,
+                platform.paths.config_file,
+                data_dir / "few_shots.toml",
+                do_apply=apply,
+                do_retranscribe=retranscribe,
+                transcribe_fn=transcribe_fn,
+                echo=typer.echo,
+                confirm=typer.confirm,
+                # 0 means "all", which `retranscribe` spells as None. Passing 0 through
+                # would mean "re-transcribe nothing" and look like a silent no-op.
+                limit=limit or None,
+            )
+        finally:
+            store.close()
 
 
 @app.command(
@@ -9858,7 +9961,8 @@ def transcribe(
         min_speakers=min_speakers or ri.min_speakers,
         output_format=fmt,
         model=model or ri.model,
-        language=language or ri.language,
+        # `is None`, not `or`: `--language ""` is the documented way to auto-detect.
+        language=ri.language if language is None else language,
     )
 
     # `--min-speakers` is read only by recimport/pyannote_backend.py, which ships
