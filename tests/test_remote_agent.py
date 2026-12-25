@@ -225,9 +225,13 @@ def test_idle_connections_are_capped_and_a_new_client_is_still_served(monkeypatc
         server = asyncio.create_task(agent._run_server(port, injector))
         idle = []
         try:
-            for _ in range(6):
+            idle.append(await _connect())
+            # A request still missing its newline: dropping the connection ends the line,
+            # and what had arrived must not be acted on. The pause lets the agent read it.
+            idle[0][1].write(b'{"method": "inject", "params": {"text": "half"}, "id": 0}')
+            await asyncio.sleep(0.2)
+            for _ in range(5):
                 idle.append(await _connect())
-            # Half a request on a dropped connection must never be acted on.
             for reader, _writer in idle[:2]:
                 assert await asyncio.wait_for(reader.read(), timeout=5) == b""
 
