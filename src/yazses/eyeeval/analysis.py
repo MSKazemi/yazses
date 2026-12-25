@@ -26,7 +26,8 @@ gives only the count of units and the min / median / max of their rates.
 
 * **Refuse, do not repair.** A document that fails `validate_result`, carries a forbidden
   identifier field or a home path / email value, repeats another file's bytes, mixes study
-  modes, or has counts that do not add up stops the whole analysis. Nothing is guessed.
+  modes, has counts that do not add up, or holds a negative or non-numeric duration stops
+  the whole analysis. So does a file name a links row could not tell apart. Nothing is guessed.
 * **One study mode per analysis**, `research` by default (ADR-v2-150 Rule 6): a
   `community_qa` row is refused, never silently dropped or pooled.
 * **The aggregation unit is explicit** (`run`, `session` or `participant`). The result
@@ -283,20 +284,34 @@ class _Run:
 
 
 def _read(metrics: dict[str, Any], key: str) -> tuple[str, Any]:
-    """``("ok", number)``, ``("missing", reason)`` or ``("absent", None)`` for one metric."""
-    value = metrics.get(key)
+    """``("ok", number)``, ``("missing", reason)``, ``("invalid", value)`` or ``("absent", None)``."""
+    if key not in metrics:
+        return "absent", None
+    value = metrics[key]
     if isinstance(value, dict) and ("value" in value or "reason" in value):
         if value.get("value") is None:
             return "missing", value.get("reason")
         value = value["value"]
     if isinstance(value, (int, float)) and not isinstance(value, bool):
         return "ok", value
-    return "absent", None
+    return "invalid", value
+
+
+def _measure(metrics: dict[str, Any], key: str, where: str, problems: list[str]) -> tuple[str, Any]:
+    """`_read` for a duration: present but not a non-negative number is refused.
+
+    Recording it as ``not_measured`` would invent a missing-data reason nobody wrote.
+    """
+    state, value = _read(metrics, key)
+    if state == "invalid" or (state == "ok" and float(value) < 0):
+        problems.append(f"{where}: metrics.{key} = {value!r} is not a non-negative number.")
+        return "absent", None
+    return state, value
 
 
 def _count(metrics: dict[str, Any], key: str, where: str, problems: list[str]) -> tuple[str, Any]:
     state, value = _read(metrics, key)
-    if state == "ok" and (float(value) < 0 or not float(value).is_integer()):
+    if state == "invalid" or (state == "ok" and (float(value) < 0 or not float(value).is_integer())):
         problems.append(f"{where}: metrics.{key} = {value!r} is not a whole, non-negative count.")
         return "absent", None
     return state, int(value) if state == "ok" else value
@@ -326,13 +341,13 @@ def _extract(run: _Run, problems: list[str]) -> None:
         run.outcome_missing = reasons[0] if reasons else "not_measured"
     if "exposure" in spec:
         ev = _count(metrics, spec["exposure"][0], where, problems)
-        dv = _read(metrics, spec["exposure"][1])
+        dv = _measure(metrics, spec["exposure"][1], where, problems)
         if ev[0] == "ok" and dv[0] == "ok" and float(dv[1]) > 0:
             run.events, run.exposure_s = int(ev[1]), float(dv[1])
         else:
             bad = next((s for s in (ev, dv) if s[0] == "missing"), None)
             run.exposure_missing = str(bad[1]) if bad else "not_measured"
-    state, value = _read(metrics, spec["latency"])
+    state, value = _measure(metrics, spec["latency"], where, problems)
     if state == "ok":
         run.latency = float(value)
     else:
@@ -500,7 +515,14 @@ def analyze(
 
     runs = _load(inputs, links, study_mode, problems)
     if links is not None:
-        names = {n for n, _ in inputs}
+        given = [n for n, _ in inputs]
+        names = set(given)
+        # A links row is keyed by file name alone, so two files of one name would both take
+        # its participant, session and pilot status.
+        problems += [
+            f"links: {n!r} names more than one input file; rename them so each has its own row."
+            for n in sorted(names) if given.count(n) > 1
+        ]
         problems += [f"links: row for {n!r} matches no result file." for n in sorted(set(links) - names)]
     if problems:
         raise EyeAnalysisError(problems)
