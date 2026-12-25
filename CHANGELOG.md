@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the first import of an add-on could skip an import finder
+
+- The finder that binds an add-on to YazSes's own shared library removed itself from `sys.meta_path` while Python was walking that list, so the next finder was not asked for that import (and another thread importing at that moment could miss one too), which can surface as a "No module named" error. It now stays in place and does nothing after the first binding.
+
 ### Fixed — Android: the benchmark counted case and width differences as character errors
 
 - The benchmark module's character error rate did not fold case or full-width characters, and kept no-break spaces, so "iPhone" against "iphone" counted as an error where the desktop benchmark's normalized view counted none. It now follows that view. Not compiled or tested; no published number came from it.

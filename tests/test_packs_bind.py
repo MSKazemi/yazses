@@ -16,6 +16,7 @@ No real DLL is loaded: the runtime is a fake that records what it was asked to l
 from __future__ import annotations
 
 import ctypes
+import importlib.machinery
 import json
 import sys
 import types
@@ -252,26 +253,25 @@ def test_bind_pack_never_raises_and_stops_at_the_first_refusal() -> None:
 
 # ---- the first-use binder -----------------------------------------------------------------
 
-def _binder(rt, meta, refused=None):
-    return FirstUseBinder("diarization", REQ, {"fakebind_pkg"}, rt, meta_path=meta, keep=[],
+def _binder(rt, refused=None):
+    return FirstUseBinder("diarization", REQ, {"fakebind_pkg"}, rt, keep=[],
                           on_refused=(lambda p, w: refused.append((p, w)))
                           if refused is not None else None)
 
 
 def test_other_imports_never_trigger_the_binding() -> None:
     rt, meta = BindRuntime(), []
-    b = _binder(rt, meta)
+    b = _binder(rt)
     meta.append(b)
     assert b.find_spec("json") is None and b.find_spec("numpy.linalg") is None
     assert rt.loads == [] and rt.searched == [] and b in meta
 
 
-def test_the_first_trigger_binds_once_and_the_finder_leaves() -> None:
-    rt, meta = BindRuntime(), []
-    b = _binder(rt, meta)
-    meta.append(b)
+def test_the_first_trigger_binds_once() -> None:
+    rt = BindRuntime()
+    b = _binder(rt)
     assert b.find_spec("fakebind_pkg.sub") is None
-    assert rt.loads == [BASE_ORT] and b not in meta
+    assert rt.loads == [BASE_ORT]
     assert bind_mod.BINDINGS["diarization"][0].ok
     b.find_spec("fakebind_pkg")
     assert rt.loads == [BASE_ORT], "bound once"
@@ -279,7 +279,7 @@ def test_the_first_trigger_binds_once_and_the_finder_leaves() -> None:
 
 def test_a_refusal_raises_for_every_import_of_the_pack() -> None:
     rt, meta, refused = BindRuntime(version="1.20.0"), [], []
-    b = _binder(rt, meta, refused)
+    b = _binder(rt, refused)
     meta.append(b)
     for name in ("fakebind_pkg", "fakebind_pkg.core"):
         with pytest.raises(ImportError, match="refused the 'diarization' add-on.*1.28"):
@@ -301,11 +301,29 @@ def test_through_the_real_import_system_the_dll_loads_before_the_pack_runs(tmp_p
     load; without the binder it would raise ModuleNotFoundError."""
     site = _pack_tree(tmp_path, body=f"import {MARKER}\nOK = True\n")
     rt = BindRuntime()
-    sys.meta_path.insert(0, _binder(rt, sys.meta_path))
+    sys.meta_path.insert(0, _binder(rt))
     sys.path.append(str(site))
     import fakebind_pkg  # type: ignore[import-not-found]
 
     assert fakebind_pkg.OK and rt.loads == [BASE_ORT]
+
+
+def test_binding_does_not_make_the_import_skip_the_next_finder(tmp_path) -> None:
+    """A finder that removes itself during ``find_spec`` shifts ``sys.meta_path`` under
+    the import system, which then never asks the finder after it."""
+    site = _pack_tree(tmp_path, body="OK = True\n")
+
+    class Next:
+        def find_spec(self, fullname, path=None, target=None):
+            if fullname != "fakebind_pkg":
+                return None
+            return importlib.machinery.PathFinder.find_spec(fullname, [str(site)])
+
+    sys.meta_path.insert(0, Next())
+    sys.meta_path.insert(0, _binder(BindRuntime()))
+    import fakebind_pkg  # type: ignore[import-not-found]
+
+    assert fakebind_pkg.OK
 
 
 # ---- mount -------------------------------------------------------------------------------

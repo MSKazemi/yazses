@@ -193,7 +193,6 @@ def _install_binder(
         [BindRequest(dll, minimum) for dll, minimum in item.binds],
         triggers,
         runtime,
-        meta_path=meta_path,
         keep=keep,
         on_refused=lambda pack, why: report.failed.append((pack, why)),
     )
