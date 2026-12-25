@@ -15,6 +15,8 @@ from yazses.stt.filters.disfluency import filter_transcript
         ("um .env is missing", ".env is missing"),
         ("um um .env is missing", ".env is missing"),
         ("open um .env now", "open .env now"),
+        ("um , .env is missing", ".env is missing"),
+        ("Uh... .env is missing", ".env is missing"),
         # The seam a removed filler leaves is still repaired.
         ("the word um , then more", "the word, then more"),
         ("Uh... so I think", "so I think"),
