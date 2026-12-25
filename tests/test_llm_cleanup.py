@@ -464,6 +464,23 @@ def test_openai_malformed_reply_returns_input(fake_server, reply):
     assert cleaner.cleanup("deploy at 0900") == "deploy at 0900"
 
 
+@pytest.mark.parametrize("choice", ["text", 7, None, ["x"]])
+def test_a_choice_that_is_not_an_object_is_an_unexpected_reply(mocker, choice):
+    """``choices[0].get`` raises AttributeError; both backends must answer None."""
+
+    class _Model:
+        def create_completion(self, prompt, **kwargs):
+            return {"choices": [choice]}
+
+    local = LlmCleaner(DisfluencyConfig(llm_enabled=True, llm_model="model.gguf"))
+    local._model = _Model()
+    assert local._complete_local("deploy at 0900", None) is None
+
+    remote = LlmCleaner(_http_config("http://127.0.0.1:1", llm_api="openai"))
+    mocker.patch.object(remote, "_post_json", return_value={"choices": [choice]})
+    assert remote._complete_openai("deploy at 0900", None) is None
+
+
 def test_openai_server_down_returns_input():
     # Bind and close a socket so the port is known to be free, then point at it.
     import socket
