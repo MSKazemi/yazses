@@ -743,10 +743,12 @@ def _registry() -> list[_Def]:
              "Reconstructs your enrolled voice out of overlapping babble before STT, so dictation "
              "survives an open-plan office or café. Needs the crowdproof extra. Off by default.",
              lambda c: c.crowdproof.enabled, cwp_on, cwp_off),
-        _Def("jump", "Voice Jump-to-Symbol", "[jump] — navigate code by voice", OPTIONAL,
-             "Run `yazses jump \"<spoken target>\"` — 'jump to function tokenize', 'go to line "
-             "240' → the editor moves there (fuzzy symbol match, or a search fallback). Needs "
-             "Neovim started with `nvim --listen`. VS Code is not supported for jumping: its "
+        _Def("jump", "Voice Jump-to-Symbol", "[jump] — jump to a line or symbol", OPTIONAL,
+             "Run `yazses jump \"<target>\"` — 'jump to function tokenize', 'go to line "
+             "240' → the editor moves there (fuzzy symbol match, or a search fallback). It is "
+             "a command you run; speech does not trigger it. Needs pynvim (the lsp extra) and "
+             "$NVIM: run it from a terminal inside Neovim, or set NVIM to the address you gave "
+             "`nvim --listen`. VS Code is not supported for jumping: its "
              "bridge is context-only and no YazSes VS Code extension is published. Off by default.",
              lambda c: c.jump.enabled, jmp_on, jmp_off),
         _Def("shellpipe", "Spoken Shell Pipeline Builder", "[shellpipe] — build pipelines, preview first", OPTIONAL,
@@ -1480,7 +1482,7 @@ _EXAMPLES: dict[str, str] = {
     "recimport": "Drop in a lecture recording and get a searchable .srt transcript.",
     "meeting": "Hit start, put the phone down, and get who-said-what minutes at the end.",
     "crowdproof": "Dictate in a noisy café and the interfering voices are stripped out.",
-    "jump": "Say 'go to line 240' or 'jump to function tokenize' to navigate.",
+    "jump": "In a terminal inside Neovim, run `yazses jump \"go to line 240\"`.",
     "shellpipe": "Speak 'list files pipe to grep error' to build a previewed pipeline.",
     "corrdict": "You keep fixing 'yaz says'→'YazSes'; soon it's fixed automatically.",
     "fileopen": "Say 'open the mortgage notes' to launch the right file.",
@@ -1657,7 +1659,7 @@ _USE_CASES: dict[str, str] = {
     "recimport": "When you have existing voice memos, lectures, or meeting recordings to batch-transcribe offline.",
     "meeting": "When you're in a live meeting and want a hands-free, speaker-labelled transcript and notes afterwards.",
     "crowdproof": "When you must dictate in an open-plan office or café where overlapping voices swamp the mic.",
-    "jump": "When you're navigating a code file hands-free and want to jump to a function or line by voice.",
+    "jump": "When you want to move the Neovim cursor to a function or line from a command or script.",
     "shellpipe": "When you want to build a shell pipeline by voice and see it as text before anything runs.",
     "corrdict": "When you keep fixing the same ASR mistake and want it corrected automatically from now on.",
     "fileopen": "When you know a file by topic but not its path and want to open it without the mouse.",

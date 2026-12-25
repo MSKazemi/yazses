@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses jump` and `yazses model` help text
+
+- `yazses jump`'s error message and the `jump` feature entry said that starting Neovim with `nvim --listen` was enough. YazSes reads `$NVIM` only, so run the command from a terminal inside Neovim or set `NVIM` to the listen address. The feature entry no longer suggests speech triggers it, and the example targets are ones the parser accepts (bare `main` and `function tokenize` were not).
+- `yazses model --help` no longer says it manages only intent-routing models; it covers speech models too.
+
 ### Documentation
 
 - How-to guides and the README now match the code: `yazses jump` is a command you run (it is

@@ -705,10 +705,10 @@ YazSes ships **152 capabilities**. The core and the capabilities marked `recomme
 
 ### Voice Jump-to-Symbol
 
-- **Toggle:** `jump`  ·  **Tier:** optional  ·  **Config:** `[jump] — navigate code by voice`
-- **What it does:** Run `yazses jump "<spoken target>"` — 'jump to function tokenize', 'go to line 240' → the editor moves there (fuzzy symbol match, or a search fallback). Needs Neovim started with `nvim --listen`. VS Code is not supported for jumping: its bridge is context-only and no YazSes VS Code extension is published. Off by default.
-- **Use when:** When you're navigating a code file hands-free and want to jump to a function or line by voice.
-- **Example:** Say 'go to line 240' or 'jump to function tokenize' to navigate.
+- **Toggle:** `jump`  ·  **Tier:** optional  ·  **Config:** `[jump] — jump to a line or symbol`
+- **What it does:** Run `yazses jump "<target>"` — 'jump to function tokenize', 'go to line 240' → the editor moves there (fuzzy symbol match, or a search fallback). It is a command you run; speech does not trigger it. Needs pynvim (the lsp extra) and $NVIM: run it from a terminal inside Neovim, or set NVIM to the address you gave `nvim --listen`. VS Code is not supported for jumping: its bridge is context-only and no YazSes VS Code extension is published. Off by default.
+- **Use when:** When you want to move the Neovim cursor to a function or line from a command or script.
+- **Example:** In a terminal inside Neovim, run `yazses jump "go to line 240"`.
 - **Activate:** `yazses features enable jump` then `yazses restart`
 
 ### Voice Fuzzy File Open
