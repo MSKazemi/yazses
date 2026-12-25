@@ -116,8 +116,8 @@ jobs:
     env:
       # Pinned and content-checked, never `releases/latest`. To upgrade, take the
       # new linux_amd64 line from that release's registry_<version>_checksums.txt.
-      MCP_PUBLISHER_VERSION: v1.8.6
-      MCP_PUBLISHER_SHA256: 1fbe93fc0783c2394d8012c8d6e50a59e98cb2cc2d216264cc69f405d0e21340
+      MCP_PUBLISHER_VERSION: v1.8.42
+      MCP_PUBLISHER_SHA256: f4d61a0bff64fb829bb9be5baaa09e9d1fa3f63ada3f25d2017ce3a4109ba694
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
 
@@ -159,7 +159,10 @@ jobs:
         run: |
           set -euo pipefail
           ./mcp-publisher login github-oidc
-          ./mcp-publisher publish mcp-registry/server.json
+          # --skip-existing: a re-run after the registry already accepted this exact
+          # file succeeds. A different file for the same version still fails. Flags go
+          # before the file name, or the publisher's flag parser rejects them.
+          ./mcp-publisher publish --skip-existing mcp-registry/server.json
 
   build-deb:
     # One .deb per architecture. This used to be a single amd64 job fused with
