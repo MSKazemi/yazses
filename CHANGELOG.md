@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Unicode typing backend: "page up" and "page down" were unknown keys
+
+- With `[injection] backend = "unicode"`, "page up" and "page down" failed as unknown keys. They worked only through the clipboard fallback's key tools, and not at all with `fallback_to_clipboard` off. The backend now presses them itself. Tested with a fake keyboard; not checked on a real desktop.
+
 ### Fixed — Remote Desktop portal: the "comment" voice command did nothing
 
 - On the `portal` typing backend, the "comment" command (Ctrl+/) was skipped without an error, because the key name `slash` was not known. It and the other named punctuation keys are now sent. Tested with a fake session; not checked on a real compositor.
