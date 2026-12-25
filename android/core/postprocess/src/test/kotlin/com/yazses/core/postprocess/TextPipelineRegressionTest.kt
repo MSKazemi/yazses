@@ -48,4 +48,11 @@ class TextPipelineRegressionTest {
             assertEquals(typed, filterTranscript(spoken).text, spoken)
         }
     }
+
+    @Test
+    fun `a configured trigger with a dotted capital I still matches`() {
+        val config = DisfluencyConfig(selfCorrectionTriggers = listOf("\u0130ptal et"))
+        val spoken = "Ara beni. \u0130ptal et yaz bana"
+        assertEquals("Ara beni. yaz bana", filterTranscript(spoken, config).text)
+    }
 }
