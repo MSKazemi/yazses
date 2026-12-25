@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `mic-level` measured another microphone without saying so
+
+- When the pinned `[audio] device` was missing, `yazses mic-level`, `doctor`, `verify` and the re-calibrate action measured the system default input silently; it is now logged as a warning, as dictation already does.
+- `yazses mic-level --set` and re-calibrate could leave `config.toml` unparseable when the `[accessibility]` header carried a comment or was indented; they now use the same editor as the other settings writers.
+
 ### Fixed — `yazses update` could report success after an upgrade that changed nothing
 
 - The installed version was read from the last word of `yazses --version`'s output and error streams joined, so any warning on stderr was taken as a new version. The error stream is now read only when there is no other output.
