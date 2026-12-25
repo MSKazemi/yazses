@@ -109,9 +109,6 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     # The injector raised on a dictation that had been decoded and shaped: the words
     # existed, so the microphone was heard; delivery is what failed, downstream of capture.
     "inject_failed",
-    # "scratch that" or "undo" was decoded and the erase then failed part way: the
-    # injector failed, downstream of capture.
-    "erase_failed",
     # An Interruptible Proofreading correction (ADR-v2-108) was decoded and could not be
     # typed after the erase: the injector failed, downstream of capture.
     "proofback_not_typed",
