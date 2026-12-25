@@ -733,6 +733,9 @@ def test_speech_only_dictation_does_not_consult_the_hands_free_gate():
         # pointer; the grid itself is reached from `_on_hold_end` only through its runtime,
         # which never consults the gate for dictation (it returns None for non-grid speech).
         "_build_mousegrid",
+        # `[emg]` obeys the global pause too: its builder asks only whether there is a gate
+        # to watch, and `_switches_paused` chooses between the gate and the daemon's flag.
+        "_build_activation_sources", "_switches_paused",
         # The biosignal switch (ADR-v2-152) is a non-camera input that obeys the global pause:
         # `_biosignal_check_gate` is the one place it asks the gate (and reports a heartbeat),
         # called by the source's own wrapper and the pause handler. Dictation never reaches it.
