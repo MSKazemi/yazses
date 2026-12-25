@@ -1997,6 +1997,7 @@ class SettingsWindow:
         # keeps its staged position (so Apply can be retried) but must not be
         # left claiming a state the config file does not have.
         still_staged = {slug for slug, _ in self._pending.items()}
+        self._sync_target_guard(still_staged)
         for slug in self._checkboxes:
             if slug not in still_staged:
                 self._set_checked_silently(slug, self._pending.baseline(slug))
@@ -2064,6 +2065,26 @@ class SettingsWindow:
                 )
             else:
                 self._offer_restart(summary)
+
+    def _sync_target_guard(self, still_staged: set[str]) -> None:
+        """Make the two controls of ``[injection] target_guard`` agree after an Apply.
+
+        The "Nowhere to type" box and the Text-target guard capability write the same key.
+        Left alone, the one not used went on showing the old value, and choosing that value
+        again was taken as no change. A choice that failed to save stays on screen.
+        """
+        try:
+            saved = self._controller.load_config().injection.target_guard
+        except Exception:  # noqa: BLE001 - the window keeps what it shows
+            return
+        box = self._guard_box
+        if box.currentData() == self._guard_baseline:
+            index = box.findData(saved)
+            if index >= 0:
+                self._guard_baseline = saved
+                box.setCurrentIndex(index)
+        if "target-guard" in self._checkboxes and "target-guard" not in still_staged:
+            self._pending.settle("target-guard", saved != "off")
 
     def _on_language_finished(self, result) -> None:
         """Settle the profile controls, then continue any deferred feature installs."""

@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Settings: the two no-text-target controls could disagree after Apply
+
+- The **Nowhere to type** box and the **Text-target guard** capability write the same setting. Turning one off and clicking Apply left the other showing it on, and choosing that shown value again wrote nothing. Both now show what was saved.
+
 ### Fixed — tray: a slow meeting start or stop was reported as "daemon not reachable"
 
 - **Start meeting** and **Stop meeting** in the tray wait two seconds for an answer. Starting loads models and stopping waits for the current decode, so a meeting could start while the tray said it could not reach YazSes. The tray now says YazSes has not answered yet and points at `yazses meeting status`.
