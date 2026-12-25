@@ -491,7 +491,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `launchctl bootstrap` refused, instead of saying it was enabled.
 - macOS: a changed login item is now reloaded at once. `launchctl` refused to load it over
   the one already running, so the change waited for the next login while the command
-  reported success. Reloading restarts a daemon that launchd started.
+  reported success. Reloading restarts a daemon that launchd started. Run from inside that
+  daemon, the new item is saved and loads at the next login instead.
 
 ### Fixed — the AUR package lacked a dependency, the `ydotoold` unit and a menu entry
 

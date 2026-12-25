@@ -51,6 +51,7 @@ def _setup(tmp_path, monkeypatch, *, previous=None, **launchd):
     monkeypatch.setattr(lc.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(lc.os, "getuid", lambda: 501, raising=False)
     monkeypatch.setattr(lc.time, "sleep", lambda s: None)
+    monkeypatch.delenv("XPC_SERVICE_NAME", raising=False)
     lifecycle = lc.MacosLifecycle(SimpleNamespace(log_dir=tmp_path / "logs"))
     path = lifecycle._plist_path
     if previous is not None:
@@ -123,3 +124,29 @@ def test_a_refused_reload_is_reported(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="is not loaded"):
         lifecycle.install_autostart()
     assert fake.loaded is None
+
+
+def test_a_caller_killed_by_the_bootout_leaves_the_new_plist(tmp_path, monkeypatch):
+    lifecycle, fake, path = _setup(tmp_path, monkeypatch, previous="old", loaded="old")
+
+    def die_on_bootout(cmd, **kwargs):
+        if cmd[1] == "bootout":
+            raise SystemExit("killed with the job")
+        return fake.run(cmd, **kwargs)
+
+    monkeypatch.setattr(lc.subprocess, "run", die_on_bootout)
+
+    with pytest.raises(SystemExit):
+        lifecycle.install_autostart()
+    assert "<plist" in path.read_text(encoding="utf-8")
+
+
+def test_from_inside_the_job_the_plist_is_written_without_a_bootout(tmp_path, monkeypatch):
+    lifecycle, fake, path = _setup(tmp_path, monkeypatch, previous="old", loaded="old")
+    monkeypatch.setenv("XPC_SERVICE_NAME", "com.yazses.daemon")
+
+    lifecycle.install_autostart()
+
+    assert "bootout" not in fake.verbs
+    assert "<plist" in path.read_text(encoding="utf-8")
+    assert list(path.parent.iterdir()) == [path]
