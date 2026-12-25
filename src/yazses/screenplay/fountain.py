@@ -43,8 +43,9 @@ def smart_quote_dialogue(text: str) -> str:
     """Turn spoken quote/unquote and straight ``"…"`` into curly quotes. Pure."""
     s = text or ""
     s = re.sub(r'"([^"]*)"', "“\\1”", s)
-    s = re.sub(r"\bquote\b\s*", "“", s, flags=re.IGNORECASE)
-    s = re.sub(r"\s*\bunquote\b", "”", s, flags=re.IGNORECASE)
+    # Only a pair: a lone "quote" is an ordinary word ("a quote from the plumber").
+    s = re.sub(r"\bquote\b\s*((?:(?!\bquote\b).)*?)\s*\bunquote\b", "“\\1”", s,
+               flags=re.IGNORECASE)
     return s
 
 

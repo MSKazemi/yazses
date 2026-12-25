@@ -50,9 +50,10 @@ def resolve_playback_target(utterance: str, spans: list[Span]):
     u = (utterance or "").lower()
     if not u:
         return None
-    if "last" in u or ("that" in u and "word" in u):
+    said = set(re.findall(r"[a-z]+", u))  # whole words: "breakfast" is not "last"
+    if "last" in said or {"that", "word"} <= said:
         return _merge([spans[-1]])
-    if "first" in u:
+    if "first" in said:
         return _merge([spans[0]])
     quoted = re.findall(r"['\"]([^'\"]+)['\"]", u)
     targets = quoted or [w for w in re.findall(r"[a-z']+", u)

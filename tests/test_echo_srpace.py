@@ -73,3 +73,9 @@ def test_features_registered_off_by_default():
     assert "echo" in slugs and "srpace" in slugs
     assert Config().echo.enabled is False and Config().srpace.enabled is False
     assert Config().srpace.wpm == 180.0
+
+
+def test_last_and_first_are_whole_words():
+    spans = build_span_index([("plastic", 0.0, 1.0), ("is", 1.0, 2.0), ("firsthand", 2.0, 3.0)])
+    assert resolve_playback_target("play breakfast", spans) == (0.0, 1.0)
+    assert resolve_playback_target("play thirsty", spans) == (2.0, 3.0)
