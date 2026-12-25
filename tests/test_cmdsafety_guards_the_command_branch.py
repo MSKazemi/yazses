@@ -244,7 +244,7 @@ def test_the_gate_runs_before_the_command_dispatches() -> None:
         "Return with nothing asking"
     )
     guard = source.index("self._cmdsafety_command_gate(intent, event)")
-    dispatch = source.index("cmd_dispatch(intent, injector,")
+    dispatch = source.index("cmd_dispatch(intent, guarded,")
     assert guard < dispatch
 
 
