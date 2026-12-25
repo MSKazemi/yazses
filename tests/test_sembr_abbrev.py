@@ -73,4 +73,4 @@ def test_language_break():
 
 
 def test_abbreviation_before_a_line_break():
-    assert semantic_breaks("Ask Dr.\nSmith. Now.") == "Ask Dr. Smith.\nNow."
+    assert semantic_breaks("Ask Dr.\nSmith. Now.") == "Ask Dr.\nSmith.\nNow."

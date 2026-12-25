@@ -46,10 +46,10 @@ def semantic_breaks(text: str, max_len=None, language: str = "en") -> str:
     # Line breaks already in the text (a spoken "new line" / "new paragraph") are the
     # user's own and survive; each line is broken on its own.
     lines = (text or "").strip(" \t").split("\n")
-    return "\n".join(_break_line(line, max_len) for line in lines)
+    return "\n".join(_break_line(line, max_len, language) for line in lines)
 
 
-def _break_line(line: str, max_len) -> str:
+def _break_line(line: str, max_len, language: str) -> str:
     s = re.sub(r"\s+", " ", line.strip())
     if not s:
         return ""
