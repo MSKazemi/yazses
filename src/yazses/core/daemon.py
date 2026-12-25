@@ -5255,13 +5255,22 @@ class Daemon:
             return token
 
     def _stop_side_recording(self, token: object) -> np.ndarray | None:
-        """Stop the take ``token`` opened; None if a hold has taken the recorder since."""
+        """Stop the take ``token`` opened; None if a hold has taken the recorder since.
+
+        Empty when the input device was lost part-way, as a dictation is discarded then:
+        the first half of an answer or a correction can say the opposite of the whole.
+        """
         assert self._recorder is not None
         with self._side_lock:
             if self._side_take is not token:
                 return None  # the clip in the recorder is the user's dictation now
             self._side_take = None
-            return self._recorder.stop()
+            audio = self._recorder.stop()
+            if getattr(self._recorder, "stream_interrupted", False) is True:
+                log.warning("Input device lost while recording an answer or a re-speak; "
+                            "discarding it.")
+                return audio[:0]
+            return audio
 
     def _on_switch_hold_start(self, leaked: int = 0) -> None:
         """Hold-start from a face switch: no keyboard key is down."""

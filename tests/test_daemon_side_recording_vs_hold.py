@@ -92,6 +92,14 @@ def test_a_stray_release_does_not_type_a_side_take(mocker, sandbox_paths):
     assert d._stop_side_recording(token) is not None
 
 
+def test_a_side_take_cut_off_by_a_lost_device_is_discarded(mocker, sandbox_paths):
+    d = _daemon(mocker)
+    d._config.punch_in.record_seconds = 0.0
+    d._recorder.stream_interrupted = True
+    assert d._record_respeak() == ""
+    assert d._engine.calls == 0
+
+
 def test_no_side_take_opens_between_release_and_stop(mocker, sandbox_paths):
     d = _daemon(mocker)
     d._injector = mocker.MagicMock()
