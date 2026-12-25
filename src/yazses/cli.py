@@ -3648,6 +3648,13 @@ def vocab_remove(word: str = typer.Argument(..., help="The word to remove.")) ->
     typer.echo("In effect from your next dictation — no restart needed.")
 
 
+def _output_refusal(target: Path, paths: Any, *inputs: Path) -> Optional[str]:
+    """Why an ``-o`` destination must not be written (YazSes's own files, or an input)."""
+    from yazses.system.output_guard import refusal
+
+    return refusal(target, config_file=paths.config_file, data_dir=paths.data_dir, inputs=inputs)
+
+
 @vocab_app.command(
     "export",
     epilog=_examples(
@@ -3676,6 +3683,9 @@ def vocab_export(
         if not streams.write_out(text):
             raise typer.Exit(1)  # no console (windowed build): fail loudly, not silently
         return
+    if why := _output_refusal(output, platform.paths):
+        typer.echo(f"{why} Choose another path with -o.", err=True)
+        raise typer.Exit(1)
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding="utf-8")
@@ -4574,6 +4584,9 @@ def report(
         return
 
     target = Path(out) if out else platform.paths.data_dir / "yazses-report.json"
+    if why := _output_refusal(target, platform.paths):
+        typer.echo(f"{why} Choose another path with -o.", err=True)
+        raise typer.Exit(1)
     try:
         bundle = report_mod.write(data, target)
     except OSError as exc:
@@ -8090,6 +8103,9 @@ def gaze_measure(
 
     platform = get_platform()
     cfg = load_config(platform.paths.config_file)
+    target = out or Path("yazses-gaze-report.json")
+    if why := _output_refusal(target, platform.paths):
+        fail(f"{why} Choose another path with --out.")
     desktop = build_desktop()
     blocked = calibration_blocker(
         enabled=cfg.gaze.enabled,
@@ -8218,7 +8234,6 @@ def gaze_measure(
     problems = report_problems(doc, identifiers)
     if problems:
         fail("The report is not valid, so nothing was written:\n  - " + "\n  - ".join(problems))
-    target = out or Path("yazses-gaze-report.json")
     try:
         write_result(doc, target, identifiers=identifiers)
     except EyeEvalRunError as exc:
@@ -8443,6 +8458,9 @@ def eye_eval(
     )
 
     target = Path(out) if out else platform.paths.data_dir / f"eye-eval-{task}.json"
+    inputs = [outcomes] if outcomes is not None else []
+    if why := _output_refusal(target, platform.paths, *inputs):
+        fail(f"{why} Choose another path with --out.")
     try:
         written = write_result(doc, target, identifiers=local_identifiers())
     except EyeEvalRunError as exc:
@@ -10060,6 +10078,9 @@ def transcribe(
         typer.echo(
             f"Refusing to write the transcript over the input file {audio_file}. "
             "Choose another path with --out.", err=True)
+        raise typer.Exit(2)
+    if why := _output_refusal(out_path, paths):
+        typer.echo(f"{why} Choose another path with --out.", err=True)
         raise typer.Exit(2)
     if out_path.is_dir() or not out_path.parent.is_dir():
         typer.echo(
