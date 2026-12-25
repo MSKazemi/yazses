@@ -103,6 +103,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A hotkey press that cancelled an `ask_human` question before any of it played left `ask_human` listening for an answer to a question nobody heard. With Kokoro, such a question is now refused as deferred: the microphone is not opened and it does not count toward the hourly limit. A cancel that lands while the first sentence is being synthesised now also stops it from playing.
 - A hold still in progress when the question stops playing now defers it too. Before, `ask_human` restarted the recorder under the hold and discarded what was being dictated.
+### Fixed — some of what you said could reach the log at the default level
+
+- Vocabulary correction logged each heard and corrected word; the log now holds the count, and the words only at `DEBUG`.
+- A failed check digit logged its message, which can repeat the dictated number; it is now shown only.
+- Where notifications are written to the log (Windows, macOS, no `notify-send`), the re-ask question, bookmark names and Voice Pilot labels are withheld from it.
+- A skipped `macros.toml` entry is described by its keys, not its contents.
+- `yazses-agent` running without the full injector no longer returns the typed text in its error when a keystroke tool fails.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
