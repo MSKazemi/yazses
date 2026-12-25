@@ -2767,6 +2767,13 @@ def load_config_checked(path: Path | None = None) -> LoadedConfig:
     problems.extend(_biosignal_problems(config))
     config = _apply_presets(config)
     config = _apply_shared_camera(config)
+    # Which safety keys the *file* weakens: a refused preset leaves the built config on defaults,
+    # which look the same as a value the user wrote. Not a field, so not a config section.
+    setattr(config, "handsfree_weakened", tuple(
+        f"[{item.setting.section}] {item.setting.key}"
+        for item in preset.resolved
+        if item.setting.protected and item.overridden
+    ))
     # After the presets, so the pair judged is the one the daemon will build (#515).
     problems.extend(language_pairing_problems(config))
     return LoadedConfig(config, problems, path)
