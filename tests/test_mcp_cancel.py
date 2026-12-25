@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+import subprocess
+import sys
 import threading
 
 from yazses.config import Config
@@ -53,6 +55,32 @@ def _run(monkeypatch, lines: list[str]) -> tuple[list[str], list[object]]:
     out = io.StringIO()
     assert server_mod.serve(Config(), stdin=stdin(), stdout=out) == 0
     return asked, [json.loads(line)["id"] for line in out.getvalue().splitlines()]
+
+
+_DESCRIPTOR_0 = """
+import os, stat
+from yazses.config import Config
+from yazses.mcp import server
+from yazses.mcp.protocol import ToolSpec
+
+tool = ToolSpec(
+    name="ask_human",
+    description="fake",
+    schema={"type": "object", "properties": {"question": {"type": "string"}}},
+    run=lambda question: str(stat.S_ISCHR(os.fstat(0).st_mode)),
+)
+server.build_tools = lambda _config: (tool,)
+raise SystemExit(server.serve(Config()))
+"""
+
+
+def test_the_reader_thread_does_not_read_descriptor_0() -> None:
+    """While tools run, descriptor 0 is the null device and not the client's pipe."""
+    done = subprocess.run(
+        [sys.executable, "-c", _DESCRIPTOR_0],
+        input=_call(1, "first"), capture_output=True, text=True, timeout=60, check=True,
+    )
+    assert json.loads(done.stdout)["result"]["content"][0]["text"] == "True"
 
 
 def test_a_cancelled_queued_question_is_never_asked(monkeypatch) -> None:

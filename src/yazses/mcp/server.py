@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import sys
 import threading
@@ -279,12 +280,15 @@ def serve(config, stdin: TextIO | None = None, stdout: TextIO | None = None) -> 
     sink = stdout if stdout is not None else sys.stdout
     tools = build_tools(config)
 
-    frames = _frames(source)
     # A cancellation can only be acted on if it is read while a call is running. Only
     # `ask_human` needs that: it speaks and opens the microphone, so a queued question
     # the client has already withdrawn must not be asked. Without it the loop stays
     # single-threaded.
-    inbox = _Inbox(frames) if any(t.name == "ask_human" for t in tools) else None
+    threaded = any(t.name == "ask_human" for t in tools)
+    if threaded and stdin is None:
+        source = _private_stdin() or source
+    frames = _frames(source)
+    inbox = _Inbox(frames) if threaded else None
     for request, error in inbox if inbox is not None else frames:
         if request is None:
             _write(sink, error)
@@ -315,6 +319,27 @@ def serve(config, stdin: TextIO | None = None, stdout: TextIO | None = None) -> 
         if reply is not None:
             _write(sink, reply)
     return 0
+
+
+def _private_stdin() -> TextIO | None:
+    """Move the client's pipe off descriptor 0, leaving the null device there.
+
+    A thread will sit in a blocking read on this pipe while tools run. On Windows
+    that stalls whatever else asks about the standard input handle, which DLL
+    initialisation does: `transcribe` imports numpy and ctranslate2 on first use,
+    and could hang until the client next wrote something. A child process would
+    also inherit the pipe. Returns None when stdin is not descriptor 0.
+    """
+    try:
+        if sys.stdin.fileno() != 0:
+            return None
+        private = os.dup(0)
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.close(null)
+    except (AttributeError, OSError, ValueError):
+        return None
+    return open(private, encoding="utf-8", errors="replace")
 
 
 #: One line of input: a request to handle, or else the error reply it earned.
