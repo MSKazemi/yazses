@@ -154,6 +154,9 @@ def coerce_value(value, tp):
         if isinstance(value, str):
             return True, value, None
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            # `tomlio` reads an integer outside 64 bits as `inf`, which is not its text.
+            if not math.isfinite(value):
+                return False, None, "should be text, not an infinite or oversized number"
             return True, str(value), f'should be quoted text, e.g. "{value}"'
         return False, None, f"should be text, got {_name(value)}"
 
