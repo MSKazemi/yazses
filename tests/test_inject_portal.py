@@ -117,6 +117,10 @@ class FakeSession:
         #: object has stops being a stand-in and starts being a different object —
         #: it passes while production raises AttributeError.
         self.touched = 0
+        self.keys_sent = 0
+
+    def check_closed(self) -> bool:
+        return False
 
     def ensure_started(self, start_timeout: float = portal.START_TIMEOUT_S) -> None:
         self.started += 1
@@ -129,6 +133,7 @@ class FakeSession:
 
     def notify_keysym(self, keysym: int, state: int) -> None:
         self.events.append((keysym, state))
+        self.keys_sent += 1
 
     def tap(self, keysym: int, delay: float) -> None:
         self.notify_keysym(keysym, portal.KEY_PRESSED)

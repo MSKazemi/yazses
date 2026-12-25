@@ -12,6 +12,9 @@ from yazses.inject import portal
 from yazses.platform.linux.injector import LinuxInjector
 from yazses.pointer.base import PointerBackendError
 
+# The signal match rule is built with jeepney, which is only a Linux/BSD dependency.
+pytest.importorskip("jeepney", reason="the D-Bus client is a Linux/BSD dependency")
+
 
 class _Connection:
     """Delivers `Session.Closed` once `close_after` events have been sent."""
