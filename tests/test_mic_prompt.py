@@ -145,3 +145,9 @@ def test_a_later_question_replaces_the_earlier_one():
     prompt.ask(now=0.0)
     prompt.ask(now=1000.0)
     assert prompt.is_open(1030.0, 45.0) is True
+
+
+def test_the_hyphenated_long_forms_answer_too():
+    """The button reads "Re-calibrate", so a transcript often keeps the hyphen."""
+    assert match_mic_answer("Re-calibrate the mic.") == "recalibrate"
+    assert match_mic_answer("re-calibrate the microphone") == "recalibrate"

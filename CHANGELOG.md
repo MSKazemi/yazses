@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "Re-calibrate the mic" was typed instead of answering the microphone question
+
+- The spoken answers to the microphone-change notification accepted "Re-calibrate", but not "Re-calibrate the mic" or "Re-calibrate the microphone" when the transcript kept the hyphen. Those were typed into the focused window. They now press the button.
+
 ### Fixed — the Cocktail Filter could cut off the end of a sentence
 
 - With `[cocktail] enabled`, the recording was judged in `window_ms` pieces and the last, shorter piece was judged on its own, even when it was a few milliseconds long. That is too little to recognise a voice, so your own last word could be dropped. A short last piece is now judged on the final `window_ms` of the recording.
