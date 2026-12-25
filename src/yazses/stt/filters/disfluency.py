@@ -31,7 +31,41 @@ class FilterResult:
     chars_removed: int
 
 
-def filter_transcript(text: str, config: DisfluencyConfig | None = None) -> FilterResult:
+#: Default fillers that are ordinary words in another language: German "er" (he) and
+#: "um" (at, around), Portuguese "um" (a), Danish/Norwegian "er" (is).
+_WORD_IN_LANGUAGE = {
+    "um": frozenset({"de", "pt"}),
+    "so um": frozenset({"de", "pt"}),
+    "er": frozenset({"de", "nl", "da", "no", "nn", "sv"}),
+}
+
+# Words that, directly before a phrase filler with no comma between, make it part of
+# the sentence: "do you know him", "what i mean", "is it okay so far".
+_PHRASE_IN_USE_AFTER = {
+    "you know": frozenset(
+        """do does did don't doesn't didn't if as that what how when where whether once
+        let would will can could should may might must""".split()
+    ),
+    "i mean": frozenset("what how that which whatever do does did if see".split()),
+    "okay so": frozenset(
+        """is it be was are that's it's looks seems you i'm we're he's she's
+        they're""".split()
+    ),
+}
+
+
+def _phrase_is_in_use(phrase: str, before: str) -> bool:
+    """True when the word before ``phrase`` governs it, so it is not a filler. Pure."""
+    words = before.split()
+    if not words:
+        return False
+    previous = words[-1].lower().replace("\u2019", "'")
+    return previous in _PHRASE_IN_USE_AFTER.get(phrase, ())
+
+
+def filter_transcript(
+    text: str, config: DisfluencyConfig | None = None, language: str = ""
+) -> FilterResult:
     """Apply three-pass disfluency filter. Returns cleaned text and chars removed.
 
     Rule A: filler word removal (case-insensitive word boundary regex).
@@ -54,7 +88,10 @@ def filter_transcript(text: str, config: DisfluencyConfig | None = None) -> Filt
     original_len = len(text)
 
     # Rule A — filler word removal
-    text = _remove_fillers(text, config.filler_words)
+    code = language.lower().split("-")[0]
+    fillers = [w for w in config.filler_words
+               if code not in _WORD_IN_LANGUAGE.get(w.lower(), ())]
+    text = _remove_fillers(text, fillers)
 
     # Rule B — 2-gram consecutive dedup
     text = _dedup_2grams(text)
@@ -334,6 +371,14 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         if '-' in enclosing.strip(_TRAILING_PUNCTUATION):
             return matched
         at_start = _is_utterance_initial(text, m.start())
+        if not matched.startswith(",") and _phrase_is_in_use(
+            m.group(1).lower(), text[: m.start(1)]
+        ):
+            return matched
+        # "ER" and "AH" are acronyms, not a capitalised sentence start.
+        word = m.group(1)
+        if len(word) > 1 and word.isupper() and any(c.islower() for c in text):
+            return matched
         if _is_protected(enclosing):
             # Exception (issue #117 / option 2, narrowed by #120 and #122):
             # Whisper capitalises the first word of an utterance, so

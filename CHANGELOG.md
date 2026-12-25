@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the filler filter deleted words that carry the sentence
+
+- The default filler filter no longer deletes "do you know him", "what i mean", "is it okay so far", all-caps "ER" / "AH", or, in German, Dutch, Portuguese and Scandinavian dictation, the words "er" and "um". With `[stt] language` empty, the language Whisper detected is used. The Android port has the same word guards (Kotlin not compiled here).
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
