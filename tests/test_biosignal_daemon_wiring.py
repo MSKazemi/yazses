@@ -1008,3 +1008,18 @@ def test_the_discard_count_is_on_the_status_allowlist():
     from yazses.core.daemon import Daemon
 
     assert "backlogs_discarded" in Daemon._BIOSIGNAL_STATUS_COUNTS
+
+
+def test_a_deferred_pause_release_that_failed_is_retried_when_the_squeeze_ends(tmp_path):
+    d, _, _, _, turns = _armed(tmp_path)
+
+    def boom():
+        raise RuntimeError("recorder busy")
+
+    d._on_hold_start = lambda leaked: d._biosignal_release_held()  # type: ignore[method-assign]
+    d._on_hold_end = boom  # type: ignore[method-assign]
+    with pytest.raises(RuntimeError):
+        d._biosignal_mode_start("full_text")
+    d._on_hold_end = lambda: turns.calls.append("end")  # type: ignore[method-assign]
+    d._biosignal_mode_end()
+    assert turns.calls == ["end"]
