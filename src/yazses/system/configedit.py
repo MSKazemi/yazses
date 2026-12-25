@@ -147,6 +147,13 @@ def _parses(text: str) -> bool:
     return True
 
 
+def _unparseable_refusal(path: Path) -> str:
+    return (
+        f"{path} was not changed: this edit would leave it unparseable. "
+        "Edit it by hand."
+    )
+
+
 def _write_edit(path: Path, before: str, after: str) -> None:
     """Write *after*, unless the edit is what would stop the file parsing.
 
@@ -154,10 +161,7 @@ def _write_edit(path: Path, before: str, after: str) -> None:
     refusing one edit is far cheaper. A file that was already broken is still written.
     """
     if not _parses(after) and _parses(before):
-        raise ConfigEditValidationError(
-            f"{path} was not changed: this edit would leave it unparseable. "
-            "Edit it by hand."
-        )
+        raise ConfigEditValidationError(_unparseable_refusal(path))
     path.write_text(after, encoding="utf-8")
 
 
@@ -356,16 +360,20 @@ def set_config_keys_atomic(
             temp_path.unlink()
 
         descriptions: list[str] = []
-        for change in planned:
-            descriptions.append(
-                _set_config_key_unlocked(
-                    temp_path,
-                    change.section,
-                    change.key,
-                    change.value,
-                    quote=change.quote,
+        try:
+            for change in planned:
+                descriptions.append(
+                    _set_config_key_unlocked(
+                        temp_path,
+                        change.section,
+                        change.key,
+                        change.value,
+                        quote=change.quote,
+                    )
                 )
-            )
+        except ConfigEditValidationError:
+            # Name the user's file, not the temporary copy the edit was tried on.
+            raise ConfigEditValidationError(_unparseable_refusal(p)) from None
 
         # Parse the complete candidate before the target path becomes visible. Through
         # `tomlio` rather than `tomllib` directly: a value nested past the recursion limit

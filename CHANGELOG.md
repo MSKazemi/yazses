@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a refused config edit or `stop` ended in a traceback
+
+- A settings command whose edit would have left `config.toml` unparseable now prints why the file was not changed and exits 1. Multi-key writers name `config.toml`, not their temporary copy.
+- On Windows, `yazses stop` that cannot terminate the daemon now says it was not stopped, exits 1, and removes its stop note so a running tray still recovers that daemon after a later crash.
+
 ### Fixed — `mic-level` measured another microphone without saying so
 
 - When the pinned `[audio] device` was missing, `yazses mic-level`, `doctor`, `verify` and the re-calibrate action measured the system default input silently; it is now logged as a warning, as dictation already does.

@@ -120,11 +120,14 @@ class _FriendlyGroup(TyperGroup):
             )
         except RuntimeError as exc:
             # Imported here: the config editor is not part of every command's start-up.
-            from yazses.system.configedit import ConfigEditBusyError
+            from yazses.system.configedit import ConfigEditBusyError, ConfigEditValidationError
 
-            if not isinstance(exc, ConfigEditBusyError):
+            if isinstance(exc, ConfigEditValidationError):
+                typer.echo(str(exc), err=True)
+            elif isinstance(exc, ConfigEditBusyError):
+                typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
+            else:
                 raise
-            typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
         raise typer.Exit(1)
 
 
@@ -4869,7 +4872,16 @@ def stop(
         noted = True
     except Exception:  # noqa: BLE001 — a missing note must never stop the stop
         noted = False
-    platform.lifecycle.stop_daemon(pid)
+    try:
+        platform.lifecycle.stop_daemon(pid)
+    except OSError as exc:
+        # It is still running: a note left behind would stop the tray recovering it later.
+        if noted:
+            from yazses.system.stop_request import clear_stop_request
+
+            clear_stop_request(platform.paths.data_dir)
+        typer.echo(f"YazSes was not stopped: {exc}", err=True)
+        raise typer.Exit(1) from None
     typer.echo("YazSes stopped. Start it again with `yazses start`.")
     if not noted:
         typer.echo("  (note: a running tray icon may restart it; quit the tray to stop fully.)")
