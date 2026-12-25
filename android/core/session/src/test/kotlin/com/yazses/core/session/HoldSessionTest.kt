@@ -16,7 +16,7 @@ private class FakeClock(var nowMs: Long = 0L) {
 }
 
 private val LOUD = FloatArray(16) { 0.5f }
-private val SILENT = FloatArray(16)
+private val SILENT = FloatArray(16) { 0.0001f }
 
 class HoldSessionTest {
 
@@ -74,6 +74,25 @@ class HoldSessionTest {
         session.onPress(0L)
         session.onPress(300L) // auto-repeat from the OS
         assertEquals(listOf<SessionEffect>(SessionEffect.StartCapture), session.onTick(debounce))
+    }
+
+    @Test
+    fun `an all-zero burst reports a silenced microphone and decodes nothing`() {
+        val session = session()
+        session.onPress(0L)
+        session.onTick(debounce)
+        val effects = session.onRelease(900L, FloatArray(16))
+        assertEquals(listOf<SessionEffect>(SessionEffect.StopCapture, SessionEffect.MicrophoneSilenced), effects)
+        assertEquals(SessionState.Idle, session.state)
+    }
+
+    @Test
+    fun `an empty capture is nothing heard, not a silenced microphone`() {
+        val session = session()
+        session.onPress(0L)
+        session.onTick(debounce)
+        val effects = session.onRelease(900L, FloatArray(0))
+        assertEquals(listOf<SessionEffect>(SessionEffect.StopCapture, SessionEffect.NothingHeard), effects)
     }
 
     @Test
@@ -237,6 +256,25 @@ class HoldSessionTest {
         assertEquals(SessionState.Idle, session.state)
         assertEquals(emptyList(), session.onPress(2_000L))
         assertEquals(SessionState.Holding(2_000L), session.state)
+    }
+
+    @Test
+    fun `a cancelled decode that reports late cannot take the place of the next burst`() {
+        val session = session()
+        session.onPress(0L)
+        session.onTick(debounce)
+        val first = assertIs<SessionEffect.Decode>(session.onRelease(900L, LOUD).last())
+        session.cancel(1_000L)
+        session.onPress(2_000L)
+        session.onTick(2_000L + debounce)
+        val second = assertIs<SessionEffect.Decode>(session.onRelease(3_000L, LOUD).last())
+
+        assertEquals(emptyList(), session.onDecodeFailed(3_100L, burst = first.burst))
+        assertEquals(emptyList(), session.onDecoded("old words", false, 3_200L, first.burst))
+        assertEquals(SessionState.Decoding, session.state)
+
+        val effects = session.onDecoded("new words", false, 3_300L, second.burst)
+        assertEquals("new words", assertIs<SessionEffect.Deliver>(effects.single()).text)
     }
 
     @Test

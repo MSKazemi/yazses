@@ -16,7 +16,13 @@ import kotlin.test.assertTrue
 class CaptureLoopTest {
 
     /** A stream driven by scripted reads. With no step queued, a read returns 0. */
-    private class FakeStream(private val onStart: () -> Boolean = { true }) : PcmStream {
+    private class FakeStream(
+        private val onStart: () -> Boolean = { true },
+        override val startRefusalReason: CaptureStopReason = CaptureStopReason.ERROR,
+    ) : PcmStream {
+        @Volatile
+        override var isSilenced: Boolean = false
+
         val steps = LinkedBlockingQueue<(ShortArray) -> Int>()
         val releases = AtomicInteger()
         val released = CountDownLatch(1)
@@ -89,16 +95,6 @@ class CaptureLoopTest {
     }
 
     @Test
-    fun `a dead stream is reported as preempted`() {
-        val stream = FakeStream()
-        stream.steps.add { PcmStream.READ_DEAD }
-        loop(stream).start()
-
-        assertEquals(CaptureStopReason.PREEMPTED, nextStop())
-        assertEquals(1, stream.releases.get())
-    }
-
-    @Test
     fun `a failed open is reported and does not wedge the next start`() {
         val good = FakeStream()
         var attempts = 0
@@ -153,6 +149,56 @@ class CaptureLoopTest {
             assertEquals(1, stream.releases.get())
             assertFalse(loop.isRunning)
         }
+    }
+
+    @Test
+    fun `a refused start ends with the stream's refusal reason`() {
+        val refusing = listOf<() -> Boolean>(
+            { false },
+            { throw IllegalStateException("startRecording failed") },
+        )
+        for (onStart in refusing) {
+            val stream = FakeStream(onStart, CaptureStopReason.PREEMPTED)
+
+            loop(stream).start()
+
+            assertEquals(CaptureStopReason.PREEMPTED, stops.poll())
+            assertEquals(1, stream.releases.get())
+        }
+    }
+
+    @Test
+    fun `only below API 29 does a refused start mean another app has the microphone`() {
+        assertEquals(CaptureStopReason.PREEMPTED, refusedStartReason(26))
+        assertEquals(CaptureStopReason.PREEMPTED, refusedStartReason(28))
+        assertEquals(CaptureStopReason.ERROR, refusedStartReason(29))
+    }
+
+    @Test
+    fun `a silenced stream is reported once and the capture goes on`() {
+        val stream = FakeStream()
+        val silenced = AtomicInteger()
+        val delivered = CountDownLatch(3)
+        stream.steps.add { 1 }
+        stream.steps.add {
+            stream.isSilenced = true
+            1
+        }
+        stream.steps.add { 1 }
+        val loop = CaptureLoop(
+            open = { stream },
+            onChunk = { delivered.countDown() },
+            onStopped = { stops.add(it) },
+            onSilenced = { silenced.incrementAndGet() },
+        )
+
+        loop.start()
+        assertTrue(delivered.await(5, TimeUnit.SECONDS))
+        assertTrue(loop.isRunning)
+        loop.stop()
+
+        assertEquals(1, silenced.get())
+        assertEquals(CaptureStopReason.REQUESTED, stops.poll())
     }
 
     @Test
@@ -216,7 +262,7 @@ class CaptureLoopTest {
     @Test
     fun `a capture can be restarted from the stop callback`() {
         val first = FakeStream()
-        first.steps.add { PcmStream.READ_DEAD }
+        first.steps.add { PcmStream.READ_FAILED }
         val second = FakeStream()
         val remaining = ArrayDeque(listOf(first, second))
         val restarted = CountDownLatch(1)
@@ -225,7 +271,7 @@ class CaptureLoopTest {
             open = { remaining.removeFirst() },
             onChunk = {},
             onStopped = {
-                if (it == CaptureStopReason.PREEMPTED) {
+                if (it == CaptureStopReason.ERROR) {
                     loop.start()
                     restarted.countDown()
                 }
@@ -236,7 +282,7 @@ class CaptureLoopTest {
         loop.start()
 
         assertTrue(restarted.await(5, TimeUnit.SECONDS))
-        assertEquals(CaptureStopReason.PREEMPTED, nextStop())
+        assertEquals(CaptureStopReason.ERROR, nextStop())
         assertTrue(loop.isRunning)
         loop.stop()
         assertEquals(CaptureStopReason.REQUESTED, nextStop())

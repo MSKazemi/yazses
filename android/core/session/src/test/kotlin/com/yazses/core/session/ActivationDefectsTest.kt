@@ -10,7 +10,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private val LOUD = FloatArray(16) { 0.5f }
-private val SILENT = FloatArray(16)
+private val SILENT = FloatArray(16) { 0.0001f }
 
 /** Regression tests for the independent review of PR #678. */
 class ActivationDefectsTest {

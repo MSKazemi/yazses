@@ -35,6 +35,16 @@ public enum class WaitReason {
     BATTERY_LOW,
 }
 
+/**
+ * A past download that ended in a checksum mismatch: the model [id] and the digest the catalogue
+ * expected at that time ([ModelEntry.sha256]), not the digest the file turned out to have.
+ *
+ * Both are needed. A catalogue release can ship a wrong digest and a later one correct it under
+ * the same id; a record of the id alone would block that model for ever. Any storage of these
+ * records must therefore keep both values.
+ */
+public data class MismatchRecord(val id: String, val expectedSha256: String)
+
 public sealed interface RefuseReason {
     /** The URL fails the catalogue's own https/host rule ([ModelCatalogue]). */
     public data class UnsafeSource(val problem: String) : RefuseReason
@@ -43,9 +53,10 @@ public sealed interface RefuseReason {
     public object NotInCatalogue : RefuseReason
 
     /**
-     * The last attempt for this id ended in a checksum mismatch. A mismatch is a security event
-     * and is never retried automatically (ADR-MOB-006 section 3). The caller must clear the id
-     * only through a deliberate user action, which this module does not model.
+     * An earlier attempt for this id, against the digest the catalogue still expects, ended in a
+     * checksum mismatch. A mismatch is a security event and is never retried automatically
+     * (ADR-MOB-006 section 3). The caller must clear the [MismatchRecord] only through a
+     * deliberate user action, which this module does not model.
      */
     public object PREVIOUS_MISMATCH : RefuseReason
 }
@@ -57,16 +68,16 @@ public object DownloadPolicy {
      * Decides whether [entry] may be downloaded now, in this order:
      *
      * 1. Refusals, which no setting or network can override: an unsafe URL, an entry that is not
-     *    the catalogue's own, and an id in [previousMismatchFor].
+     *    the catalogue's own, and an entry whose id and digest are together in [previousMismatches].
      * 2. [userConfirmed]: false gives [WaitReason.NEEDS_CONFIRMATION]. ADR-MOB-006 section 2
      *    requires an explicit tap before the first download, and that includes mobile data. The
      *    caller sets it to true only after the user has seen the size and tapped, and it must
      *    never be inferred from a settings switch.
      * 3. The network and battery conditions.
      *
-     * There is no default for [userConfirmed] or [previousMismatchFor], so a caller cannot
-     * forget them. The policy stores nothing: the caller supplies the mismatch set from its own
-     * record of past attempts.
+     * There is no default for [userConfirmed] or [previousMismatches], so a caller cannot
+     * forget them. The policy stores nothing: the caller supplies the mismatch records from its
+     * own history of past attempts.
      */
     public fun decide(
         catalogue: ModelCatalogue,
@@ -75,11 +86,11 @@ public object DownloadPolicy {
         network: NetworkKind,
         batteryLow: Boolean,
         userConfirmed: Boolean,
-        previousMismatchFor: Set<String>,
+        previousMismatches: Set<MismatchRecord>,
     ): DownloadDecision {
         ModelCatalogue.urlProblem(entry.url)?.let { return DownloadDecision.Refuse(RefuseReason.UnsafeSource(it)) }
         if (catalogue.byId(entry.id) != entry) return DownloadDecision.Refuse(RefuseReason.NotInCatalogue)
-        if (entry.id in previousMismatchFor) return DownloadDecision.Refuse(RefuseReason.PREVIOUS_MISMATCH)
+        if (MismatchRecord(entry.id, entry.sha256) in previousMismatches) return DownloadDecision.Refuse(RefuseReason.PREVIOUS_MISMATCH)
         if (!userConfirmed) return DownloadDecision.Wait(WaitReason.NEEDS_CONFIRMATION)
         return when {
             network == NetworkKind.NONE -> DownloadDecision.Wait(WaitReason.NO_NETWORK)
