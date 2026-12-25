@@ -498,6 +498,12 @@ class LinuxTray:
             except Exception:
                 pass
 
+    def _notify_from_thread(self, title: str, body: str) -> None:
+        """`_notify` for a worker thread: the bridge's signal crosses to the Qt one."""
+        bridge = self._bridge
+        if bridge is not None:
+            bridge.notified.emit((title, body))
+
     def _on_pick_device(self, device: str) -> None:
         if self._controller is None:
             return
@@ -582,7 +588,7 @@ class LinuxTray:
 
     def _on_restart(self) -> None:
         if self._controller is not None:
-            ok = self._controller.restart()
+            ok = self._controller.restart(self._notify_from_thread)
             self._notify(
                 "YazSes",
                 "Restarting the daemon…" if ok

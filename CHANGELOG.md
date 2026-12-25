@@ -41,6 +41,47 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails (for example offline), the install carries on with the installed version and a warning names the command to run.
 
+### Fixed — tray: a refused or failed restart was never shown
+
+- **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error; on macOS and Windows this includes the restart it makes by itself for an out-of-date daemon. A tray that the daemon itself launched is closed when that daemon stops, so a failure after that point (the new daemon not starting) is shown only by a tray that was started on its own.
+
+### Fixed — `yazses restart` did not say why a daemon could not be stopped
+
+- On Windows, a `restart` refused because the running daemon could not be terminated now repeats the reason `yazses stop` gives, including the hint to use an elevated terminal, and still exits 1 without starting a second daemon.
+
+### Fixed — a refused config edit ended in a traceback
+
+- A settings command whose edit would have left `config.toml` unparseable now prints why the file was not changed and exits 1. Multi-key writers name `config.toml`, not their temporary copy.
+
+### Fixed — `mic-level` measured another microphone without saying so
+
+- When the pinned `[audio] device` was missing, `yazses mic-level`, `doctor`, `verify` and the re-calibrate action measured the system default input silently; it is now logged as a warning, as dictation already does.
+- `yazses mic-level --set` and re-calibrate could leave `config.toml` unparseable when the `[accessibility]` header carried a comment or was indented; they now use the same editor as the other settings writers.
+
+### Fixed — `yazses update` could report success after an upgrade that changed nothing
+
+- The installed version was read from the last word of `yazses --version`'s output and error streams joined, so any warning on stderr was taken as a new version. The error stream is now read only when there is no other output.
+
+### Fixed — `yazses report` copied misplaced config values verbatim
+
+- A value written above the first `[section]` header (`initial_prompt = "…"`), or a table written as `[[snippets]]`, went into the diagnostic bundle unredacted, and a config problem quoted it again. Such entries are now described by size only.
+
+### Fixed — changing one setting could leave `config.toml` unparseable
+
+- `yazses hotkey set`, `audio use`, the Settings window and the other one-key writers could produce a file that no longer parsed, after which every setting fell back to its default: a section header with a comment, indented or spaced (`[hotkey]  # mine`) was not found and a second one was appended, and replacing a value written over several lines left its remaining lines behind. Both are now edited in place, and an edit that would still break a working file is refused with the file unchanged.
+
+### Fixed — macOS: the click observer reported success when its tap never attached
+
+- If the listen-only tap could not be added to its run loop, `start()` still returned and logged the tap as enabled, so implicit gaze calibration looked active and received no clicks. It now raises the reason and releases the tap.
+
+### Fixed — Windows: a refused `stop` was reported as stopped
+
+- When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. `yazses stop` now says it was not stopped, names the process, exits 1, and removes its stop note so a running tray still recovers that daemon after a later crash.
+
+### Fixed — macOS: `restart` could signal an unrelated process after a crash
+
+- The macOS lifecycle read only `daemon.pid`, not the daemon's instance lock as Linux and Windows do. After a crash or power cut the file kept a PID that macOS could give to another program, and `yazses restart` sent that program SIGTERM. With the file missing, a running daemon was reported as not running. The lock now decides.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

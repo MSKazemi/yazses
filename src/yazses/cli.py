@@ -120,11 +120,14 @@ class _FriendlyGroup(TyperGroup):
             )
         except RuntimeError as exc:
             # Imported here: the config editor is not part of every command's start-up.
-            from yazses.system.configedit import ConfigEditBusyError
+            from yazses.system.configedit import ConfigEditBusyError, ConfigEditValidationError
 
-            if not isinstance(exc, ConfigEditBusyError):
+            if isinstance(exc, ConfigEditValidationError):
+                typer.echo(str(exc), err=True)
+            elif isinstance(exc, ConfigEditBusyError):
+                typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
+            else:
                 raise
-            typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
         raise typer.Exit(1)
 
 
@@ -1762,9 +1765,12 @@ def _restart_daemon(platform) -> None:
         except Exception:
             pass
     pid = platform.lifecycle.read_pid()
+    refusal: OSError | None = None
     if pid:
         try:
             platform.lifecycle.stop_daemon(pid)
+        except OSError as exc:
+            refusal = exc  # said below, if the daemon really is still there
         except Exception:
             pass
     _kill_yazses_daemons(signal.SIGTERM)
@@ -1795,6 +1801,8 @@ def _restart_daemon(platform) -> None:
             f"one, which would type everything twice.",
             err=True,
         )
+        if refusal is not None:
+            typer.echo(f"  {refusal}", err=True)
         typer.echo(
             "  Stop it yourself (`yazses stop`, or end that process), then run "
             "`yazses start`. `yazses doctor` shows what is running.",
@@ -4869,7 +4877,14 @@ def stop(
         noted = True
     except Exception:  # noqa: BLE001 — a missing note must never stop the stop
         noted = False
-    platform.lifecycle.stop_daemon(pid)
+    try:
+        platform.lifecycle.stop_daemon(pid)
+    except ProcessLookupError:
+        pass  # it exited on its own before the signal
+    except OSError as exc:
+        _clear_stop_request(platform)  # still running: a later crash is not this stop
+        typer.echo(f"YazSes was not stopped: {exc}", err=True)
+        raise typer.Exit(1) from None
     typer.echo("YazSes stopped. Start it again with `yazses start`.")
     if not noted:
         typer.echo("  (note: a running tray icon may restart it; quit the tray to stop fully.)")
