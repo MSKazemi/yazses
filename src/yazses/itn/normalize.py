@@ -32,6 +32,9 @@ _CONTACT_CUE_RE = re.compile(
     r"\s+at\s+$",
     re.IGNORECASE,
 )
+# How far back a cue is looked for. Searching the whole text made a long transcript with many
+# addresses take quadratic time.
+_CUE_WINDOW = 120
 _LOCAL_SEPARATOR_RE = re.compile(r"\s+(dot|underscore|dash|hyphen)\s+", re.IGNORECASE)
 _SEPARATORS = {"dot": ".", "underscore": "_", "dash": "-", "hyphen": "-"}
 # "look at example dot com" and "it is at example dot com" are sentences, not mailboxes.
@@ -137,7 +140,7 @@ def _is_prose_at(m: re.Match) -> bool:
 def _second_reading(text: str, m: re.Match) -> re.Match | None:
     """The address that starts where ``m``'s domain does, after a contact cue. Pure."""
     at = m.start(2)
-    if not _CONTACT_CUE_RE.search(text, 0, at):
+    if not _CONTACT_CUE_RE.search(text, max(0, at - _CUE_WINDOW), at):
         return None
     later = _EMAIL_RE.match(text, at)
     if later is None or _written_address(later) is None:
