@@ -14,11 +14,13 @@ from __future__ import annotations
 import errno
 import json
 import logging
+import re
 import time
 from pathlib import Path
 
 from yazses.meeting.lock import is_busy
 from yazses.postprocess.cleaner import clean_text
+from yazses.postprocess.mdescape import escape_inline, escape_line
 from yazses.recimport.align import Utterance, merge_utterances
 from yazses.recimport.naming import resolve_names
 from yazses.recimport.pipeline import cleaned_utterance
@@ -666,7 +668,8 @@ def live_markdown_line(record: dict) -> str | None:
             total = -1
         if total >= 0:
             stamp = f"[{total // 60:02d}:{total % 60:02d}] "
-    return f"{stamp}{text}"
+    # After a timestamp the text is mid-line; without one it starts the line.
+    return f"{stamp}{escape_inline(text)}" if stamp else escape_line(text)
 
 
 def _live_markdown_block(line: str) -> str:
@@ -952,7 +955,11 @@ def write_summary(meeting_dir: str | Path, lines: list[str]) -> Path | None:
     # A fenced block, not prose: these lines are aligned two- and four-space indents
     # naming files, and a markdown renderer would eat the indentation that makes them
     # readable — which is the only reason this file is written at all.
-    body = "\n".join(["```text", *lines, "```", ""])
+    # Speaker names and error text go in here, so the fence is made longer than any
+    # run of backticks inside it: nothing in a line can close the block early.
+    longest = max((len(run) for line in lines for run in re.findall("`+", line)), default=0)
+    fence = "`" * max(3, longest + 1)
+    body = "\n".join([f"{fence}text", *lines, fence, ""])
     try:
         replace_private_text(p, body)
     except OSError:  # pragma: no cover - disk-full / read-only mount

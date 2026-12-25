@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — spoken or model-written text could change the structure of the notes (#803)
+
+- Meeting minutes (`notes.md`), Markdown transcripts (`-f md`, including after `meeting relabel` and from the Settings export) and `live-transcript.md` wrote transcript and model text verbatim, so something said in a meeting could add a heading, raw HTML or a remote image that is fetched when the file is previewed. That text is now escaped; ordinary names, technical terms and punctuation read as before, and the other formats are unchanged. Bare URLs are left as they are. `summary.md` can no longer be broken out of its code block by a speaker name. Files already on disk are not rewritten until they are re-rendered.
+
 ### Fixed — `meeting relabel --rename` with an unknown speaker said nothing
 
 - A mistyped speaker id (`speaker_9`, `Speaker_0`) renamed nobody while the command reported a normal re-render. It now names the ids that matched nothing and lists the ones the meeting has, as `yazses transcribe` does.
