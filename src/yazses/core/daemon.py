@@ -893,6 +893,9 @@ class Daemon:
         # `_speak_readback`. Initialised here rather than beside `build_tts` in
         # `_build_pipeline`, which only runs under `run()`.
         self._readback_seq = 0
+        # Utterances whose worker is inside `speak`. The tray state does not say
+        # this: a burst still being typed replaces READBACK while speech plays on.
+        self._readback_live = 0
         # v2 cognitive layer: speaker embedder + enrolled voiceprint (Cocktail Filter).
         # None when [voiceprint]/[cocktail] dormant or unavailable.
         self._embedder: SpeakerEmbedder | None = None
@@ -10118,11 +10121,13 @@ class Daemon:
             return
         with self._lock:
             self._readback_seq += 1
-            if self._state.state == TrayState.READBACK:
+            speaking = self._state.state == TrayState.READBACK
+            if speaking or self._readback_live:
                 try:
                     tts.cancel()
                 except Exception:  # noqa: BLE001 - silencing must never break the caller
                     log.debug("Read-back cancel failed", exc_info=True)
+            if speaking:
                 self._state.state = self._resting_state()
 
     def _speak_readback(
@@ -10152,7 +10157,7 @@ class Daemon:
                 return False
             self._readback_seq += 1
             seq = self._readback_seq
-            if self._state.state == TrayState.READBACK:
+            if self._state.state == TrayState.READBACK or self._readback_live:
                 try:
                     tts.cancel()
                 except Exception:  # noqa: BLE001 - a cancel must never break read-back
@@ -10190,6 +10195,7 @@ class Daemon:
                             log.debug("Read-back listener failed", exc_info=True)
                     proofback.playback_started(proofback_session)
                 self._state.state = TrayState.READBACK
+                self._readback_live += 1
             try:
                 tts.speak(text)
             except Exception as exc:
@@ -10198,6 +10204,7 @@ class Daemon:
                 if proofback is not None:
                     proofback.playback_finished(proofback_session)
                 with self._lock:
+                    self._readback_live -= 1
                     # Not when a newer utterance has taken over READBACK.
                     if seq == self._readback_seq and self._state.state == TrayState.READBACK:
                         self._state.state = self._resting_state()
