@@ -590,7 +590,7 @@ YazSes ships **152 capabilities**. The core and the capabilities marked `recomme
 ### Field-Aware Dictation
 
 - **Toggle:** `fieldaware`  ·  **Tier:** optional  ·  **Config:** `[fieldaware] — shape output by field`
-- **What it does:** Reshapes output to the focused control: number field → digits, search box → no trailing period, password field → refuses to type. Off by default.
+- **What it does:** Reshapes output to the focused control: number field → digits, search box → no trailing period, password field → refuses to type. Needs AT-SPI (Linux, pyatspi and an accessibility bus); without it, password fields are NOT refused. Off by default.
 - **Use when:** When dictating into forms where each field needs different formatting (digits, no period).
 - **Example:** Focus a number field and 'forty two' is typed as 42.
 - **Activate:** `yazses features enable fieldaware` then `yazses restart`

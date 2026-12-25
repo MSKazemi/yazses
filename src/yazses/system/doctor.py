@@ -1557,11 +1557,12 @@ def _config_summary(
     guard = getattr(cfg.injection, "target_guard", "off")
     if guard != "off":
         try:
-            from yazses.inject.target import AtspiFocusTracker
+            from yazses.inject.target import AtspiFocusTracker, atspi_bus_reachable
 
             precise = AtspiFocusTracker.available()
+            no_bus = precise and atspi_bus_reachable() is False
         except Exception:
-            precise = False
+            precise = no_bus = False
         # The remedy is Linux-only, and so is the thing it buys. `AtspiFocusTracker`
         # needs pyatspi and an accessibility bus, so on Windows and macOS precision is
         # not merely absent, it is unreachable -- yet this row told a real Windows host
@@ -1569,7 +1570,9 @@ def _config_summary(
         # `yazses doctor` output from that machine). Same rule as the "Input device" row
         # above and as `system/backends.py`: never send the user after a fix that cannot
         # apply here. Off Linux the row says the guard is best-effort and stops there.
-        if precise:
+        if no_bus:
+            detail = f"{guard} (best-effort; no AT-SPI accessibility bus answers)"
+        elif precise:
             detail = f"{guard} (AT-SPI precise)"
         elif sys.platform == "linux":
             detail = (
@@ -1579,6 +1582,16 @@ def _config_summary(
         else:
             detail = f"{guard} (best-effort; AT-SPI precision is Linux-only)"
         out.append(("Text-target guard", "OK", detail))
+    if getattr(getattr(cfg, "fieldaware", None), "enabled", False):
+        from yazses.inject.target import field_role_blocker
+
+        reason = field_role_blocker()
+        out.append((
+            "Field-Aware Dictation",
+            "WARN" if reason else "OK",
+            f"password fields are NOT refused: {reason}" if reason
+            else "password fields are refused where the app reports them over AT-SPI",
+        ))
     # Every source `core/daemon.py::_effective_initial_prompt` merges, not just the
     # config key -- this row read "app name only" on a machine with 24 words in its
     # personal dictionary, all of them in use on every burst.

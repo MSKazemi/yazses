@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Field-Aware Dictation was silently inert when it could not read the field
+
+- With `[fieldaware]` on, password fields are recognised through AT-SPI only. With the pyatspi bindings missing (and the target guard on), with no accessibility bus, or on macOS and Windows, nothing said that password fields were not refused. The daemon now logs this once at start (no desktop notification), `yazses doctor` has a "Field-Aware Dictation" row, `yazses features enable fieldaware` warns, and the "Text-target guard" row no longer reports "AT-SPI precise" with no bus.
+
+### Fixed — recommitting a partly typed staged commit repeated the typed text
+
+- With `[srpace]` on, a `commit` refused or failing between clauses kept the whole text staged. Only the part not yet typed is kept now.
+
 ### Fixed — a password field focused after the hold began was typed into
 
 - With `[fieldaware]` on, the field focused when you started speaking was the only one checked, so moving into a password field before the text was typed sent it there. Every typing path now checks the focused field again just before typing (including between paced clauses, after a "rewrite", and Vocal Morse), and refuses if either field is a password field. Live partials already typed elsewhere are left in place instead of being erased with keys sent to the password field, and "scratch that" does not reach back past them. A refused "rewrite" and a run of refused Vocal Morse letters each notify once.

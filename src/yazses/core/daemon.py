@@ -2234,6 +2234,11 @@ class Daemon:
                 max_defer_s=cfg.audio.level_stream_in_use_max_s,
             )
 
+        # Say at start when password fields cannot be recognised, whichever detector
+        # the settings below build.
+        if cfg.fieldaware.enabled:
+            self._check_fieldaware()
+
         # "No text target" guard: build the detector (AT-SPI focus tracker when available,
         # else best-effort xdotool). Dormant when [injection] target_guard == "off".
         if cfg.injection.target_guard != "off":
@@ -3797,9 +3802,27 @@ class Daemon:
                 return TargetDetector(atspi=tracker)
         except Exception:
             log.debug("field-role detector init failed", exc_info=True)
-        log.warning("[fieldaware] is inactive: the focused field cannot be read without "
-                    "AT-SPI, so password fields are NOT refused.")
+        self._warn_fieldaware_inert("the focused field cannot be read without AT-SPI")
         return None
+
+    def _check_fieldaware(self) -> None:
+        """Warn when `[fieldaware]` is on but no field role can be read on this machine."""
+        try:
+            from yazses.inject.target import field_role_blocker
+
+            reason = field_role_blocker()
+        except Exception:
+            log.debug("field-role check failed", exc_info=True)
+            return
+        if reason:
+            self._warn_fieldaware_inert(reason)
+
+    def _warn_fieldaware_inert(self, reason: str) -> None:
+        """Log once, with no desktop notification, that passwords are not refused."""
+        if getattr(self, "_fieldaware_warned", False):
+            return
+        self._fieldaware_warned = True
+        log.warning("[fieldaware] is inactive: %s, so password fields are NOT refused.", reason)
 
     def _field_detector(self) -> TargetDetector | None:
         """Whichever detector can report the focused field's role, or None."""
@@ -6729,12 +6752,20 @@ class Daemon:
                             # Part is on screen: no undo record may count the whole.
                             self._forget_typed_text()
                             event["injected"] = False
+                            undelivered_chunks = self._untyped_staged(
+                                undelivered_chunks, text, event
+                            )
                             return
                     else:
                         injector.inject(text)
                 except Exception:
                     inject_maybe_partial = (
                         use_streaming or int(event.get("srpace_chunks_typed", 0)) > 0
+                    )
+                    if int(event.get("srpace_chunks_typed", 0)) > 0:
+                        self._forget_typed_text()  # as for a refusal part-way
+                    undelivered_chunks = self._untyped_staged(
+                        undelivered_chunks, text, event
                     )
                     # The words did NOT reach the window (`event["injected"]` stays
                     # False): say why on the record the outcome gauge reads.
@@ -6787,7 +6818,11 @@ class Daemon:
                 # so "scratch that" still removes one burst.
                 self._staged.requeue(undelivered_chunks)
                 event["injected"] = False  # before the corpus and edit watcher read it
-                self._notify_staged("Not committed; the text is still staged.")
+                self._notify_staged(
+                    "Partly committed; only the untyped rest is still staged."
+                    if event.get("srpace_chunks_typed")
+                    else "Not committed; the text is still staged."
+                )
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
             # return value through each early return. The per-burst result was always
@@ -9066,6 +9101,31 @@ class Daemon:
             # notice that earlier clauses are already on screen.
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
         return True
+
+    def _untyped_staged(self, chunks: list[str], text: str, event: dict) -> list[str]:
+        """What to put back after a paced commit of *chunks* (typed as *text*) stopped.
+
+        The clauses already on screen are dropped, so a recommit does not repeat them.
+        """
+        typed = int(event.get("srpace_chunks_typed", 0))
+        if not chunks or typed <= 0:
+            return chunks
+        from yazses.srpace.schedule import chunk_clauses
+        from yazses.staged.buffer import untyped_chunks
+
+        clauses = chunk_clauses(text)
+        done = " ".join(clauses[:typed])
+        # The recommit continues what is on screen, so it gets the separating space.
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = done[-1:]
+        if event.get("suggestmode"):
+            done = done.replace("{++", "", 1)
+        rest = untyped_chunks(chunks, done)
+        if rest is None:
+            # Something between staging and typing reworded the text: keep what
+            # was not typed as it would have been.
+            rest = [" ".join(clauses[typed:]).removesuffix("++}")]
+        return rest
 
     def _role_to_judge(self, role: str) -> str:
         """The role focused now if it refuses dictation, else *role*.

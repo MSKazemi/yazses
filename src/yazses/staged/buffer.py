@@ -147,6 +147,37 @@ def join_chunks(chunks: list[str]) -> str:
     return out.strip()
 
 
+def untyped_chunks(chunks: list[str], typed: str) -> list[str] | None:
+    """*chunks* without the leading text already *typed*, burst boundaries intact.
+
+    Whitespace is ignored when matching, because typing changes it (joins, paced
+    clauses). None when *typed* is not how the chunks begin.
+    """
+    wanted = "".join(typed.split())
+    pos = 0
+    for index, chunk in enumerate(chunks):
+        for offset, char in enumerate(chunk):
+            if pos == len(wanted):
+                break
+            if char.isspace():
+                continue
+            if char != wanted[pos]:
+                return None
+            pos += 1
+        else:
+            continue
+        rest = [chunk[offset:].lstrip(" \r"), *chunks[index + 1:]]
+        break
+    else:
+        if pos != len(wanted):
+            return None
+        rest = []
+    # A break left at the front has nothing left to follow.
+    while rest and not rest[0].strip():
+        del rest[0]
+    return rest
+
+
 @dataclass
 class StagedBuffer:
     """Pending dictation, awaiting review.

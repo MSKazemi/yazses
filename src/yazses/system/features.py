@@ -947,7 +947,8 @@ def _registry() -> list[_Def]:
              lambda c: c.redaction.enabled, rd_on, rd_off),
         _Def("fieldaware", "Field-Aware Dictation", "[fieldaware] — shape output by field", OPTIONAL,
              "Reshapes output to the focused control: number field → digits, search box → no "
-             "trailing period, password field → refuses to type. Off by default.",
+             "trailing period, password field → refuses to type. Needs AT-SPI (Linux, pyatspi and "
+             "an accessibility bus); without it, password fields are NOT refused. Off by default.",
              lambda c: c.fieldaware.enabled, fa_on, fa_off),
         _Def("itn", "Entity ITN", "[itn] — spoken emails/versions → written", OPTIONAL,
              "Turns spoken structured entities into written form with no command words: "
@@ -2093,14 +2094,14 @@ def enable_caveat(slug: str, cfg) -> str | None:
         # is refusing to type into a password box, which is precisely the thing a user
         # should not believe is protecting them when it is not.
         try:
-            from yazses.inject.target import AtspiFocusTracker
+            from yazses.inject.target import field_role_blocker
 
-            if not AtspiFocusTracker.available():
+            reason = field_role_blocker()
+            if reason:
                 return (
                     "Heads up: this reads the focused field's role from AT-SPI, and "
-                    "pyatspi is not importable here — so no role is ever resolved and "
-                    "the password-field refusal will not fire. Install the system "
-                    "AT-SPI bindings (Debian/Ubuntu: python3-pyatspi) first."
+                    f"{reason} — so no role is ever resolved and the password-field "
+                    "refusal will not fire."
                 )
         except Exception:
             pass
