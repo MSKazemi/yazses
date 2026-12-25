@@ -706,6 +706,8 @@ class Daemon:
     #: Both guarded by `_biosignal_lock`.
     _biosignal_starting: bool = False
     _biosignal_end_deferred: bool = False
+    #: Ending a squeeze's turn on a pause raised: its release tries once more.
+    _biosignal_end_failed: bool = False
     _biosignal_gate_armed: bool = False
     #: True while the runner's exposure accounting is paused because the hands-free gate said
     #: no. Flipped only on a transition (see `_biosignal_set_accounting`), so the watcher's
@@ -3098,8 +3100,13 @@ class Daemon:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             log.info("Biosignal: hands-free pause during a held squeeze; releasing it.")
-            with self._keyless_hold("biosignal"):
-                self._on_hold_end()
+            try:
+                with self._keyless_hold("biosignal"):
+                    self._on_hold_end()
+            except BaseException:
+                with lock:
+                    self._biosignal_end_failed = True
+                raise
 
     def _biosignal_note_cancelled(self) -> None:
         """A spoken undo just ran: count the switch's latest activation as a mistake."""
@@ -3173,6 +3180,7 @@ class Daemon:
                     self._command_mode = True
                 return
             self._biosignal_mode = mode
+            self._biosignal_end_failed = False
             self._biosignal_starting = True
             self._biosignal_end_deferred = False
         # Race: from here the watcher (gate pause) or `_biosignal_mode_end` may clear
@@ -3208,10 +3216,11 @@ class Daemon:
         with lock:
             held, self._biosignal_mode = self._biosignal_mode, ""
             self._biosignal_latched = False
+            failed, self._biosignal_end_failed = self._biosignal_end_failed, False
             deferred = bool(held) and self._biosignal_starting
             if deferred:
                 self._biosignal_end_deferred = True
-        if held and not deferred:
+        if (held or failed) and not deferred:
             with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                 self._on_hold_end()  # consumes `_command_mode` when the turn was a command
 

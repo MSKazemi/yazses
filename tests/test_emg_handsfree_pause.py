@@ -110,3 +110,19 @@ def test_close_forgets_the_hold_without_ending_it():
     hold.start(lambda: None, lambda: ended.append(True))
     hold.close()
     assert hold.release() is False and ended == []
+
+
+def test_a_release_that_failed_on_pause_is_retried_by_the_device_release():
+    attempts: list[int] = []
+
+    def end():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("recorder busy")
+
+    hold = SwitchHold(paused=lambda: False)
+    hold.start(lambda: None, end)
+    with pytest.raises(RuntimeError):
+        hold.release()  # the pause
+    assert hold.release() is True  # the muscle relaxes
+    assert hold.release() is False and len(attempts) == 2

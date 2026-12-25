@@ -10,6 +10,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `packaging/fedora/yazses.spec` installed YazSes without the `desktop` extra, so the RPM had no PySide6 although it ships the tray, the overlay and the "YazSes Settings" menu entry. It now installs `.[desktop]`. The RPM was not built or run to check this, and the next COPR build will be larger.
 
+### Fixed — a switch hold whose release failed during a pause was not retried
+
+- If ending a face-switch, `[emg]` or biosignal hold failed while a hands-free pause was closing it, the later physical release was ignored, which could leave the recording open. That release now tries once more. A release that succeeded, or a refused press, is still not delivered. Tested with stand-ins only, not on devices.
+
 ### Fixed — `handsfree resume` could reopen a covered camera after a replug
 
 - With the face switch and gaze on different camera indexes, one camera covered and the global stop off, unplugging and replugging between `handsfree pause` and `handsfree resume` could move the covered camera to the other index, which the resume then opened. The resume now leaves an input closed while a cover stands and its index holds another camera, and says so; `yazses camera on`, or the covered camera coming back uncovered, reopens it. Tested with stand-ins only, not on cameras.

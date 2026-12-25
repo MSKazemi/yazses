@@ -248,6 +248,8 @@ class SwitchMapper:
         #: dictation the keyboard started in the meantime.
         self._settled: set[str] = set()
         self._warned: set[str] = set()
+        #: How many release handlers have raised (see :meth:`release_all`).
+        self._release_failures = 0
         #: The gate's one-shot ``clear_pending`` latch fired and the camera loop has not yet
         #: been told to drop its detectors' half-made gestures (see :meth:`frame`).
         self._pending_clear = False
@@ -327,10 +329,16 @@ class SwitchMapper:
         return cleared
 
     def release_all(self) -> None:
-        """Release every open hold (shutdown, suppression). Idempotent."""
+        """Release every open hold (shutdown, suppression). Idempotent.
+
+        A release handler that raised leaves its gesture unsettled, so the physical release
+        that follows tries once more to close the hold.
+        """
         for gesture in list(self._down):
+            failures = self._release_failures
             self._release(gesture)
-            self._settled.add(gesture)
+            if failures == self._release_failures:
+                self._settled.add(gesture)
 
     # ------------------------------------------------------------------ internals
 
@@ -377,8 +385,7 @@ class SwitchMapper:
             action = self._bindings.get(gesture)
             if action not in HOLD_ACTIONS:
                 return False
-            handler = self._handlers.get(action)
-            return bool(handler and handler.release and self._call(handler.release, f"{action} release"))
+            return self._call_release(action)
         if action not in HOLD_ACTIONS:
             return False
         remaining = self._open.get(action, 1) - 1
@@ -386,8 +393,16 @@ class SwitchMapper:
             self._open[action] = remaining
             return False
         self._open.pop(action, None)
+        return self._call_release(action)
+
+    def _call_release(self, action: str) -> bool:
         handler = self._handlers.get(action)
-        return bool(handler and handler.release and self._call(handler.release, f"{action} release"))
+        if handler is None or handler.release is None:
+            return False
+        ok = self._call(handler.release, f"{action} release")
+        if not ok:
+            self._release_failures += 1
+        return ok
 
     def _set_freeze(self) -> None:
         now = any(a in COMMIT_ACTIONS for a in self._down.values())

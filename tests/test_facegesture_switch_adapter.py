@@ -771,3 +771,21 @@ def test_switches_load_from_a_toml_style_table_list():
     assert problems == []
     assert section.switches == [{"gesture": "brow_raise", "intent": "confirm"}]
     assert FacegestureConfig().switches == [], "off by default: no extra mapping"
+
+
+def test_a_release_that_failed_in_release_all_is_retried_by_the_physical_release():
+    attempts: list[int] = []
+
+    def release():
+        attempts.append(1)
+        if len(attempts) == 1:
+            raise RuntimeError("recorder busy")
+
+    m = _mapper(
+        {"jaw_open": "hold_to_talk"}, _Calls(),
+        hold_to_talk=SwitchAction(press=lambda: None, release=release),
+    )
+    m.handle(_intent("jaw_open", PRESS))
+    m.release_all()
+    assert m.handle(_intent("jaw_open", RELEASE)) is True
+    assert len(attempts) == 2
