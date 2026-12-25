@@ -16,6 +16,12 @@ from yazses.stt.filters.disfluency import filter_transcript
         "We went to the clinic and AH 64 flew over",
         "AH 64 helicopter",
         "ER visits rose last year.",
+        "Before you know it, we're done.",
+        "Unless you know the password, stop.",
+        "I think you know him.",
+        "I saw Bob, you know him.",
+        "Is that okay so far?",
+        "Sounds okay so I will go.",
     ],
 )
 def test_phrase_in_use_is_kept(spoken):
@@ -41,6 +47,8 @@ def test_filler_that_is_a_word_in_the_language_is_kept(language, spoken):
         ("the meeting you know is at noon", "the meeting is at noon"),
         ("Do, you know, the dishes", "Do the dishes"),
         ("Um, ER visits rose", "ER visits rose"),
+        ("It was, you know, the best", "It was the best"),
+        ("so you know, we left", "so we left"),
     ],
 )
 def test_real_fillers_are_still_removed(spoken, typed):
