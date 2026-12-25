@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — macOS hotkey could leave the recording open, and `space` needed key auto-repeat
+
+- Hold start and end ran on the keyboard tap's thread, so a long transcription kept the tap from reading events. If macOS disabled the tap, a key release could be lost and the microphone stayed open. The two now run on a separate thread, and after the tap is disabled the key state is read back so a hold whose key is up is ended.
+- With `space` as the hotkey, recording started only on a key repeat past the hold threshold, so with Key repeat turned off it never started. A timer now starts it at the threshold. Not yet tried on a Mac.
+
 ### Fixed — Windows `space` hotkey released at the hold threshold could leave the recording open
 
 - With `space` as the hotkey, a release landing just as the hold threshold elapsed could queue "hold ended" before "hold started", leaving the microphone open. The two are now queued in order, and a threshold timer left over from an earlier press no longer starts the next one early.

@@ -41,12 +41,12 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import queue
 import threading
 import time
 from collections.abc import Callable
 from ctypes import wintypes
 
+from yazses.hotkeys.callback_worker import CallbackWorker
 from yazses.platform.windows.injector import INJECTED_TAG
 
 log = logging.getLogger(__name__)
@@ -166,53 +166,6 @@ def _load_kernel32():
     return kernel32
 
 
-class _CallbackWorker:
-    """Runs the hold callbacks in order, on one thread that is not the hook's.
-
-    Started on first use rather than in ``run()``, so the press/hold state
-    machine behaves the same whether or not a hook is installed. ``close()``
-    lets queued work finish — a release already seen still gets its
-    transcription — and a later ``submit`` starts a fresh thread with a fresh
-    queue, so nothing from before a restart leaks into it.
-    """
-
-    def __init__(self, name: str) -> None:
-        self._name = name
-        self._lock = threading.Lock()
-        self._queue: queue.SimpleQueue | None = None
-        self._thread: threading.Thread | None = None
-
-    def submit(self, fn: Callable[..., None], *args) -> None:
-        with self._lock:
-            work = self._queue
-            if work is None:
-                work = self._queue = queue.SimpleQueue()
-                self._thread = threading.Thread(
-                    target=self._loop, args=(work,), name=self._name, daemon=True
-                )
-                self._thread.start()
-            work.put((fn, args))
-
-    def close(self) -> None:
-        with self._lock:
-            if self._queue is not None:
-                self._queue.put(None)
-            self._thread = None
-            self._queue = None
-
-    @staticmethod
-    def _loop(work: queue.SimpleQueue) -> None:
-        while True:
-            item = work.get()
-            if item is None:
-                return
-            fn, args = item
-            try:
-                fn(*args)
-            except Exception:
-                log.exception("Hotkey callback raised")
-
-
 class WindowsHotkey:
     """HotkeyBackend implementation for Windows."""
 
@@ -240,7 +193,7 @@ class WindowsHotkey:
         # that is already running, and a stale one must not start the next press early.
         self._press_gen = 0
         self._state_lock = threading.Lock()
-        self._callbacks = _CallbackWorker(f"yazses-hotkey-{self._key_id}")
+        self._callbacks = CallbackWorker(f"yazses-hotkey-{self._key_id}")
 
         self._user32 = None
         self._hook_handle: int | None = None
