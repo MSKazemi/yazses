@@ -5,21 +5,32 @@ only enqueues, returning immediately, and a daemon thread does the encryption +
 disk I/O. Any failure in capture is swallowed and logged — a broken corpus must
 never break dictation. All access to the underlying :class:`CorpusStore` is
 serialized through a single lock so the writer thread and the IPC thread
-(``mark_last_wrong``) can share one SQLite connection safely.
+(``mark_last_wrong``) cannot interleave.
+
+The daemon's writer (:func:`build_writer`) holds no database handle or key between
+operations: ``yazses corpus destroy`` runs in another process, and a connection kept
+open across it writes into a deleted file.
 """
 from __future__ import annotations
 
+import contextlib
 import logging
 import queue
 import re
 import threading
+from collections.abc import Callable, Iterator
 from pathlib import Path
 
 import numpy as np
 
 from yazses.config import LearningConfig
 from yazses.learning.crypto import Cipher, load_or_create_key
-from yazses.learning.store import PRUNE_EVERY_EVENTS, CorpusStore, damage_advice
+from yazses.learning.store import (
+    PRUNE_EVERY_EVENTS,
+    CorpusStore,
+    damage_advice,
+    forget_token,
+)
 
 log = logging.getLogger(__name__)
 
@@ -36,14 +47,21 @@ class CorpusWriter:
 
     def __init__(
         self,
-        store: CorpusStore,
+        store: CorpusStore | None,
         redact_patterns: tuple[str, ...] = (),
         anonymize_audio: bool = False,
         anonymize_strength: float = 1.08,
         retention_days: int = 0,
         max_corpus_mb: int = 0,
+        data_dir: Path | None = None,
+        reopen: Callable[[], CorpusStore] | None = None,
     ) -> None:
+        # Either a `store` to hold, or `reopen` (with `data_dir`) to open one per operation.
         self._store = store
+        self._data_dir = data_dir
+        self._reopen = reopen
+        #: Asked before a deleted corpus is created again.
+        self.still_enabled: Callable[[], bool] = lambda: True
         self._patterns = [re.compile(p) for p in redact_patterns]
         self._anonymize_audio = anonymize_audio
         self._anonymize_strength = anonymize_strength
@@ -69,9 +87,45 @@ class CorpusWriter:
     ) -> None:
         """Enqueue an event. Never blocks the caller and never raises."""
         try:
-            self._queue.put_nowait((self._redact(event), audio, sample_rate))
+            self._queue.put_nowait(
+                (self._redact(event), audio, sample_rate, self._forget_token())
+            )
         except Exception:  # pragma: no cover - defensive
             log.debug("Corpus enqueue failed; dropping event", exc_info=True)
+
+    # ---- store access -----------------------------------------------------
+
+    def _forget_token(self) -> str:
+        return "" if self._data_dir is None else forget_token(self._data_dir)
+
+    @contextlib.contextmanager
+    def _opened(self, new_since: str | None = None) -> Iterator[CorpusStore | None]:
+        """The store, under the lock. ``None`` when there is no corpus to work on.
+
+        ``new_since`` is the forget token a new capture was queued under. Only such a
+        capture may bring back a deleted database, and only while learning is still
+        enabled. ``None`` is also yielded for one queued before a `forget`/`destroy`:
+        writing it would bring the deleted words back.
+        """
+        with self._lock:
+            if new_since is not None and new_since != self._forget_token():
+                yield None
+                return
+            if self._reopen is None:
+                yield self._store
+                return
+            assert self._data_dir is not None
+            if not (self._data_dir / "corpus.db").exists() and not (
+                new_since is not None and self.still_enabled()
+            ):
+                yield None
+                return
+            # Opened now, so the key is the one on disk now.
+            store = self._reopen()
+            try:
+                yield store
+            finally:
+                store.close()
 
     # ---- consumer side (background thread) --------------------------------
 
@@ -94,8 +148,10 @@ class CorpusWriter:
             # The lock lives here, not at the call sites: `threading.Lock` is not
             # reentrant, so a caller that already held it would deadlock the writer
             # thread outright -- and the two call sites had started to disagree.
-            with self._lock:
-                removed = self._store.prune(self._retention_days, self._max_corpus_mb)
+            with self._opened() as store:
+                if store is None:
+                    return
+                removed = store.prune(self._retention_days, self._max_corpus_mb)
             if removed:
                 log.info(
                     "Learning corpus: evicted %d event(s) to honour "
@@ -116,14 +172,16 @@ class CorpusWriter:
             try:
                 if item is None:
                     return
-                event, audio, sample_rate = item
+                event, audio, sample_rate, token = item
                 if self._anonymize_audio and audio is not None and audio.size:
                     # De-identify the clip before the encrypted write (ADR-v2-048).
                     from yazses.voiceprivacy.anonymize import anonymize_clip
 
                     audio = anonymize_clip(audio, sample_rate, self._anonymize_strength)
-                with self._lock:
-                    self._store.add_event(event, audio, sample_rate)
+                with self._opened(new_since=token) as store:
+                    if store is None:
+                        continue
+                    store.add_event(event, audio, sample_rate)
                 self._since_prune += 1
                 if self._since_prune >= PRUNE_EVERY_EVENTS:
                     self._since_prune = 0
@@ -136,13 +194,15 @@ class CorpusWriter:
     # ---- control / IPC-facing --------------------------------------------
 
     def mark_last_wrong(self, correction: str | None = None) -> bool:
-        with self._lock:
-            return self._store.mark_wrong(None, correction)
+        with self._opened() as store:
+            return store is not None and store.mark_wrong(None, correction)
 
     def update_correction_for(self, injected: str, corrected: str, signal: float = 1.0) -> bool:
         """Record a captured in-place edit (from the EditWatcher). Thread-safe."""
-        with self._lock:
-            return self._store.update_correction_for(injected, corrected, signal)
+        with self._opened() as store:
+            return store is not None and store.update_correction_for(
+                injected, corrected, signal
+            )
 
     def flush(self) -> None:
         """Block until all queued events are persisted (used by tests/shutdown)."""
@@ -152,7 +212,8 @@ class CorpusWriter:
         self._queue.put(None)
         self._thread.join(timeout=5.0)
         with self._lock:
-            self._store.close()
+            if self._store is not None:
+                self._store.close()
 
     # ---- internals --------------------------------------------------------
 
@@ -219,9 +280,11 @@ def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
         )
         return None
     # Capture is optional; whatever is wrong with its files, dictation still starts.
+    def reopen() -> CorpusStore:
+        return open_store(data_dir, tuple(cfg.redact_patterns))
+
     try:
-        cipher = Cipher(load_or_create_key(data_dir))
-        store = CorpusStore(data_dir, cipher, tuple(cfg.redact_patterns))
+        reopen().close()
     except Exception as exc:  # noqa: BLE001
         log.error(
             "Learning capture is OFF: %s", damage_advice(exc) or f"cannot open the corpus ({exc})"
@@ -229,10 +292,12 @@ def build_writer(data_dir: Path, cfg: LearningConfig) -> CorpusWriter | None:
         return None
     log.info("Learning corpus enabled at %s (audio=%s)", data_dir, cfg.capture_audio)
     return CorpusWriter(
-        store,
+        None,
         tuple(cfg.redact_patterns),
         anonymize_audio=cfg.anonymize_audio,
         anonymize_strength=cfg.anonymize_strength,
         retention_days=cfg.retention_days,
         max_corpus_mb=cfg.max_corpus_mb,
+        data_dir=data_dir,
+        reopen=reopen,
     )

@@ -2305,6 +2305,10 @@ class Daemon:
             from yazses.learning.capture import build_writer
 
             self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning)
+        if self._corpus is not None:
+            # The file, not `cfg`: learning may be turned off without a restart.
+            config_file = self._platform.paths.config_file
+            self._corpus.still_enabled = lambda: load_config(config_file).learning.enabled
 
         # Code-switch routing (ADR-v2-008) is designed but NOT wired. The router in
         # `polyglot/router.py` decides from per-span language IDs, and no decode path

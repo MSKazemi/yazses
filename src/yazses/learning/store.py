@@ -268,13 +268,17 @@ def mark_forgotten(data_dir: Path) -> None:
         )
 
 
+def forget_token(data_dir: Path) -> str:
+    """A value that changes when events are deleted on request."""
+    try:
+        return (data_dir / _FORGET_MARKER).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
 def forget_generation(data_dir: Path) -> str:
     """A value that changes when events are deleted on request, or the database goes."""
-    try:
-        token = (data_dir / _FORGET_MARKER).read_text(encoding="utf-8")
-    except (OSError, UnicodeError):
-        token = ""
-    return f"{token}:{(data_dir / 'corpus.db').exists()}"
+    return f"{forget_token(data_dir)}:{(data_dir / 'corpus.db').exists()}"
 
 
 class UnreadableCorpusError(RuntimeError):
