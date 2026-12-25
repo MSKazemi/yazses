@@ -773,8 +773,8 @@ def _registry() -> list[_Def]:
              "log-probability below which a word counts as unsure. Off by default.",
              lambda c: c.reask.enabled, rk_on, rk_off),
         _Def("verbatim", "Verbatim / Autoformat Toggle", "[verbatim] — freeze formatting on command", RECOMMENDED,
-             "Say 'dictate verbatim' to freeze all formatting (ITN, punctuation, reflow) for exact "
-             "capture, 'resume formatting' to restore — mid-burst. On after first-run setup (the config key itself defaults to off).",
+             "Say 'dictate verbatim' on its own to freeze all formatting (ITN, punctuation, reflow) "
+             "for exact capture, 'resume formatting' on its own to restore. On after first-run setup (the config key itself defaults to off).",
              lambda c: c.verbatim.enabled, vbt_on, vbt_off),
         _Def("spelling", "Phonetic Spelling Mode", "[spelling] — NATO → exact characters", RECOMMENDED,
              "A character-exact mode for passwords/codes/IDs: hold the command key and say "

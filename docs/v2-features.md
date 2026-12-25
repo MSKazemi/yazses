@@ -217,7 +217,7 @@ All OFF in the built-in defaults; `spelling`, `verbatim` and `corrdict` are in t
 | **Phonetic Spelling Mode** | `spelling` | NATO words → exact characters for passwords/codes ("capital alpha bravo double lima" → `Abll`). Hold the command key. |
 | **Voice Git Choreographer** | `gitvoice` | `yazses gitvoice "<phrase>"` turns a spoken git phrase into a git command and prints it with how to undo it; `--run` runs it, and a destructive one (force-push, hard reset, `branch -D`) never runs without `--yes`. A command-line tool: there is no spoken-confirm path in the daemon, and it needs no `features enable` — nothing reads `[gitvoice] enabled`. |
 | **Confidence-Gated Re-Ask** | `reask` | Holds a burst whose one uncertain their/there-style word Whisper could not settle, and lets you say "second" (or the word) to patch just that word. Opt-in. |
-| **Verbatim / Autoformat Toggle** | `verbatim` | "dictate verbatim" freezes all formatting mid-burst; "resume formatting" restores it. |
+| **Verbatim / Autoformat Toggle** | `verbatim` | "dictate verbatim", said on its own, freezes all formatting; "resume formatting" restores it. |
 | **Self-Learning Correction Dictionary** | `corrdict` | Auto-fixes the ASR errors you keep correcting, learned from your own edits. Needs `[learning] enabled`. |
 | **Voice Fuzzy File Open** | `fileopen` | "open the mortgage notes" → fuzzy-matches and opens a local file. |
 | **Voice Jump-to-Symbol** | `jump` | "go to line 240" / "jump to function tokenize" → the editor moves there. |

@@ -20,6 +20,10 @@ and `VerbatimGate` holds the mode: `handle_command(text)` consumes a mode phrase
 tells the pipeline whether to bypass all formatting for the current burst. Dependency-free; the
 daemon consults `is_verbatim()` to skip ITN/punctuation/reflow. OFF by default.
 
+A phrase is a command only when it is the whole utterance (punctuation and a leading "okay" /
+"please" aside). There is no mid-sentence switching: a sentence that mentions "normal mode" is
+dictation and is typed.
+
 ## Consequences
 
 - Runtime control over how much the pipeline transforms — verbatim mode is strictly *less*

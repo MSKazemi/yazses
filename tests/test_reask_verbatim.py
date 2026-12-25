@@ -1,6 +1,8 @@
 """Confidence-Gated Re-Ask (ADR-v2-077) + Verbatim⇄Autoformat Toggle (ADR-v2-078) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.reask.confidence import Span, confusion_set, low_confidence_spans, parse_choice
 from yazses.verbatim.gate import VerbatimGate, detect_mode_command
 
@@ -38,6 +40,38 @@ def test_detect_mode_command():
     assert detect_mode_command("dictate verbatim please") == "verbatim"
     assert detect_mode_command("resume formatting") == "auto"
     assert detect_mode_command("hello world") is None
+
+
+@pytest.mark.parametrize(
+    "text,mode",
+    [
+        ("Dictate verbatim.", "verbatim"),
+        ("Okay, verbatim mode.", "verbatim"),
+        ("stop formatting please", "verbatim"),
+        ("Stop verbatim.", "auto"),
+        ("Normal mode!", "auto"),
+        ("Auto-format.", "auto"),
+        ("formatting mode", "auto"),
+    ],
+)
+def test_a_standalone_phrase_switches_mode(text, mode):
+    assert detect_mode_command(text) == mode
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "press escape to get back to normal mode",
+        "Vim starts in normal mode.",
+        "the camera has a raw mode",
+        "we should stop formatting the drive",
+        "the editor will auto format on save",
+        "Please do not dictate verbatim what I said.",
+        "Normal mode is the default.",
+    ],
+)
+def test_prose_mentioning_a_mode_phrase_is_not_a_command(text):
+    assert detect_mode_command(text) is None
 
 
 def test_gate_transitions():

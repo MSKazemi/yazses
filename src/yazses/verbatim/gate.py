@@ -7,24 +7,25 @@ from __future__ import annotations
 
 import re
 
-_VERBATIM_ON = re.compile(
-    r"\b(?:dictate\s+verbatim|verbatim\s+mode|literal\s+mode|stop\s+formatting|raw\s+mode)\b",
-    re.IGNORECASE,
+# A mode command is the whole utterance, never a phrase inside one: the daemon types nothing
+# for a command, so a search match would swallow any sentence mentioning "normal mode".
+_VERBATIM_ON = r"dictate verbatim|verbatim mode|literal mode|stop formatting|raw mode"
+_VERBATIM_OFF = (
+    r"resume formatting|format(?:ting)? mode|auto[ -]?format|stop verbatim|normal mode"
 )
-_VERBATIM_OFF = re.compile(
-    r"\b(?:resume\s+formatting|format(?:ting)?\s+mode|auto\s?format|stop\s+verbatim|normal\s+mode)\b",
+_COMMAND = re.compile(
+    rf"(?:(?:okay|ok|please) )*(?:(?P<verbatim>{_VERBATIM_ON})|(?P<auto>{_VERBATIM_OFF}))"
+    r"(?: please)?",
     re.IGNORECASE,
 )
 
 
 def detect_mode_command(text: str):
     """Return ``"verbatim"`` / ``"auto"`` if ``text`` is a mode command, else ``None``. Pure."""
-    t = text or ""
-    if _VERBATIM_OFF.search(t):
-        return "auto"
-    if _VERBATIM_ON.search(t):
-        return "verbatim"
-    return None
+    # The decoder adds commas and a full stop on its own, so they do not count.
+    words = " ".join(re.sub(r"[.,!?;:]", " ", text or "").split())
+    match = _COMMAND.fullmatch(words)
+    return match.lastgroup if match else None
 
 
 class VerbatimGate:
