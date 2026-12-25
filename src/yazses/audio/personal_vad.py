@@ -28,7 +28,9 @@ def gate(
     The buffer is scored in ``window_ms`` windows (a speaker embedder needs ~0.5s+
     of audio to identify a speaker). ``embed_frame(window) -> vector`` produces a
     speaker embedding; a window is kept when it matches ``target`` at/above
-    ``threshold``. Returns an empty array when nothing matches (the daemon then
+    ``threshold``. A trailing remainder shorter than a window is scored on the last
+    ``window_ms`` of the buffer, so the end of a sentence is never judged on a
+    few milliseconds of audio. Returns an empty array when nothing matches (the daemon then
     treats it as the existing "silent" discard).
     """
     if audio.size == 0:
@@ -37,9 +39,12 @@ def gate(
     kept: list[np.ndarray] = []
     for start in range(0, audio.size, win_len):
         window = audio[start:start + win_len]
-        if window.size == 0:
-            continue
-        emb = embed_frame(window)
+        scored = window
+        if window.size < win_len and start:
+            # The remainder is too short to identify a speaker on its own (an embedder
+            # can trim it to nothing), which cut the end off the user's own sentence.
+            scored = audio[-win_len:]
+        emb = embed_frame(scored)
         if is_target_frame(emb, target, threshold=threshold):
             kept.append(window)
     if not kept:
