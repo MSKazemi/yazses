@@ -9762,6 +9762,7 @@ def transcribe(
     import dataclasses
 
     from yazses.config import load_config
+    from yazses.recimport.output import write_transcript
     from yazses.recimport.render import VALID_FORMATS, render_transcript
 
     fmt = (fmt or "txt").lower()
@@ -9961,7 +9962,7 @@ def transcribe(
 
     text = render_transcript(result, fmt)
     try:
-        out_path.write_text(text, encoding="utf-8")
+        write_transcript(out_path, text)
     except OSError as exc:
         # The decode may have taken an hour. Put the text where it can still be saved.
         typer.echo(

@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses transcribe` output files and subtitles
+
+- An interrupted write or a full disk could leave an existing transcript truncated. The new file is now written beside it and renamed into place, keeping its permissions.
+- In a diarized `srt`/`vtt` file, a short word that no speaker turn covered became an unlabelled caption in the middle of a speaker's sentence. It now stays with that speaker, as in `txt` and `md`.
+- `srt`/`vtt` files (from `transcribe` and Meeting Mode) no longer get captions holding only punctuation or `[BLANK_AUDIO]`, which the other formats already dropped.
+
 ### Fixed — spoken or model-written text could change the structure of the notes (#803)
 
 - Meeting minutes (`notes.md`), Markdown transcripts (`-f md`, including after `meeting relabel` and from the Settings export) and `live-transcript.md` wrote transcript and model text verbatim, so something said in a meeting could add a heading, raw HTML or a remote image that is fetched when the file is previewed. That text is now escaped; ordinary names, technical terms and punctuation read as before, and the other formats are unchanged. Bare URLs are left as they are. `summary.md` can no longer be broken out of its code block by a speaker name. Files already on disk are not rewritten until they are re-rendered.
