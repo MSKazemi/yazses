@@ -541,6 +541,13 @@ that release accepted the rendered file. A copy of the schema is vendored in
 rendered file against it offline. When the registry releases a newer schema, vendor it
 and move the template's `$schema` line in the same change.
 
+*Checked again (2026-12-25), at registry release `v1.8.42`.* The published `2025-12-11`
+schema still matches the vendored copy, and the CHANGELOG names no newer released one.
+The `package-types.mdx` page and the `mcpname.go` boundary rule are unchanged since
+`v1.8.6`. PyPI's `yazses` 2.53.0 description carries the ownership marker, and a registry
+search for `io.github.MSKazemi/yazses` returned no entry. `mcp-publisher validate` was
+**not** run with `v1.8.42`, because it sends the file to the registry.
+
 *The ownership marker.* The registry accepts a PyPI package only if the PyPI
 description of that version (our `README.md`) contains `mcp-name: io.github.MSKazemi/yazses`
 followed by a space, a newline, `<` or `-->`. `README.md` carries it as an HTML comment
@@ -563,7 +570,8 @@ after `publish-pypi`. It renders `server.json` from the tag (`--expect-tag`,
 `https://pypi.org/pypi/yazses/<version>/json` to show the version with the marker,
 because that is the URL the registry reads. It then downloads `mcp-publisher` at a
 pinned version and checks its SHA-256, logs in with `mcp-publisher login github-oidc`,
-which needs no secret, and runs `mcp-publisher publish`. To turn it off again, delete
+which needs no secret, and runs `mcp-publisher publish --skip-existing`, so re-running the
+job after the registry accepted the entry does not fail. To turn it off again, delete
 the variable.
 
 **By hand,** from a checkout of a release tag whose PyPI page carries the marker:
