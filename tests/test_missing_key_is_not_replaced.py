@@ -58,3 +58,10 @@ def test_status_and_forget_work_without_the_key(tmp_path):
     assert store.forget(10) == 1
     store.close()
     assert not (tmp_path / "corpus.key").exists()
+
+
+def test_status_makes_no_key_over_voiceprints_it_was_not_told_about(tmp_path):
+    open_store(tmp_path / "data").close()
+    (tmp_path / "data" / "corpus.key").unlink()
+    open_store(tmp_path / "data", without_text=True).close()
+    assert not (tmp_path / "data" / "corpus.key").exists()

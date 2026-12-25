@@ -2385,7 +2385,9 @@ class Daemon:
             from yazses.voiceprint.store import load_voiceprint
 
             try:
-                key = load_or_create_key(self._platform.paths.data_dir)
+                key = load_or_create_key(
+                    self._platform.paths.data_dir, self._config.meeting.participants_dir
+                )
             except MissingKeyError as exc:
                 log.warning("The voiceprint cannot be read: %s", exc)
                 return None
@@ -7926,7 +7928,10 @@ class Daemon:
         try:
             from yazses.learning.capture import open_store
             from yazses.personalize.prompt_builder import mine_personal
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 texts = [e.final_text for e in store.events() if e.final_text]
             finally:
@@ -7969,7 +7974,10 @@ class Daemon:
             from yazses.corrdict.table import build_table
             from yazses.learning.capture import open_store
 
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 events = store.events()[-500:]
             finally:
@@ -9363,7 +9371,8 @@ class Daemon:
         try:
             from yazses.learning.capture import open_store
             from yazses.recall.query import rank_events
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(self._platform.paths.data_dir,
+                               participants_dir=self._config.meeting.participants_dir)
             try:
                 records = [(e.final_text, e.ts) for e in store.events() if e.final_text]
             finally:

@@ -8577,6 +8577,7 @@ def coach(
     Nothing leaves the machine.
     """
     from yazses.coach.analytics import aggregate_stats
+    from yazses.config import load_config
     from yazses.learning.capture import open_store
 
     platform = get_platform()
@@ -8584,11 +8585,13 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
-    store = open_store(data_dir)
-    try:
-        events = store.events()
-    finally:
-        store.close()
+    cfg = load_config(platform.paths.config_file)
+    with _explaining_a_damaged_corpus():
+        store = open_store(data_dir, participants_dir=cfg.meeting.participants_dir)
+        try:
+            events = store.events()
+        finally:
+            store.close()
     # Only real dictations (injected, non-discarded) carry meaningful style signal.
     samples = [
         (e.final_text, e.audio_secs or 0.0)
@@ -9598,7 +9601,11 @@ def tune(
     # The patterns matter here specifically: --retranscribe writes `retx_text`, a fresh
     # transcription of the same audio the user added them to scrub.
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir, tuple(cfg.learning.redact_patterns))
+        store = open_store(
+            data_dir,
+            tuple(cfg.learning.redact_patterns),
+            cfg.meeting.participants_dir,
+        )
 
     transcribe_fn = None
     if retranscribe:
@@ -10054,7 +10061,7 @@ def _load_voiceprints(cfg, paths):
         if not (paths.data_dir / "voiceprint.enc").exists():
             return embedder, None
         try:
-            key = load_or_create_key(paths.data_dir)
+            key = load_or_create_key(paths.data_dir, cfg.meeting.participants_dir)
         except MissingKeyError as exc:
             typer.echo(f"Your voiceprint is not used: {exc}", err=True)
             return embedder, None

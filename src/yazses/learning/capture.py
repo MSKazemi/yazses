@@ -191,14 +191,12 @@ def open_store(
     same audio the patterns were added to scrub.
 
     ``without_text`` is for callers that neither read nor write transcripts (`status`,
-    `forget`): they still work when the key is missing.
+    `forget`): they work when the key is missing, and never make one.
     """
-    try:
-        key = load_or_create_key(data_dir, participants_dir)
-    except MissingKeyError:
-        if not without_text:
-            raise
+    if without_text and not has_key(data_dir):
         key = os.urandom(32)  # never stored, and nothing is encrypted with it
+    else:
+        key = load_or_create_key(data_dir, participants_dir)
     cipher = Cipher(key)
     return CorpusStore(data_dir, cipher, redact_patterns)
 
