@@ -6,6 +6,15 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — local LLM cleanup and spoken rewrite
+
+- With `http_proxy` set (or a system proxy), cleanup sent the dictated text for a
+  `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
+- "Make this shorter", "make this longer" and most other spoken rewrites were refused as
+  "unchanged": the model's answer went through the reformatting guards. Rewrite now keeps
+  its own per-instruction checks, plus the rule that numbers must survive.
+- Control characters in model output (Escape, backspace, an added Tab) are no longer typed.
+
 ### Fixed — half an answer was used after the microphone dropped out
 
 - If the input device was unplugged or switched while an `ask_human` answer or a Punch-In re-speak was being recorded, the truncated audio was still transcribed: an agent could get the first half of an answer, and a correction could be applied from the first half of a phrase. Such a take is now discarded, as a dictation already is.

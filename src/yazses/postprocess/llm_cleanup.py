@@ -24,6 +24,7 @@ import ipaddress
 import json
 import logging
 import re
+import unicodedata
 import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -259,6 +260,29 @@ def _strip_think(output: str) -> str:
     return output
 
 
+def _drop_control_chars(source: str, output: str) -> str:
+    """*output* without the control characters a model must not type. Pure.
+
+    Injected ESC, backspace or Ctrl-C are keys, not text: they act on the focused
+    window. A Tab is one too (completion, next field), so it becomes a space unless
+    *source* already had one. Line breaks are left for the line guards to judge.
+    """
+    if "\t" not in source:
+        output = output.replace("\t", " ")
+    return "".join(
+        ch for ch in output if ch.isspace() or unicodedata.category(ch) != "Cc"
+    )
+
+
+def _numbers_preserved(input_text: str, output: str) -> bool:
+    """True if every token of *input_text* holding a digit is still in *output*. Pure."""
+    return all(
+        _token_present(tok.rstrip("."), output)
+        for tok in _critical_tokens(input_text)
+        if any(c.isdigit() for c in tok)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Cleaner
 # ---------------------------------------------------------------------------
@@ -295,7 +319,7 @@ class LlmCleaner:
 
         if cleaned is None:
             return text
-        cleaned = cleaned.strip()
+        cleaned = _drop_control_chars(text, cleaned).strip()
 
         if (
             not cleaned
@@ -307,6 +331,29 @@ class LlmCleaner:
             logger.debug("LLM cleanup output rejected by guards — returning input")
             return text
         return cleaned
+
+    def rewrite(self, instruction: str, text: str) -> str:
+        """Apply a spoken rewrite *instruction* to *text*; *text* itself on failure.
+
+        Not `cleanup`: its guards assume reformatting (every capitalised or
+        punctuated word survives, length within the cleanup band), which refuses
+        almost any real rewrite. `commands.rewrite.check_rewrite` judges the result
+        per instruction; only the numbers are held here.
+        """
+        if not self._enabled or not text.strip():
+            return text
+        try:
+            result = self._complete(text, instruction)
+        except Exception:
+            logger.exception("LLM rewrite raised unexpectedly — returning input")
+            return text
+        if result is None:
+            return text
+        result = _drop_control_chars(text, result).strip()
+        if result and not _numbers_preserved(text, result):
+            logger.debug("LLM rewrite changed a number — returning input")
+            return text
+        return result
 
     # ------------------------------------------------------------------
     # Backends
@@ -485,7 +532,12 @@ class LlmCleaner:
             # `endpoint_is_permitted`, so we are here only for a loopback endpoint or an
             # explicit `llm_allow_remote_endpoint = true`. This comment used to read
             # "localhost only" as a statement of intent; it is now enforced.
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310
+            # urllib sends even localhost through `http_proxy` (or the system proxy)
+            # unless told otherwise, which would carry the text off this machine.
+            urlopen: Any = urllib.request.urlopen
+            if is_loopback_endpoint(self._config.llm_endpoint):
+                urlopen = urllib.request.build_opener(urllib.request.ProxyHandler({})).open
+            with urlopen(req, timeout=timeout_s) as resp:  # noqa: S310
                 body = json.loads(resp.read().decode())
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
             logger.debug("LLM cleanup endpoint %s unavailable (%s)", path, exc)

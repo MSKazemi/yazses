@@ -9271,7 +9271,7 @@ class Daemon:
         outcome = rewrite_selection(
             intent,
             read_selection=_read_and_remember,
-            rewrite=lambda instruction, text: cleaner.cleanup(text, custom_prompt=instruction),
+            rewrite=cleaner.rewrite,
             inject=_inject_rewrite,
             save_original=set_clipboard,
             fallback_text=self._ledger.last_text() or "",
