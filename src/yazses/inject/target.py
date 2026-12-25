@@ -19,6 +19,8 @@ import subprocess
 import threading
 from collections.abc import Callable
 
+from yazses.fieldaware.profile import profile_for_role
+
 log = logging.getLogger(__name__)
 
 # AT-SPI role names (``getRoleName()``) that accept typed text even without the EDITABLE
@@ -36,6 +38,35 @@ _EDITABLE_ROLES = frozenset(
         "spin button",
     }
 )
+
+
+# Bounds on the walk up to an element's window, and on the password fields remembered
+# for windows the user may come back to.
+_MAX_DEPTH = 32
+_MAX_PASSWORD_WINDOWS = 16
+
+
+def _window_of(accessible) -> object | None:
+    """The child of the application that contains ``accessible``, or None."""
+    try:
+        node = accessible
+        for _ in range(_MAX_DEPTH):
+            parent = node.parent
+            if parent is None:
+                return None
+            if parent.getRoleName() == "application":
+                return node
+            node = parent
+    except Exception:
+        pass
+    return None
+
+
+def _app_of(accessible) -> object | None:
+    try:
+        return accessible.getApplication()
+    except Exception:
+        return None
 
 
 def is_editable_role(role_name: str, editable: bool) -> bool:
@@ -66,6 +97,11 @@ class AtspiFocusTracker:
         # later "lost focus" event is about what is cached here.
         self._source: object | None = None
         self._app: object | None = None
+        self._window: object | None = None
+        # Password fields by window (by application if the window is unknown), oldest
+        # first. A toolkit need not re-announce a field when its window comes back,
+        # and that field must still refuse dictation.
+        self._passwords: list[tuple[object, tuple]] = []
         self._thread: threading.Thread | None = None
         self._started = False
 
@@ -98,6 +134,9 @@ class AtspiFocusTracker:
                 pyatspi.Registry.registerEventListener(
                     self.on_window_deactivate, "window:deactivate"
                 )
+                pyatspi.Registry.registerEventListener(
+                    self.on_window_activate, "window:activate"
+                )
                 pyatspi.Registry.start()  # blocks on the GLib main loop
             except Exception as exc:
                 log.debug("AT-SPI registry loop ended: %s", exc)
@@ -112,12 +151,15 @@ class AtspiFocusTracker:
         """Cache what gained focus; forget it when it loses focus.
 
         ``object:state-changed:focused`` fires on both gain (detail1 == 1) and loss.
+        A password field is not forgotten on a loss or an unreadable focus: toolkits
+        send those around window switches too, and only a readable new focus or
+        another window says the user is really somewhere else.
         """
         try:
             if getattr(event, "detail1", 1) != 1:
                 lost = str(getattr(event, "type", "")).startswith("object:state-changed:focused")
                 # Only the element we cached: its loss can arrive after the next gain.
-                if lost and event.source == self._source:
+                if lost and event.source == self._source and not self._on_password():
                     self._forget()
                 return
             src = event.source
@@ -126,18 +168,26 @@ class AtspiFocusTracker:
         except Exception:
             # Focus moved somewhere unreadable: the old answer no longer describes it.
             # (Transient AT-SPI errors must never break the listener.)
-            self._forget()
+            app = _app_of(getattr(event, "source", None))
+            elsewhere = app is not None and self._app is not None and app != self._app
+            if elsewhere or not self._on_password():
+                self._forget()
             return
         try:
             app = src.getApplication()
             name = (app.getName() or "") if app else ""
         except Exception:
             app, name = None, ""
-        self._source = src
-        self._app = app
-        self._editable = is_editable_role(role, editable)
-        self._role = role or ""
-        self._app_class = name
+        window = _window_of(src)
+        state = (src, app, window, is_editable_role(role, editable), role or "", name)
+        self._restore(state)
+        self._passwords = [
+            (key, held) for key, held in self._passwords if key != window and key != app
+        ]
+        key = window if window is not None else app
+        if key is not None and self._on_password():
+            self._passwords.append((key, state))
+            del self._passwords[:-_MAX_PASSWORD_WINDOWS]
 
     def on_window_deactivate(self, event) -> None:
         """A window lost focus, so whatever was cached from it is stale.
@@ -146,22 +196,45 @@ class AtspiFocusTracker:
         no accessibility events. Without it the previous field's answer stays, and
         dictation can be diverted or refused because of a window the user has left.
         """
-        try:
-            app = event.source.getApplication()
-        except Exception:
-            app = None
-        # A late event from another application must not erase the newer answer.
+        source = getattr(event, "source", None)
+        app = _app_of(source)
+        # A late event from another application or window must not erase the newer answer.
         if app is not None and self._app is not None and app != self._app:
+            return
+        window = _window_of(source)
+        if window is not None and self._window is not None and window != self._window:
             return
         self._forget()
 
+    def on_window_activate(self, event) -> None:
+        """Bring back the password field of a window the user has returned to."""
+        window = getattr(event, "source", None)
+        if window is None:
+            return
+        app = _app_of(window)
+        for key, state in self._passwords:
+            if key == window or (app is not None and key == app):
+                # Already there means a newer focus event answered first.
+                if self._window != window:
+                    self._restore(state)
+                return
+        # No password field here, and what is cached belongs somewhere else.
+        if self._window is not None:
+            if window != self._window:
+                self._forget()
+        elif app is not None and self._app is not None and app != self._app:
+            self._forget()
+
+    def _on_password(self) -> bool:
+        return bool(self._role) and profile_for_role(self._role).refuse
+
+    def _restore(self, state: tuple) -> None:
+        (self._source, self._app, self._window,
+         self._editable, self._role, self._app_class) = state
+
     def _forget(self) -> None:
         """Back to unknown, which never blocks."""
-        self._source = None
-        self._app = None
-        self._editable = None
-        self._role = ""
-        self._app_class = ""
+        self._restore((None, None, None, None, "", ""))
 
     def has_text_target(self) -> bool | None:
         return self._editable

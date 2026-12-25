@@ -7096,6 +7096,15 @@ class Daemon:
             self._state.app_class = ""
             self._state.field_role = ""
         detector = self._target_detector
+        if detector is not None:
+            # A cached read, so done here: a command-key burst has no probe below, and
+            # accepting a suggestion with it must still be refused in a password box.
+            try:
+                role = detector.get_field_role()
+            except Exception:
+                role = ""
+            with self._lock:
+                self._state.field_role = role
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 

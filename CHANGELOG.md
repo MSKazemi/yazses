@@ -12,6 +12,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `[context] use_clipboard`: a copy that a password manager marked as secret (`x-kde-passwordManagerHint`) is no longer read into the decoder prompt.
 - Session Bookmarks: the AT-SPI search for the focused element is bounded and abandoned if an application hangs, so it can no longer stall dictation, and it looks in the active window first.
 - Text-target guard and Field-Aware Dictation: after you switch from an accessible window to an application that sends no accessibility events, the previous field's state is no longer applied there. The focus is now unknown, which never diverts or refuses dictation.
+- Field-Aware Dictation: a password field still refuses dictation when you come back to its window and the application does not announce the field again, and a command-key burst sees the focused field's role.
 - The focused field's role and application are cleared at the start of every burst, so a burst no longer inherits them (a password field's refusal, a per-app profile) from the one before.
 - `[context]`: on Wayland the highlighted text is read with `wl-paste` rather than `xclip`, which could return stale XWayland content; on X11 the clipboard is read with `xclip` even when `wl-paste` is installed.
 
