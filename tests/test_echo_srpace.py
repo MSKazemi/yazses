@@ -77,5 +77,5 @@ def test_features_registered_off_by_default():
 
 def test_last_and_first_are_whole_words():
     spans = build_span_index([("plastic", 0.0, 1.0), ("is", 1.0, 2.0), ("firsthand", 2.0, 3.0)])
-    assert resolve_playback_target("play breakfast", spans) == (0.0, 1.0)
-    assert resolve_playback_target("play thirsty", spans) == (2.0, 3.0)
+    assert resolve_playback_target("play plastic", spans) == (0.0, 1.0)  # not "last"
+    assert resolve_playback_target("play firsthand", spans) == (2.0, 3.0)  # not "first"
