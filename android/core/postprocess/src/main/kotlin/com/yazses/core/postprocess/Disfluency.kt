@@ -131,7 +131,7 @@ private val I_MEAN_GOVERNORS = setOf(
 private val OKAY_SO_GOVERNORS = setOf(
     "is", "it", "be", "was", "are", "that's", "it's", "looks", "seems", "you",
     "i'm", "we're", "he's", "she's", "they're", "that", "sounds", "sound", "seemed",
-    "everything",
+    "everything", "the", "a", "an", "my", "your", "our", "their",
 )
 
 // The same evidence from the other side: a phrase that runs, with no comma, into its
