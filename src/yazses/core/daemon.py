@@ -89,8 +89,12 @@ from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.core.inflight import InFlight
-from yazses.inject.clipboard import CopiedAfterPartialTyping
-from yazses.inject.erase import PartialEraseError, backspace_count, send_backspaces
+from yazses.inject.erase import (
+    CopiedAfterPartialTyping,
+    PartialEraseError,
+    backspace_count,
+    send_backspaces,
+)
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
