@@ -86,6 +86,7 @@ from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, RedactionConfig, load_config
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
+from yazses.language.capability import normalise_language
 from yazses.mcp.budget import InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
@@ -4548,6 +4549,16 @@ class Daemon:
             log.warning("Gesture Chords init failed; they stay off", exc_info=True)
             return GestureRuntime(reason=f"init failed: {type(exc).__name__}")
 
+    def _spoken_language(self, decoder: object, task: str | None) -> str:
+        """The language of the text just decoded; "" when nothing says."""
+        if task == "translate":
+            return "en"  # the output is English whatever was spoken
+        configured = normalise_language(self._config.stt.language)
+        if configured:
+            return configured
+        detected = getattr(decoder, "last_language", "")
+        return detected if isinstance(detected, str) else ""
+
     def _is_control_phrase(self, text: str) -> bool:
         """True when the whole utterance is a command to revise or to staged mode."""
         if self._config.revise.enabled and parse_revise(text):
@@ -5616,6 +5627,7 @@ class Daemon:
             if use_streaming:
                 assert self._stream_engine is not None
                 text = self._stream_engine.commit()
+                decoder = self._engine
             else:
                 # Adaptive Latency Governor (ADR-v2-073): on a loaded machine this
                 # is a smaller model at a narrower beam. `self._engine` whenever
@@ -5640,6 +5652,8 @@ class Daemon:
                         task=stt_task,
                     )
             decode_ms = (time.monotonic() - t_decode) * 1000.0
+            # Read straight after the decode, before anything else can use the engine.
+            spoken_language = self._spoken_language(decoder, stt_task)
             # The hotkey key-up ran alongside the decode; from here on keystrokes may
             # follow, so it must have landed. Normally long finished, so this is free.
             self._await_hotkey_release()
@@ -5774,7 +5788,8 @@ class Daemon:
             # burst was discarded before the revise or staged layer could act on it.
             if (self._config.filters.disfluency.enabled
                     and not self._is_control_phrase(text)):
-                result = filter_transcript(text, self._config.filters.disfluency)
+                result = filter_transcript(
+                    text, self._config.filters.disfluency, spoken_language)
                 text = result.text
                 event["filtered_text"] = text
                 if not text:
