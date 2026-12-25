@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Tier 2 router guesses could run or delete what was not said
+
+- Without the command key, a terminal command guessed by the router (a sentence about the tests taken as run-the-tests or re-run-last) is now typed, not executed. The exact phrases "run the tests", "run the build" and "run that" work as before.
+- A guessed `run` command can no longer take letters from inside other words ("rm" from "alarm") or add shell syntax such as `;`, `|`, `>`, `*`, `~` or `/` that the utterance does not contain.
+- A guessed repeat count above one ("get rid of those lines" answered with 99) is refused unless the number was spoken.
+- Learned few-shot examples can no longer grow past the model's context window, which silently disabled the router; only the newest are sent, and the window is now 1024 tokens.
+
 ### Fixed — forgotten dictations lived on in data derived from them
 
 - `yazses corpus forget` and `destroy` now take effect in a running daemon: the mined correction table and personal bias terms are dropped at their next use instead of at the next restart.

@@ -215,6 +215,65 @@ def _fold(text: str) -> str:
     return "".join(ch for ch in text.casefold() if ch.isalnum())
 
 
+def _words(text: str) -> list[str]:
+    """The runs of letters and digits in *text*, lower-cased."""
+    return "".join(ch if ch.isalnum() else " " for ch in text.casefold()).split()
+
+
+def _said_as_words(folded: str, transcript: str) -> bool:
+    """Is *folded* a run of whole words of the utterance?
+
+    A plain substring test would find "rm" inside "alarm" or "confirm".
+    """
+    words = _words(transcript)
+    for start in range(len(words)):
+        joined = ""
+        for word in words[start:]:
+            joined += word
+            if not folded.startswith(joined):
+                break
+            if joined == folded:
+                return True
+    return False
+
+
+#: Punctuation a model may add to a shell command without the user's words holding it.
+#: Everything else (``;&|<>$`*~/`` and so on) changes what the shell does.
+_CMD_PUNCTUATION = frozenset(" -_.=:,'\"+@")
+
+
+def _cmd_adds_shell_syntax(cmd: str, transcript: str) -> bool:
+    if any(
+        not ch.isalnum() and ch not in _CMD_PUNCTUATION and ch not in transcript
+        for ch in cmd
+    ):
+        return True
+    # A bare ".", ".." or "-" is an argument of its own.
+    spoken = transcript.split()
+    return any(not _fold(part) and part not in spoken for part in cmd.split())
+
+
+_UNITS = ("zero one two three four five six seven eight nine ten eleven twelve "
+          "thirteen fourteen fifteen sixteen seventeen eighteen nineteen").split()
+_TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
+
+
+def _spoken_counts(transcript: str) -> set[int]:
+    """Every number below 100 the utterance says, in digits or in English words."""
+    words = _words(transcript)
+    said: set[int] = set()
+    for i, word in enumerate(words):
+        if word.isdecimal():
+            said.add(int(word))
+        elif word in _UNITS:
+            said.add(_UNITS.index(word))
+        elif word in _TENS:
+            tens = 10 * (_TENS.index(word) + 2)
+            after = words[i + 1] if i + 1 < len(words) else ""
+            said.add(tens + _UNITS.index(after) if after in _UNITS[1:10] else tens)
+    return said
+
+
 def _integer(arg: ArgSpec, value: object) -> str:
     if isinstance(value, bool):
         raise InvalidRouterOutput(f"{arg.name}: a boolean is not a number")
@@ -230,7 +289,7 @@ def _integer(arg: ArgSpec, value: object) -> str:
 
 
 def _grounded(arg: ArgSpec, value: object, transcript: str) -> str:
-    """Free text the model may pass on only if the user said it.
+    """Free text the model may pass on only if the user said it, in whole words.
 
     The model chooses *which* words of the utterance are the name or the command; it
     may not author new ones. Compared after `_fold`, so "rename it to user id" may
@@ -245,8 +304,10 @@ def _grounded(arg: ArgSpec, value: object, transcript: str) -> str:
     if any(unicodedata.category(ch).startswith("C") for ch in text):
         raise InvalidRouterOutput(f"{arg.name}: contains a control character")
     folded = _fold(text)
-    if not folded or folded not in _fold(transcript):
+    if not folded or not _said_as_words(folded, transcript):
         raise InvalidRouterOutput(f"{arg.name}: {text!r} was not in the utterance")
+    if arg.kind == CMD and _cmd_adds_shell_syntax(text, transcript):
+        raise InvalidRouterOutput(f"{arg.name}: {text!r} adds shell syntax nobody said")
     return text
 
 
@@ -286,6 +347,11 @@ def validate(data: object, transcript: str) -> RouterDecision:
         value = raw_args[arg.name]
         if arg.kind in (COUNT, LINE):
             args[arg.name] = _integer(arg, value)
+            # A repeat count deletes or selects that many times, so the model may
+            # not invent one. 1 is what an utterance without a number means.
+            n = int(args[arg.name])
+            if arg.kind == COUNT and n > 1 and n not in _spoken_counts(transcript):
+                raise InvalidRouterOutput(f"{arg.name}: {n} was not in the utterance")
         else:
             args[arg.name] = _grounded(arg, value, transcript)
 

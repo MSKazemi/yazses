@@ -2154,7 +2154,9 @@ Natural-language commands beyond this fixed list go through the Tier 2 SLM route
 which is **off unless you point `[commands] slm_model_path` at a local GGUF model** and
 have `llama-cpp-python` installed. It is consulted only when the Tier 1 grammar decides
 an utterance is plain dictation, and its answer is taken only above
-`[commands] slm_confidence_threshold`.
+`[commands] slm_confidence_threshold`. A terminal command guessed by the router (including
+"run the tests" in other words) runs only while the command key is held; otherwise the words
+are typed.
 
 ### Voice punctuation (opt-in)
 

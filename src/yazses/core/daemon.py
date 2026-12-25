@@ -5986,8 +5986,12 @@ class Daemon:
                     # The closed-vocabulary rules (`run the tests`, `run the
                     # build`, `run that`) are unambiguous whole utterances and
                     # stay available without it.
-                    if intent.action == "run_command":
-                        log.info("Ignoring open-ended `run …` outside command mode; "
+                    # A Tier 2 terminal answer is a guess about free prose, not a
+                    # whole-utterance match, so none of them may press Return here.
+                    if intent.action == "run_command" or (
+                        intent.guessed and intent.intent == IntentType.TERMINAL
+                    ):
+                        log.info("Ignoring a terminal command outside command mode; "
                                  "typing it instead. Bind [hotkey] command_key to use it.")
                         event["intent_type"] = IntentType.DICTATE.value
                         event["intent_action"] = "dictate"
