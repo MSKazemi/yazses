@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — stopping or restarting during a meeting ended it without a word
+
+- `yazses stop`, `yazses restart` (and `start` or `lang` when they restart a running daemon) now warn when a meeting was recording: it has ended without notes, the recording is kept, and `yazses meeting list` then `yazses meeting recover <id>` writes it up. Nothing is refused and the exit status is unchanged. The tray's **Restart daemon**, **Stop daemon** and restart fix say the same in their notification. **Quit** on macOS and Windows still says nothing: the tray is closing, and it would have to block to be seen.
+
 ### Fixed — tray: a refused or failed restart was never shown
 
 - **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error; on macOS and Windows this includes the restart it makes by itself for an out-of-date daemon. A tray that the daemon itself launched is closed when that daemon stops, so a failure after that point (the new daemon not starting) is shown only by a tray that was started on its own.

@@ -105,6 +105,8 @@ class MacosTray:
         self._fix_item: Any = None
         self._fix_action: str | None = None
         self._shown_fix: Any = None
+        # From the last status poll: a Restart warns that a recording ends.
+        self._meeting_active = False
 
     def run(self, on_quit: Callable[[], None]) -> None:
         try:
@@ -143,7 +145,10 @@ class MacosTray:
                 # title changes, so the callback is bound here rather than by label.
                 fix_item = rumps.MenuItem(
                     _FIX_KEY,
-                    callback=lambda _sender: _run_fix(tray._fix_action),
+                    callback=lambda _sender: _run_fix(
+                        tray._fix_action,
+                        **({"meeting_active": True} if tray._meeting_active else {}),
+                    ),
                 )
                 fix_item.hidden = True
                 # "Settings…" opens the graphical settings window — the same
@@ -283,6 +288,7 @@ class MacosTray:
 
     def set_state(self, model: TrayModel) -> None:
         with self._lock:
+            self._meeting_active = model.meeting_active
             if self._app is None:
                 return
             glyph = _GLYPH.get(model.state, _GLYPH[TrayState.IDLE])
@@ -367,7 +373,7 @@ def _apply_fix(item: Any, entry: Any) -> None:
         log.debug("tray fix entry update failed", exc_info=True)
 
 
-def _run_fix(action: str | None) -> None:
+def _run_fix(action: str | None, meeting_active: bool = False) -> None:
     """Carry out the menu's fix off the UI thread and report how it went."""
     if not action:
         return
@@ -383,7 +389,8 @@ def _run_fix(action: str | None) -> None:
             except Exception:
                 log.debug("tray notification failed", exc_info=True)
 
-        _show(*run_fix_action(action, report=_show))
+        extra = {"meeting_active": True} if meeting_active else {}
+        _show(*run_fix_action(action, report=_show, **extra))
 
     threading.Thread(target=_work, name="tray-fix", daemon=True).start()
 
