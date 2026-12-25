@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Windows `space` hotkey released at the hold threshold could leave the recording open
+
+- With `space` as the hotkey, a release landing just as the hold threshold elapsed could queue "hold ended" before "hold started", leaving the microphone open. The two are now queued in order, and a threshold timer left over from an earlier press no longer starts the next one early.
+
 ### Fixed — a Linux key release lost to a full input buffer left the recording open
 
 - If the kernel's input buffer overflowed (for example, typing while a long transcription kept the listener busy) and the hotkey's release was among the dropped events, the recording stayed open until the key was pressed and released again. The listener now reads the key state after an overflow and ends the hold if the key is up.

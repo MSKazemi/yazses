@@ -236,6 +236,9 @@ class WindowsHotkey:
         self._leaked_count = 0
         self._recording = False
         self._timer: threading.Timer | None = None
+        # Identifies the press a Timer belongs to: `cancel` cannot stop a callback
+        # that is already running, and a stale one must not start the next press early.
+        self._press_gen = 0
         self._state_lock = threading.Lock()
         self._callbacks = _CallbackWorker(f"yazses-hotkey-{self._key_id}")
 
@@ -337,6 +340,7 @@ class WindowsHotkey:
                     self._leaked_count += 1
                 return
             self._press_time = time.monotonic()
+            self._press_gen += 1
             self._leaked_count = 1 if self._produces_char else 0
 
             if not self._produces_char:
@@ -356,7 +360,9 @@ class WindowsHotkey:
                 # timer rather than waiting for the next repeat event: typematic
                 # delay is a user setting (250 ms–1 s), which would otherwise
                 # silently redefine hold_threshold_ms per machine.
-                timer = threading.Timer(self._threshold_ms / 1000.0, self._fire_hold_start)
+                timer = threading.Timer(
+                    self._threshold_ms / 1000.0, self._fire_hold_start, args=(self._press_gen,)
+                )
                 timer.daemon = True
                 self._timer = timer
                 on_start = None
@@ -373,21 +379,25 @@ class WindowsHotkey:
             self._recording = False
             self._press_time = None
             self._leaked_count = 0
-        if was_recording:
-            self._callbacks.submit(self._on_hold_end)
+            # Queued under the lock, as the start is, so the queue order matches the
+            # order of the state changes. `submit` never blocks on a callback.
+            if was_recording:
+                self._callbacks.submit(self._on_hold_end)
 
-    def _fire_hold_start(self) -> None:
+    def _fire_hold_start(self, press_gen: int | None = None) -> None:
         """Timer callback: the key has now been held for the full threshold.
 
         Queued like every other callback rather than run on the timer thread,
         so a release that lands while it is starting cannot overtake it.
         """
         with self._state_lock:
+            if press_gen is not None and press_gen != self._press_gen:
+                return  # a stale Timer: its press was already released
             if self._press_time is None or self._recording:
                 return  # released before the threshold, or already recording
             self._recording = True
             leaked = self._leaked_count if self._produces_char else 0
-        self._callbacks.submit(self._on_hold_start, leaked)
+            self._callbacks.submit(self._on_hold_start, leaked)
 
     def _cancel_timer(self) -> None:
         with self._state_lock:
