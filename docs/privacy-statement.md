@@ -198,6 +198,7 @@ not one. The other three are listed [below](#the-other-directories); the
 | `diarization/`, `tts/` | downloaded model files — no content of yours | n/a |
 | `daemon.lock`, `tray.lock`, `overlay.lock`, `overlay.takeover`, `tray-stderr.log` | single-instance locks, the token a newer overlay uses to replace an older one, and the tray's stderr | n/a |
 | `yazses-report.json` | the last `yazses report` bundle you generated, already redacted | n/a |
+| `launch-agent-disabled.plist` | macOS only: a copy of the login item that `yazses autostart disable` removed (the start command and log paths, which can include your account name); the next `yazses autostart enable` deletes it | n/a — no dictated content |
 
 The three marked **no** are the ones worth knowing about, and each is deliberate: a note you
 dictated in order to read it back, examples you explicitly approved, and a meeting

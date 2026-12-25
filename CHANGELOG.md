@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — privacy statement did not list `launch-agent-disabled.plist`
+
+- On macOS, `yazses autostart disable` keeps a copy of the removed login item in the data directory. The privacy statement now lists that file.
+
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
 - With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.
