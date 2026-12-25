@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `hotkey set` accepted the command key as the dictation key
+
+- Setting the dictation key to the key already used for commands reported success, and the daemon then turned the command key off. It is now refused, as `hotkey command` already refuses the same clash.
+
 ### Fixed — `acronyms remove` reported removing an entry that was not there
 
 - A mistyped acronym printed "Removed" and exited 0 while the glossary kept the entry. It now says nothing was removed, leaves the file alone and exits 1. `acronyms add` with a blank acronym or full form (`acronyms add - x`) now says so instead of printing a traceback.

@@ -4824,6 +4824,19 @@ def hotkey_set(
 
     platform = get_platform()
     _require_readable_config(platform.paths.config_file)
+    from yazses.config import load_config
+
+    # The daemon switches the command key off when both name one key, so accepting this
+    # would silently lose command mode. `hotkey command` refuses the same clash.
+    command = (load_config(platform.paths.config_file).hotkey.command_key or "").strip()
+    dictation = platform.default_hotkey if key == "auto" else key
+    if command and canonical(command) == canonical(dictation):
+        typer.echo(
+            f"{dictation!r} is your command key, so it cannot also be the dictation key. "
+            "Remove it first with `yazses hotkey command off`, or pick another key.",
+            err=True,
+        )
+        raise typer.Exit(1)
     set_config_key(platform.paths.config_file, "hotkey", "key", key)
     typer.echo(f"Hold-to-talk key set to {key!r}. Apply it:  yazses restart")
 
