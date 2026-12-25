@@ -81,9 +81,10 @@ def test_a_final_symlink_is_followed_only_when_the_call_follows_it(tmp_path):
     assert guard.protected(link, follow=True) == str(link)
 
 
-def test_the_windows_opener_is_refused():
+@pytest.mark.parametrize("event", ["os.startfile", "webbrowser.open"])
+def test_the_openers_that_start_no_listed_program_are_refused(event):
     with pytest.raises(FileNotFoundError, match=REFUSED):
-        GUARD._hook("os.startfile", (_NOWHERE, "open"))
+        GUARD._hook(event, (_NOWHERE, "open"))
     GUARD.drain()
 
 

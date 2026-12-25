@@ -251,7 +251,8 @@ class HostGuard:
             self._files(args[1])
         elif event in ("os.truncate", "sqlite3.connect"):
             self._files(args[0], follow=True)
-        elif event in ("os.startfile", "os.startfile/2"):  # Windows' `xdg-open`
+        # Windows' `xdg-open`, and `webbrowser`, which on Linux may run a browser by name.
+        elif event in ("os.startfile", "os.startfile/2", "webbrowser.open"):
             self._refuse("desktop", str(args[0]), FileNotFoundError)
         elif event in ("socket.connect", "socket.bind"):
             if (target := self.socket_target(args[1])) is not None:
