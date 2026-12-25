@@ -21,6 +21,9 @@ from yazses.commands.types import CommandIntent, IntentType
 
 log = logging.getLogger(__name__)
 
+# Arguments that are the user's own words. Every other argument is a count or a line.
+_FREE_TEXT_ARGS = frozenset({"cmd", "name"})
+
 # Compatibility view for tests/tools that intentionally inspect the ordered desktop
 # grammar.  Keep the historical tuple/list shape until the Android contract is moved
 # to the language registry in a follow-up.
@@ -85,14 +88,20 @@ def classify(
 
     normalised = grammar.normalise(text)
 
+    spoken = grammar.verbatim(text) if grammar.verbatim is not None else None
+
     for rule in grammar.rules:
         match = rule.pattern.match(normalised)
         if match:
+            spoken_match = rule.pattern.match(spoken) if spoken is not None else None
             args: dict[str, str] = {}
             rejected = False
             for i, name in enumerate(rule.arg_names, 1):
+                source = match
+                if name in _FREE_TEXT_ARGS and spoken_match is not None:
+                    source = spoken_match
                 try:
-                    value = grammar.normalise_arg(name, match.group(i).strip())
+                    value = grammar.normalise_arg(name, source.group(i).strip())
                 except IndexError:
                     continue
                 if value is None:

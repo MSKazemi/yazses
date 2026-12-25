@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "run" commands and names are kept as spoken
+
+- **`run` no longer loses shell arguments.** "run cd .." ran `cd`, and `git add .` lost its dot; only sentence punctuation is removed now.
+- **Number words in a command or a name stay words.** "run echo one" ran `echo 1`. Counts and line numbers still accept spelled-out numbers.
+- **More spoken power commands are held by the command safety gate,** among them "please reboot", "sudo reboot --force", "sudo -u root reboot" and `/sbin/reboot`.
+
 ### Fixed — confirming or cancelling a held command or number
 
 - **"confirm" now types a number held by `[checkdigit]`.** It was checked again and held again, and with `[cmdsafety]` off the word "confirm" was typed instead of the number.

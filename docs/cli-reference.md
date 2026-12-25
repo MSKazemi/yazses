@@ -2117,7 +2117,10 @@ has no cursor motion, and no YazSes VS Code extension is published.
 Hold the command key (or, with auto-detect, the dictation key) and say one of
 these. Phrases are matched case-insensitively and trailing punctuation is ignored,
 so "Save file." works the same as "save". Spelled-out numbers ("delete the last
-**three** words") are accepted.
+**three** words") are accepted
+where a count or line number is expected. A command after "run" and a file, class,
+function or symbol name are kept as spoken: only the sentence punctuation is removed,
+so "run cd .." stays `cd ..` and "run echo one" types `echo one`.
 
 | Say | Does |
 |---|---|

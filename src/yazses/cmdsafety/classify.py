@@ -8,6 +8,26 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+# Where a power command counts. The bare words are ordinary English ("we need to reboot
+# the router"), and a held sentence is discarded by the next thing said, so they are held
+# only where a shell would run them.
+_WRAPPER = (
+    r"(?:(?:env|nohup|time|nice|exec|command|setsid|timeout|then|do|else)\s+"
+    r"(?:(?:-\S+|\d+[smhd]?)\s+)*|\w+=\S*\s+)"
+)
+_POWER = r"[\"']?(?:/(?:usr/)?s?bin/)?(?:shutdown|reboot|halt|poweroff|init\s+0)"
+# After sudo, doas or systemctl (and their options) whatever follows is still a command.
+_ELEVATED_POWER = (
+    r"\b(?:sudo|doas|systemctl)\s+"
+    r"(?:(?:-[ughprtcd]|--(?:user|group))\s+[^-\s;&|]\S*\s+|-\S+\s+)*"
+    + _WRAPPER + "*" + _POWER + r"(?![\w-])"
+)
+# Without one: at the start of a command, and followed by nothing a sentence would have.
+_BARE_POWER = (
+    r"(?:^|[;&|\n(`{]|\s-c\s)\s*(?:(?:please|pls)\s+|" + _WRAPPER + ")*" + _POWER
+    + r"(?=\s*(?:$|[.!?;&|)`}<>#\n]|[\"'](?!\w)|now\b|please\b|\+?\d|[-/]+\w))"
+)
+
 # Ordered (pattern, reason) — first match wins. Irreversible/destructive → "dangerous".
 # NOTE: every pattern here is matched against a LOWER-CASED command (see
 # `assess_command`), so a pattern containing an uppercase letter can never fire.
@@ -23,15 +43,8 @@ _DANGEROUS = [
     (r"\brm\b[^\n|;]*--(?:recursive|force)\b", "recursive/forced delete"),
     (r"\bdd\b[^\n]*\bof=", "raw disk write"),
     (r"\bmkfs\b", "format filesystem"),
-    # A power command only where a shell would run it. The bare words are ordinary
-    # English ("we need to reboot the router"), and a held sentence is discarded by
-    # the next thing said.
-    (
-        r"(?:^|[;&|]|\b(?:sudo|doas|systemctl)\s+(?:-\S+\s+)*)\s*"
-        r"(?:shutdown|reboot|halt|poweroff|init\s+0)"
-        r"(?=\s*(?:$|[.!;&|]|now\b|\+?\d|[-/]\w))",
-        "power state change",
-    ),
+    (_ELEVATED_POWER, "power state change"),
+    (_BARE_POWER, "power state change"),
     (r"\bgit\s+push\b[^\n]*(?:--force\b|\s-f\b)", "force push"),
     (r"\bgit\s+reset\s+--hard\b", "hard reset (discards changes)"),
     (r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b", "pipe download to shell"),
