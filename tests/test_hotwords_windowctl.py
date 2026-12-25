@@ -1,6 +1,8 @@
 """Hard Contextual Biasing (ADR-v2-069) + Voice Window Management (ADR-v2-070) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.biasing.trie import build_hotword_trie, rescore_nbest
 from yazses.windowctl.commands import WmAction, parse_wm_command
 
@@ -70,3 +72,21 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "hotwords" in slugs and "windowctl" in slugs
     assert Config().hotwords.enabled is False and Config().windowctl.enabled is False
+
+
+@pytest.mark.parametrize("sentence", [
+    "We need to minimize costs this quarter.",
+    "Please center the discussion on users.",
+    "The last desktop app was slow.",
+    "Snap decisions are usually right.",
+    "Do not close the window until you are done.",
+    "Move the meeting to the top of the list.",
+])
+def test_a_sentence_containing_a_layout_word_is_not_a_command(sentence):
+    assert parse_wm_command(sentence) is None
+
+
+def test_punctuation_and_please_are_still_commands():
+    assert parse_wm_command("Please maximize.") == WmAction("maximize")
+    assert parse_wm_command("Move window, left half.") == WmAction("snap", "left")
+    assert parse_wm_command("Full-screen") == WmAction("fullscreen")

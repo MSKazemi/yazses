@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — ordinary dictation was carried out as a window command
+
+With `windowctl` enabled, any sentence containing a layout word moved or closed the active
+window and was not typed: "we need to minimize costs" minimised it, "do not close the
+window" asked it to close. A window command must now be the whole utterance (an optional
+"please" is allowed).
+
+### Fixed — a house-style variant starting or ending in punctuation never matched
+
+A `style-rules.toml` variant such as `c++` or `.net` was silently never applied.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
