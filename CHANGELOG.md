@@ -10,6 +10,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `design/specs/eye-pointer-output.md` now records three things that only a live GNOME or KDE session can settle: how far a `NotifyPointerAxis` scroll moves (it may be barely visible for the three units the Mouth-Sound Switch sends), the unsent `finish` flag, and that a session the desktop closes is not noticed. No behaviour changed.
 
+### Fixed — Unicode typing backend: "page up" and "page down" were unknown keys
+
+- With `[injection] backend = "unicode"`, "page up" and "page down" failed as unknown keys. They worked only through the clipboard fallback's key tools, and not at all with `fallback_to_clipboard` off. The backend now presses them itself. Tested with a fake keyboard; not checked on a real desktop.
+
+### Fixed — Remote Desktop portal: the "comment" voice command did nothing
+
+- On the `portal` typing backend, the "comment" command (Ctrl+/) was skipped without an error, because the key name `slash` was not known. It and the other named punctuation keys are now sent. Tested with a fake session; not checked on a real compositor.
+
+### Fixed — Windows: blocked keyboard input was reported as typed
+
+- When Windows accepted only part of the keystrokes, or none (another program blocking input, or the secure desktop), the typing backend logged a warning and reported success: the words were recorded as typed and no notice was shown, and a voice edit could type its new text over words that had not been erased. Typing, backspaces and key commands now fail, so the usual notice and recovery run. Tested with a fake `SendInput`; not checked on Windows.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
