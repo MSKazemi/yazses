@@ -216,3 +216,16 @@ def test_the_listener_is_not_part_of_the_protocol():
 
     assert "set_playback_listener" not in TtsBackend.__dict__
     assert isinstance(NullTtsBackend(), TtsBackend)
+
+
+def test_a_playback_failure_is_recorded_for_callers_that_must_be_heard(monkeypatch):
+    import sys
+
+    class _NoDevice(_FakeSounddevice):
+        def play(self, samples, sr):
+            raise OSError("no output device")
+
+    monkeypatch.setitem(sys.modules, "sounddevice", _NoDevice())
+    b = _backend()
+    b.speak("hello there.")
+    assert isinstance(b.last_speak_error, OSError)

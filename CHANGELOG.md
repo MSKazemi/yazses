@@ -12,6 +12,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - With `[context] use_git`, the directory name and branch now have control and format characters removed (zero-width joiners are kept) and are each cut to 64 characters before they reach the decoder prompt.
 - When `ask_human` fails while speaking or listening, the agent now gets a fixed message instead of the exception text. The exception type is logged as a warning and the detail at DEBUG.
 
+### Fixed — local LLM cleanup of dictation could add a Return
+
+- A cleanup result with more lines than the dictated text is now discarded and the original is typed, because a typed newline is Return and can submit in a terminal or chat box. This includes paragraph breaks added under the built-in prompt. An app-profile prompt, or an edited `llm_system_prompt`, that asks for lines (a list, one item per line, paragraphs) may still add them.
+
+### Fixed — `ask_human` listened after a question that was never spoken
+
+- With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with a fixed message naming the problem (no working text-to-speech backend, or playback failed), records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
+
+### Fixed — local LLM cleanup or rewrite could drop the end of your text
+
+- When the model reached `[filters.disfluency] llm_max_tokens` (default 256) before finishing, the partial answer could pass the length and token checks and be typed in place of the whole dictation or selection. A cut-off answer is now discarded, the original text is kept and a warning is logged.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

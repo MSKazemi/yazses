@@ -444,3 +444,41 @@ def test_a_long_caller_name_is_cut_before_it_is_spoken() -> None:
     speaker = _Speaker()
     _service(speaker=speaker).ask("Ready?", caller="a" * 5000, timeout_s=5)
     assert len(speaker.said[0]) < AskHumanService.MAX_CALLER_CHARS + 40
+
+
+def test_a_silent_null_voice_is_refused_without_opening_the_microphone() -> None:
+    """An enabled but unavailable TTS engine degrades to a backend that says nothing."""
+    from yazses.tts.null import NullTtsBackend
+
+    listener = _Listener()
+    svc = _service(speaker=NullTtsBackend(), listener=listener, max_per_hour=1)
+    with pytest.raises(Refusal, match="text-to-speech"):
+        svc.ask("Deploy?", caller="agent", timeout_s=10)
+    assert listener.calls == 0
+
+
+def test_a_playback_failure_is_refused_without_opening_the_microphone() -> None:
+    class _Broken(_Speaker):
+        last_speak_error: Exception | None = None
+
+        def speak(self, text: str) -> None:
+            self.last_speak_error = OSError("no output device")
+
+    listener = _Listener()
+    svc = _service(speaker=_Broken(), listener=listener)
+    with pytest.raises(Refusal, match="text-to-speech playback failed") as refusal:
+        svc.ask("Deploy?", caller="agent", timeout_s=10)
+    assert "no output device" not in str(refusal.value), "no raw exception text"
+    assert listener.calls == 0
+
+
+def test_the_daemons_missing_voice_says_how_to_install_one() -> None:
+    from yazses.core.daemon import Daemon
+
+    daemon = Daemon.__new__(Daemon)
+    daemon._tts = None
+    listener = _Listener()
+    svc = _service(speaker=daemon._ask_human_speaker(), listener=listener)
+    with pytest.raises(Refusal, match="features enable read-back"):
+        svc.ask("Deploy?", caller="agent", timeout_s=10)
+    assert listener.calls == 0

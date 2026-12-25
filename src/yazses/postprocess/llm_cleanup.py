@@ -272,6 +272,22 @@ class LlmCleaner:
             self._config.llm_endpoint,
         )
 
+    def _cut_off(self, stop_reason: object) -> bool:
+        """True when the model stopped at the token limit instead of finishing.
+
+        Such an answer is the beginning of the reformatted text with the rest
+        missing, and it can still pass the length and token guards, so typing it
+        would silently lose the end of what the user said.
+        """
+        if stop_reason != "length":
+            return False
+        logger.warning(
+            "LLM cleanup: the model hit [filters.disfluency] llm_max_tokens (%d) before "
+            "finishing; keeping the original text.",
+            self._config.llm_max_tokens,
+        )
+        return True
+
     def _prompt(self, text: str, custom_prompt: str | None) -> str:
         prompt = custom_prompt if custom_prompt is not None else self._config.llm_system_prompt
         return f"{prompt}\n\nText:\n{text}\n\nReformatted:"
@@ -286,7 +302,10 @@ class LlmCleaner:
             temperature=0.0,
         )
         try:
-            return str(result["choices"][0]["text"])
+            choice = result["choices"][0]
+            if self._cut_off(choice.get("finish_reason")):
+                return None
+            return str(choice["text"])
         except (KeyError, IndexError, TypeError) as exc:
             logger.debug("LLM cleanup: unexpected completion structure (%s)", exc)
             return None
@@ -338,7 +357,7 @@ class LlmCleaner:
                 "options": {"temperature": 0.0, "num_predict": self._config.llm_max_tokens},
             },
         )
-        if body is None:
+        if body is None or self._cut_off(body.get("done_reason")):
             return None
         response = body.get("response")
         return _strip_think(response) if isinstance(response, str) else None
@@ -367,7 +386,10 @@ class LlmCleaner:
         if body is None:
             return None
         try:
-            content = body["choices"][0]["message"]["content"]
+            choice = body["choices"][0]
+            if self._cut_off(choice.get("finish_reason")):
+                return None
+            content = choice["message"]["content"]
         except (KeyError, IndexError, TypeError) as exc:
             logger.debug("LLM cleanup: unexpected chat-completion structure (%s)", exc)
             return None

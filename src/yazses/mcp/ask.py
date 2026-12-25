@@ -131,8 +131,31 @@ class AskHumanService:
         charged = False
         try:
             try:
+                # Both real backends stay silent instead of raising, and listening
+                # after a question nobody heard would hand the caller whatever was
+                # being said in the room.
+                if getattr(self._speaker, "name", None) == "null":
+                    log.warning("ask_human: no working text-to-speech backend.")
+                    raise Refusal(
+                        "The question could not be asked: there is no working "
+                        "text-to-speech backend on this machine (`yazses features "
+                        "enable read-back` installs one; see the YazSes log)."
+                    )
                 self._speaker.speak(spoken)
+                failure = getattr(self._speaker, "last_speak_error", None)
+                if isinstance(failure, Exception):
+                    log.warning(
+                        "ask_human: the question could not be spoken (%s).",
+                        type(failure).__name__,
+                    )
+                    log.debug("ask_human playback failure detail", exc_info=failure)
+                    raise Refusal(
+                        "The question could not be asked: text-to-speech playback failed "
+                        "on this machine (check the audio output; see the YazSes log)."
+                    )
                 answer = self._listener(wait)
+            except Refusal:
+                raise  # already a fixed message that is safe to send to the agent
             except Exception as exc:  # noqa: BLE001 - reported to the agent, never raised on
                 # The slot is *not* charged: speaking or listening can fail after
                 # permission was granted (no audio device, the user walked away), and

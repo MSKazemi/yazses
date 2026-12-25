@@ -13,6 +13,7 @@ import dataclasses
 import functools
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -83,7 +84,7 @@ from yazses.commands.grammar import CommandIntent, IntentType, classify
 from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
-from yazses.config import Config, RedactionConfig, load_config
+from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import InterruptBudget
@@ -415,6 +416,16 @@ _TONE_INSTRUCTIONS: dict[str, str] = {
     "formal": "Use a formal, professional tone.",
 }
 
+
+
+#: A user-written cleanup prompt that asks for output made of lines: "format as a
+#: bulleted markdown list", "one item per line". Never applied to the built-in prompt,
+#: whose "paragraph breaks" wording is not the user asking for Return to be pressed.
+_PROMPT_WANTS_LINES = re.compile(
+    r"\b(?:list|lists|checklist|bullet|bullets|bulleted|steps|lines|per\s+line|"
+    r"new\s+line|line\s+breaks?|paragraphs|poem|haiku|limerick)\b",
+    re.I,
+)
 
 
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
@@ -8360,7 +8371,9 @@ class Daemon:
         """Apply optional LLM cleanup to dictation text; record it in *event*.
 
         Returns *text* unchanged when cleanup is dormant or its guards reject the
-        reformatted output. Never raises — :meth:`LlmCleaner.cleanup` swallows
+        reformatted output. A result with more lines than *text* is also rejected,
+        because a typed newline is Return and can submit in a terminal or chat box;
+        only a user-written prompt that asks for lines may add them. Never raises — :meth:`LlmCleaner.cleanup` swallows
         backend errors internally.
         """
         if self._cleaner is None:
@@ -8379,6 +8392,18 @@ class Daemon:
             custom_prompt = f"{base_prompt} {instruction}" if instruction else tone
 
         cleaned = self._cleaner.cleanup(text, custom_prompt)
+        if len(cleaned.splitlines()) > len(text.splitlines()):
+            # Only what the user wrote themselves counts: a complete custom prompt
+            # from an app profile, or an edited `llm_system_prompt`.
+            if custom_prompt is not None and custom_prompt == tone:
+                user_prompt = tone
+            else:
+                user_prompt = self._config.filters.disfluency.llm_system_prompt
+                if user_prompt == DisfluencyConfig().llm_system_prompt:
+                    user_prompt = ""
+            if not _PROMPT_WANTS_LINES.search(user_prompt):
+                log.info("LLM cleanup added line breaks; keeping the original text.")
+                return text
         if cleaned != text:
             event["llm_cleaned_text"] = cleaned
             event["final_text"] = cleaned
@@ -11061,6 +11086,10 @@ class Daemon:
             return tts
 
         class _Unavailable:
+            #: `AskHumanService` refuses a "null" voice with a message saying how to
+            #: install one, without opening the microphone.
+            name = "null"
+
             def speak(self, text: str) -> None:
                 raise RuntimeError(
                     "no text-to-speech backend is configured "
