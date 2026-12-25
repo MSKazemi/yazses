@@ -2,13 +2,16 @@
 
 When you dictate with no editable field focused, YazSes copies the transcript here instead
 of typing it into the wrong place, so your words are never lost. Wayland → ``wl-copy``;
-X11 → ``xclip`` then ``xsel``. Best-effort and injectable (never raises into the daemon).
+X11 → ``xclip`` then ``xsel``; Windows and macOS → the native writer from
+``platform.factory.get_clipboard_writer``. Best-effort and injectable (never raises into
+the daemon). Reading (below) has no Windows or macOS backend.
 
 What is written here was spoken or selected, so it is marked sensitive where the tool
 can do that: ``wl-copy --sensitive`` (wl-clipboard 2.3.0 and later) offers
 ``x-kde-passwordManagerHint`` beside the text, which KDE's clipboard history honours.
 ``xclip``, ``xsel`` and older ``wl-copy`` cannot offer a second target with its own
-data, so their writes are unmarked and a clipboard manager may keep them.
+data, so their writes are unmarked and a clipboard manager may keep them. The Windows
+and macOS writers mark their writes; see those modules.
 """
 from __future__ import annotations
 
@@ -19,6 +22,7 @@ import subprocess
 from collections.abc import Callable
 
 from yazses.inject.payload import hide_payload
+from yazses.platform.factory import get_clipboard_writer
 from yazses.system.wayland_env import wayland_run_kwargs
 
 log = logging.getLogger(__name__)
@@ -79,6 +83,15 @@ def set_clipboard(
     """
     if not text:
         return False
+    # An explicit candidate list means "use these commands", so no native writer.
+    writer = get_clipboard_writer() if candidates is None else None
+    if writer is not None:
+        try:
+            writer.write_text(text)
+            return True
+        except Exception as exc:
+            log.debug("native clipboard write failed: %s", exc)
+            return False
     cmds = candidates if candidates is not None else _candidates()
     # xclip/wl-copy fork a background process to *serve* the selection that inherits our
     # stdout/stderr — without redirecting them, subprocess.run blocks waiting for that pipe
