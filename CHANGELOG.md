@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security — the APT repository takes packages only from this repository's own release builds
+
+- The job that signs and publishes the APT repository started after any successful workflow named "Release", including one run by a pull request from a fork, and would have signed that run's `.deb` files. It now accepts only a push to this repository. No past release run came from a pull request.
+- Release automation no longer treats a failed GitHub or Snap Store query as success: a checksum or channel job keeps waiting, and a forced snap upload that adds no new revision fails.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

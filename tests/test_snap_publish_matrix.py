@@ -480,7 +480,11 @@ def test_force_upload_overrides_the_guard(tmp_path: Path) -> None:
     The guard is the right default and the wrong absolute, so `force_upload` exists.
     Without it the only escape from a bad published revision would be a version bump.
     """
+    # The new revision appears, newest first, once the upload has been made.
     table = (
+        "    if [ -s \"$SNAPCRAFT_CALLS\" ]; then\n"
+        "      printf '400\\t2026-08-25T00:00:00Z\\tamd64\\t2.31.0\\t-\\n'\n"
+        "    fi\n"
         "    printf '388\\t2026-08-24T11:43:49Z\\tamd64\\t2.31.0\\tlatest/edge,latest/stable\\n'"
     )
     fake_bin, calls = _fake_store(tmp_path, table)
@@ -490,6 +494,23 @@ def test_force_upload_overrides_the_guard(tmp_path: Path) -> None:
     assert calls.read_text(encoding="utf-8").startswith(
         "upload yazses_2.31.0_amd64.snap --release=stable,edge\n"
     ), "force_upload must reach the upload"
+    assert "release yazses 400 stable,edge" in calls.read_text(encoding="utf-8")
+
+
+@needs_the_workflow_runner
+def test_a_forced_upload_that_adds_no_revision_fails(tmp_path: Path) -> None:
+    """Releasing the old revision again would report a rebuild that never arrived."""
+    table = (
+        "    printf '388\\t2026-08-24T11:43:49Z\\tamd64\\t2.31.0\\tlatest/edge,latest/stable\\n'"
+    )
+    fake_bin, calls = _fake_store(tmp_path, table)
+    sleep = fake_bin / "sleep"
+    sleep.write_text("#!/bin/sh\nexit 0\n", encoding="utf-8")
+    sleep.chmod(0o755)
+    result = _run_publish(tmp_path, fake_bin, calls, "amd64", FORCE_UPLOAD="true")
+
+    assert result.returncode == 1, result.stdout + result.stderr
+    assert "release yazses" not in calls.read_text(encoding="utf-8")
 
 
 def test_force_upload_is_reachable_from_the_workflow_ui() -> None:

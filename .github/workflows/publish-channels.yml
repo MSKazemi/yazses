@@ -135,7 +135,12 @@ jobs:
           set -uo pipefail
           for wf in build-windows.yml build-macos.yml; do
             for attempt in $(seq 1 60); do
-              states=$(gh run list --workflow="$wf" --branch "$TAG" --json status --jq '.[].status')
+              # A failed query is not "no run": retry it rather than stop waiting.
+              if ! states=$(gh run list --workflow="$wf" --branch "$TAG" --json status --jq '.[].status'); then
+                echo "could not list $wf runs for $TAG; retrying in 30s (${attempt}/60)."
+                sleep 30
+                continue
+              fi
               if [ -z "$states" ]; then
                 echo "$wf has no run for $TAG -- not waiting on it."
                 break

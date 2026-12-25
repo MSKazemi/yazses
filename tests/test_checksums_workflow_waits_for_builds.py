@@ -230,3 +230,19 @@ def test_the_workflow_really_does_run_on_linux() -> None:
     and a permanently-skipped test file is worse than a failing one."""
     doc = yaml.safe_load(_CHECKSUMS.read_text(encoding="utf-8"))
     assert str(doc["jobs"]["checksums"]["runs-on"]).startswith("ubuntu")
+
+
+@_needs_the_workflow_runner
+def test_the_wait_does_not_read_a_failed_query_as_finished(tmp_path) -> None:
+    """An API error says nothing about the build, so it must not end the wait."""
+    _shim(
+        tmp_path,
+        "gh",
+        'n=$(cat "$TMPD/calls" 2>/dev/null || echo 0); echo $((n+1)) > "$TMPD/calls"\n'
+        'if [ "$n" -lt 3 ]; then exit 1; else echo completed; fi\n',
+    )
+    _shim(tmp_path, "sleep", 'echo "slept $1" >> "$TMPD/sleeps"\n')
+    out = _run("Wait for the builds", tmp_path, TAG="v2.32.0", TMPD=str(tmp_path), GH_REPO="MSKazemi/yazses")
+    assert out.returncode == 0, out.stdout + out.stderr
+    assert (tmp_path / "sleeps").exists(), "proceeded on a failed query:\n" + out.stdout
+    assert "query-failed" in out.stdout

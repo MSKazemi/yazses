@@ -235,6 +235,14 @@ jobs:
           if [ -n "$REV" ] && [ "$FORCE_UPLOAD" != "true" ]; then
             echo "::notice::the store already publishes $VERSION/$ARCH as revision $REV; releasing that revision instead of uploading a duplicate (re-run with force_upload to upload anyway)"
           else
+            # A forced upload exists to replace what the store already has, so only a
+            # newer revision proves it arrived. Without this a failed upload would
+            # find the old one below, release it again and report success.
+            PRIOR=""
+            if [ "$FORCE_UPLOAD" = "true" ]; then
+              PRIOR=$(store_revision 0)
+            fi
+
             # snapcraft exits 120 when its final stdout flush loses the pipe after
             # a long store-review poll.  `bash -e` has still aborted this step in
             # practice despite the old trailing `|| true`, before the revision
@@ -251,11 +259,12 @@ jobs:
             REV=""
             for _ in $(seq 1 10); do
               REV=$(store_revision 0)
-              [ -n "$REV" ] && break
+              [ -n "$REV" ] && [ "$REV" != "$PRIOR" ] && break
+              REV=""
               sleep 15
             done
             if [ -z "$REV" ]; then
-              echo "::error::the store holds no revision for yazses $VERSION/$ARCH — the upload itself failed, not the wait"
+              echo "::error::the store holds no revision (or, when forced, no new one) for yazses $VERSION/$ARCH — the upload itself failed, not the wait"
               exit 1
             fi
           fi

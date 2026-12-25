@@ -368,6 +368,9 @@ Rules:
 6. Publishing credentials belong only in release/deploy jobs that need them.
 7. OIDC is preferred where the external service supports it.
 8. Third-party actions remain commit-SHA pinned.
+9. A `workflow_run` workflow that consumes the triggering run's artifacts must require
+   `event == 'push'` and `head_repository` equal to this repository. The trigger matches a
+   workflow by name, so a fork pull request can otherwise supply the artifacts.
 
 A faster workflow is not an improvement if it broadens the token or secret boundary.
 
