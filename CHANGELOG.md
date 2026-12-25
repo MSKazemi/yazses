@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a voice rewrite dropped the selection's indentation
 
-- Rewriting a selection typed the result without the selection's leading indentation or trailing spaces, and the undo copy put on the clipboard was trimmed too. Both are now preserved. Selected line breaks are still not typed back, since typing one presses Enter; the clipboard copy keeps them.
+- Rewriting a selection typed the result without the selection's leading indentation or trailing spaces, and the undo copy put on the clipboard was trimmed too. Both are now preserved, including in Suggestion Mode's tracked changes. Line breaks at the start or end of the selection are still not typed back, since typing one presses Enter; the clipboard copy keeps them.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

@@ -166,6 +166,17 @@ def test_a_selected_line_break_is_never_typed_back():
     assert typed == ["The fox jumped the dog and ran off."]
 
 
+def test_the_next_lines_indentation_is_not_typed_after_the_rewrite():
+    _, typed, _ = _run("make this shorter", selection="    " + SELECTION + "\n    ")
+    assert typed == ["    The fox jumped the dog and ran off."]
+
+
+def test_a_tracked_change_keeps_the_indentation_too():
+    from yazses.suggestmode.critic import diff_to_critic
+
+    assert diff_to_critic("the cat", "    the dog ") == "    the {~~cat~>dog~~} "
+
+
 def test_an_injection_failure_is_reported_rather_than_swallowed():
     def bad_injector(text):
         raise RuntimeError("no window")

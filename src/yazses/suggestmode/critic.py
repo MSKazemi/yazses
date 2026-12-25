@@ -22,7 +22,10 @@ def to_criticmarkup(kind: str, text: str = "", old: str = "", new: str = "") -> 
 
 
 def diff_to_critic(before: str, after: str) -> str:
-    """Word-level CriticMarkup diff of ``before`` → ``after``. Pure."""
+    """Word-level CriticMarkup diff of ``before`` → ``after``. Pure.
+
+    Spaces and tabs around ``after`` are kept: it is typed over the selection.
+    """
     a = (before or "").split()
     b = (after or "").split()
     sm = difflib.SequenceMatcher(None, a, b)
@@ -36,4 +39,7 @@ def diff_to_critic(before: str, after: str) -> str:
             parts.append("{++" + " ".join(b[j1:j2]) + "++}")
         elif tag == "replace":
             parts.append("{~~" + " ".join(a[i1:i2]) + "~>" + " ".join(b[j1:j2]) + "~~}")
-    return " ".join(p for p in parts if p)
+    text = after or ""
+    lead = text[: len(text) - len(text.lstrip(" \t"))]
+    tail = text[len(text.rstrip(" \t")):] if text.strip(" \t") else ""
+    return lead + " ".join(p for p in parts if p) + tail

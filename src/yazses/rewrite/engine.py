@@ -83,7 +83,10 @@ def rewrite_selection(
         indent = selected[: len(selected) - len(selected.lstrip(" \t"))]
         if not selected[len(indent):].startswith(("\r", "\n")):
             lead = indent
-        tail = selected[len(selected.rstrip(" \t")):]
+        body = selected.rstrip(" \t")
+        # Blanks after a line break indent the next line, which is not typed back.
+        if not body.endswith(("\r", "\n")):
+            tail = selected[len(body):]
     else:
         selected = ""
     if not original:
