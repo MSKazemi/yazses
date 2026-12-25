@@ -7,6 +7,7 @@ transiently to bias the STT prompt; nothing read here is stored or logged.
 """
 from __future__ import annotations
 
+import os
 import shutil
 import subprocess
 
@@ -25,6 +26,17 @@ def _run(cmd: list[str]) -> str:
         return ""
 
 
+def _clipboard_tool() -> str:
+    """The clipboard reader for this session: ``"wl-paste"``, ``"xclip"`` or ``""``.
+
+    On Wayland ``xclip`` only sees XWayland's copy of the selection, which goes
+    stale as soon as a native app owns it, so ``wl-paste`` comes first there. On
+    X11 ``wl-paste`` has no compositor to ask, so ``xclip`` does.
+    """
+    order = ("wl-paste", "xclip") if os.environ.get("WAYLAND_DISPLAY") else ("xclip", "wl-paste")
+    return next((tool for tool in order if shutil.which(tool)), "")
+
+
 def active_window_title() -> str:
     """Active window title (X11 via xdotool). Wayland usually forbids this → ''."""
     if shutil.which("xdotool"):
@@ -33,11 +45,12 @@ def active_window_title() -> str:
 
 
 def selection_text() -> str:
-    """Current primary selection (X11 xclip, else Wayland wl-paste -p)."""
-    if shutil.which("xclip"):
-        return _run(["xclip", "-o", "-selection", "primary"])
-    if shutil.which("wl-paste"):
+    """Current primary selection (Wayland ``wl-paste -p``, X11 ``xclip``)."""
+    tool = _clipboard_tool()
+    if tool == "wl-paste":
         return _run(["wl-paste", "-p", "-n"])
+    if tool == "xclip":
+        return _run(["xclip", "-o", "-selection", "primary"])
     return ""
 
 
@@ -46,14 +59,15 @@ _SECRET_HINT = "x-kde-passwordManagerHint"
 
 
 def clipboard_text() -> str:
-    """Clipboard contents (Wayland wl-paste, else X11 xclip).
+    """Clipboard contents (Wayland ``wl-paste``, X11 ``xclip``).
 
     ``""`` for a copy a password manager marked as secret: the content is never
     requested, so a password cannot become part of the decoder prompt.
     """
-    if shutil.which("wl-paste"):
+    tool = _clipboard_tool()
+    if tool == "wl-paste":
         types, read = ["wl-paste", "--list-types"], ["wl-paste", "-n"]
-    elif shutil.which("xclip"):
+    elif tool == "xclip":
         types = ["xclip", "-o", "-selection", "clipboard", "-t", "TARGETS"]
         read = ["xclip", "-o", "-selection", "clipboard"]
     else:

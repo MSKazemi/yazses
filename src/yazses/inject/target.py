@@ -62,6 +62,10 @@ class AtspiFocusTracker:
         # away; a password field and a plain entry are both "editable text", so the
         # tri-state cannot tell them apart and the role is the only thing that can.
         self._role: str = ""
+        # The focused accessible and its application, kept only to tell whether a
+        # later "lost focus" event is about what is cached here.
+        self._source: object | None = None
+        self._app: object | None = None
         self._thread: threading.Thread | None = None
         self._started = False
 
@@ -83,23 +87,7 @@ class AtspiFocusTracker:
             return False
 
         def _on_focus(event) -> None:
-            # state-changed:focused fires on both gain (detail1==1) and loss; only read on gain.
-            if getattr(event, "detail1", 1) != 1:
-                return
-            try:
-                src = event.source
-                role = src.getRoleName()
-                editable = src.getState().contains(pyatspi.STATE_EDITABLE)
-                self._editable = is_editable_role(role, editable)
-                self._role = role or ""
-                try:
-                    app = src.getApplication()
-                    if app:
-                        self._app_class = app.getName() or ""
-                except Exception:
-                    pass
-            except Exception:
-                pass  # transient AT-SPI errors must never break the listener
+            self.on_focus_event(event, pyatspi.STATE_EDITABLE)
 
         def _run() -> None:
             try:
@@ -107,6 +95,9 @@ class AtspiFocusTracker:
                     _on_focus, "object:state-changed:focused"
                 )
                 pyatspi.Registry.registerEventListener(_on_focus, "focus")
+                pyatspi.Registry.registerEventListener(
+                    self.on_window_deactivate, "window:deactivate"
+                )
                 pyatspi.Registry.start()  # blocks on the GLib main loop
             except Exception as exc:
                 log.debug("AT-SPI registry loop ended: %s", exc)
@@ -116,6 +107,61 @@ class AtspiFocusTracker:
         self._started = True
         log.info("AT-SPI focus tracker started (precise text-target detection).")
         return True
+
+    def on_focus_event(self, event, editable_state: object) -> None:
+        """Cache what gained focus; forget it when it loses focus.
+
+        ``object:state-changed:focused`` fires on both gain (detail1 == 1) and loss.
+        """
+        try:
+            if getattr(event, "detail1", 1) != 1:
+                lost = str(getattr(event, "type", "")).startswith("object:state-changed:focused")
+                # Only the element we cached: its loss can arrive after the next gain.
+                if lost and event.source == self._source:
+                    self._forget()
+                return
+            src = event.source
+            role = src.getRoleName()
+            editable = src.getState().contains(editable_state)
+        except Exception:
+            # Focus moved somewhere unreadable: the old answer no longer describes it.
+            # (Transient AT-SPI errors must never break the listener.)
+            self._forget()
+            return
+        try:
+            app = src.getApplication()
+            name = (app.getName() or "") if app else ""
+        except Exception:
+            app, name = None, ""
+        self._source = src
+        self._app = app
+        self._editable = is_editable_role(role, editable)
+        self._role = role or ""
+        self._app_class = name
+
+    def on_window_deactivate(self, event) -> None:
+        """A window lost focus, so whatever was cached from it is stale.
+
+        This is the only notice we get when focus moves to an application that sends
+        no accessibility events. Without it the previous field's answer stays, and
+        dictation can be diverted or refused because of a window the user has left.
+        """
+        try:
+            app = event.source.getApplication()
+        except Exception:
+            app = None
+        # A late event from another application must not erase the newer answer.
+        if app is not None and self._app is not None and app != self._app:
+            return
+        self._forget()
+
+    def _forget(self) -> None:
+        """Back to unknown, which never blocks."""
+        self._source = None
+        self._app = None
+        self._editable = None
+        self._role = ""
+        self._app_class = ""
 
     def has_text_target(self) -> bool | None:
         return self._editable

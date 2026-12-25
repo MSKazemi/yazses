@@ -11,6 +11,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Voice Pilot: a held click is now refused if another window has focus when you say "confirm". Before, a "Send" or "Delete" held in one window could click the same-named button in another.
 - `[context] use_clipboard`: a copy that a password manager marked as secret (`x-kde-passwordManagerHint`) is no longer read into the decoder prompt.
 - Session Bookmarks: the AT-SPI search for the focused element is bounded and abandoned if an application hangs, so it can no longer stall dictation, and it looks in the active window first.
+- Text-target guard and Field-Aware Dictation: after you switch from an accessible window to an application that sends no accessibility events, the previous field's state is no longer applied there. The focus is now unknown, which never diverts or refuses dictation.
+- The focused field's role and application are cleared at the start of every burst, so a burst no longer inherits them (a password field's refusal, a per-app profile) from the one before.
+- `[context]`: on Wayland the highlighted text is read with `wl-paste` rather than `xclip`, which could return stale XWayland content; on X11 the clipboard is read with `xclip` even when `wl-paste` is installed.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

@@ -7091,6 +7091,10 @@ class Daemon:
         with self._lock:
             self._state.target_ok = None
             self._state.target_block = None
+            # Unknown until the probe answers: a role left from the previous window
+            # would refuse (or shape) this burst for a field it is not typed into.
+            self._state.app_class = ""
+            self._state.field_role = ""
         detector = self._target_detector
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
