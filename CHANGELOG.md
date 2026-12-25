@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — gaze could route a dictation by where you looked last time
+
+- With its own capture (`[gaze] backend = "mediapipe"` or `"l2cs"`, not the shared `[perception]` camera), gaze holds the camera open and reads one frame per hold. The driver queues frames for a reader that pauses and returns the oldest first, so a hold could be judged on a picture taken just after the previous one, and `yazses gaze calibrate` could pair a point with frames of the point before it. Queued frames are now discarded before a read that follows a pause. Recalibrate if look-to-pane was calibrated on this path and picks the wrong window. Not verified on a physical camera.
+
 ### Fixed — gaze could open a camera another feature already owned
 
 - With its own capture, gaze (`[gaze] backend = "mediapipe"` or `"l2cs"`) opened the camera even when the Head-Pointer, Gesture Chords or the face switch used the same camera index, giving one camera two owners (ADR-v2-145). For `mediapipe` this happened when `[gaze] camera_index` differed from `[perception] camera_index` and `yazses camera use` then moved every feature to one camera, or with `[perception]` off and the face switch on the same camera. Gaze now stays off such a camera: dictation goes to the focused window, and the daemon log and `yazses camera status` say why. To use gaze and the face switch on one camera, enable `[perception]` with the same `camera_index` in `[gaze]`, `[perception]` and `[facegesture]`, and restart; the `l2cs` backend cannot share a camera. No config key, IPC method or flag changed.
