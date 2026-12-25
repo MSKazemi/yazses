@@ -140,6 +140,66 @@ def test_no_injector_at_all_also_keeps_the_text(mocker):
     assert d._staged.text == "still mine"
 
 
+# ---- IPC commit passes the same guards as speech ---------------------------
+
+
+def _ready(mocker, config=None):
+    d = _daemon(mocker) if config is None else Daemon(config=config, platform=get_platform())
+    d._notify_staged = mocker.MagicMock()
+    d._notify_mic = mocker.MagicMock()
+    d._notify_spoken = mocker.MagicMock()
+    d._injector = mocker.MagicMock()
+    return d
+
+
+def _detector(mocker, *, ok=True, role=""):
+    from yazses.inject.target import TargetDetector
+
+    detector = mocker.create_autospec(TargetDetector, instance=True)
+    detector.resolve.return_value = ok
+    detector.get_app_class.return_value = ""
+    detector.get_field_role.return_value = role
+    detector.last_block_reason = None
+    return detector
+
+
+def test_ipc_commit_with_no_text_target_keeps_the_bursts(mocker):
+    d = _ready(mocker)
+    d._target_detector = _detector(mocker, ok=False)
+    mocker.patch("yazses.system.clipboard.set_clipboard", return_value=False)
+    d._stage_or_commit("one", {})
+    d._stage_or_commit("two", {})
+
+    result = _staged(d, "commit")
+
+    assert result["committed"] is False
+    d._injector.inject.assert_not_called()
+    assert d._staged.chunks == ["one", "two"]
+
+
+def test_ipc_commit_refuses_a_password_field(mocker):
+    from yazses.config import FieldAwareConfig
+
+    cfg = replace(Config(), staged=StagedConfig(enabled=True),
+                  fieldaware=FieldAwareConfig(enabled=True))
+    d = _ready(mocker, cfg)
+    d._target_detector = _detector(mocker, role="password text")
+    d._stage_or_commit("not a password", {})
+
+    result = _staged(d, "commit")
+
+    assert result["committed"] is False
+    d._injector.inject.assert_not_called()
+    assert d._staged.text == "not a password"
+
+
+def test_ipc_commit_can_be_scratched(mocker):
+    d = _ready(mocker)
+    d._stage_or_commit("hello world", {})
+    _staged(d, "commit")
+    assert d._ledger.last_text() == "hello world"
+
+
 def test_ipc_discard_reports_how_much_it_dropped(mocker):
     d = _daemon(mocker)
     d._stage_or_commit("three whole words", {})

@@ -6588,14 +6588,8 @@ class Daemon:
                 # is not dressed up as a suggestion, and after the continuation space
                 # so the marker wraps the words and not the separator.
                 if self._config.suggestmode.enabled:
-                    from yazses.suggestmode.critic import to_criticmarkup
-
-                    _lead = text[: len(text) - len(text.lstrip())]
-                    _body = text.strip()
-                    if _body:
-                        text = _lead + to_criticmarkup("insert", _body)
-                        event["suggestmode"] = True
-                        event["final_text"] = text
+                    text = self._as_suggestion(text, event)
+                    event["final_text"] = text
 
                 # Interruptible Proofreading (ADR-v2-108): a barge-in during the last
                 # read-back armed "replace from the word being read". Last before the
@@ -6639,18 +6633,7 @@ class Daemon:
                     event.setdefault("discard_reason", "inject_failed")
                     raise
                 undelivered_chunks = []
-                self._last_dictation_monotonic = time.monotonic()
-                self._last_dictation_tail = text[-1:]
-                if self._config.revise.enabled:
-                    self._ledger.record(text)
-                if self._timeline is not None:
-                    self._timeline.record(text)
-                # Send to (ADR-031): the burst "send to Claude" hands over when staged
-                # mode is off. Only while the feature is on — off, nothing is kept.
-                if self._config.sendto.enabled:
-                    self._sendto_last_burst = text
-                # Read-Back Loop: speak the final transcript back (dictation only).
-                self._maybe_read_back(text)
+                self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
                 # Returns at once -- the model runs on its own thread, and a result that
                 # arrives after the next hold has started is dropped unseen.
@@ -7182,24 +7165,27 @@ class Daemon:
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 
-        def _run() -> None:
-            try:
-                ok = detector.resolve()
-                block = getattr(detector, "last_block_reason", None)
-                app_class = detector.get_app_class()
-                field_role = detector.get_field_role()
-            except Exception:
-                ok = None
-                block = None
-                app_class = ""
-                field_role = ""
-            with self._lock:
-                self._state.target_ok = ok
-                self._state.target_block = block
-                self._state.app_class = app_class
-                self._state.field_role = field_role
+        threading.Thread(
+            target=self._probe_target, args=(detector,), name="target-detect", daemon=True
+        ).start()
 
-        threading.Thread(target=_run, name="target-detect", daemon=True).start()
+    def _probe_target(self, detector: TargetDetector) -> None:
+        """Ask *detector* about the focused window and record the answer. Blocks."""
+        try:
+            ok = detector.resolve()
+            block = getattr(detector, "last_block_reason", None)
+            app_class = detector.get_app_class()
+            field_role = detector.get_field_role()
+        except Exception:
+            ok = None
+            block = None
+            app_class = ""
+            field_role = ""
+        with self._lock:
+            self._state.target_ok = ok
+            self._state.target_block = block
+            self._state.app_class = app_class
+            self._state.field_role = field_role
 
     def _handle_staged(self, request: Request) -> dict[str, object]:
         """`yazses staged status|commit|discard|undo` over IPC.
@@ -7211,29 +7197,7 @@ class Daemon:
         action = str((request.params or {}).get("action") or "status").lower()
 
         if action == "commit":
-            result = self._staged.commit()
-            if not result.committed:
-                return {"ok": False, "committed": False, "detail": "nothing staged",
-                        "pending": self.staged_state()}
-            # Same injector the dictation path uses, so the backend, the target
-            # guard's absence here, and the failure mode are all the familiar ones.
-            injector = self._injector
-            if injector is None:
-                # Put it back rather than losing what the user dictated.
-                self._staged.chunks.append(result.text)
-                return {"ok": False, "committed": False, "detail": "no injector available",
-                        "pending": self.staged_state()}
-            try:
-                self._forget_typed_text()
-                injector.inject(result.text)
-            except Exception as exc:
-                self._staged.chunks.append(result.text)
-                return {"ok": False, "committed": False, "detail": str(exc),
-                        "pending": self.staged_state()}
-            self._last_dictation_monotonic = time.monotonic()
-            self._last_dictation_tail = result.text[-1:]
-            return {"ok": True, "committed": True, "text": result.text,
-                    "pending": self.staged_state()}
+            return self._commit_staged_by_request()
 
         if action == "discard":
             dropped = self._staged.discard()
@@ -7245,6 +7209,94 @@ class Daemon:
             return {"ok": removed, "pending": self.staged_state()}
 
         return {"ok": True, "pending": self.staged_state()}
+
+    def _commit_staged_by_request(self) -> dict[str, object]:
+        """`yazses staged commit`: type the buffer under the same guards speech has.
+
+        No hold preceded this, so the target is looked up now instead of trusting the
+        answer left over from the last one. Whatever refuses or fails, the bursts go
+        back in front of the buffer with their boundaries intact. The exception is the
+        no-text-target guard having put the text on the clipboard, as for speech.
+        """
+        chunks = list(self._staged.chunks)
+        result = self._staged.commit()
+        if not result.committed:
+            return {"ok": False, "committed": False, "detail": "nothing staged",
+                    "pending": self.staged_state()}
+
+        def _kept(detail: str) -> dict[str, object]:
+            self._staged.chunks[:0] = chunks
+            return {"ok": False, "committed": False, "detail": detail,
+                    "pending": self.staged_state()}
+
+        with self._lock:
+            remote = self._remote_injector
+        if remote is None and self._injector is None:
+            return _kept("no injector available")
+
+        event: dict = {}
+        text = result.text
+        try:
+            detector = self._target_detector
+            if detector is not None:
+                self._probe_target(detector)
+            self._recheck_input_block()
+            with self._lock:
+                target_ok = self._state.target_ok
+            if (
+                self._config.injection.target_guard != "off"
+                and target_ok is False
+                and self._handle_no_target(text)
+            ):
+                if self._no_target_copied:
+                    return {"ok": False, "committed": False,
+                            "detail": "no text field is focused; copied to the clipboard",
+                            "pending": self.staged_state()}
+                return _kept("no text field is focused; the text is still staged")
+            if self._config.fieldaware.enabled:
+                shaped = self._fieldaware_shape(text, event)
+                if shaped is None:
+                    return _kept("the focused field does not take dictation; "
+                                 "the text is still staged")
+                text = shaped
+            text = self._as_suggestion(text, event)
+            injector = self._active_injector()
+            # The caret may have moved since anything recorded earlier was typed.
+            self._forget_typed_text()
+            injector.inject(text)
+        except Exception as exc:
+            return _kept(str(exc))
+        self._record_typed(text)
+        return {"ok": True, "committed": True, "text": result.text,
+                "pending": self.staged_state()}
+
+    def _as_suggestion(self, text: str, event: dict) -> str:
+        """Suggestion-Mode (ADR-v2-113): wrap *text* as a proposed insertion."""
+        if not self._config.suggestmode.enabled:
+            return text
+        from yazses.suggestmode.critic import to_criticmarkup
+
+        lead = text[: len(text) - len(text.lstrip())]
+        body = text.strip()
+        if not body:
+            return text
+        event["suggestmode"] = True
+        return lead + to_criticmarkup("insert", body)
+
+    def _record_typed(self, text: str) -> None:
+        """What a typed burst leaves behind: spacing state, undo records, Send to, echo."""
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = text[-1:]
+        if self._config.revise.enabled:
+            self._ledger.record(text)
+        if self._timeline is not None:
+            self._timeline.record(text)
+        # Send to (ADR-031): the burst "send to Claude" hands over when staged
+        # mode is off. Only while the feature is on — off, nothing is kept.
+        if self._config.sendto.enabled:
+            self._sendto_last_burst = text
+        # Read-Back Loop: speak the final transcript back (dictation only).
+        self._maybe_read_back(text)
 
     def staged_state(self) -> dict[str, object]:
         """The buffer as the CLI, the tray and the overlay see it."""
