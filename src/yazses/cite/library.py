@@ -104,10 +104,11 @@ def format_citation(entry: Entry, style: str = "latex") -> str:
         )
     if style == "latex":
         return f"\\cite{{{entry.key}}}"
-    surnames = list(_surnames(entry.authors))
+    # Count people, not surname words: "van der Berg, Jan" is one author.
+    people = [a for a in re.split(r"\s+and\s+", entry.authors) if a.strip()]
     label = entry.authors.split(",")[0].split(" and ")[0].strip() if entry.authors else entry.key
     lead = label.split()[-1] if label and "," not in label else (label.split(",")[0] if label else entry.key)
-    who = f"{lead} et al." if len(surnames) > 1 else lead
+    who = f"{lead} et al." if len(people) > 1 else lead
     # "plain" is accepted and prints what it always printed (the APA form) until its own
     # format is decided; see CHANGELOG.
     return f"{who} ({entry.year})"

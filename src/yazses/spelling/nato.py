@@ -31,7 +31,9 @@ def spell_parse(text: str) -> str:
 
     "capital alpha bravo double lima" → "Abll"; understands digits and symbol words.
     """
-    tokens = (text or "").lower().replace("-", " ").split()
+    # Whisper writes "X-ray" and puts commas between spelled words.
+    spoken = (text or "").lower().replace("x-ray", "xray").replace("-", " ")
+    tokens = [w.strip(".,;:!?") for w in spoken.split()]
     out: list = []
     upper = False
     repeat = 1

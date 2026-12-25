@@ -6,6 +6,7 @@ grammar + string rendering; no model.
 from __future__ import annotations
 
 import re
+import unicodedata
 from dataclasses import dataclass, field
 
 _EDGE = re.compile(
@@ -27,7 +28,17 @@ def _norm(s: str) -> str:
 
 
 def _nid(name: str) -> str:
-    return re.sub(r"[^A-Za-z0-9]", "_", name) or "n"
+    # Letters and combining marks of any script are kept, so two Persian or Hindi names do
+    # not collapse into one node. "end" is a Mermaid keyword and cannot be a bare id.
+    nid = "".join(
+        c if c.isalnum() or unicodedata.category(c).startswith("M") else "_" for c in name
+    ) or "n"
+    return f"{nid}_" if nid.lower() == "end" else nid
+
+
+def _quoted(s: str) -> str:
+    """Escape ``s`` for use inside a DOT double-quoted string. Pure."""
+    return s.replace("\\", "\\\\").replace('"', '\\"')
 
 
 @dataclass(frozen=True)
@@ -59,10 +70,10 @@ class Graph:
     def to_dot(self) -> str:
         lines = ["digraph G {"]
         for e in self.edges:
-            attr = f' [label="{e.label}"]' if e.label else ""
-            lines.append(f'  "{e.src}" -> "{e.dst}"{attr};')
+            attr = f' [label="{_quoted(e.label)}"]' if e.label else ""
+            lines.append(f'  "{_quoted(e.src)}" -> "{_quoted(e.dst)}"{attr};')
         for n in self._isolated():
-            lines.append(f'  "{n}";')
+            lines.append(f'  "{_quoted(n)}";')
         lines.append("}")
         return "\n".join(lines)
 

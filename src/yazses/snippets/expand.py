@@ -12,7 +12,8 @@ _LEADING_VERBS = ("insert", "expand", "snippet", "paste snippet")
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", (text or "").lower())).strip()
+    # Letters of any script: an ASCII-only class made a Persian trigger empty and unmatchable.
+    return re.sub(r"[\W_]+", " ", (text or "").casefold()).strip()
 
 
 def _strip_verb(norm: str) -> str:

@@ -41,7 +41,8 @@ def nl_to_regex(text: str):
         prefix = "^"
         t = m.group(1).strip()
 
-    tokens = t.split()
+    # Whisper punctuates the description ("three digits, dash"); the marks are not part of it.
+    tokens = [w for w in (tok.strip(",.;:!?") for tok in t.split()) if w]
     out: list = []
     pending = ""   # a quantifier (+, *, ?) to apply to the next emitted atom
     i = 0
@@ -63,8 +64,9 @@ def nl_to_regex(text: str):
         if w == "optional":
             pending = "?"; i += 1; continue
 
-        if w in _NUM:
-            n = _NUM[w]
+        if w in _NUM or w.isdecimal():
+            # Whisper often writes the count as a numeral ("3 digits").
+            n = _NUM[w] if w in _NUM else int(w)
             unit2 = " ".join(tokens[i + 1:i + 3])
             unit1 = tokens[i + 1] if i + 1 < len(tokens) else ""
             if unit2 in _UNIT:

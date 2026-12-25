@@ -6,6 +6,19 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — small spoken-feature commands changed or dropped words
+
+- `yazses reflow` cut a marker out of the middle of a word ("Likewise" became "wise", "Errors" became "rors") and made "I want to download it" an action item.
+- `spell` dropped every word Whisper followed with a comma, and "X-ray".
+- `regex` skipped punctuated words and numerals, so "3 digits, dash" lost the digits.
+- Snippet triggers in a non-Latin script never matched.
+- `diagram` merged non-Latin node names into one Mermaid node, broke Mermaid on a node named "end", and did not escape quotes in DOT.
+- `yazses shellpipe` lower-cased the grep pattern.
+- Spoken lists, tables and rows split "1,000" in two.
+- `yazses cite` added "et al." to a single author with a multi-word surname.
+- Grammar repair turned "plan A is" into "plan An is".
+- The FAQ page's structured data removed underscores from names such as `max_record_seconds` and kept the content of fenced code blocks.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

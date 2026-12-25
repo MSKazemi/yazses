@@ -39,19 +39,21 @@ _HEADING = re.compile(r"^##\s+(.+?)\s*$", re.M)
 _LINK = re.compile(r"\[([^\]]+)\]\([^)]*\)")
 _IMAGE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _CODE = re.compile(r"`([^`]+)`")
-_BOLD_ITALIC = re.compile(r"(\*{1,3}|_{1,3})(.+?)\1")
+# An underscore inside a word is part of the word (`max_record_seconds`), not emphasis.
+_BOLD_ITALIC = re.compile(r"(\*{1,3}|(?<!\w)_{1,3})(.+?)\1(?!(?<=_)\w)")
 _WHITESPACE = re.compile(r"\s+")
 
 
 def _to_plain_text(markdown: str) -> str:
     """Reduce a markdown answer to a single line of readable plain text."""
-    text = _IMAGE.sub("", markdown)
+    # Fences go first: the inline-code pattern would otherwise eat their backticks.
+    text = re.sub(r"^\s*```.*?^\s*```", "", markdown, flags=re.M | re.S)
+    text = _IMAGE.sub("", text)
     text = _LINK.sub(r"\1", text)
     text = _CODE.sub(r"\1", text)
     text = _BOLD_ITALIC.sub(r"\2", text)
-    # Drop fenced blocks, list bullets and blockquote markers; the answers are
-    # prose, and any stray marker would read as literal punctuation.
-    text = re.sub(r"^```.*?^```", "", text, flags=re.M | re.S)
+    # Drop list bullets and blockquote markers; the answers are prose, and any
+    # stray marker would read as literal punctuation.
     text = re.sub(r"^\s*[->*+]\s+", "", text, flags=re.M)
     return _WHITESPACE.sub(" ", text).strip()
 

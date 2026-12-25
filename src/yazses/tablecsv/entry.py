@@ -8,7 +8,8 @@ from __future__ import annotations
 import re
 
 _ROW_MARK = re.compile(r"^\s*(?:row|entry|record)\s*[:\-]?\s*", re.IGNORECASE)
-_CELL_SPLIT = re.compile(r"\s*[,;]\s*|\s+and\s+")
+# Not at the comma in "1,000"; ", and London" is one separator.
+_CELL_SPLIT = re.compile(r"\s*(?:;|(?!(?<=\d),\d{3}(?!\d)),)(?:\s*and\s+)?\s*|\s+and\s+")
 _ROW_SPLIT = re.compile(r"\bnext\s+row\b|\n", re.IGNORECASE)
 
 
