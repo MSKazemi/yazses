@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: a corrected model checksum would have stayed blocked
+
+- The download policy remembered a checksum mismatch by model id only, so if a release shipped a wrong checksum, the model would still be refused after a later release corrected it. The block now applies to the model id together with the checksum that was expected. There is no Android app yet and no mismatch has been stored anywhere, so nothing needs migrating.
+
 ### Fixed — Android: installing the benchmark app would have replaced the YazSes app
 
 - `:bench` used the same application id as `:app` (`com.yazses.android`), so Android treated the two as one app: installing one would replace the other or fail on a signature mismatch. The benchmark app is now `com.yazses.bench`. It is still a placeholder.

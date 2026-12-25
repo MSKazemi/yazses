@@ -27,9 +27,9 @@ class DownloadPolicyTest {
         batteryLow: Boolean = false,
         entry: ModelEntry = hello,
         userConfirmed: Boolean = true,
-        previousMismatchFor: Set<String> = emptySet(),
+        previousMismatches: Set<MismatchRecord> = emptySet(),
     ) = DownloadPolicy.decide(
-        catalogue, entry, settings, network, batteryLow, userConfirmed, previousMismatchFor,
+        catalogue, entry, settings, network, batteryLow, userConfirmed, previousMismatches,
     )
 
     @Test
@@ -150,28 +150,43 @@ class DownloadPolicyTest {
     // ADR-MOB-006 section 3 and the mismatch rule: a mismatch is never retried.
 
     @Test
-    fun `an id whose last attempt was a mismatch is refused, even confirmed and on wifi`() {
+    fun `an entry that already failed its checksum is refused, even confirmed and on wifi`() {
         assertEquals(
             DownloadDecision.Refuse(RefuseReason.PREVIOUS_MISMATCH),
-            decide(previousMismatchFor = setOf("synthetic-hello")),
+            decide(previousMismatches = setOf(MismatchRecord("synthetic-hello", helloSha))),
         )
     }
 
     @Test
     fun `a mismatch for another id does not refuse this one`() {
-        assertEquals(DownloadDecision.Start, decide(previousMismatchFor = setOf("some-other-model")))
+        assertEquals(DownloadDecision.Start, decide(previousMismatches = setOf(MismatchRecord("some-other-model", helloSha))))
+    }
+
+    @Test
+    fun `a corrected digest under the same id is not blocked by the old mismatch`() {
+        val oldRelease = MismatchRecord("synthetic-hello", "a".repeat(64))
+        assertEquals(DownloadDecision.Start, decide(previousMismatches = setOf(oldRelease)))
+    }
+
+    @Test
+    fun `an old record does not hide a mismatch against the current digest`() {
+        val records = setOf(
+            MismatchRecord("synthetic-hello", "a".repeat(64)),
+            MismatchRecord("synthetic-hello", helloSha),
+        )
+        assertEquals(DownloadDecision.Refuse(RefuseReason.PREVIOUS_MISMATCH), decide(previousMismatches = records))
     }
 
     @Test
     fun `a previous mismatch outranks the confirmation wait`() {
         assertEquals(
             DownloadDecision.Refuse(RefuseReason.PREVIOUS_MISMATCH),
-            decide(previousMismatchFor = setOf("synthetic-hello"), userConfirmed = false),
+            decide(previousMismatches = setOf(MismatchRecord("synthetic-hello", helloSha)), userConfirmed = false),
         )
     }
 
     @Test
     fun `an empty set of previous mismatches refuses nothing`() {
-        assertEquals(DownloadDecision.Start, decide(previousMismatchFor = emptySet()))
+        assertEquals(DownloadDecision.Start, decide(previousMismatches = emptySet()))
     }
 }
