@@ -7,6 +7,8 @@ from __future__ import annotations
 
 import re
 
+from yazses.findreplace.parse import strip_closing_stop
+
 _ROW_MARK = re.compile(r"^\s*(?:row|entry|record)\b\s*[:\-.,]?\s*", re.IGNORECASE)
 # Not at the comma in "1,000"; ", and London" is one separator.
 _CELL_SPLIT = re.compile(r"\s*(?:;|(?!(?<=\d),(?:\d{2},)*\d{3}(?!\d)),)(?:\s*and\s+)?\s*|\s+and\s+")
@@ -16,7 +18,7 @@ _ROW_SPLIT = re.compile(r"\bnext\s+row\b[.,]?|\n", re.IGNORECASE)
 def parse_row(text: str):
     """Split one spoken row into cell strings (leading "row:" marker stripped). Pure."""
     body = _ROW_MARK.sub("", (text or "").strip())
-    body = re.sub(r"(?<=\w)[.\u2026]$", "", body)  # the decoder's closing full stop
+    body = strip_closing_stop(body)  # the decoder's closing full stop
     return [c.strip() for c in _CELL_SPLIT.split(body) if c.strip()]
 
 

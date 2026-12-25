@@ -10,6 +10,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `srs`, `chords`, `shellpipe`, find-and-replace, table rows and case transforms now accept
   the commas and full stops the decoder adds, such as "Press control C.".
+- A closing full stop that belongs to an abbreviation ("e.g.", "D.C.", "Inc.") is kept in
+  replacements and table cells. To keep any other one in a replacement, quote it.
 
 ### Fixed — `.deb` upgrade run without a user name failed, and installers did not say to restart
 
