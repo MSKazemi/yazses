@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — half an answer was used after the microphone dropped out
 
-- If the input device was unplugged or switched while an `ask_human` answer or a Punch-In re-speak was being recorded, the truncated audio was still transcribed: an agent could get the first half of an answer, and a correction could be applied from the first half of a phrase. Such a take is now discarded, as a dictation already is.
+- If the input device was unplugged or switched while an `ask_human` answer or a Punch-In re-speak was being recorded, the truncated audio was still transcribed: an agent could get the first half of an answer, and a correction could be applied from the first half of a phrase. Such a take is now discarded and announced by a notification and the error sound, as a dictation already is.
 
 ### Fixed — a refused spoken question stopped read-back
 
