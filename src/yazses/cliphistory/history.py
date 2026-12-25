@@ -9,10 +9,11 @@ import re
 
 _URL = re.compile(r"https?://\S+")
 _EMAIL = re.compile(r"\S+@\S+\.\S+")
-# ordinal word → index in the newest-first list.
+# ordinal word → index in the newest-first list. The numbered ordinals come first: "second
+# to last" and "second most recent" also contain the words that mean the newest entry.
 _ORDINALS = (
-    ("most recent", 0), ("last", 0), ("latest", 0),
     ("second", 1), ("third", 2), ("fourth", 3), ("fifth", 4),
+    ("most recent", 0), ("last", 0), ("latest", 0),
 )
 
 

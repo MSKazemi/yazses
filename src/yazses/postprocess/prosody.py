@@ -22,6 +22,7 @@ upstream filters instead of re-deriving content from raw Whisper tokens.
 from __future__ import annotations
 
 import logging
+import re
 import time
 from dataclasses import dataclass
 
@@ -82,6 +83,7 @@ def format_prosody(
     paragraph_pause_s: float = 0.6,
     sentence_pause_s: float = 0.0,
     style: str = "markdown",
+    separators: list[str] | None = None,
 ) -> str:
     """Render words with prosody-driven formatting.
 
@@ -90,6 +92,10 @@ def format_prosody(
     (ADR-v2-002), a gap at/above it but below the paragraph threshold ends the
     previous word with a period (and paragraph breaks also close the sentence).
     ``style="none"`` returns the plain space-joined text (extraction effectively off).
+
+    ``separators[i]`` is the whitespace that stood before word ``i``. One holding a line
+    break is kept as it is, and no pause mark is added across it: the break was asked
+    for ("new line", a list) by an earlier transform.
     """
     if style == "none" or not words:
         return " ".join(words)
@@ -99,8 +105,11 @@ def format_prosody(
     for i, word in enumerate(words):
         mark = marks[i] if i < len(marks) else ProsodyMark()
         token = f"**{word}**" if mark.emphasized else word
+        sep = separators[i] if separators and i < len(separators) else ""
         if i == 0:
             out.append(token)
+        elif "\n" in sep:
+            out.append(sep + token)
         elif mark.pause_before_s >= paragraph_pause_s:
             if add_periods and out:
                 out[-1] = _end_sentence(out[-1])
@@ -183,9 +192,16 @@ def annotate(
     t0 = time.monotonic()
     if contains_cjk(text):
         return ProsodyResult(text=text, paragraph_breaks=0, emphasized=0, latency_ms=0.0)
-    tokens = text.split()
+    matches = list(re.finditer(r"\S+", text))
+    tokens = [m.group() for m in matches]
     if not tokens:
-        return ProsodyResult(text="", paragraph_breaks=0, emphasized=0, latency_ms=0.0)
+        # A burst that is only "new line" has no words, and must still type its break.
+        kept = text if "\n" in text else ""
+        return ProsodyResult(text=kept, paragraph_breaks=0, emphasized=0, latency_ms=0.0)
+    separators = [""] + [
+        text[a.end():b.start()] for a, b in zip(matches, matches[1:])
+    ]
+    lead, trail = text[:matches[0].start()], text[matches[-1].end():]
 
     pause_threshold_s = config.pause_paragraph_ms / 1000.0
     renderable = config.format == "markdown"
@@ -213,8 +229,11 @@ def annotate(
         paragraph_pause_s=pause_threshold_s,
         sentence_pause_s=config.pause_sentence_ms / 1000.0,
         style="markdown",
+        separators=separators,
     )
-    breaks = rendered.count("\n\n")
+    breaks = max(0, rendered.count("\n\n") - text.count("\n\n"))
+    # Outer spaces are trimmed as before; outer line breaks are content.
+    rendered = (lead if "\n" in lead else "") + rendered + (trail if "\n" in trail else "")
     emphasized_count = sum(1 for m in marks if m.emphasized)
     latency_ms = (time.monotonic() - t0) * 1000.0
     return ProsodyResult(

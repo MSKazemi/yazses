@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Prosody Ink removed line breaks; "second to last" copy gave the newest one
+
+- With `[prosody]` enabled, every line break made earlier in the pipeline ("new line", "new paragraph", spoken lists) was replaced by a space, and a burst that was only "new line" typed nothing. Line breaks are now kept.
+- `yazses cliphistory` answered "second to last", "third last" or "second most recent" with the newest entry, because "last" and "most recent" were matched first.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
