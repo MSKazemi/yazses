@@ -6,12 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed — ordinary dictation was carried out as a window command
+### Fixed — a command-key sentence containing a layout word acted on the window
 
-With `windowctl` enabled, any sentence containing a layout word moved or closed the active
-window and was not typed: "we need to minimize costs" minimised it, "do not close the
-window" asked it to close. A window command must now be the whole utterance (an optional
-"please" is allowed).
+With `windowctl` enabled, any command-key utterance containing a layout word moved or closed
+the active window: "change minimize to reduce" minimised it instead of editing the text. A
+window command must now be the whole utterance (an optional "please" is allowed).
 
 ### Fixed — a house-style variant starting or ending in punctuation never matched
 

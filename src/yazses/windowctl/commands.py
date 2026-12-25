@@ -25,8 +25,9 @@ class WmAction:
 
 def parse_wm_command(text: str):
     """Parse a spoken window/workspace command into a :class:`WmAction`, or ``None``. Pure."""
-    # The daemon tries this on every dictation and swallows what it claims, so the whole
-    # utterance must be the command: "we need to minimize costs" is a sentence.
+    # The daemon tries this on every command-key utterance, ahead of spoken edit, and
+    # swallows what it claims, so the whole utterance must be the command: "change
+    # minimize to reduce" is an edit.
     t = " ".join((text or "").lower().replace("-", " ").replace(",", " ").split())
     t = t.strip(" .!?;:\"'…")
     t = re.sub(r"^please | please$", "", t)
@@ -34,26 +35,27 @@ def parse_wm_command(text: str):
     def said(pattern: str):
         return re.fullmatch(pattern, t)
 
-    move = r"(?:move|snap|tile)(?: (?:the |this )?window)?(?: to)?(?: the)? "
+    window = r"(?: (?:the |this )?window| this)?"
+    move = rf"(?:move|snap|tile){window}(?: to)?(?: the)? "
+    screen = r"(?: of the screen)?"
     # Corners (quarters) first, so "top left" isn't consumed as a half.
     corner = r"(top|bottom|up|down) (left|right)"
-    m = (said(rf"(?:{move}|window ){corner}(?: (?:quarter|corner))?")
-         or said(rf"{corner} (?:quarter|corner)"))
+    m = (said(rf"(?:{move}|window ){corner}(?: (?:quarter|corner))?{screen}")
+         or said(rf"{corner} (?:quarter|corner){screen}"))
     if m:
         vert = "top" if m.group(1) in ("top", "up") else "bottom"
         return WmAction("snap", f"{vert}-{m.group(2)}")
 
     # Halves: "move window left half" / "snap left" / "tile right".
-    m = said(rf"{move}(left|right|up|top|down|bottom)(?: half)?(?: of the screen)?")
+    m = said(rf"{move}(left|right|up|top|down|bottom)(?: half| side)?{screen}")
     if m:
         return WmAction("snap", _HALF[m.group(1)])
 
-    window = r"(?: (?:the |this )?window)?"
     if said(rf"maximi[sz]e{window}"):
         return WmAction("maximize")
     if said(rf"minimi[sz]e{window}"):
         return WmAction("minimize")
-    if said(rf"(?:(?:go|toggle|enter) )?full ?screen{window}"):
+    if said(rf"(?:(?:go|toggle|enter|exit|leave) )?full ?screen(?: mode)?{window}"):
         return WmAction("fullscreen")
     if said(rf"cent(?:er|re){window}"):
         return WmAction("center")

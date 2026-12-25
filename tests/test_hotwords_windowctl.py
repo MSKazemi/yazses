@@ -81,6 +81,7 @@ def test_features_registered_off_by_default():
     "Snap decisions are usually right.",
     "Do not close the window until you are done.",
     "Move the meeting to the top of the list.",
+    "change minimize to reduce",
 ])
 def test_a_sentence_containing_a_layout_word_is_not_a_command(sentence):
     assert parse_wm_command(sentence) is None
@@ -90,3 +91,15 @@ def test_punctuation_and_please_are_still_commands():
     assert parse_wm_command("Please maximize.") == WmAction("maximize")
     assert parse_wm_command("Move window, left half.") == WmAction("snap", "left")
     assert parse_wm_command("Full-screen") == WmAction("fullscreen")
+
+
+@pytest.mark.parametrize("said, action", [
+    ("Move window to the left side.", WmAction("snap", "left")),
+    ("Move the window to the top left of the screen.", WmAction("snap", "top-left")),
+    ("Maximize this.", WmAction("maximize")),
+    ("Snap this left.", WmAction("snap", "left")),
+    ("Exit full screen.", WmAction("fullscreen")),
+    ("Full screen mode.", WmAction("fullscreen")),
+])
+def test_natural_wordings_of_a_command_still_work(said, action):
+    assert parse_wm_command(said) == action
