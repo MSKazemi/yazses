@@ -12,6 +12,11 @@ _EMAIL = re.compile(r"\b[\w.+-]+@[\w-]+\.[\w.-]+\b")
 _SSN = re.compile(r"\b\d{3}-\d{2}-\d{4}\b")
 _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _PHONE = re.compile(r"\b(?:\+?\d[\s-]?){9,14}\d\b")
+# A North American number as a decoder writes it with brackets or dots, which the rule above
+# cannot cross. Only the 3-3-4 layout, so versions, amounts and addresses do not match.
+_NANP = re.compile(
+    r"(?<![\w.])(?:\+?1[ .-]?)?(?:\(\d{3}\) ?\d{3}[ .-]|\d{3}\.\d{3}\.)\d{4}(?!\w|\.\d)"
+)
 # Common secret-key shapes: OpenAI sk-, AWS AKIA, GitHub ghp_/gho_, generic long hex.
 _KEY = re.compile(r"\b(?:sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|gh[po]_[A-Za-z0-9]{16,})\b")
 # Candidate card: 13-19 digits allowing single spaces/dashes between groups.
@@ -70,6 +75,7 @@ def redact(text: str, mode: str = "mask") -> RedactionResult:
     out = sub(_SSN, "SSN", out)
     out = sub(_EMAIL, "EMAIL", out)
     out = sub(_IPV4, "IP", out)
+    out = sub(_NANP, "PHONE", out)
     out = sub(_PHONE, "PHONE", out)
 
     if mode == "mask":
