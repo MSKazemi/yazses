@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Settings: closing during an update or install, and a stalled daemon
+
+- Closing the Settings window while **Check for updates**, an upgrade or **Install now** was running ended the program under that work, which could leave a package install half done. The window now closes and the process waits for the job to finish.
+- When the daemon stopped answering, the microphone level meter froze the whole window, again every 150 ms. The meter now asks off the window's own thread.
+- Pressing **Start** or **Restart** on the Overview page while the setup guide's start was still running left that button greyed out until the window was reopened.
+
 ### Fixed — Settings: the two no-text-target controls could disagree after Apply
 
 - The **Nowhere to type** box and the **Text-target guard** capability write the same setting. Turning one off and clicking Apply left the other showing it on, and choosing that shown value again wrote nothing. Both now show what was saved.

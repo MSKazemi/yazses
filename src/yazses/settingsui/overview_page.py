@@ -126,7 +126,10 @@ class OverviewPage:
             return
         self.action_button.setEnabled(False)
         self._say("Starting…" if action == "start" else "Restarting…")
-        self._ctx.run(action, effect, self._finished)
+        if not self._ctx.run(action, effect, self._finished):
+            # Started from the setup guide, so `_finished` will not come back here.
+            self.action_button.setEnabled(True)
+            self._say("YazSes is already starting.")
 
     def _recalibrating(self, reply: Any) -> None:
         if reply is None:

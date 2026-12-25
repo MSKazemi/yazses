@@ -304,6 +304,16 @@ class QtRunner:
     def running(self) -> int:
         return len(self._live)
 
+    def finish(self) -> None:
+        """Wait for every live thread. `quit()` first: the job's own `quit` is queued to
+        the thread that is about to block here."""
+        for thread, _task, _relay in list(self._live):
+            try:
+                thread.quit()
+                thread.wait()
+            except RuntimeError:  # the C++ thread object is already gone
+                pass
+
 
 # ---- the box ----------------------------------------------------------------
 
@@ -380,6 +390,15 @@ class MaintenancePanel:
         self.refresh_features()
 
     # -- shared --------------------------------------------------------------
+
+    def finish(self) -> None:
+        """Wait for a running check, update or install; the window calls this on quit.
+
+        A ``QThread`` destroyed while it runs aborts the process, part way through pip.
+        """
+        finish = getattr(self._runner, "finish", None)
+        if finish is not None:
+            finish()
 
     def _safe_version(self) -> str:
         try:
