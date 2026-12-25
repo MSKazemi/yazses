@@ -91,5 +91,5 @@ def test_voice_punctuation_after_long_runs_of_spaces() -> None:
 
 
 @pytest.mark.parametrize("unit", ["quarters of an hour", "quarter hours"])
-def test_timer_refuses_and_three_quarters_instead_of_reading_part(unit: str) -> None:
-    assert parse_duration(f"one and three {unit}") is None
+def test_timer_reads_and_three_quarters_in_full(unit: str) -> None:
+    assert parse_duration(f"one and three {unit}") == 105 * 60
