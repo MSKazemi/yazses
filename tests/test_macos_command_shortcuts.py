@@ -423,6 +423,22 @@ def test_a_held_modifier_does_not_reach_what_is_typed(quartz):
     injector.inject_key_sequence(["shift+Left"])
     assert {flags for _, _, flags in quartz.posted} == {other | shift}
 
+@pytest.mark.parametrize("made, partial", [(0, False), (2, True)])
+def test_a_null_event_fails_the_insert_instead_of_counting_it_as_typed(
+    quartz, monkeypatch, made, partial
+):
+    create = quartz.CGEventCreateKeyboardEvent
+    calls = []
+
+    def null_after(source, keycode, is_down):
+        calls.append(keycode)
+        return create(source, keycode, is_down) if len(calls) <= made else None
+
+    monkeypatch.setattr(quartz, "CGEventCreateKeyboardEvent", null_after)
+    with pytest.raises(RuntimeError) as failure:
+        MacosInjector().inject("a\nb")
+    assert failure.value.maybe_partial is partial
+
 
 # ---- the daemon on a macOS-platform fake -------------------------------------
 
