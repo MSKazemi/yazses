@@ -7,9 +7,11 @@ import pytest
 
 from yazses.inject import portal
 from yazses.inject import ydotool as yd
+from yazses.inject.clipboard import CopiedAfterPartialTyping
 from yazses.inject.sent import nothing_was_sent
 from yazses.inject.unicode import UnicodeInjectorError
 from yazses.platform.linux.injector import LinuxInjector
+from yazses.system.diagnosis import INJECT, diagnose
 
 
 def _exit(tool: str, stderr: str) -> subprocess.CalledProcessError:
@@ -134,5 +136,52 @@ def test_a_dead_portal_connection_before_the_first_key_is_replayable():
 
     with pytest.raises(OSError) as caught:
         injector.inject("hi")
+
+    assert nothing_was_sent(caught.value)
+
+
+def _timed_out(copy):
+    error = subprocess.TimeoutExpired(["xdotool", "type"], 10)
+
+    def fail(_text):
+        raise error
+
+    injector = LinuxInjector.__new__(LinuxInjector)
+    injector._primary = SimpleNamespace(inject=fail)
+    injector._fallback = SimpleNamespace(copy=copy, inject=pytest.fail)
+    return injector
+
+
+def test_text_that_may_be_partly_typed_is_copied_and_not_pasted():
+    copied: list[str] = []
+
+    with pytest.raises(CopiedAfterPartialTyping) as caught:
+        _timed_out(copied.append).inject("secret words")
+
+    assert copied == ["secret words"]
+    assert caught.value.maybe_partial is True
+    assert "secret" not in str(caught.value)
+    assert diagnose(caught.value, where=INJECT).slug == "inject-partly-typed-copied"
+
+
+def test_a_failed_copy_keeps_the_typing_error():
+    def refuse(_text):
+        raise FileNotFoundError("wl-copy")
+
+    with pytest.raises(subprocess.TimeoutExpired):
+        _timed_out(refuse).inject("hello")
+
+
+def test_a_stopped_ydotoold_is_recognised_from_stdout(monkeypatch):
+    done = subprocess.CompletedProcess(
+        ["ydotool"], 2,
+        stdout="failed to connect socket `/run/x': Connection refused\n"
+        "Please check if ydotoold is running.\n",
+        stderr="",
+    )
+    monkeypatch.setattr(yd.subprocess, "run", lambda *a, **k: done)
+
+    with pytest.raises(yd.YdotoolCliError) as caught:
+        yd.run_ydotool(["ydotool", "key", "14:1"], timeout=1)
 
     assert nothing_was_sent(caught.value)

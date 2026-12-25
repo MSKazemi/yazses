@@ -7,7 +7,8 @@ import os
 
 from yazses.inject.auto import get_injector
 from yazses.inject.base import BaseInjector
-from yazses.inject.clipboard import ClipboardInjector
+from yazses.inject.clipboard import ClipboardInjector, CopiedAfterPartialTyping
+from yazses.inject.portal import PortalSessionInterrupted
 from yazses.inject.sent import nothing_was_sent
 from yazses.pointer.base import PointerSink, PointerUnsupportedError
 
@@ -81,6 +82,24 @@ class LinuxInjector:
         )
         return False
 
+    def _keep_on_clipboard(self, text: str, exc: Exception) -> None:
+        """Copy words that may not have arrived, without pasting them.
+
+        Raises :class:`CopiedAfterPartialTyping` if they were copied, so the user is
+        told where they are. Returns otherwise: with the fallback off, after a portal
+        interruption (which has its own notice), or when the copy fails too.
+        """
+        if self._fallback is None or isinstance(exc, PortalSessionInterrupted):
+            return
+        try:
+            self._fallback.copy(text)
+        except Exception as copy_error:  # noqa: BLE001 - keep the typing error
+            log.debug("Could not copy the untyped text: %s", type(copy_error).__name__)
+            return
+        raise CopiedAfterPartialTyping(
+            f"typing failed ({type(exc).__name__}); the text is on the clipboard"
+        ) from exc
+
     def inject(self, text: str) -> None:
         try:
             self._primary.inject(text)
@@ -89,6 +108,7 @@ class LinuxInjector:
                 if not nothing_was_sent(exc):
                     # The daemon then says the words may be partly typed.
                     exc.maybe_partial = True  # type: ignore[attr-defined]
+                    self._keep_on_clipboard(text, exc)
                 raise
             assert self._fallback is not None
             self._fallback.inject(text)

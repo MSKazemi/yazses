@@ -83,6 +83,15 @@ def _copied_but_not_pasted() -> Iterator[None]:
         ) from exc
 
 
+class CopiedAfterPartialTyping(RuntimeError):
+    """Typing failed part-way or unknowably; the whole request is on the clipboard.
+
+    ``system/diagnosis.py`` matches this class name.
+    """
+
+    maybe_partial = True
+
+
 class ClipboardInjector:
     """Copy, then Ctrl+V. The dictation stays on the clipboard afterwards.
 
@@ -90,13 +99,10 @@ class ClipboardInjector:
     ``system/clipboard.py`` for what cannot be marked.
     """
 
-    def inject(self, text: str) -> None:
-        is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
-        if is_wayland:
+    def copy(self, text: str) -> None:
+        """Put *text* on the clipboard and press nothing."""
+        if os.environ.get("WAYLAND_DISPLAY"):
             run_wl_copy(text, runner=subprocess.run, timeout=5, **wayland_run_kwargs())
-            time.sleep(_CLIPBOARD_SETTLE_S)
-            with _copied_but_not_pasted():
-                _paste_wayland()
         else:
             subprocess.run(
                 ["xclip", "-selection", "clipboard"],
@@ -104,6 +110,15 @@ class ClipboardInjector:
                 check=True,
                 timeout=5,
             )
+
+    def inject(self, text: str) -> None:
+        is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+        self.copy(text)
+        if is_wayland:
+            time.sleep(_CLIPBOARD_SETTLE_S)
+            with _copied_but_not_pasted():
+                _paste_wayland()
+        else:
             with _copied_but_not_pasted():
                 release_modifiers()
                 subprocess.run(

@@ -35,7 +35,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Linux: the clipboard fallback now repeats a failed typing, BackSpace or key request only when
   the typing tool provably sent nothing (it is missing, cannot connect or refused the command).
   Any other failure is reported instead, so it can no longer delete your own text or type the
-  words twice.
+  words twice. Dictated text that may not have arrived is copied to the clipboard, not pasted
+  (unless `fallback_to_clipboard` is off). A stopped `ydotoold` still uses the fallback.
 
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
