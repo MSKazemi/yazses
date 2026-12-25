@@ -199,11 +199,11 @@ def test_the_phrase_returns_without_reaching_the_injector():
 
 
 def test_the_last_burst_is_kept_only_while_the_feature_is_on():
-    source = inspect.getsource(Daemon._on_hold_end)
+    assert "self._record_typed(text)" in inspect.getsource(Daemon._on_hold_end)
     assert (
         "if self._config.sendto.enabled:\n"
-        "                    self._sendto_last_burst = text"
-    ) in source
+        "            self._sendto_last_burst = text"
+    ) in inspect.getsource(Daemon._record_typed)
 
 
 def test_a_default_daemon_keeps_no_burst(mocker):
