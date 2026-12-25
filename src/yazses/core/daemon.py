@@ -564,6 +564,8 @@ class Daemon:
     #: Reads the focused field's role for `[fieldaware]` while the text-target guard is
     #: off. Apart from `_target_detector`, whose presence is what switches the guard on.
     _role_detector: TargetDetector | None = None
+    #: Vocal Morse types a letter at a time: one refusal notice, not one per letter.
+    _morse_refused: bool = False
     #: Set once the "could not read the focused app" reason has been logged.
     _command_profile_blind_logged: bool = False
     #: Same reason: `_shutdown` and the IPC handler read these on paths that a partial
@@ -4504,7 +4506,10 @@ class Daemon:
 
     def _morse_inject(self, text: str) -> None:
         """Type decoded Morse through the normal injector. Runs on the Morse worker thread."""
-        if self._fieldaware_refuses({}, self._current_field_role()):
+        if self._morse_refused and self._focused_field_refuses():
+            return
+        self._morse_refused = self._fieldaware_refuses({}, self._current_field_role())
+        if self._morse_refused:
             return
         # INFO: metadata only; DEBUG: the characters (ADR-011, as for dictation).
         log.info("Vocal Morse: typing %d char(s).", len(text))
@@ -4521,6 +4526,7 @@ class Daemon:
     def _on_morse_mode(self, active: bool, reason: str) -> None:
         """Morse mode began or ended: say so by earcon and notification. Never raises."""
         log.info("Vocal Morse mode %s (%s).", "on" if active else "off", reason)
+        self._morse_refused = False
         if not active:
             with self._lock:
                 if self._state.state in _MORSE_QUIET_STATES:
@@ -8268,13 +8274,24 @@ class Daemon:
             for role in (burst_role, self._current_field_role())
         )
 
-    def _may_erase_partials(self) -> bool:
-        """False while a refused field has focus: the partials are not in it."""
+    def _focused_field_refuses(self) -> bool:
+        """Whether the field focused now refuses dictation. Silent."""
         if not self._config.fieldaware.enabled:
-            return True
+            return False
         from yazses.fieldaware.profile import profile_for_role
 
-        return not profile_for_role(self._current_field_role()).refuse
+        return profile_for_role(self._current_field_role()).refuse
+
+    def _may_erase_partials(self) -> bool:
+        """False while a refused field has focus: the partials are not in it.
+
+        They then stay on screen elsewhere, so the undo history is dropped: "scratch
+        that" would count its backspaces over them.
+        """
+        if not self._focused_field_refuses():
+            return True
+        self._forget_typed_text()
+        return False
 
     def _endpoint_prewarm_tick(
         self, partial_text: str, silence_s: float, now: float | None = None
@@ -9433,7 +9450,8 @@ class Daemon:
         )
         event["rewrite_ok"] = outcome.ok
         event["rewrite_ms"] = round(outcome.elapsed_ms, 1)
-        if not outcome.ok:
+        # A password-field refusal has already said so.
+        if not outcome.ok and event.get("discard_reason") != "fieldaware_refused":
             self._notify_rewrite("Selection left unchanged", outcome.message)
         return True
 
@@ -10431,8 +10449,7 @@ class Daemon:
 
         if self._config.fieldaware.enabled and self._config.srpace.enabled:
             # So the recovery cannot type the erased words into that field either.
-            injector = _FieldGuardedInjector(
-                injector, lambda: not self._may_erase_partials())
+            injector = _FieldGuardedInjector(injector, self._focused_field_refuses)
         steps = run_replacement(
             target, correction, injector, type_text=type_text, copy=self._rescue_to_clipboard
         )
