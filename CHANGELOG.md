@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — config values that stopped loading, were misread, or were damaged on save
 
+- A sub-table written as something else (`[filters] disfluency = 5`) was kept as written, and `yazses features` and `yazses handsfree status` crashed on it. It is now reported and replaced by the default.
+- With the hands-free preset off, a config that set a safety key such as `[cmdsafety] enabled = false` was warned that the preset was "not applied". The warning now appears only when the preset is on.
 - An integer too large for TOML (for example a very long `0x...` value) raised out of the config loader, so the daemon did not start. It now costs only its own key.
 - A closed-set value written in another case was accepted but not obeyed: `[redaction] mode = "Mask"` did not mask. It is now read as the documented spelling.
 - `[snippets] entries` that was not a table was accepted as written. It now falls back with a message, and a non-text entry in a text table (`[snippets.entries]`, `[profiles.app]`, `[emg] command_map` and the like) is converted or ignored on its own.

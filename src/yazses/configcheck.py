@@ -505,7 +505,8 @@ def build_section(cls, raw, section: str, problems: list[ConfigProblem]):
             continue
         tp = hints.get(key, str)
         inner, _ = _unwrap_optional(tp)
-        if dataclasses.is_dataclass(inner) and isinstance(value, dict):
+        # A sub-table that is not a table is reported and defaulted by the recursion too.
+        if dataclasses.is_dataclass(inner):
             kwargs[key] = build_section(inner, value, f"{section}.{key}", problems)
             continue
         ok, coerced, note = coerce_value(value, tp)
