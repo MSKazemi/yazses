@@ -7,7 +7,7 @@
 
 Wave J research (#3) — two reserved phrases flip a per-burst flag (like the existing
 `_command_mode`): "dictate verbatim" freezes all ITN / voice-punctuation / reflow and injects the
-literal lexical form ("one hundred dollars"); "resume formatting" restores the pipeline — mid-burst,
+literal lexical form ("one hundred dollars"); "resume formatting" restores the pipeline — between utterances,
 no stop. Essential for code identifiers, quotes, spoken-aloud passwords, legal capture. No existing
 feature exposes a runtime ITN on/off switch. Anchors: Azure Speech "Display text formatting"
 (production lexical-vs-ITN toggle), arXiv 2505.24229 (context-gated separable ITN, 2025).
