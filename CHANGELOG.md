@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — an output path could overwrite YazSes's own files
+
+- `report -o`, `vocab export -o`, `transcribe --out`, `gaze measure --out` and `eye-eval --out` now refuse to write over your settings or YazSes's data files, and `eye-eval` over its `--outcomes` file. Other files are overwritten as before.
+
 ### Fixed — `yazses transcribe` output files and subtitles
 
 - An interrupted write or a full disk could leave an existing transcript truncated. The new file is now written beside it and renamed into place, keeping its permissions.
