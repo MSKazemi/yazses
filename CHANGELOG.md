@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the checksum workflow passed an artifact that had no checksum
+
+- The last step of `checksums.yml` only compared timestamps, so an installer attached while the checksum file was being made, or one whose download failed, could be missing from `SHA256SUMS.txt` in a green run. The step now runs `scripts/verify-release-assets.py`, which also fails and names it.
+
 ### Fixed — APT publish commits did not say what they published
 
 - `scripts/update-apt-repo.sh` named an undefined variable in its commit message. Publishing still worked, but each commit read `apt: publish yazses` with no version and the job log showed `DEB_FILE: unbound variable`. The message now names the published package, version and architecture.

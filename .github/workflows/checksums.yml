@@ -49,9 +49,9 @@ jobs:
       contents: write # uploads SHA256SUMS.txt onto the existing Release
     env:
       GH_TOKEN: ${{ github.token }}
-      # This job deliberately does not check out the repository -- it only needs
-      # the release assets. But without a checkout `gh` has no git remote to infer
-      # the repo from, so every `gh release` call fails. GH_REPO supplies it
+      # This job does not check out the repository until its last step -- it only
+      # needs the release assets. But without a checkout `gh` has no git remote to
+      # infer the repo from, so every `gh release` call fails. GH_REPO supplies it
       # explicitly. Omitting it once cost a 40-minute run that polled an asset
       # list it could never read; the preflight step now catches that in seconds.
       GH_REPO: ${{ github.repository }}
@@ -222,31 +222,30 @@ jobs:
       - name: Attach SHA256SUMS.txt to the release
         run: gh release upload "$TAG" dist/SHA256SUMS.txt --clobber
 
+      - name: Check out the release verifier
+        # Only now, and only the one script the next step runs: everything above works
+        # from the release assets alone. The token is not left in the checkout, which
+        # matters because this job can write to the release.
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+          sparse-checkout: scripts/verify-release-assets.py
+          sparse-checkout-cone-mode: false
+
       - name: Prove SHA256SUMS.txt describes the assets that are attached
-        # The last line of defence, and the one that makes no timing assumption: an
-        # asset written AFTER the checksum file cannot possibly be described by it.
-        # One API call, no downloads. This is `scripts/verify-release-assets.py
-        # --quick`, inlined so the job keeps its no-checkout property; that script
-        # predicted both v2.32.0 mismatches from these timestamps alone, and hashing
-        # the binaries confirmed it.
+        # The last line of defence, and the one that makes no timing assumption. It
+        # fails on an asset written AFTER the checksum file, which the file cannot
+        # possibly describe, and on an attached artifact with no line in it: one that
+        # landed between the download and the upload above is older than the file and
+        # still not covered, and so is one whose tolerated download failed.
+        # One API listing and one small download, no binaries.
         #
         # Failing red here is the point. The alternative is what actually shipped:
         # a green run and a wrong hash that nobody looks at until a user's
         # `choco upgrade` refuses to install.
         run: |
           set -euo pipefail
-          json=$(gh release view "$TAG" --json assets)
-          sums_at=$(jq -r '.assets[] | select(.name=="SHA256SUMS.txt") | .updatedAt' <<<"$json")
-          if [ -z "$sums_at" ]; then
-            echo "::error::SHA256SUMS.txt is not attached to $TAG"
+          if ! python3 scripts/verify-release-assets.py "$TAG"; then
+            echo "::error::SHA256SUMS.txt does not describe the assets attached to $TAG -- re-run this workflow once every build has finished."
             exit 1
           fi
-          newer=$(jq -r --arg t "$sums_at" \
-            '.assets[] | select(.name|test("\\.(exe|dmg|deb|yazpack|mcpb)$|-packs\\.json$")) | select(.updatedAt > $t) | .name' \
-            <<<"$json")
-          if [ -n "$newer" ]; then
-            echo "::error::written AFTER SHA256SUMS.txt, so it cannot describe them:"
-            echo "$newer"
-            exit 1
-          fi
-          echo "ok: no artifact is newer than SHA256SUMS.txt"
