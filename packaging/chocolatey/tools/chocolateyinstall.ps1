@@ -6,8 +6,8 @@ $ErrorActionPreference = 'Stop'
 $packageArgs = @{
   packageName    = 'yazses'
   fileType       = 'exe'
-  url64bit       = 'https://github.com/MSKazemi/yazses/releases/download/v2.52.0/YazSes-2.52.0-windows-x64.exe'
-  checksum64     = '25c3b4a17ba043c8667a4e4aa236f51377350a132e11ef9621fd05d5aa69762b'
+  url64bit       = 'https://github.com/MSKazemi/yazses/releases/download/v2.53.0/YazSes-2.53.0-windows-x64.exe'
+  checksum64     = 'd5700ffd660c6aec610122d875afc441daec5b99b29d185f488fc078927a2760'
   checksumType64 = 'sha256'
   # Inno Setup: /VERYSILENT so unattended installs do not stall on the wizard.
   silentArgs     = '/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /SP-'
