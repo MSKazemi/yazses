@@ -55,8 +55,9 @@ REGISTRY: dict[str, ModelInfo] = {
         filename="qwen2.5-0.5b-instruct-q4_k_m.gguf",
         url=(
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF"
-            "/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+            "/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
         ),
+        sha256="74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
         size_mb=397,
         description="Qwen2.5 0.5B — fast intent classifier, recommended for Tier 2 routing",
     ),
@@ -65,8 +66,9 @@ REGISTRY: dict[str, ModelInfo] = {
         filename="Phi-3-mini-4k-instruct-q4.gguf",
         url=(
             "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf"
-            "/resolve/main/Phi-3-mini-4k-instruct-q4.gguf"
+            "/resolve/a64113399c2f6b8ad3e11c394733a2ddadaa7f33/Phi-3-mini-4k-instruct-q4.gguf"
         ),
+        sha256="8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef",
         size_mb=2200,
         description="Phi-3 mini — higher accuracy, ~300 ms per query",
     ),

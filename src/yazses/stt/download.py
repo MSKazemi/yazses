@@ -34,6 +34,7 @@ __all__ = [
     "hub_cache_dir",
     "holds_a_speech_model",
     "is_cached",
+    "whisper_revision",
     "download_stt_model",
 ]
 
@@ -142,6 +143,21 @@ def whisper_repo_id(name: str) -> str | None:
     return None
 
 
+def whisper_revision(name: str) -> str | None:
+    """The ``revision=`` to load *name* with, or None to name none.
+
+    None for a model with no pin, and for one already cached from the default branch
+    (see :func:`yazses.system.model_pins.revision_for`).
+    """
+    from yazses.system.model_pins import WHISPER_REVISIONS, revision_for
+
+    repo = whisper_repo_id(name)
+    pin = WHISPER_REVISIONS.get(repo) if repo else None
+    if not repo or not pin:
+        return None
+    return revision_for(repo, pin, _is_speech_snapshot)
+
+
 def whisper_model_url(name: str) -> str | None:
     """Browser URL for *name*, for someone fetching it by hand."""
     repo = whisper_repo_id(name)
@@ -213,11 +229,18 @@ def holds_a_speech_model(folder: Path) -> bool:
     snapshot, so it never counts as the weights; a stale one beside a finished model
     (left by an earlier, abandoned revision) does not unmake it.
     """
-    for files in _snapshot_files(folder):
-        names = {f.name for f in files}
-        if "model.bin" in names and any(n.startswith("vocabulary.") for n in names):
-            return True
-    return False
+    return any(_is_speech_model({f.name for f in files}) for files in _snapshot_files(folder))
+
+
+def _is_speech_model(names: set[str]) -> bool:
+    return "model.bin" in names and any(n.startswith("vocabulary.") for n in names)
+
+
+def _is_speech_snapshot(snapshot: Path) -> bool:
+    try:
+        return _is_speech_model({f.name for f in snapshot.iterdir() if f.is_file()})
+    except OSError:
+        return False
 
 
 #: What a weights file is called, for a repo whose layout we do not know.
@@ -291,8 +314,16 @@ def download_stt_model(name: str, *, echo=print) -> Path:
     """
     from faster_whisper.utils import download_model
 
+    from yazses.system.model_pins import WHISPER_REVISIONS
+
     repo = whisper_repo_id(name) or name
+    revision = whisper_revision(name)
     echo(f"Downloading STT model {name!r} from {_HUB}/{repo} ...")
-    path = Path(download_model(name))
+    if revision:
+        path = Path(download_model(name, revision=revision))
+    else:
+        # A pinned repo with no revision to name is already cached from `main`:
+        # asking the hub again could fetch newer files.
+        path = Path(download_model(name, local_files_only=repo in WHISPER_REVISIONS))
     echo(f"Done: {path}")
     return path

@@ -23,7 +23,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `[stt] engine = "parakeet"` downloaded the newest files of the Hugging Face repository `istupakov/parakeet-tdt-0.6b-v2-onnx`. From 2026-12-16 upstream replaced the INT8 weights several times, so two installs could run different weights under one model name. A new download of the v2 checkpoint now takes revision `5ac8d5d6b28c87dea37b33896e08e89bf2d352cb`, the last one before that change.
 - A model already in the cache is loaded as it is, including offline, and is not downloaded again. An install that first downloaded it on or after 2026-12-16 therefore keeps the newer files.
-- The `parakeet` extra now needs `onnx-asr>=0.13`. With an older onnx-asr the engine still loads, unpinned, and logs a warning. Other models are not pinned by this change.
+- The `parakeet` extra now needs `onnx-asr>=0.13`. With an older onnx-asr the engine still loads, unpinned, and logs a warning. Other models are covered by the next entry.
+
+### Changed — other model downloads are pinned too
+
+- New downloads of the Whisper sizes (including `[latency] light_model`), Parakeet v3, Moonshine, the ECAPA speaker encoder and the two intent-routing GGUF files now take one fixed Hugging Face commit. The GGUF files are also checked against their SHA-256.
+- The sherpa speaker-embedding download is checked against its SHA-256.
+- A model already in the cache is loaded as before, including offline, and is not downloaded again. `yazses model download` of an already cached Whisper size no longer asks the hub for newer files.
+- Not pinned: pyannote (its sub-models are named by the upstream config without a revision), the Kokoro voice and the sherpa segmentation model (release tag only; no published SHA-256), the face model (versioned URL; no published SHA-256), and any custom model repository.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

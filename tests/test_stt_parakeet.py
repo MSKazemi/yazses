@@ -225,12 +225,20 @@ def test_a_cached_pinned_revision_wins_over_the_default_branch(monkeypatch):
     assert loads == [pin] and downloads == []
 
 
-def test_another_checkpoint_is_not_given_the_v2_revision(monkeypatch):
+def test_another_checkpoint_is_not_given_a_revision(monkeypatch):
     from yazses.stt.parakeet import ParakeetEngine
 
     loads, _downloads = _install_revision_aware_onnx_asr(monkeypatch, cached=set())
-    ParakeetEngine(SttConfig(engine="parakeet", model="nemo-parakeet-tdt-0.6b-v3"))
+    ParakeetEngine(SttConfig(engine="parakeet", model="nemo-parakeet-rnnt-0.6b"))
     assert set(loads) == {None}
+
+
+def test_v3_is_pinned_under_both_of_its_names():
+    from yazses.stt.parakeet import PINNED_REVISIONS
+
+    pin = PINNED_REVISIONS["nemo-parakeet-tdt-0.6b-v3"]
+    assert pin == PINNED_REVISIONS["istupakov/parakeet-tdt-0.6b-v3-onnx"]
+    assert len(pin) == 40 and set(pin) <= set("0123456789abcdef")
 
 
 def test_an_old_onnx_asr_still_loads_and_says_it_cannot_pin(monkeypatch, caplog):

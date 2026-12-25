@@ -1,6 +1,7 @@
 """Optional-model downloads: whole-or-nothing, bounded, and thread-safe (#932). Offline."""
 from __future__ import annotations
 
+import hashlib
 import os
 import threading
 from types import SimpleNamespace
@@ -57,6 +58,7 @@ def test_an_interrupted_diarization_write_leaves_no_model(tmp_path, monkeypatch)
     monkeypatch.setattr(diar, "model_dir", lambda config: tmp_path)
     monkeypatch.setattr(diar, "_fetch_seg_from_tarball", lambda url, out: out.write_bytes(b"s"))
     monkeypatch.setattr(diar, "_get", lambda url: b"embedding")
+    monkeypatch.setattr(diar, "_EMB_SHA256", hashlib.sha256(b"embedding").hexdigest())
 
     def fail(src, dst):
         raise OSError("disk full")
@@ -139,3 +141,12 @@ def test_overlapping_cache_first_windows_do_not_stick_offline(monkeypatch):
     first.join(5)
     second.join(5)
     assert "HF_HUB_OFFLINE" not in os.environ
+
+
+def test_a_diarization_file_with_another_checksum_is_not_installed(tmp_path, monkeypatch):
+    monkeypatch.setattr(diar, "model_dir", lambda config: tmp_path)
+    monkeypatch.setattr(diar, "_fetch_seg_from_tarball", lambda url, out: out.write_bytes(b"s"))
+    monkeypatch.setattr(diar, "_get", lambda url: b"other bytes")
+    with pytest.raises(RuntimeError, match="checksum"):
+        diar.download_models(None, echo=lambda m: None)
+    assert not (tmp_path / diar._EMB_MODEL).exists()

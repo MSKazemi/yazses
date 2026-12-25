@@ -9,6 +9,7 @@ from the k2-fsa GitHub releases into the diarization model dir, under the filena
 from __future__ import annotations
 
 import bz2
+import hashlib
 import io
 import logging
 import tarfile
@@ -28,6 +29,9 @@ _EMB_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 )
+#: From that release's ``checksum.txt`` and asset digest (2026-12-25). The segmentation
+#: release publishes neither, so its tarball is taken by release tag alone.
+_EMB_SHA256 = "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498"
 
 #: Seconds allowed for the connection and for each socket read.
 TIMEOUT_S = 30.0
@@ -48,7 +52,10 @@ def download_models(config, *, echo=print) -> Path:
     emb = dest / _EMB_MODEL
     if not emb.exists():
         echo(f"Downloading embedding model → {emb} …")
-        _install(emb, _get(_EMB_URL))
+        data = _get(_EMB_URL)
+        if hashlib.sha256(data).hexdigest() != _EMB_SHA256:
+            raise RuntimeError(f"checksum mismatch for {_EMB_URL}; not installed")
+        _install(emb, data)
     else:
         echo(f"Embedding model present: {emb}")
 

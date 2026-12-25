@@ -14,8 +14,8 @@ stack, no torch, no NeMo) is imported lazily in ``__init__`` only. Importing
 this module is free; construction without the package raises
 ``ModuleNotFoundError``, which ``stt.factory.build_engine`` turns into an
 honest warning + faster-whisper fallback. The model (~600 MB int8) is
-downloaded from Hugging Face by onnx-asr itself on first load and cached. The v2
-download is pinned to one revision (:data:`PINNED_REVISIONS`).
+downloaded from Hugging Face by onnx-asr itself on first load and cached. The v2 and
+v3 downloads are pinned each to one revision (:data:`PINNED_REVISIONS`).
 
 onnx-asr API coded against (``revision=`` needs 0.13):
 ``onnx_asr.load_model(name, quantization=..., revision=...)`` returns an adapter whose
@@ -39,15 +39,18 @@ log = logging.getLogger(__name__)
 
 # The flagship English checkpoint; also what the docs/leaderboard numbers refer to.
 DEFAULT_MODEL = "nemo-parakeet-tdt-0.6b-v2"
-# The Hub revision downloaded for the v2 checkpoint, so that upstream pushes do not
-# change the weights a new install gets. It is the last commit of
-# istupakov/parakeet-tdt-0.6b-v2-onnx before 2c73eb97 (2026-12-16), the first of a
-# series that replaced the INT8 files. Keys are the two names `[stt] model` may use
-# for that repository; any other checkpoint is loaded unpinned.
+# The Hub revisions downloaded for the v2 and v3 checkpoints, so that upstream pushes
+# do not change the weights a new install gets. Each is the last commit of
+# istupakov/parakeet-tdt-0.6b-v{2,3}-onnx before 2026-12-16, when a series that
+# replaced the INT8 files began (2c73eb97 for v2, 42ca65b7 for v3). Keys are the two
+# names `[stt] model` may use for a repository; any other checkpoint is loaded unpinned.
 _V2_REVISION = "5ac8d5d6b28c87dea37b33896e08e89bf2d352cb"
+_V3_REVISION = "676e7dfc730a954fba4463b3c03611ab513fa273"
 PINNED_REVISIONS = {
     DEFAULT_MODEL: _V2_REVISION,
     "istupakov/parakeet-tdt-0.6b-v2-onnx": _V2_REVISION,
+    "nemo-parakeet-tdt-0.6b-v3": _V3_REVISION,
+    "istupakov/parakeet-tdt-0.6b-v3-onnx": _V3_REVISION,
 }
 # Parakeet consumes 16 kHz mono float32 — the daemon's native capture format.
 _NATIVE_SAMPLE_RATE = 16000

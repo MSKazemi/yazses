@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import dataclasses
 import hashlib
+import re
 
 import pytest
 
@@ -36,7 +37,7 @@ class _Resp:
 @pytest.fixture
 def small(tmp_path, monkeypatch):
     monkeypatch.setattr(mm, "_CACHE_BASE", tmp_path)
-    info = dataclasses.replace(mm.REGISTRY[MODEL], size_mb=1)
+    info = dataclasses.replace(mm.REGISTRY[MODEL], size_mb=1, sha256=None)
     monkeypatch.setitem(mm.REGISTRY, MODEL, info)
     return tmp_path, info
 
@@ -130,3 +131,9 @@ def test_complete_cached_file_is_kept_without_network(small):
         raise AssertionError("network used")
 
     assert mm.download_model(MODEL, show_progress=False, _opener=boom).exists()
+
+
+def test_every_registry_model_is_pinned_to_a_revision_and_a_checksum():
+    for info in mm.REGISTRY.values():
+        assert re.search(r"/resolve/[0-9a-f]{40}/", info.url), info.id
+        assert info.sha256 and re.fullmatch(r"[0-9a-f]{64}", info.sha256), info.id

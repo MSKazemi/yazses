@@ -5,6 +5,7 @@ from faster_whisper import WhisperModel
 
 from yazses.language.capability import normalise_language
 from yazses.postprocess.cjk import glue_word_tokens, join_pieces
+from yazses.stt.download import whisper_revision
 from yazses.stt.vocabulary import PROMPT_TOKEN_BUDGET
 
 log = logging.getLogger(__name__)
@@ -37,7 +38,10 @@ def _load_model(model_name: str, device: str, compute_type: str,
     """
     # 0 means "leave it to ctranslate2", which is how it behaved before this
     # existed; only a positive value is passed through.
-    extra = {"cpu_threads": int(cpu_threads)} if int(cpu_threads or 0) > 0 else {}
+    extra: dict = {"cpu_threads": int(cpu_threads)} if int(cpu_threads or 0) > 0 else {}
+    revision = whisper_revision(model_name)
+    if revision:
+        extra["revision"] = revision
     try:
         return WhisperModel(
             model_name, device=device, compute_type=compute_type,
