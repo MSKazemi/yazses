@@ -16,6 +16,17 @@ import numpy as np
 
 log = logging.getLogger(__name__)
 
+# The demuxers a recording may be read with: formats that carry their own audio.
+# libavformat picks a demuxer from the file's *contents*, and some of them (``hls``,
+# ``concat``, ``dash``, ``imf``, ``sdp``) are lists of other places to read from, so a
+# file that only names another file would have that file's speech transcribed.
+# An allowlist, so that a demuxer nobody has looked at is refused rather than followed.
+_SELF_CONTAINED_FORMATS = (
+    "aa,aac,aax,ac3,aiff,amr,ape,asf,au,avi,caf,dsf,dss,dts,dtshd,eac3,flac,flv,gsm,"
+    "latm,loas,matroska,webm,mlp,mov,mp4,m4a,mp3,mpc,mpc8,mpeg,mpegts,mxf,nut,ogg,oma,"
+    "rm,tak,truehd,tta,voc,w64,wav,wv,xwma"
+)
+
 
 def load_audio(path, sample_rate: int = 16000):
     """Decode any common audio file to ``(mono float32 ndarray, sample_rate)``.
@@ -59,7 +70,7 @@ def load_audio(path, sample_rate: int = 16000):
                     f"Could not decode {path!r} as audio. Neither PyAV nor ffmpeg could "
                     "read it, so it is probably not an audio or video file, or it is "
                     "truncated. Any format ffmpeg reads works: wav, mp3, m4a, flac, ogg, "
-                    "opus, mp4, mkv."
+                    "opus, mp4, mkv. Playlists (m3u8, ffconcat) are not followed."
                 ) from ffmpeg_exc
         raise RuntimeError(
             f"Could not decode {path!r}: {exc}. Install ffmpeg for broader format support."
@@ -93,13 +104,28 @@ def _decode_pyav(path, sample_rate):
         from faster_whisper import decode_audio
     except ImportError:
         from faster_whisper.audio import decode_audio
-    return decode_audio(local_media_url(path), sampling_rate=sample_rate)
+    url = local_media_url(path)
+    _require_self_contained(url)
+    return decode_audio(url, sampling_rate=sample_rate)
+
+
+def _require_self_contained(url):
+    """Raise unless *url* is a recording itself, not a playlist naming other inputs.
+
+    ``decode_audio`` takes no demuxer options, so the check is a separate open.
+    """
+    import av
+
+    options = {"format_whitelist": _SELF_CONTAINED_FORMATS}
+    with av.open(url, mode="r", metadata_errors="ignore", options=options):
+        pass
 
 
 def _decode_ffmpeg(path, sample_rate):
     """Decode via a system ffmpeg subprocess to raw f32le mono."""
     cmd = [
-        "ffmpeg", "-nostdin", "-threads", "0", "-i", local_media_url(path),
+        "ffmpeg", "-nostdin", "-threads", "0",
+        "-format_whitelist", _SELF_CONTAINED_FORMATS, "-i", local_media_url(path),
         "-f", "f32le", "-ac", "1", "-ar", str(sample_rate), "-",
     ]
     # stdin closed: `mcp-server` may have a thread blocked reading its own.

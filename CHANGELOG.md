@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Security — transcribing a playlist file read the other files it named
+
+- `yazses transcribe` and the MCP transcribe tool followed an HLS (`.m3u8`) or `ffconcat` file to other audio files on the machine and transcribed those. Only self-contained audio and video formats are read now; a playlist is refused.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
