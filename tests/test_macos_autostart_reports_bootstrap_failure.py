@@ -158,3 +158,16 @@ def test_enable_after_disable_reloads_a_changed_definition(tmp_path, monkeypatch
     lifecycle.install_autostart()
 
     assert fake.loaded == path.read_text(encoding="utf-8") != "old"
+
+
+def test_the_saved_copy_is_not_trusted_after_a_later_enable(tmp_path, monkeypatch):
+    lifecycle, fake, path = _setup(tmp_path, monkeypatch)
+    lifecycle.install_autostart()
+    lifecycle.uninstall_autostart()
+    lifecycle.install_autostart()
+    fake.loaded = "another definition"  # reloaded since the copy was taken
+    path.unlink()  # by hand, so nothing records what is loaded now
+
+    lifecycle.install_autostart()
+
+    assert fake.loaded == path.read_text(encoding="utf-8")

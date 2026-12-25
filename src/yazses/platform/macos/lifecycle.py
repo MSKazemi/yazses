@@ -145,12 +145,12 @@ class MacosLifecycle:
             if previous is None:  # disabled earlier in this login session
                 previous = _read(self._disabled_copy)
             if previous == plist:
-                self._plist_path.write_text(plist, encoding="utf-8")
+                self._write_plist(plist)
                 return
             # Before the write: if the old job stays, the old file stays with it, and
             # the next attempt still sees a difference.
             self._unload(uid)
-        self._plist_path.write_text(plist, encoding="utf-8")
+        self._write_plist(plist)
         result = subprocess.run(
             ["launchctl", "bootstrap", f"gui/{uid}", str(self._plist_path)],
             check=False,
@@ -166,6 +166,12 @@ class MacosLifecycle:
                 f"launchctl bootstrap failed: {_reason(result)} "
                 f"(the login item was written to {self._plist_path} but is not loaded)"
             )
+
+    def _write_plist(self, plist: str) -> None:
+        self._plist_path.write_text(plist, encoding="utf-8")
+        # The file speaks for itself again. A copy left behind would, once the file
+        # is deleted by hand, vouch for a job that was since reloaded with another.
+        self._disabled_copy.unlink(missing_ok=True)
 
     def _unload(self, uid: int) -> None:
         """Boot the agent out and wait until launchd no longer lists it.
