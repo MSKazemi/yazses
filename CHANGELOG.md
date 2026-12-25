@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `ask_human` listened after a question that was never spoken
+
+- With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with the reason, records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
+
 ### Fixed — local LLM cleanup or rewrite could drop the end of your text
 
 - When the model reached `[filters.disfluency] llm_max_tokens` (default 256) before finishing, the partial answer could pass the length and token checks and be typed in place of the whole dictation or selection. A cut-off answer is now discarded, the original text is kept and a warning is logged.

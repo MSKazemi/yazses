@@ -131,7 +131,15 @@ class AskHumanService:
         charged = False
         try:
             try:
+                # Both real backends stay silent instead of raising, and listening
+                # after a question nobody heard would hand the caller whatever was
+                # being said in the room.
+                if getattr(self._speaker, "name", None) == "null":
+                    raise RuntimeError("no working text-to-speech backend on this machine")
                 self._speaker.speak(spoken)
+                failure = getattr(self._speaker, "last_speak_error", None)
+                if isinstance(failure, Exception):
+                    raise RuntimeError(f"the question could not be spoken ({failure})")
                 answer = self._listener(wait)
             except Exception as exc:  # noqa: BLE001 - reported to the agent, never raised on
                 # The slot is *not* charged: speaking or listening can fail after
