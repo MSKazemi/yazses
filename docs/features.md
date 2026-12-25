@@ -518,7 +518,7 @@ YazSes ships **152 capabilities**. The core and the capabilities marked `recomme
 ### Verbatim / Autoformat Toggle
 
 - **Toggle:** `verbatim`  ·  **Tier:** recommended  ·  **Config:** `[verbatim] — freeze formatting on command`
-- **What it does:** Say 'dictate verbatim' to freeze all formatting (ITN, punctuation, reflow) for exact capture, 'resume formatting' to restore — mid-burst. On after first-run setup (the config key itself defaults to off).
+- **What it does:** Say 'dictate verbatim' on its own to freeze all formatting (ITN, punctuation, reflow) for exact capture, 'resume formatting' on its own to restore. On after first-run setup (the config key itself defaults to off).
 - **Use when:** When you need exact literal capture (a quote, a code block) with no auto-formatting applied.
 - **Example:** Say 'dictate verbatim' and 'one hundred dollars' types literally.
 - **Activate:** `yazses features enable verbatim` then `yazses restart`

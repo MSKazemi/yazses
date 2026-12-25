@@ -51,6 +51,12 @@ def test_every_task_in_the_inventory_is_valid(campaign, tasks):
     assert not errors, "campaign/tasks.json is invalid:\n  " + "\n  ".join(errors)
 
 
+def test_a_cloud_ready_task_without_evidence_is_validated_not_crashed(campaign, tasks):
+    task = next(t for t in tasks if t["cloud_agent_ready"])
+    bare = {k: v for k, v in task.items() if k != "evidence"}
+    assert campaign.validate_task(bare) == []
+
+
 def test_generated_files_are_in_sync(campaign, tasks):
     """Same contract as the docs generator: regenerate and commit, do not hand-edit."""
     stale = [
