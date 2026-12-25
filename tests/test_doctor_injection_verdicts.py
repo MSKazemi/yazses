@@ -86,3 +86,10 @@ def test_a_finished_wayland_machine_needs_no_setup():
     assert needs_provisioning(
         SetupPlan(add_to_input_group=True), ydotool_ready=lambda: True
     )
+
+
+@pytest.mark.parametrize("configured", ["clipboard", "portal"])
+def test_no_desktop_session_gives_no_verdict(machine, configured):
+    machine("wl-copy")
+    rows = doctor._injection_readiness(False, False, configured)
+    assert not [r for r in rows if r[0] == "Injection"]

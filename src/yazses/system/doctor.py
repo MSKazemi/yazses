@@ -165,6 +165,11 @@ def _injection_readiness(
             out.append(("Injection", "FAIL", status.message))
         return out
 
+    if configured in ("clipboard", "portal") and not (is_wayland or is_x11):
+        # Over SSH or from a service the desktop's tools and portal cannot be judged;
+        # "Session type" already warns, and a FAIL here would fail a healthy machine.
+        return out
+
     if configured == "clipboard":
         # get_injector returns ClipboardInjector before it looks at anything else, so
         # the session probes below would describe a backend that is not going to run.
