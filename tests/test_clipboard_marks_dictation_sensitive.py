@@ -21,6 +21,14 @@ def _wide(text: str) -> bytes:
     return text.encode("utf-16-le") + b"\x00\x00"
 
 
+def _wstring_at(ptr: int) -> str:
+    """`ctypes.wstring_at` as on Windows: UTF-16 up to the NUL. Elsewhere wchar_t is 4 bytes."""
+    end = ptr
+    while ctypes.string_at(end, 2) != b"\x00\x00":
+        end += 2
+    return ctypes.string_at(ptr, end - ptr).decode("utf-16-le")
+
+
 class _Win32:
     """The clipboard and global-memory calls, over real buffers so ctypes can read them."""
 
@@ -96,6 +104,7 @@ def _paste(monkeypatch, fake: _Win32, text: str = "secret") -> None:
     monkeypatch.setattr(win, "_load_kernel32", lambda: fake)
     monkeypatch.setattr(win.ctypes, "get_last_error", lambda: 5, raising=False)
     monkeypatch.setattr(win.time, "sleep", lambda _s: None)
+    monkeypatch.setattr(win.ctypes, "wstring_at", _wstring_at)
     injector = win.WindowsClipboardInjector()
     monkeypatch.setattr(injector, "_send_ctrl_v", lambda _u: True)
     injector.inject(text)
