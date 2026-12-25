@@ -136,8 +136,9 @@ def test_a_session_with_geometry_reports_both() -> None:
 # -- leakage ----------------------------------------------------------------------------
 
 
-def _rec(participant: str, session: str, split: str) -> dict[str, str]:
-    return {"participant": participant, "session": session, "split": split}
+def _rec(participant: str, session: str, split: str, device: str = "") -> dict[str, str]:
+    device = device or f"laptop-{participant}"  # by default each participant has their own
+    return {"participant": participant, "device": device, "session": session, "split": split}
 
 
 def test_a_clean_split_has_no_problems() -> None:
@@ -149,6 +150,17 @@ def test_a_participant_in_both_splits_is_leakage() -> None:
     records = [_rec("p1", "s1", "dev"), _rec("p1", "s2", "eval")]
     problems = G.check_split(records)
     assert any("participant 'p1' appears in both splits" in p for p in problems)
+
+
+@pytest.mark.parametrize("other", ["cam-1", " CAM-1 "])
+def test_a_device_in_both_splits_is_leakage(other: str) -> None:
+    records = [_rec("p1", "s1", "dev", "cam-1"), _rec("p2", "s2", "eval", other)]
+    assert G.check_split(records) == ["device 'cam-1' appears in both splits"]
+
+
+def test_a_record_without_a_device_is_reported() -> None:
+    problems = G.check_split([{"participant": "p1", "session": "s1", "split": "dev"}])
+    assert problems == ["record 0: missing device"]
 
 
 def test_a_session_in_both_splits_is_leakage_even_for_different_participant_labels() -> None:

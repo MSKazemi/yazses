@@ -230,3 +230,32 @@ def test_ensure_face_landmarker_downloads_when_absent(tmp_path, monkeypatch):
     out = download.ensure_face_landmarker(model)
     assert out == model and model.exists()
     assert calls[0] == download.FACE_LANDMARKER_URL
+
+
+def test_no_second_capture_on_a_camera_another_feature_owns(mp_backend):
+    # `camera use` can move own-capture gaze onto the shared camera (ADR-v2-145).
+    backend, fake_cv2, _ = mp_backend
+    asked: list[int] = []
+    backend.set_camera_owner_check(lambda index: asked.append(index) or "the Head-Pointer")
+    backend.set_camera_index(2)
+    backend.resume_camera()  # the eager reopen `camera use` does
+    assert backend.estimate() is None
+    assert fake_cv2._captures == []
+    assert asked and set(asked) == {2}
+    assert "already owned by the Head-Pointer" in backend.camera_failure
+
+
+def test_a_held_camera_is_released_once_another_feature_owns_it(mp_backend):
+    backend, fake_cv2, _ = mp_backend
+    owner = [""]
+    backend.set_camera_owner_check(lambda _index: owner[0])
+    backend.estimate()
+    assert backend.camera_held
+    owner[0] = "the face switch"
+    assert backend.estimate() is None
+    assert not backend.camera_held
+    assert fake_cv2._captures[0].released is True
+    owner[0] = ""
+    backend.estimate()
+    assert backend.camera_held and len(fake_cv2._captures) == 2
+    assert backend.camera_failure == ""
