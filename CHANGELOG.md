@@ -13,6 +13,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   writing "an union" or "a x-ray", rewriting a label such as "Appendix A" or dropping a
   line break after "a"; self-repair reading "let me make that clear" as a correction;
   diacritics added inside URLs, paths and addresses; auto-pairing closing an inch mark.
+- Spoken dates leave possessives ("today's") and a capitalised title inside a sentence
+  ("USA Today") as spoken; symbol-by-voice leaves a name before "key" or "button" ("the
+  right arrow key") or with a possessive.
 - The default filler filter no longer deletes words that carry the sentence: "do you know
   him", "what i mean", "is it okay so far", all-caps "ER" / "AH", and, when `[stt] language`
   is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
