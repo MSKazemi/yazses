@@ -215,3 +215,28 @@ def test_the_remote_failure_is_diagnosed_as_remote() -> None:
 
     error = RemoteInjectionError("remote agent error from xdotool", maybe_typed=True)
     assert diagnose(error, where=INJECT).slug == "remote-not-typed"
+
+
+@pytest.mark.parametrize(
+    "reply,dropped",
+    [
+        (b"", 1),
+        (b'{"error": {"code": -32001, "message": "Unauthorized"}}\n', 0),
+    ],
+)
+def test_only_a_call_that_may_have_typed_drops_the_undo_history(reply, dropped) -> None:
+    """"scratch that" repeated after a lost answer would delete the user's own text."""
+
+    async def _handle(reader, writer):
+        await reader.readline()
+        writer.write(reply)
+        await writer.drain()
+        writer.close()
+
+    calls: list[None] = []
+    proxy = RemoteInjectorProxy(
+        port=_serve_in_thread(_handle), on_uncertain=lambda: calls.append(None)
+    )
+    with pytest.raises(RemoteInjectionError):
+        proxy.inject_key_sequence(["BackSpace"] * 3)
+    assert len(calls) == dropped

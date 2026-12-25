@@ -65,6 +65,7 @@ class RemoteInjectorProxy:
         *,
         token: str = "",
         is_alive: Callable[[], bool] | None = None,
+        on_uncertain: Callable[[], None] | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -74,13 +75,14 @@ class RemoteInjectorProxy:
         #: Whether our tunnel is still up (``RemoteForwarder.is_connected``). Once it is
         #: gone, any local program can take the port, so nothing may be sent to it.
         self._is_alive = is_alive
+        #: Called when a request may have typed but was not confirmed. The daemon drops
+        #: its "scratch that" and undo history there, whichever feature sent the call.
+        self._on_uncertain = on_uncertain
 
     def inject(self, text: str) -> None:
         if not text:
             return
-        import asyncio
-
-        asyncio.run(self._send_rpc("inject", {"text": text}))
+        self._call("inject", {"text": text})
 
     def inject_backspaces(self, count: int) -> None:
         """Forward a backspace run to the agent.
@@ -96,9 +98,7 @@ class RemoteInjectorProxy:
         """
         if count <= 0:
             return
-        import asyncio
-
-        asyncio.run(self._send_rpc("backspaces", {"count": int(count)}))
+        self._call("backspaces", {"count": int(count)})
 
     def inject_key_sequence(self, keys: list[str]) -> None:
         """Forward a key sequence to the agent. See :meth:`inject_backspaces`.
@@ -108,9 +108,17 @@ class RemoteInjectorProxy:
         """
         if not keys:
             return
+        self._call("keys", {"keys": [str(k) for k in keys]})
+
+    def _call(self, method: str, params: dict[str, Any]) -> None:
         import asyncio
 
-        asyncio.run(self._send_rpc("keys", {"keys": [str(k) for k in keys]}))
+        try:
+            asyncio.run(self._send_rpc(method, params))
+        except RemoteInjectionError as exc:
+            if exc.maybe_typed and self._on_uncertain is not None:
+                self._on_uncertain()
+            raise
 
     async def _send_rpc(self, method: str, params: dict[str, Any]) -> Any:
         """Send one request and return its result. It is sent once and never retried.
