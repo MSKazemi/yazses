@@ -202,7 +202,7 @@ def test_enroll_runs_here_even_while_the_daemon_is_up(platform, monkeypatch):
     client = platform()
     ran: list[object] = []
     monkeypatch.setattr(
-        "yazses.accessibility.enroll.run_wizard", lambda **kw: ran.append(kw) or {}
+        "yazses.accessibility.enroll.run_wizard", lambda **kw: ran.append(kw) or {"vad_threshold": 0.01}
     )
     result = runner.invoke(cli.app, ["enroll"])
     assert result.exit_code == 0, result.output

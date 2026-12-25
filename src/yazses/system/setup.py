@@ -595,7 +595,8 @@ def write_ydotoold_service() -> str:
 
 
 def apply_plan(
-    plan: SetupPlan, *, runner=subprocess.run, echo=print, has_apt=_has_apt
+    plan: SetupPlan, *, runner=subprocess.run, echo=print, has_apt=_has_apt,
+    which=shutil.which,
 ) -> bool:
     """Execute *plan*. Returns True on success. Best-effort, idempotent, total.
 
@@ -646,8 +647,21 @@ def apply_plan(
                 ["sudo", "apt-get", "install", "-y", *plan.apt_packages],
                 why=unprivileged,
             ):
-                ok = False
-                echo("  warning: some packages failed to install — see output above.")
+                # apt installs all or nothing, and not every release has every name:
+                # Ubuntu 26.04 ships ydotoold inside `ydotool`, and one unknown name
+                # there left PortAudio uninstalled too. Retry one at a time.
+                echo("  retrying one package at a time...")
+                failed = [
+                    pkg
+                    for pkg in plan.apt_packages
+                    if not run(["sudo", "apt-get", "install", "-y", pkg], why=unprivileged)
+                ]
+                # The daemon can have arrived with `ydotool`; then nothing is missing.
+                if "ydotoold" in failed and which("ydotoold"):
+                    failed.remove("ydotoold")
+                if failed:
+                    ok = False
+                    echo(f"  warning: could not install: {' '.join(failed)} — see output above.")
         else:
             ok = False
             echo(

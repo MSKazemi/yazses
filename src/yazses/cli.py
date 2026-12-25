@@ -6559,9 +6559,10 @@ def setup(
     # Ordered checklist of everything the user must still do themselves (the parts
     # a confined/unprivileged process can't do): connect the mic, re-login, tune
     # the voice, start dictating. Single source of truth: setup.next_steps().
+    # Planned again, so a step `apply_plan` has just done is not listed as still to do.
     _print_next_steps(_setup.next_steps(
-            plan=plan, mic_pending=mic_pending, rawinput_pending=rawinput_pending,
-        ))
+        plan=_setup.build_plan(), mic_pending=mic_pending, rawinput_pending=rawinput_pending,
+    ))
 
     # Offer to "connect to voice" now — run the mic calibration interactively when
     # we have a terminal and nothing blocks recording (mic granted, no re-login due).
@@ -6604,7 +6605,7 @@ def enroll() -> None:
     # background daemon has no terminal to ask in. Handing it over reported "started"
     # and then failed where nobody could see it.
     try:
-        run_wizard(config_path=platform.paths.config_file)
+        written = run_wizard(config_path=platform.paths.config_file)
     except (KeyboardInterrupt, EOFError):
         typer.echo(
             "\nEnrollment stopped; nothing was written. It needs a terminal where you "
@@ -6616,6 +6617,8 @@ def enroll() -> None:
         raise
     except Exception as exc:  # noqa: BLE001 — no microphone, no PortAudio, ...
         raise _microphone_failed("Enrollment failed", exc) from None
+    if not written:
+        raise typer.Exit(1)
     if platform.lifecycle.is_running():
         typer.echo("Apply it:  yazses restart")
 

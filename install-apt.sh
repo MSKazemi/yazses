@@ -70,7 +70,8 @@ sudo apt-get install -y yazses
 # libportaudio2 is listed again for the belt-and-braces case. Tolerate any single
 # package being absent on older releases — YazSes only needs one backend per role.
 info "Installing audio + input/clipboard backends (X11 and Wayland)..."
-for pkg in libportaudio2 xdotool ydotool wtype xclip wl-clipboard; do
+# ydotoold is its own package up to Ubuntu 25.10 / Debian 12, and part of ydotool after.
+for pkg in libportaudio2 xdotool ydotool ydotoold wtype xclip wl-clipboard; do
   sudo apt-get install -y "$pkg" >/dev/null 2>&1 \
     && info "  installed $pkg" \
     || warn "  $pkg unavailable on this release (skipped)"
