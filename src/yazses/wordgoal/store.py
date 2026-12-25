@@ -10,6 +10,8 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from yazses.damaged_file import read_text, set_aside_if_unreadable
+
 
 def wordgoal_path(config_dir) -> Path:
     return Path(config_dir) / "wordgoal.json"
@@ -21,13 +23,17 @@ def load_state(path) -> dict:
     if not p.exists():
         return {"count": 0, "goal": 0}
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-        return {"count": max(0, int(data.get("count", 0))), "goal": max(0, int(data.get("goal", 0)))}
-    except (ValueError, OSError, TypeError, AttributeError):
+        return _parse(read_text(p))
+    except (ValueError, OSError, TypeError, AttributeError, OverflowError, RecursionError):
         # AttributeError: valid JSON that is not an object has no `.get`. The docstring
         # promises zeros for anything unreadable, and a string where a table belongs is
         # unreadable -- `yazses wordgoal status` used to answer it with a traceback.
         return {"count": 0, "goal": 0}
+
+
+def _parse(text: str) -> dict:
+    data = json.loads(text)
+    return {"count": max(0, int(data.get("count", 0))), "goal": max(0, int(data.get("goal", 0)))}
 
 
 def save_state(path, *, count: int, goal: int) -> dict:
@@ -35,5 +41,6 @@ def save_state(path, *, count: int, goal: int) -> dict:
     state = {"count": max(0, int(count)), "goal": max(0, int(goal))}
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    set_aside_if_unreadable(p, _parse)
     p.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
     return state

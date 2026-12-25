@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from yazses.damaged_file import read_text, set_aside_if_unreadable
 from yazses.srscap.cards import Card, Sm2State, sm2_schedule
-from yazses.system.private_files import private_dir, write_private_text
+from yazses.system.private_files import private_dir, replace_private_text
 
 
 def srscap_path(config_dir) -> Path:
@@ -25,17 +26,24 @@ def load_cards(path) -> list[dict]:
     if not p.exists():
         return []
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
+        return _parse(read_text(p))
+    except (ValueError, OSError, RecursionError):
         return []
-    return [c for c in data if isinstance(c, dict)] if isinstance(data, list) else []
+
+
+def _parse(text: str) -> list[dict]:
+    data = json.loads(text)
+    if not isinstance(data, list):
+        raise ValueError("not a JSON list")
+    return [c for c in data if isinstance(c, dict)]
 
 
 def _save(path, cards: list[dict]) -> None:
     p = Path(path)
     # The user's own words in plain text: owner-only (0700 dir / 0600 file) on POSIX.
     private_dir(p.parent)
-    write_private_text(p, json.dumps(cards, ensure_ascii=False, indent=2) + "\n")
+    set_aside_if_unreadable(p, _parse)
+    replace_private_text(p, json.dumps(cards, ensure_ascii=False, indent=2) + "\n")
 
 
 def add_card(path, card: Card) -> list[dict]:

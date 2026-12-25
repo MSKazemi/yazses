@@ -6,8 +6,9 @@ fully testable. The daemon adapts encrypted-corpus ``EventRecord``s into inputs.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
+
+from yazses.snippets.expand import words_only
 
 # Leading trigger phrases that turn a spoken utterance into a corpus query.
 _RECALL_TRIGGERS = (
@@ -51,7 +52,7 @@ def parse_recall(phrase: str) -> str | None:
 
 def _tokens(text: str) -> set[str]:
     return {
-        t for t in re.findall(r"[a-z0-9]+", (text or "").lower())
+        t for t in words_only((text or "").casefold()).split()
         if len(t) > 1 and t not in _STOP
     }
 
@@ -68,19 +69,27 @@ def rank_events(records, query: str, *, limit: int = 5) -> list[RecallHit]:
 
     ``records`` is any iterable of ``(text, ts)`` tuples or objects exposing
     ``final_text``/``text`` + ``ts``. Score is the count of shared content tokens.
-    With a non-empty query, zero-overlap records are dropped; with an empty query
+    A record that contains the whole query counts as one match, which covers text
+    written without spaces between words. With a non-empty query, zero-overlap
+    records are dropped; with an empty query
     every record scores 0 so the newest ``limit`` are returned ("show recent").
     Pure and deterministic.
     """
     q = _tokens(query)
+    # A query of nothing but function words or punctuation still means "show recent".
+    whole = (query or "").strip().casefold()
+    if set(words_only(whole).split()) <= _STOP:
+        whole = ""
     hits: list[RecallHit] = []
     for rec in records:
         text, ts = _as_text_ts(rec)
         if not text.strip():
             continue
         overlap = len(q & _tokens(text)) if q else 0
-        if q and overlap == 0:
-            continue
+        if whole and overlap == 0:
+            if whole not in text.casefold():
+                continue
+            overlap = 1
         hits.append(RecallHit(text=text, ts=ts, score=float(overlap)))
     hits.sort(key=lambda h: (h.score, h.ts), reverse=True)
     return hits[: max(0, limit)]

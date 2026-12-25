@@ -8,6 +8,7 @@ Notes are plain local files under the user's data dir; no cloud, no telemetry.
 from __future__ import annotations
 
 import json
+import os
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -57,16 +58,28 @@ class ScratchPad:
             return False
         # Spoken notes-to-self: owner-only (0700 dir / 0600 file) on POSIX.
         private_dir(self._path.parent)
-        write_private_text(
-            self._path, json.dumps({"ts": float(ts), "text": text}) + "\n", append=True,
-        )
+        line = json.dumps({"ts": float(ts), "text": text}) + "\n"
+        # A write cut short leaves no newline, and appending to that line would make
+        # the new note part of the broken one.
+        if self._ends_mid_line():
+            line = "\n" + line
+        write_private_text(self._path, line, append=True)
         return True
+
+    def _ends_mid_line(self) -> bool:
+        try:
+            with self._path.open("rb") as fh:
+                fh.seek(-1, os.SEEK_END)
+                return fh.read(1) != b"\n"
+        except OSError:  # missing or empty
+            return False
 
     def list(self) -> list[ScratchNote]:
         if not self._path.exists():
             return []
         out: list[ScratchNote] = []
-        for line in self._path.read_text(encoding="utf-8").splitlines():
+        # errors="replace": one damaged byte must not hide every other note.
+        for line in self._path.read_text(encoding="utf-8", errors="replace").splitlines():
             line = line.strip()
             if not line:
                 continue
@@ -74,7 +87,8 @@ class ScratchPad:
                 d = json.loads(line)
                 out.append(ScratchNote(ts=float(d.get("ts", 0.0)),
                                        text=str(d.get("text", ""))))
-            except (json.JSONDecodeError, ValueError, TypeError):
+            except (ValueError, TypeError, AttributeError, OverflowError, RecursionError):
+                # AttributeError: valid JSON that is not an object has no `.get`.
                 continue
         return out
 

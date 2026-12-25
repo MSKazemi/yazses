@@ -151,7 +151,8 @@ def test_a_different_key_cannot_read_the_corpus(populated):
     try:
         with pytest.raises(Exception) as excinfo:
             other.events()
-        assert type(excinfo.value).__name__ == "InvalidTag"
+        assert type(excinfo.value).__name__ == "UnreadableCorpusError"
+        assert type(excinfo.value.__cause__).__name__ == "InvalidTag"
     finally:
         other.close()
 
