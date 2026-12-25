@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses case` cut letters off text containing "İ"
+
+- A spoken style command read the text at shifted positions when "İ" came before it: "İİ make this snake case hello world" gave `ello_world`. The text is now kept whole.
+
 ### Fixed — "one and three quarter hour timer" set 15 minutes
 
 - The voice timer now reads "N and a half", "N and a quarter" and "N and three quarters" the same way for hours, minutes and seconds, including hyphenated forms. A fraction it cannot place ("an hour and a third", "1 1/2 hours") sets no timer instead of a wrong one.
