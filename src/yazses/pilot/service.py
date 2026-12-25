@@ -24,7 +24,8 @@ The pending action follows the gate's rules, deliberately:
 * **It expires** after :data:`PENDING_TTL_S`. A "confirm" said minutes later, about
   something else, must not click a button in a window the user has long left.
 * **It is decided again at confirm time, for every held verb.** The window can change
-  during the hold -- a dialog closes, another identical "Delete" row appears, the user
+  during the hold -- the focus moves to another window (refused, whatever that window
+  holds), a dialog closes, another identical "Delete" row appears, the user
   ticks the box themselves -- and the snapshot id held since the prompt then names a
   different control, or none. So "confirm" re-reads the window through the same backend
   instance, finds the held control again by its exact label (case and whitespace
@@ -93,6 +94,8 @@ class _Pending:
     # snapshot id is kept: the one read at hold time must never be acted on.
     target: HeldTarget
     at: float
+    #: The window the prompt was about, or ``""`` when the backend cannot tell.
+    window: str = ""
 
 
 def elements_from_candidates(candidates: Iterable) -> list[Element]:
@@ -234,7 +237,7 @@ class PilotService:
             # Nothing could find it again at confirm time, so nothing may be held.
             return PilotOutcome("none", f"Could not hold {_show(elem.label)} for a "
                                         "confirm; nothing was clicked.")
-        self._pending = _Pending(target, self._clock())
+        self._pending = _Pending(target, self._clock(), self._window_key())
         # With the state unread, what a confirm does is flip it, so say "toggle".
         verb = _verb_now(decision.command, state_known=elem.checked is not None)
         what = f"{verb} {_show(elem.label)}"
@@ -275,7 +278,7 @@ class PilotService:
         assert held is not None
         control = match_control(text, self._confirm_words, self._cancel_words)
         if control == "confirm":
-            return self._confirm(held.target)
+            return self._confirm(held.target, held.window)
         if control == "cancel":
             return PilotOutcome("cancelled", "Cancelled — nothing was clicked.")
         if parse_command(text) is not None:
@@ -283,7 +286,11 @@ class PilotService:
         return PilotOutcome("discarded", "Discarded the held click — it was not confirmed.",
                             consumed=False)
 
-    def _confirm(self, target: HeldTarget) -> PilotOutcome:
+    def _window_key(self) -> str:
+        key = getattr(self._reader, "window_key", None)
+        return key() if key is not None else ""
+
+    def _confirm(self, target: HeldTarget, window: str = "") -> PilotOutcome:
         """Carry out a confirmed held click only if a fresh read still finds its control.
 
         Every held verb comes here -- a destructive label, a partial match, a tie, a
@@ -296,6 +303,10 @@ class PilotService:
         if candidates is None:
             return PilotOutcome("refused", f"Could not re-read the window to find "
                                            f"{shown} again; nothing was changed.")
+        if window and self._window_key() != window:
+            # Another window's "Send" with the same label and role is another control.
+            return PilotOutcome("refused", f"Did not act: the focused window changed since "
+                                           f"{shown} was held. Nothing was changed.")
         decision = redecide_held(target, elements_from_candidates(candidates))
         log.info("Voice Pilot confirm: %s (%s), %d candidate(s) re-read.",
                  decision.verdict, decision.reason, len(candidates))

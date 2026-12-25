@@ -41,13 +41,26 @@ def selection_text() -> str:
     return ""
 
 
+#: The clipboard type a password manager adds beside a secret it copies.
+_SECRET_HINT = "x-kde-passwordManagerHint"
+
+
 def clipboard_text() -> str:
-    """Clipboard contents (Wayland wl-paste, else X11 xclip)."""
+    """Clipboard contents (Wayland wl-paste, else X11 xclip).
+
+    ``""`` for a copy a password manager marked as secret: the content is never
+    requested, so a password cannot become part of the decoder prompt.
+    """
     if shutil.which("wl-paste"):
-        return _run(["wl-paste", "-n"])
-    if shutil.which("xclip"):
-        return _run(["xclip", "-o", "-selection", "clipboard"])
-    return ""
+        types, read = ["wl-paste", "--list-types"], ["wl-paste", "-n"]
+    elif shutil.which("xclip"):
+        types = ["xclip", "-o", "-selection", "clipboard", "-t", "TARGETS"]
+        read = ["xclip", "-o", "-selection", "clipboard"]
+    else:
+        return ""
+    if _SECRET_HINT in _run(types).split():
+        return ""
+    return _run(read)
 
 
 def read_sources(
