@@ -727,11 +727,13 @@ def test_a_daemon_with_a_safety_gate_gives_the_face_switch_the_pause_action_and_
     assert source._mapper._gate is gate
 
 
-def test_a_daemon_with_no_safety_gate_leaves_pause_unwired():
+def test_a_daemon_with_no_safety_gate_wires_pause_to_handsfree_pause():
+    # #1017: with no gate and no running Head-Pointer, pause_pointer runs `handsfree pause`.
     d = _daemon(switches=[{"gesture": "smile", "intent": "pause_pointer"}])
     assert not hasattr(d, "_handsfree_safety") or d._handsfree_safety is None
     source = d._build_face_gesture_source(d._config)[0]
-    assert source._mapper.unwired() == ["pause_pointer"]
+    assert source._mapper.unwired() == []
+    assert source._mapper._handlers["pause_pointer"].press == d._switch_pause_all
     assert source._mapper._gate is None
 
 

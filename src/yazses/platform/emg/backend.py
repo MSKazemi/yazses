@@ -62,6 +62,7 @@ class EMGBackend:
         self._command_map: dict[str, str] = command_map if command_map is not None else {}
         self._stop_event = threading.Event()
         self._pending_command: str | None = None
+        self._held = False  # a HOLD_START was sent and its HOLD_END has not arrived
 
     # ------------------------------------------------------------------
     # HotkeyBackend protocol
@@ -90,20 +91,25 @@ class EMGBackend:
 
         log.info("EMGBackend: connected to %s", self._device_port)
 
-        with ser:
-            while not self._stop_event.is_set():
-                try:
-                    raw = ser.readline()
-                except serial.SerialException as exc:
-                    log.warning("EMGBackend: serial read error on %s: %s", self._device_port, exc)
-                    break
+        try:
+            with ser:
+                while not self._stop_event.is_set():
+                    try:
+                        raw = ser.readline()
+                    except serial.SerialException as exc:
+                        log.warning(
+                            "EMGBackend: serial read error on %s: %s", self._device_port, exc
+                        )
+                        break
 
-                line = raw.decode("ascii", errors="ignore").strip()
-                if not line:
-                    # Timeout — no data within the 1-second window; loop back.
-                    continue
+                    line = raw.decode("ascii", errors="ignore").strip()
+                    if not line:
+                        # Timeout — no data within the 1-second window; loop back.
+                        continue
 
-                self._dispatch(line)
+                    self._dispatch(line)
+        finally:
+            self._release_lost_hold()
 
         log.info("EMGBackend: serial loop exited for %s", self._device_port)
 
@@ -116,14 +122,27 @@ class EMGBackend:
     # Internal helpers
     # ------------------------------------------------------------------
 
+    def _release_lost_hold(self) -> None:
+        """End a hold whose HOLD_END can no longer arrive (device lost).
+
+        Not on ``stop()``: the daemon is shutting down and discards the recording.
+        """
+        if not self._held or self._stop_event.is_set():
+            return
+        self._held = False
+        log.warning("EMGBackend: device lost during a hold; ending the hold.")
+        self._on_hold_end()
+
     def _dispatch(self, line: str) -> None:
         """Parse a single YESP line and call the appropriate callbacks."""
         if line == "HOLD_START":
             log.debug("EMGBackend: HOLD_START")
+            self._held = True
             self._on_hold_start(0)
 
         elif line == "HOLD_END":
             log.debug("EMGBackend: HOLD_END")
+            self._held = False
             self._on_hold_end()
 
         elif line.startswith("COMMAND:"):
@@ -136,6 +155,7 @@ class EMGBackend:
             self._pending_command = action
             # Simulate an instantaneous press+release so the daemon grammar
             # pipeline receives the mapped action string as dictated text.
+            self._held = False  # the cycle below also ends any open hold
             self._on_hold_start(0)
             self._on_hold_end()
 
