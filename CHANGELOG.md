@@ -1053,6 +1053,10 @@ enormous outline `level` no longer end in a traceback.
 
 - When the daemon was still finalizing a meeting, the message said the results land in `~/.local/share/yazses/meetings/`. It now prints the real meetings folder for this OS, or `[meeting] output_dir` when set.
 
+- "Do you know him", "before you know it", "what i mean", "is that okay so far" and all-caps "ER" / "AH" are now typed as spoken.
+- "We need your okay so we can order parts" keeps "okay so": after an article or possessive, "okay" is a noun.
+- The words "er" and "um" are kept when the dictation language is German, Dutch, Portuguese or a Scandinavian language: the `[stt] language` setting or, when that is empty (auto-detect), the language Whisper detected. The Android filter has the same guards.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

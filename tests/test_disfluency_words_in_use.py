@@ -22,6 +22,8 @@ from yazses.stt.filters.disfluency import filter_transcript
         "I saw Bob, you know him.",
         "Is that okay so far?",
         "Sounds okay so I will go.",
+        "I gave the okay so the crew could start.",
+        "We need your okay so we can order parts.",
     ],
 )
 def test_phrase_in_use_is_kept(spoken):
