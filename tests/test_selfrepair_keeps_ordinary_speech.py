@@ -112,3 +112,8 @@ def test_make_that_as_a_verb_deletes_nothing(said):
 def test_a_repair_after_an_ordinary_make_that_still_applies():
     said = "can you make that work at three make that four"
     assert apply_self_repair(said) == "can you make that work at four"
+
+
+def test_just_make_that_is_not_a_correction():
+    text = "Just make that the default"
+    assert apply_self_repair(text) == text

@@ -37,10 +37,10 @@ _BARE_I_MEAN = "i mean"
 
 #: Words after which "make that" is the verb and its object, not a correction:
 #: "can you make that work" came out as "can work", and "please make that change" as
-#: "change". A subject, a modal, a negation, "to" or "please" is not something a speaker
-#: retracts in favour of the word after "make that".
+#: "change". A subject, a modal, a negation, "to", "please" or "just" is not something a
+#: speaker retracts in favour of the word after "make that".
 _MAKES_A_VERB = frozenset(
-    "to please i you he she it we they can could will would shall should may might must "
+    "to please just i you he she it we they can could will would shall should may might must "
     "does did don't doesn't didn't can't couldn't won't wouldn't shouldn't not let's lets "
     "i'll you'll he'll she'll we'll they'll i'd you'd he'd she'd we'd they'd".split()
 )

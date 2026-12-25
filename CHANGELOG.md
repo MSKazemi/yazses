@@ -6,6 +6,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "set a five-minute timer" and "timer 5min" set nothing
+
+- The voice timer now reads a unit joined to its number by a hyphen ("five-minute", "one-and-a-half-hour") or written against digits ("5min").
+
+### Fixed — Smart-Paste broke an existing Markdown link
+
+- In Markdown and rich-text apps, `[https://a.com](https://a.com)` had `<…>` inserted inside it. Markdown links are now left as written; bare URLs beside them are still autolinked.
+
+### Fixed — "Just make that the default" was typed as "the default"
+
+- With `[selfrepair]` on, "make that" after "just" is now left as spoken.
+
 ### Fixed \u2014 "version twenty one" was typed as "v20 one"
 
 - With `[itn]` on, compound numbers in a spoken version are now read whole ("v21", "v2.35"). A version followed by "hundred" or "thousand" is left as spoken rather than read in part.

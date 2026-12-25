@@ -94,3 +94,22 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "smartpaste" in slugs and "scrub" in slugs
     assert Config().smartpaste.enabled is False and Config().scrub.enabled is False
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "[https://a.com](https://a.com)",
+        "see [docs](https://a.com/x) now",
+        "![shot](https://a.com/x.png)",
+        '[wiki](https://w.org/Foo_(bar) "Foo")',
+    ],
+)
+def test_adapt_leaves_markdown_links_alone(text):
+    assert adapt(text, "markdown") == text
+
+
+def test_adapt_autolinks_a_url_beside_a_markdown_link():
+    assert adapt("[a](https://a.com) https://b.com", "markdown") == (
+        "[a](https://a.com) <https://b.com>"
+    )

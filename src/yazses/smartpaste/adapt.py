@@ -16,9 +16,19 @@ _MARKDOWN = ("obsidian", "typora", "logseq", "markdown", "joplin", "zettlr")
 _TRAILING = ".,;:!?*`\"'\u2019\u201d\u00bb\u3002\uff0c"
 _BRACKETS = {")": "(", "]": "[", "}": "{"}
 
+# An existing Markdown link is matched first so the URLs in it are left alone; the
+# destination may hold one level of brackets (wiki titles) and be followed by a title.
+_LINK_OR_URL = re.compile(
+    r"\[(?:[^\[\]\n]|\[[^\[\]\n]*\])*\]"
+    r"\((?:[^()\s]|\([^()\s]*\))*(?:[ \t]+\"[^\"\n]*\")?\)"
+    r"|(?<![<(])\b(https?://[^\s<>]+)"
+)
+
 
 def _autolink(match: re.Match) -> str:
     url, tail = match.group(1), ""
+    if url is None:  # a Markdown link
+        return match.group(0)
     while url:
         last = url[-1]
         # A closing bracket stays while it pairs with one inside the URL (wiki titles).
@@ -65,6 +75,6 @@ def adapt(text: str, surface: str) -> str:
         return text
     if surface in ("markdown", "rich"):
         out = re.sub(r"^(\s*)[•*]\s+", r"\1- ", text)
-        out = re.sub(r"(?<![<(])\b(https?://[^\s<>]+)", _autolink, out)
+        out = _LINK_OR_URL.sub(_autolink, out)
         return out
     return text

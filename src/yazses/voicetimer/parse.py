@@ -30,20 +30,25 @@ _QUANTITY = r"\d+(?:\.\d+)?|" + "|".join(sorted(_NUM_WORDS, key=len, reverse=Tru
 _UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)"
 _TERM = re.compile(
     rf"\b({_QUANTITY})"
-    r"(?:\s+and\s+(?:a\s+)?(half|quarter))?"  # "one and a half hours"
-    rf"\s+(?:of\s+)?(?:an?\s+)?({_UNIT})\b"
+    r"(?:[\s-]+and[\s-]+(?:a[\s-]+)?(half|quarter))?"  # "one and a half hours"
+    # "5 minutes", "five-minute", "5min". Only digits may touch the unit: "asec" is a word.
+    rf"(?:\s+(?:of\s+)?(?:an?\s+)?|-|(?<=\d))({_UNIT})\b"
     # "an hour and a half", but not "an hour and a half minute"
-    rf"(?:\s+and\s+a\s+(half|quarter)\b(?!\s+(?:of\s+)?(?:an?\s+)?{_UNIT}))?",
+    rf"(?:[\s-]+and[\s-]+a[\s-]+(half|quarter)\b(?![\s-]+(?:of\s+)?(?:an?\s+)?{_UNIT}))?",
     re.IGNORECASE,
 )
 # "a hundred and twenty minutes" is not read; refusing beats a 20 minute timer. Only number
 # words may stand before the unit: "pay five hundred dollars in 10 minutes" is 10 minutes.
 _TOO_BIG = re.compile(
-    rf"\b(?:hundred|thousand)(?:[\s-]+(?:and|of|\d+|{_QUANTITY}))*[\s-]+{_UNIT}\b",
+    rf"\b(?:hundred|thousand)(?:[\s-]+(?:and|of|\d+|{_QUANTITY}))*[\s-]*{_UNIT}\b",
     re.IGNORECASE,
 )
-# Without this "three quarters of an hour" read only "an hour".
-_THREE_QUARTERS = re.compile(r"(?<!and )\bthree[\s-]+quarters(?=\s+of\s+an\s+hour\b)", re.IGNORECASE)
+# Without this "three quarters of an hour" read only "an hour", and "three-quarter-hour"
+# only its "quarter-hour".
+_THREE_QUARTERS = re.compile(
+    r"(?<!and )(?<!and-)\bthree[\s-]+(?:quarters(?=\s+of\s+an\s+hour\b)|quarters?(?=-hour\b))",
+    re.IGNORECASE,
+)
 
 
 def _quantity(token: str) -> float:

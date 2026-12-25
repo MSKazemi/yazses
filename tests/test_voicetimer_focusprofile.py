@@ -1,6 +1,8 @@
 """Local Voice Timer (ADR-v2-093) + Focus-Class Auto-Profile (ADR-v2-094) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.focusprofile.resolve import classify_focus, resolve_profile
 from yazses.voicetimer.parse import format_duration, parse_duration, parse_timer_command
 
@@ -71,3 +73,23 @@ def test_parse_duration_ignores_unrelated_magnitudes_and_reads_three_quarters():
     assert parse_duration("pay five hundred dollars in 10 minutes") == 600
     assert parse_duration("three quarters of an hour") == 2700
     assert parse_duration("one thousand two hundred seconds") is None
+
+
+@pytest.mark.parametrize(
+    "text, seconds",
+    [
+        ("set a five-minute timer", 300),
+        ("timer 5min", 300),
+        ("set a twenty-five-minute timer", 25 * 60),
+        ("a one-and-a-half-hour timer", 5400),
+        ("a three-quarter-hour break", 45 * 60),
+        ("a half-hour timer", 1800),
+    ],
+)
+def test_parse_timer_reads_hyphenated_and_joined_units(text, seconds):
+    assert parse_timer_command(text) == ("set", seconds)
+
+
+@pytest.mark.parametrize("text", ["asec", "one hundred and 5min", "a five-hundred-minute timer"])
+def test_parse_duration_still_refuses(text):
+    assert parse_duration(text) is None
