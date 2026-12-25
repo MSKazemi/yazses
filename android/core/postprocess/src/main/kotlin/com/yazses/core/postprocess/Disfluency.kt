@@ -119,6 +119,75 @@ private const val SEAM = '\u0000'
 private const val KEPT_TOKEN = '\u0001'
 private val STARTS_WITH_PUNCTUATION = Regex("""[.,;:!?…]+(?=[^\s.,;:!?…])""")
 
+// Default fillers that are ordinary words in another language: German "er" (he) and
+// "um" (at, around), Portuguese "um" (a), Danish/Norwegian "er" (is).
+private val UM_IS_A_WORD_IN = setOf(
+    "de", "pt",
+)
+private val ER_IS_A_WORD_IN = setOf(
+    "de", "nl", "da", "no", "nn", "sv",
+)
+
+// Words that, directly before a phrase filler with no comma between, make it part of
+// the sentence: "do you know him", "what i mean", "is it okay so far".
+private val YOU_KNOW_GOVERNORS = setOf(
+    "do", "does", "did", "don't", "doesn't", "didn't", "if", "as", "that", "what",
+    "how", "when", "where", "whether", "once", "unless", "until", "let", "would",
+    "will", "can", "could", "should", "may", "might", "must",
+)
+private val I_MEAN_GOVERNORS = setOf(
+    "what", "how", "that", "which", "whatever", "do", "does", "did", "if", "see",
+)
+private val OKAY_SO_GOVERNORS = setOf(
+    "is", "it", "be", "was", "are", "that's", "it's", "looks", "seems", "you",
+    "i'm", "we're", "he's", "she's", "they're", "that", "sounds", "sound", "seemed",
+    "everything", "the", "a", "an", "my", "your", "our", "their",
+)
+
+// The same evidence from the other side: a phrase that runs, with no comma, into its
+// own object is the verb ("before you know it", "you know him", "okay so far").
+private val YOU_KNOW_FOLLOWERS = setOf(
+    "me", "him", "her", "us", "them", "it", "this", "that", "these", "those", "the",
+    "a", "an", "my", "your", "his", "their", "our", "its", "how", "what", "why",
+    "who", "when", "where", "whether", "if",
+)
+private val OKAY_SO_FOLLOWERS = setOf(
+    "far", "long",
+)
+
+private val FOLLOWING_WORD = Regex("""^\s+([\p{L}\p{N}_]+)""")
+
+private fun isWordInLanguage(filler: String, code: String): Boolean =
+    when (filler) {
+        "um", "so um" -> code in UM_IS_A_WORD_IN
+        "er" -> code in ER_IS_A_WORD_IN
+        else -> false
+    }
+
+/**
+ * True when a neighbouring word binds [phrase], so it is not a filler.
+ *
+ * A comma before the phrase stays on the last word of [before], so that word no
+ * longer governs it. A comma after the phrase likewise ends it.
+ */
+private fun phraseIsInUse(phrase: String, before: String, after: String): Boolean {
+    val following = FOLLOWING_WORD.find(after)?.groupValues?.get(1)?.lowercase()
+    val followers = when (phrase) {
+        "you know" -> YOU_KNOW_FOLLOWERS
+        "okay so" -> OKAY_SO_FOLLOWERS
+        else -> emptySet()
+    }
+    if (before.isNotBlank() && following in followers) return true
+    val previous = before.trimEnd().takeLastWhile { !it.isWhitespace() }
+        .lowercase().replace('\u2019', '\'')
+    return when (phrase) {
+        "you know" -> previous in YOU_KNOW_GOVERNORS
+        "i mean" -> previous in I_MEAN_GOVERNORS
+        "okay so" -> previous in OKAY_SO_GOVERNORS
+        else -> false
+    }
+}
+
 private fun isProtected(token: String): Boolean =
     token.any { it.isUpperCase() } || '_' in token || '/' in token || '.' in token
 
@@ -136,11 +205,17 @@ private fun isUnambiguousFiller(filler: String): Boolean =
  * Behaviour is defined by the disfluency contract vectors, not by this code. The
  * Kotlin is idiomatic rather than a transliteration of the Python (ADR-MOB-008 §4).
  */
-public fun filterTranscript(text: String, config: DisfluencyConfig = DisfluencyConfig()): FilterResult {
+public fun filterTranscript(
+    text: String,
+    config: DisfluencyConfig = DisfluencyConfig(),
+    language: String = "",
+): FilterResult {
     if (!config.enabled || text.isBlank()) return FilterResult(text, 0)
 
     val originalLength = text.length
-    var out = removeFillers(text, config.fillerWords)
+    val code = language.lowercase().replace('_', '-').substringBefore('-')
+    val activeFillers = config.fillerWords.filterNot { isWordInLanguage(it.lowercase(), code) }
+    var out = removeFillers(text, activeFillers)
     out = dedup2Grams(out)
     out = collapseDysfluencies(out, config)
     out = applySelfCorrections(out, config.selfCorrectionTriggers)
@@ -190,10 +265,19 @@ private fun removeFillers(text: String, fillerWords: List<String>): String {
         val enclosing = enclosingToken(withoutHyphenFillers, group.first, group.last + 1)
         val atStart = withoutHyphenFillers.substring(0, m.range.first).isBlank()
 
+        val word = m.groupValues[1]
         val keep = when {
             // Never reach inside a hyphenated token: anything still containing a
             // hyphen has at least one non-filler part, i.e. a real word.
             '-' in enclosing.trim { it in TRAILING_PUNCTUATION } -> true
+            phraseIsInUse(
+                word.lowercase(),
+                withoutHyphenFillers.substring(0, group.first),
+                withoutHyphenFillers.substring(group.last + 1),
+            ) -> true
+            // "ER" and "AH" are acronyms, not a capitalised sentence start.
+            word.length > 1 && word.any { it.isUpperCase() } && word.none { it.isLowerCase() } &&
+                withoutHyphenFillers.any { it.isLowerCase() } -> true
             isProtected(enclosing) -> {
                 // Whisper capitalises the first word, so a sentence-initial "Um"
                 // trips the uppercase guard and would never be removed. Relax it

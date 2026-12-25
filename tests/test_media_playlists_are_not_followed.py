@@ -51,7 +51,7 @@ def test_a_playlist_is_refused_and_opens_no_connection(tmp_path, listener):
     _tone(media / "near.wav")
     url = f"http://127.0.0.1:{listener.getsockname()[1]}/x.ts"
     for name, body in _playlists(other, url).items():
-        (media / name).write_text(body)
+        (media / name).write_text(body, encoding="utf-8")
         with pytest.raises(RuntimeError, match="Could not decode"):
             audio_io.load_audio(media / name)
     with pytest.raises(BlockingIOError):

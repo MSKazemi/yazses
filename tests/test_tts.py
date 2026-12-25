@@ -302,6 +302,7 @@ def test_a_claim_on_another_thread_does_not_replace_this_one():
     b.cancel()
     other = threading.Thread(target=b.begin)
     other.start()
-    other.join()
+    other.join(timeout=5)
+    assert not other.is_alive()
     assert list(b.synthesize("hello there.")) == []
 

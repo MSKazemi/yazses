@@ -51,7 +51,12 @@ def test_a_released_number_is_not_check_digited_again() -> None:
 
 def test_a_cancel_is_claimed_before_the_revise_branch() -> None:
     source = inspect.getsource(Daemon._on_hold_end)
-    assert source.index('answer == "cancel"') < source.index("self._ledger.scratch_last()")
+    claimed = source.index('answer == "cancel"')
+    # The timeline branch backspaces too, so the claim comes before both.
+    assert claimed < source.index("t_cmd = parse_timeline_command(text)")
+    assert claimed < source.index(
+        "if is_dictation and self._config.revise.enabled and parse_revise(text):"
+    )
 
 
 def test_a_check_digit_hold_is_answered_with_the_command_gate_off(mocker) -> None:

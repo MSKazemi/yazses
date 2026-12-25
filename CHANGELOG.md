@@ -28,6 +28,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - The default filler filter no longer deletes words that carry the sentence: "do you know
   him", "before you know it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language`
   is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
+  With `[stt] language` empty, the language Whisper detected is used. The Android port has
+  the same word guards (Kotlin not compiled here).
 
 ### Fixed — default text clean-up dropped repeated number words
 
@@ -1051,6 +1053,14 @@ enormous outline `level` no longer end in a traceback.
 - More test files reached the developer's real directories or devices: daemons that created or read files in the real data directory, `quickstart` tests that queried a running daemon's socket, and doctor tests that opened `/dev/input` devices. They now use sandboxed paths and an empty device list. Tests only.
 - One test fixture (the dormant-features daemon) used the platform's real user directories. With `[learning]` enabled it opened the real corpus, where the writer thread applies the default retention limits on start. The fixture now uses sandboxed paths, and a test checks that. Tests only; the application is unchanged.
 
+### Fixed — `yazses meeting stop` pointed Windows and macOS users at a Linux folder
+
+- When the daemon was still finalizing a meeting, the message said the results land in `~/.local/share/yazses/meetings/`. It now prints the real meetings folder for this OS, or `[meeting] output_dir` when set.
+
+- "Do you know him", "before you know it", "what i mean", "is that okay so far" and all-caps "ER" / "AH" are now typed as spoken.
+- "We need your okay so we can order parts" keeps "okay so": after an article or possessive, "okay" is a noun.
+- The words "er" and "um" are kept when the dictation language is German, Dutch, Portuguese or a Scandinavian language: the `[stt] language` setting or, when that is empty (auto-detect), the language Whisper detected. The Android filter has the same guards.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
@@ -1178,7 +1188,6 @@ With `release_when_idle = true` the face switch releases its own camera after `i
 
 Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
 
-
 ### Docs — biosignal: setting up with only a ThinkGear headset ([#889](https://github.com/MSKazemi/yazses/issues/889))
 
 - The biosignal switch how-to now says what a `thinkgear:` source can drive: no muscle squeeze (the shipped `emg = true` cannot make one fire, and `field-test` does not cue it), no microphone hold, and therefore only weak evidence from a "no stuck microphone" result under the default double-blink `undo` mapping. No default changed.
@@ -1274,7 +1283,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 - The macOS validation report warns that a `log_level = "DEBUG"` daemon log holds dictated text, so it must not be posted publicly.
 - The ThinkGear report template drops three limitations the code has removed (the 8-cue cap, the `uv_scale` absence, the calibrate contact guard) and points at the public Poisson function.
 - `huggingface/README.md` states that the offline page check is a text scan that does not see run-time-built addresses.
-
 
 ### Changed — the `install-pipx.sh` service unit passes `DISPLAY` and `XAUTHORITY`
 
@@ -1456,7 +1464,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 
 - `yazses findreplace` split at the first "with", "to", "for" or "by", so "replace thank you for coming with goodbye" looked for "thank you". It now prefers the verb's own separator, and "substitute butter for margarine" puts butter in place of margarine.
 - `yazses screenplay` turned every "quote" into an opening quotation mark. It now does so only for a "quote ... unquote" pair.
-
 - Echo playback treated "plastic" as "last" and "thatched" as "that": "last", "first" and "that" now match whole words only, outside quotes.
 
 ### Fixed — "change 5 minute break to 10 minute break" set a timer
