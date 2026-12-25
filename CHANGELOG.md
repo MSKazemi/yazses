@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — macOS could report a running daemon as not running
+
+- The check that a recorded PID is still YazSes read a `ps` line that can be cut at the terminal's width. With a long interpreter path (a Homebrew or framework Python) the name at the end was lost, so `yazses status` and `stop` could miss a running daemon. `ps` is now asked for the whole line (`-ww`). Not verified on a Mac.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
