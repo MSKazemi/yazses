@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a switch hold whose release failed during a pause was not retried
 
-- If ending a face-switch, `[emg]` or biosignal hold failed while a hands-free pause was closing it, the later physical release was ignored, which could leave the recording open. That release now tries once more. A release that succeeded, or a refused press, is still not delivered. Tested with stand-ins only, not on devices.
+- If ending a face-switch, `[emg]` or biosignal hold failed while a hands-free pause was closing it, the later physical release was ignored, which could leave the recording open. That release now tries once more, including one that arrives while the failing `[emg]` or biosignal end is still running (the end is then retried as soon as it fails, unless a newer hold has started). A release that succeeded, or a refused press, is still not delivered. Tested with stand-ins only, not on devices.
 
 ### Fixed — `handsfree resume` could reopen a covered camera after a replug
 
