@@ -587,7 +587,7 @@ files = ["src"]
 [[tool.mypy.overrides]]
 module = [
     "bleak.*", "cv2.*", "df.*", "faster_whisper.*", "jeepney.*", "kokoro_onnx.*", "l2cs.*",
-    "brainflow.*", "pylsl.*", "pyxdf.*", "llama_cpp.*", "mediapipe.*", "moonshine_onnx.*", "noisereduce.*",
+    "brainflow.*", "pylsl.*", "pyxdf.*", "llama_cpp.*", "mediapipe.*", "moonshine_onnx.*", "noisereduce.*", "onnxruntime.*",
     "opencc.*",
     "pyannote.*", "pyatspi.*", "pynvim.*",
     "pywintypes.*", "resemblyzer.*", "sherpa_onnx.*", "silero_vad.*", "sounddevice.*",
