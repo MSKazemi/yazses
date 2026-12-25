@@ -6264,7 +6264,7 @@ class Daemon:
                 if self._config.sembr.enabled:
                     from yazses.sembr.breaks import semantic_breaks
 
-                    text = semantic_breaks(text)
+                    text = semantic_breaks(text, language=self._config.stt.language)
                     event["final_text"] = text
                 # Structured-Markup Dictation: spoken lists/tables -> Markdown/org.
                 # Self-gating: parse_structure() returns None for ordinary prose.
