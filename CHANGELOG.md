@@ -78,6 +78,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — `meeting list` and `meeting summary` ignored a later relabel or notes run
 
 - `yazses meeting relabel` re-rendered the transcript but left `meeting.json` and `summary.md` as they were, so merged or renamed speakers still showed under their old names and count. `yazses meeting notes` wrote `notes.md` but the meeting still read as having no notes. Both now update the meeting's record.
+
+### Fixed — on Windows and macOS, "copied to the clipboard" always failed
+
+- When YazSes could not type a dictation (no text field, a window running as administrator, a re-ask that timed out, a failed correction), it tried to copy the text with Linux tools only. On Windows and macOS the copy always failed, the notice said so, and the words were lost. They are now copied with the native clipboard.
+- The copy is marked: on Windows it is kept out of clipboard history and cloud sync; on macOS it stays on this Mac and carries the `org.nspasteboard.ConcealedType` hint, which a clipboard manager may ignore.
+- On macOS these notices now name Cmd+V instead of Ctrl+V.
+
 ### Fixed — dictated text on the clipboard was not marked as sensitive
 
 - Windows, `[injection] backend = "clipboard"`: the dictation is now written with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0, so it stays out of clipboard history (Win+V) and is not synced to your other devices. Restoring your previous text keeps whichever of these it already had and adds none.
