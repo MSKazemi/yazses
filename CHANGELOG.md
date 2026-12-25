@@ -18,6 +18,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - When macOS could not create a key event, the text was not typed (or only partly) but was recorded as typed, so a later "scratch that" or undo could delete your own text. It is now reported as a failed insert. Tested with a fake Quartz, not on a Mac.
 
+### Security
+
+- The MCP `transcribe` tool refuses a named pipe or device file, which could hang the server
+  or be read without end, and no longer repeats a speaker-labelling error that holds a path.
+- "Send to" no longer hands over a dictation burst that was scratched, undone or replaced
+  since it was typed.
+
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
 - With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.
