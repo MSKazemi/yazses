@@ -3469,8 +3469,9 @@ class Daemon:
         from yazses.facegesture.actions import resolve_confirmation
 
         def dropped() -> None:
+            message = self._held_cancelled_message()
             self._cmdsafety_intent = None
-            self._notify_cmdsafety("Cancelled \u2014 the command was not run.")
+            self._notify_cmdsafety(message)
 
         self._record_switch_outcome(
             resolve_confirmation(
@@ -3528,8 +3529,9 @@ class Daemon:
                     return False
 
             def dropped() -> None:
+                message = self._held_cancelled_message()
                 self._cmdsafety_intent = None
-                self._notify_cmdsafety("Cancelled — the command was not run.")
+                self._notify_cmdsafety(message)
 
             def undo() -> str:
                 if not self._config.revise.enabled:
@@ -8008,6 +8010,26 @@ class Daemon:
             log.exception("Mic guard: spoken action %r failed", answer)
         return None
 
+    # The held slot carries a command (command key, with its intent) or plain text
+    # (dictation, a snippet, a [checkdigit] number). Call these before the intent
+    # is cleared.
+    def _held_is_command(self) -> bool:
+        return getattr(self, "_cmdsafety_intent", None) is not None
+
+    def _held_confirmed_message(self) -> str:
+        if self._held_is_command():
+            return "Confirmed — running the held command."
+        return "Confirmed — releasing the held text."
+
+    def _held_cancelled_message(self) -> str:
+        if self._held_is_command():
+            return "Cancelled — the command was not run."
+        return "Cancelled — the held text was not typed."
+
+    def _held_discarded_message(self) -> str:
+        what = "command" if self._held_is_command() else "text"
+        return f"Discarded the held {what} — it was not confirmed."
+
     def _cmdsafety_gate(self, text: str, event: dict) -> str | None:
         """Command Safety Gate (ADR-v2-065). The text to type, or None when nothing types.
 
@@ -8040,31 +8062,26 @@ class Daemon:
         )
 
         if self._cmdsafety.pending is not None:
-            held = self._cmdsafety.pending
             if control == "confirm":
                 released = self._cmdsafety.confirm()
                 event["cmdsafety_action"] = "confirm"
-                log.info("Command safety: confirmed, running the held command.")
-                self._notify_cmdsafety("Confirmed — running the held command.")
+                self._notify_cmdsafety(self._held_confirmed_message())
                 if self._cmdsafety_dispatch_held():
                     # It came from command mode, so it has been re-dispatched with its
                     # Return. Nothing is left to type.
                     return None
                 return released
+            cancelled = self._held_cancelled_message()
+            discarded = self._held_discarded_message()
             self._cmdsafety.cancel()
             self._cmdsafety_intent = None
             if control == "cancel":
                 event["cmdsafety_action"] = "cancel"
-                log.info("Command safety: cancelled the held command.")
-                self._notify_cmdsafety("Cancelled — the command was not run.")
+                self._notify_cmdsafety(cancelled)
                 return None
             # Neither word: drop the held command and treat this as ordinary dictation.
             event["cmdsafety_action"] = "implicit_cancel"
-            log.info("Command safety: discarded the held command (not confirmed).")
-            self._notify_cmdsafety(
-                "Discarded the held command — it was not confirmed."
-            )
-            _ = held  # kept for the log line above; deliberately never injected
+            self._notify_cmdsafety(discarded)
 
         if not self._config.cmdsafety.enabled:
             return text  # only here to answer a check-digit hold
@@ -8075,7 +8092,7 @@ class Daemon:
             event["cmdsafety_reason"] = risk.reason
             log.warning("Command safety: holding a dangerous command (%s).", risk.reason)
             self._notify_cmdsafety(
-                f"Held: {risk.reason}. Say “confirm” to run it."
+                f"Held: {risk.reason}. Say “confirm” to type it."
             )
             return None
         return text
@@ -8178,16 +8195,16 @@ class Daemon:
             self._notify_cmdsafety("Confirmed \u2014 running the held command.")
             self._cmdsafety_dispatch_held()
             return True
+        cancelled = self._held_cancelled_message()
+        discarded = self._held_discarded_message()
         self._cmdsafety.cancel()
         self._cmdsafety_intent = None
         if control == "cancel":
             event["cmdsafety_action"] = "cancel"
-            log.info("Command safety: cancelled the held command.")
-            self._notify_cmdsafety("Cancelled \u2014 the command was not run.")
+            self._notify_cmdsafety(cancelled)
             return True
         event["cmdsafety_action"] = "implicit_cancel"
-        log.info("Command safety: discarded the held command (not confirmed).")
-        self._notify_cmdsafety("Discarded the held command \u2014 it was not confirmed.")
+        self._notify_cmdsafety(discarded)
         return False
 
     def _checkdigit_gate(self, text: str, event: dict) -> str | None:
