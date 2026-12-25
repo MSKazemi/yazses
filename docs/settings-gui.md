@@ -400,7 +400,7 @@ offers, because the key is bound when the daemon starts.
 
 ## Speech and text output
 
-The **Speech** page holds what YazSes hears, how it decodes it, and how the text
+The **Models** page holds what YazSes hears, how it decodes it, and how the text
 gets out. Several of these refuse a value rather than saving it, and the refusals
 are the reason they belong in a window rather than a text editor — each one fails
 in a way that does not look like the setting that caused it.

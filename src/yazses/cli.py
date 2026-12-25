@@ -160,7 +160,7 @@ app = typer.Typer(
 
 model_app = typer.Typer(
     name="model",
-    help="Manage SLM intent-routing models (download / list).",
+    help="Manage speech and other models (list / download / remove).",
     context_settings=CONTEXT_SETTINGS,
     no_args_is_help=True,
 )
@@ -570,7 +570,7 @@ app.add_typer(meeting_app, rich_help_panel=_DICTATION)
     rich_help_panel=_DICTATION,
 )
 def jump(
-    target: str = typer.Argument(..., help="Spoken target to jump to (e.g. 'line 10' or 'main').")
+    target: str = typer.Argument(..., help="Target to jump to (e.g. 'line 10' or 'go to function main').")
 ) -> None:
     """Jump to a symbol or line in the active editor.
 
@@ -583,8 +583,9 @@ def jump(
     bridge = LspContextProvider(editor="auto").bridge
     if not bridge.connect():
         typer.echo(
-            "Editor bridge not reachable. Start Neovim with `nvim --listen` "
-            "(yazses reads $NVIM).\n"
+            "Editor bridge not reachable. YazSes finds Neovim through $NVIM only: run "
+            "this from a terminal inside Neovim, which sets it, or set NVIM to the "
+            "address you gave `nvim --listen`. It also needs pynvim (the lsp extra).\n"
             "VS Code cannot be used for jumping: its bridge supplies dictation context "
             "only and has no cursor motion, and no YazSes VS Code extension is published.",
             err=True,
