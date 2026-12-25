@@ -420,14 +420,16 @@ private fun triggerPositions(lower: String, trigger: String): List<Int> {
 private fun applySelfCorrections(text: String, triggers: List<String>): String {
     if (triggers.isEmpty()) return text
     var current = text
+    // A configured trigger is folded like the text below, or one with U+0130 never matches.
+    val folded = triggers.map { it.replace('\u0130', 'i').lowercase() }
     while (true) {
         // U+0130 lowercases to two chars, which would shift every offset found in
         // `lower` against `current` (and overrun it), so it is folded to 'i' first.
         val lower = current.replace('\u0130', 'i').lowercase()
         // Resolve the trigger that was SPOKEN first, not the one declared first in
         // config: "scratch that. no wait ..." must resolve "scratch that".
-        val found = triggers
-            .flatMap { t -> triggerPositions(lower, t.lowercase()).map { it to t.lowercase() } }
+        val found = folded
+            .flatMap { t -> triggerPositions(lower, t).map { it to t } }
             .minByOrNull { it.first } ?: return current
 
         val (idx, trigger) = found

@@ -122,3 +122,9 @@ def test_a_dotted_capital_i_does_not_shift_the_rollback_offsets() -> None:
     }
     for spoken, typed in cases.items():
         assert filter_transcript(spoken).text == typed
+
+
+def test_a_configured_trigger_with_a_dotted_capital_i_still_matches() -> None:
+    config = DisfluencyConfig(self_correction_triggers=["\u0130ptal et"])
+    text = "Ara beni. \u0130ptal et yaz bana"
+    assert filter_transcript(text, config).text == "Ara beni. yaz bana"

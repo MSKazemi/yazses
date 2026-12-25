@@ -577,6 +577,8 @@ def _trigger_positions(lower: str, trigger: str, *, require_boundary: bool = Tru
 def _apply_self_corrections(text: str, triggers: list[str]) -> str:
     if not triggers:
         return text
+    # A configured trigger is folded like the text below, or one with "İ" never matches.
+    triggers = [trigger.replace("\u0130", "i") for trigger in triggers]
     while True:
         # "İ" (U+0130) lowercases to two characters, which would shift every offset
         # found in `lower` against `text`, so it is folded to a plain "i" first.
