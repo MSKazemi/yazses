@@ -578,7 +578,9 @@ def _apply_self_corrections(text: str, triggers: list[str]) -> str:
     if not triggers:
         return text
     while True:
-        lower = text.lower()
+        # "İ" (U+0130) lowercases to two characters, which would shift every offset
+        # found in `lower` against `text`, so it is folded to a plain "i" first.
+        lower = text.replace("\u0130", "i").lower()
         # Resolve the trigger that was *spoken* first, not the one that happens
         # to be declared first in config (#145). Iterating the config list meant
         # "scratch that. no wait …" resolved "no wait" first purely because it

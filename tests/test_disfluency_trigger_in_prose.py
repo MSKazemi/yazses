@@ -111,3 +111,14 @@ def test_the_guard_does_not_simply_disable_self_correction() -> None:
     """The mutation that would make every prose case above pass for the wrong reason."""
     assert _filtered("scratch that send it to Alice") == "scratch that send it to Alice"
     assert _filtered("meet at three. no wait meet at four") == "meet at three. meet at four"
+
+
+def test_a_dotted_capital_i_does_not_shift_the_rollback_offsets() -> None:
+    """U+0130 lowercases to two characters; the offsets must stay those of the text."""
+    cases = {
+        "\u0130stanbul scratch that": "",
+        "\u0130stanbul to \u0130zmir scratch that hello": "hello",
+        "Call \u0130pek. no wait call Ali": "Call \u0130pek. call Ali",
+    }
+    for spoken, typed in cases.items():
+        assert filter_transcript(spoken).text == typed
