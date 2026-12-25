@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `acronyms remove` reported removing an entry that was not there
+
+- A mistyped acronym printed "Removed" and exited 0 while the glossary kept the entry. It now says nothing was removed, leaves the file alone and exits 1. `acronyms add` with a blank acronym or full form (`acronyms add - x`) now says so instead of printing a traceback.
+
 ### Fixed — commands reported a saved setting that an unreadable `config.toml` discards
 
 - With a `config.toml` that does not parse, `features enable`/`disable`, `hotkey set`/`command`, `audio use`, `inject-backend` and `handsfree enable`/`disable` wrote into it and reported success, although YazSes uses defaults for the whole file, and `camera use --save`/`--clear` ended in a traceback. All of them now name the problem, change nothing and exit 1. `handsfree disable` still pauses the running inputs first.

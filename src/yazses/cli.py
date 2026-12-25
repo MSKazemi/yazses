@@ -3693,7 +3693,11 @@ def acronyms_add(
     """Register an acronym → full-form expansion in your glossary."""
     from yazses.acronyms.store import add_entry
 
-    glossary = add_entry(_acronyms_path(), acronym, " ".join(full))
+    try:
+        glossary = add_entry(_acronyms_path(), acronym, " ".join(full))
+    except ValueError as exc:
+        typer.echo(f"Nothing was saved: {exc}.", err=True)
+        raise typer.Exit(1) from None
     typer.echo(f"Saved {acronym.upper()}. Glossary now has {len(glossary)} entr(y/ies).")
 
 
@@ -3713,9 +3717,17 @@ def acronyms_list() -> None:
 @acronyms_app.command("remove", epilog=_examples("yazses acronyms remove API    drop an entry"))
 def acronyms_remove(acronym: str = typer.Argument(..., help="The acronym to remove.")) -> None:
     """Remove an acronym from your glossary."""
-    from yazses.acronyms.store import remove_entry
+    from yazses.acronyms.store import _key, load_glossary, remove_entry
 
-    glossary = remove_entry(_acronyms_path(), acronym)
+    path = _acronyms_path()
+    if _key(acronym) not in load_glossary(path):
+        typer.echo(
+            f"{acronym!r} is not in your glossary, so nothing was removed. "
+            "Run `yazses acronyms list` to see what is.",
+            err=True,
+        )
+        raise typer.Exit(1)
+    glossary = remove_entry(path, acronym)
     typer.echo(f"Removed {acronym.upper()}. Glossary now has {len(glossary)} entr(y/ies).")
 
 
