@@ -16,6 +16,7 @@ from tests.test_recorder_cap_ends_hold import (  # noqa: F401 - fixtures
     _speak,
     sd,
 )
+from yazses.core import daemon as daemon_module
 from yazses.platform.base import TrayState
 
 
@@ -47,3 +48,16 @@ def test_the_other_source_records_again_once_the_take_is_typed(sd):  # noqa: F81
     _speak(d, 0.5)
     d._on_switch_hold_end()
     assert d._engine.calls == 2
+
+
+def test_a_lost_key_up_does_not_lock_a_switch_out_for_good(sd):  # noqa: F811
+    d = _daemon(sd)
+    _capped_key_hold(d)
+    d._capped_at -= daemon_module._CAPPED_KEY_UP_WAIT_S  # the key-up never came
+
+    d._on_switch_hold_start(0)
+    assert d._state.state is TrayState.RECORDING
+    _speak(d, 0.5)
+    d._on_switch_hold_end()
+    assert d._engine.calls == 1  # the switch's take only; the lost one is discarded
+    assert d._capped_clip is False
