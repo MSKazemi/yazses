@@ -136,6 +136,9 @@ class KokoroTtsBackend:
             yield np.asarray(samples, dtype="float32").tobytes()
 
     def speak(self, text: str) -> None:
+        # Whether any of this utterance reached the speaker; read by `ask_human`.
+        self.last_speak_played = False
+
         import sounddevice as sd
 
         from yazses.audio.devices import portaudio_in_use
@@ -151,7 +154,13 @@ class KokoroTtsBackend:
                     samples, sr = self._kokoro.create(
                         chunk, voice=self._voice, speed=self._speed
                     )
-                    sd.play(samples, sr)
+                    # Synthesis takes long enough for a barge-in to land during it,
+                    # when there is no playback yet for `cancel` to stop.
+                    with self._claim_lock:
+                        if self._cancel.is_set():
+                            break
+                        sd.play(samples, sr)
+                    self.last_speak_played = True
                     self._report_chunk(chunk, samples, sr, time.monotonic())
                     sd.wait()
                 except Exception as exc:  # never let a playback error break the daemon
@@ -159,10 +168,11 @@ class KokoroTtsBackend:
                     break
 
     def cancel(self) -> None:
-        self._cancel.set()
-        try:
-            import sounddevice as sd
+        with self._claim_lock:
+            self._cancel.set()
+            try:
+                import sounddevice as sd
 
-            sd.stop()
-        except Exception:
-            pass
+                sd.stop()
+            except Exception:
+                pass

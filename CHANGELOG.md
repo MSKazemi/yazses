@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a spoken question cancelled before any sound still opened the microphone
+
+- A hotkey press that cancelled an `ask_human` question before any of it played left `ask_human` listening for an answer to a question nobody heard. With Kokoro, such a question is now refused as deferred: the microphone is not opened and it does not count toward the hourly limit. A cancel that lands while the first sentence is being synthesised now also stops it from playing.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
