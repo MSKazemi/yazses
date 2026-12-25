@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — clipboard recall ordinals, and Prosody Ink pauses after a removed word
+
+- `yazses cliphistory recall` now applies an ordinal within a filter ("second to last link" and "oldest link" returned the newest link), counts "second oldest" from the oldest end, and reads "last but one" and "next to last" as the second newest entry instead of the newest. A filtered ordinal with no such entry now reports no match.
+- Prosody Ink matched word timings to the typed text by position, so after a spoken "new line", a removed filler or a rewritten number, a paragraph break, period or bold could land on a later word. Timings are now matched by the word itself.
+
 ### Fixed — Prosody Ink removed line breaks; "second to last" copy gave the newest one
 
 - With `[prosody]` enabled, every line break made earlier in the pipeline ("new line", "new paragraph", spoken lists) was replaced by a space, and a burst that was only "new line" typed nothing. Line breaks are now kept, as are the tabs made by "tab key".

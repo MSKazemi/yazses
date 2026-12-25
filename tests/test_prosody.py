@@ -173,3 +173,21 @@ def test_annotate_keeps_outer_line_breaks(text):
     words = [Word(w, 0.0, 0.2) for w in text.split()]
     result = annotate(text, np.zeros(16000), 16000, words, ProsodyConfig(enabled=True))
     assert result.text == text
+
+
+@pytest.mark.parametrize(
+    "text, spoken, pause_at, expected",
+    [
+        ("one\ntwo three four", "one new line two three four", 4, "one\ntwo\n\nthree four"),
+        ("hello there friend", "um hello there friend", 2, "hello\n\nthere friend"),
+        ("I have 23 cats now", "I have twenty three cats now", 5, "I have 23 cats\n\nnow"),
+    ],
+)
+def test_annotate_pause_follows_its_word_when_the_counts_differ(text, spoken, pause_at, expected):
+    cfg = ProsodyConfig(enabled=True, format="none", pause_paragraph_ms=700)
+    words, t = [], 0.0
+    for i, word in enumerate(spoken.split()):
+        t += 1.0 if i == pause_at else 0.0
+        words.append(Word(f" {word}", t, t + 0.2))
+        t += 0.2
+    assert annotate(text, _silence(t), 16000, words, cfg).text == expected

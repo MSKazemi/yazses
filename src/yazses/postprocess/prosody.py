@@ -21,6 +21,7 @@ upstream filters instead of re-deriving content from raw Whisper tokens.
 """
 from __future__ import annotations
 
+import difflib
 import logging
 import re
 import time
@@ -127,6 +128,43 @@ def format_prosody(
     return "".join(out)
 
 
+def _match_key(text: str) -> str:
+    return re.sub(r"\W+", "", text).casefold()
+
+
+def _align(tokens: list[str], words: list[Word]) -> list[int | None]:
+    """The index of the timed word behind each token, or ``None`` where there is none.
+
+    Earlier transforms remove and replace words ("new line", a filler, "twenty three" to
+    "23"), so a token's position says nothing about which word timing is its own. Tokens
+    are matched by their letters; a run replaced one for one is paired in order, and any
+    other replaced run gives its first word to its first token.
+    """
+    out: list[int | None] = [None] * len(tokens)
+    matcher = difflib.SequenceMatcher(
+        None,
+        [_match_key(t) for t in tokens],
+        [_match_key(w.text) for w in words],
+        autojunk=False,
+    )
+    for op, i1, i2, j1, j2 in matcher.get_opcodes():
+        if op == "equal" or (op == "replace" and i2 - i1 == j2 - j1):
+            out[i1:i2] = range(j1, j2)
+        elif op == "replace":
+            out[i1] = j1
+    return out
+
+
+def _pause_before(i: int, aligned: list[int | None], words: list[Word]) -> float:
+    """The silence before token ``i``, including any around words removed just before it."""
+    j = aligned[i]
+    if i == 0 or j is None or j == 0:
+        return 0.0
+    prev = aligned[i - 1]
+    first = j if prev is None else prev + 1
+    return max(0.0, *(words[k].start - words[k - 1].end for k in range(first, j + 1)))
+
+
 def _prominence_scores(
     audio: np.ndarray,
     sample_rate: int,
@@ -188,8 +226,8 @@ def annotate(
     ``config.emphasis_enabled`` — it scores acoustic prominence via parselmouth and
     bolds words at/above ``emphasis_sensitivity``. Content always comes from
     ``text`` (post clean_text + disfluency); ``words`` supply timing/emphasis only,
-    aligned by index, so a token-count mismatch degrades to plain spacing rather
-    than raising. ``latency_ms`` is measured for the spec's latency valve.
+    matched to the tokens by :func:`_align`, so a token with no word of its own gets
+    plain spacing rather than another word's pause. ``latency_ms`` is measured for the spec's latency valve.
 
     Text holding Chinese or Japanese is returned untouched: its word timings are not
     whitespace tokens, so a pause would be attached to the wrong place (#501).
@@ -218,13 +256,18 @@ def annotate(
         else [0.0] * len(words)
     )
 
+    aligned = _align(tokens, words)
     marks: list[ProsodyMark] = []
-    for i in range(len(tokens)):
-        pause_before = 0.0
-        if 0 < i < len(words):
-            pause_before = max(0.0, words[i].start - words[i - 1].end)
-        emphasized = want_emphasis and i < len(scores) and scores[i] >= config.emphasis_sensitivity
-        marks.append(ProsodyMark(pause_before_s=pause_before, emphasized=emphasized))
+    for i, j in enumerate(aligned):
+        emphasized = (
+            want_emphasis
+            and j is not None
+            and j < len(scores)
+            and scores[j] >= config.emphasis_sensitivity
+        )
+        marks.append(
+            ProsodyMark(pause_before_s=_pause_before(i, aligned, words), emphasized=emphasized)
+        )
 
     # Always render with the bold-capable formatter so pause→¶ (universal
     # whitespace) is emitted even for format="none"; emphasis is governed purely

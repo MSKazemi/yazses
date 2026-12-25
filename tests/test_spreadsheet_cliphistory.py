@@ -1,6 +1,8 @@
 """Spoken Spreadsheet (ADR-v2-059) + Clipboard-History by Voice (ADR-v2-060) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.cliphistory.history import ClipboardRing, resolve_reference
 from yazses.spreadsheet.grid import parse_cell_reference, parse_grid_move
 
@@ -74,3 +76,23 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "spreadsheet" in slugs and "cliphistory" in slugs
     assert Config().spreadsheet.enabled is False and Config().cliphistory.enabled is False
+
+
+@pytest.mark.parametrize(
+    "query, expected",
+    [
+        ("second to last link", "http://old"),
+        ("second link", "http://old"),
+        ("oldest link", "http://old"),
+        ("third link", None),
+        ("second oldest", "http://old"),
+        ("third oldest", "plain"),
+        ("last but one", "plain"),
+        ("last but two", "http://old"),
+        ("next to last", "plain"),
+        ("fifth oldest", None),
+    ],
+)
+def test_resolve_ordinals_within_filter_and_from_oldest_end(query, expected):
+    items = ["http://new", "plain", "http://old", "oldest-text"]
+    assert resolve_reference(query, items) == expected
