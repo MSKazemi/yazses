@@ -2,6 +2,7 @@
 
 **Issue:** [#811](https://github.com/MSKazemi/yazses/issues/811) (NEXT-MOBILE-06), parent [#789](https://github.com/MSKazemi/yazses/issues/789); feeds [#89](https://github.com/MSKazemi/yazses/issues/89) (`:feature:ime`) and [#95](https://github.com/MSKazemi/yazses/issues/95) (`:feature:settings` + diagnostics), epic [#81](https://github.com/MSKazemi/yazses/issues/81)
 **Snapshot:** YazSes `main` at `8a72bbc6`, inspected 2026-11-06. External pages read 2026-11-06.
+**Re-audit:** 2026-12-25 against `main` at `ad0420a7` and the unmerged `origin/fix/android-capture-preemption` (`77b2a040`, which contains the other `fix/android-*` branches). Additions carry that date; other `file:line` citations are still those of the first snapshot. Nothing was built or run.
 **Status:** Research note and design proposal, not a decision. ADR-030 freeze unchanged. Evergreen research (no milestone).
 **Scope:** documentation only. No `android/` change, no ADR edited, no APK, no emulator or device run, **no user testing, no participant data, no screen-reader session**. Nothing here says a step works on a phone or that YazSes supports Android accessibility. Wireframes are text sketches of what the ADRs already commit to, not designs that someone has validated.
 
@@ -44,6 +45,8 @@ Question (#811): how do touch target sizes, talk/release feedback, composing tex
 | Single undo, UTF-16 lengths | `UndoLastInsert.kt:4-36` | One undo, then nothing; a newer insert replaces the older one. |
 | Script-aware continuation spacing | `android/core/postprocess/.../Spacing.kt:8-30` | Persian closing marks and Unicode `Cf` characters (ZWNJ, bidi controls) are handled when deciding the space between bursts. |
 
+On the unmerged fix branch (2026-12-25, not on `main`): a burst whose samples are all exactly zero ends in a new effect, `SessionEffect.MicrophoneSilenced`, not `NothingHeard`; `CaptureLoop` reports mid-capture silencing once through `onSilenced` and keeps recording; `Decode` carries a `burst` number that the IME has to pass back to `onDecoded`/`onDecodeFailed`, or a result from a cancelled burst can be taken for the current one; `allowBackup="false"` and both exclusion rule files are added to the app manifest.
+
 **Gaps [Code]:** there is no clipboard-fallback model, no message catalogue and no announcement policy in `:core:*`; all three would be invented inside `:feature:ime`, where they are harder to test. Section 8 proposes moving the decisions into pure code.
 
 ## 4. Wireframes (text sketches, unvalidated)
@@ -77,16 +80,26 @@ Every path ends with the user's words either in the field, on the clipboard with
 
 | # | Trigger (code signal) | What the user sees / hears | Recovery action | Notes |
 |---|---|---|---|---|
-| R1 | `commitText` returns `false` (connection no longer valid) [S1] or no `InputConnection` | "Copied to clipboard — paste it" notice, persistent until dismissed | Paste; the notice offers nothing else | ADR-MOB-003:57-61. Announce as a polite live-region notice, after capture has stopped (finding 2). |
+| R1 | `commitText` returns `false` (connection no longer valid) [S1] or no `InputConnection` | "Copied to clipboard — paste it" notice, persistent until dismissed | Paste; the notice offers nothing else | ADR-MOB-003:57-61. Mark the clip sensitive and do not promise it stays (section 5.1). Announce as a polite live-region notice, after capture has stopped (finding 2). |
 | R2 | `Refused(SECURE_FIELD)` at press | "Mic off in password fields" | None needed | Already refused before capture [Code, `HoldSession.kt:110-115`, `DeliveryGuard.kt:20-21`]. The text must not be copied to the clipboard either: nothing was recorded. |
 | R3 | `SECURE_ABORT` mid-burst (focus moved to a password field) | "Stopped: password field — nothing was kept" | None | `ActivationSource.kt:35-36`: audio discarded. |
-| R4 | `NothingHeard` | "Microphone muted or unavailable — hold and speak" | Retry | #807 C4: with the Android 12+ privacy toggle off, the mic delivers silence, which an RMS gate reports as nothing heard. The message should add "Check the microphone toggle" when the level meter never moved above floor [Assumption on how to tell them apart; U3]. |
+| R4 | `NothingHeard` (on the fix branch, all-zero audio arrives as `MicrophoneSilenced` instead: show "Microphone may be muted or in use") | "Microphone muted or unavailable — hold and speak" | Retry | #807 C4: with the Android 12+ privacy toggle off, the mic delivers silence, which an RMS gate reports as nothing heard. The message should add "Check the microphone toggle" when the level meter never moved above floor [Assumption on how to tell them apart; U3]. |
 | R5 | `Refused(BLANK_TEXT)` | Same text as R4 | Retry | A blank decode looks the same to the user as silence; one message, not two. |
 | R6 | `DecodeFailed` / model missing | "Speech model missing — open YazSes to download" with a button that opens the app | Opens onboarding / model screen | Error names the fix (#89). Model-state wording belongs to the #806/#809 note. |
 | R7 | `CAP_REACHED` (toggle) | "Stopped at 5:00 — your text was added" | None | The burst is decoded, not lost: the end edge passes the captured audio to `session.onRelease` (`ActivationDriver.kt:147-152`), and `ActivationDriverTest.kt:45` ("the cap force-stops at exactly the cap and decodes the audio captured so far") proves it. |
 | R8 | Misrecognition | User taps undo | Verified undo (finding 5); if verification fails: "Can't undo — the text was changed" | WCAG 2.5.2 allows completion on the up-event when the result can be undone [Primary, S5]; undo is what makes hold-to-talk meet that option. |
 | R9 | Field or app language is not English (only `.en` models pinned) | Nothing is blocked; a one-time hint "English only for now" in the key bar | Settings link | Do not guess the field's language. Honest limitation, not an error. |
-| R10 | Mic permission revoked or auto-reset (#807 C5, C6) | "Microphone permission needed — open YazSes" | Opens the onboarding activity | An IME cannot request the permission itself (#807 C5). The capture layer already reports this case as `CaptureStopReason.PERMISSION_LOST` (`MicrophoneCapture.kt:20`, raised at `:125`), the signal the #806/#809 note relies on. |
+| R10 | Mic permission revoked or auto-reset (#807 C5, C6) | "Microphone permission needed — open YazSes" | Opens the onboarding activity | An IME cannot request the permission itself (#807 C5). The capture layer reports this case as `CaptureStopReason.PERMISSION_LOST` (on `main` at 2026-12-25: declared in `core/audio/.../CaptureLoop.kt:15`, raised at `:119` and `:179`), the signal the #806/#809 note relies on. |
+| R11 | System silences the recorder mid-burst (`onSilenced`, API 29+, fix branch only; added 2026-12-25) | A visual and haptic warning while recording; after release "Some words may be missing", kept until the next burst | Undo, then dictate again | Not spoken during capture (finding 2). The burst still decodes, so without this the text looks complete. |
+
+### 5.1 The clipboard fallback is a privacy surface (added 2026-12-25)
+
+R1 puts dictated words where the user did not ask for them. [Primary, S6, S7]:
+
+- From Android 13 the system shows a visual confirmation with a preview of copied content, so a fallback can put a dictation on screen. Set `ClipDescription.EXTRA_IS_SENSITIVE` on the clip (the string `android.content.extra.IS_SENSITIVE` below API 33, which the page says all apps must do regardless of target level) to keep the preview out. Whether OEM keyboards' clipboard strips honour it is [Unknown] (U9).
+- The secure-clipboard page says clearing the clipboard after a period is performed automatically from Android 13. It gives no duration. So "Copied to clipboard — paste it" can outlive the text it refers to: the notice should say to paste now, and must not offer the clipboard as storage [Assumption; U9]. YazSes should not add its own timed clear on older versions, because that would lose the user's words.
+- The page advises against an app's own copy toast on Android 13+. That advice is about copies the user made; here the key bar notice must stay, because only it says why the text is not in the field [Assumption].
+- The copy replaces what the user had on the clipboard. That is the price of ADR-MOB-003's fallback; the notice is what makes it visible.
 
 ## 6. Accessibility acceptance tests
 
@@ -102,12 +115,13 @@ Every path ends with the user's words either in the field, on the clipboard with
 | A6 | Contrast of key-bar text at least 4.5:1 in light and dark | CI | S2. |
 | U1 | TalkBack on: mic key with hold mode selected; then toggle | Device | Record what event sequence the view receives; decide the TalkBack default from it. |
 | U2 | TalkBack on, speaker output: does an announcement made during capture appear in the transcript? | Device | Measured with synthetic speech only, no real dictation. |
-| U3 | Privacy mic toggle off: level meter and `NothingHeard` message | Device, API 31+ | Message distinguishes the two cases, or the note's assumption is dropped. |
+| U3 | Privacy mic toggle off, and another app recording: which effect fires | Device, API 31+ | All-zero audio gives `MicrophoneSilenced` (fix branch) and the muted/in-use message; a quiet room gives `NothingHeard`. |
 | U4 | Previous IME leaves a composing span; switch to YazSes; dictate | Device, with two other keyboards | No user text overwritten. |
 | U5 | Switch-to-previous key on API 26, 27, 28+ | Emulator images | Key works or is hidden with a reason. |
 | U6 | RTL locale (Persian) and landscape: bar mirrors, no fullscreen extract view | Emulator | Visual check, screenshot attached. |
 | U7 | Switch Access (one switch, auto-scan) can start and stop toggle mode | Device | Reachable without a touch. |
 | U8 | Large font and display size (largest settings): labels not clipped, no key under 48dp | Emulator | Screenshot. |
+| U9 | Clipboard fallback with a sensitive clip on API 26, 31, 33+: preview, keyboard clipboard strips, how long it can be pasted | Emulator, then OEM phones | No dictated text in the system preview; lifetime recorded, not assumed. |
 
 ### Synthetic Unicode / RTL corpus for A4 and the spacing path
 
@@ -143,6 +157,8 @@ Synthetic strings only, no real dictation. Each row is input to undo verificatio
 
 The TalkBack default (finding 1) should wait for U1 before any ADR text says how hold mode behaves under a screen reader.
 
+**Added 2026-12-25, to #89:** mark the fallback clip sensitive (5.1); handle `MicrophoneSilenced` and `onSilenced` (R4, R11) and pass `burst` back once the fix branch merges; do not use `announceForAccessibility`, which Android 16 deprecates together with `TYPE_ANNOUNCEMENT` events [Primary, S8]. Use a live region on the notice, sparingly, or `setError` for errors. That page asks for this on all apps, so it applies to the "announce before" policy of A3 too; whether a live-region change lands before the recorder starts is [Unknown] (U2).
+
 ## 8. Proposed pure-code seams (for #89, not implemented)
 
 Following the house pattern (pure logic beside a heavy backend):
@@ -151,10 +167,23 @@ Following the house pattern (pure logic beside a heavy backend):
 - `:core:session` **`KeyBarMessages`**: maps `SessionEffect`, `EndCause`, `Refusal` and a delivery failure to `(messageId, persistence, announceWhen)`. Exhaustive over the enums (A2, A3). The IME only renders it.
 - Neither changes a public interface; both are additions inside an Android module with JVM tests.
 
-## 9. Sources (all read 2026-11-06 via a fetch tool that summarises pages)
+## 8.1 Permissions, licensing, privacy, battery, storage, heat (added 2026-12-25)
+
+| Concern | What this UX adds | Owned by |
+|---|---|---|
+| Permissions | No new permission is proposed. Whether the start-of-capture haptic works with no `VIBRATE` permission is [Unknown]: check it against the manifest golden before relying on it. | #807; `android/privacy/manifest-golden.txt` |
+| Privacy | The clipboard fallback (5.1). Verified undo reads back only as many characters as YazSes inserted and keeps the inserted string in memory only: never logged or persisted, dropped after undo, on field change and in a secure field. The diagnostics rows carry no text. | This note |
+| Model licensing | None: no model is added. | #808 protocol (licence gate); #806/#809 note (licence text) |
+| Battery, heat | The level meter and timer redraw only while capturing; no animation when idle [Assumption]. Decode cost is not a UX-layer number. | #808 protocol |
+| Storage | None: no audio or text history is kept. | #806/#809 note (model storage) |
+
+## 9. Sources (S1-S5 read 2026-11-06, S6-S8 on 2026-12-25, via a fetch tool that summarises pages)
 
 - **S1** Android `InputConnection` reference, https://developer.android.com/reference/android/view/inputmethod/InputConnection (characters 0-100,000 of 118,371 read; `setComposingText` detail was beyond that part).
 - **S2** Make apps more accessible, https://developer.android.com/guide/topics/ui/accessibility/apps (48dp x 48dp, 4.5:1 / 3:1 contrast, content descriptions).
 - **S3** Android `InputMethodService` reference, https://developer.android.com/reference/android/inputmethodservice/InputMethodService (read in parts; `switchToPreviousInputMethod` and `shouldOfferSwitchingToNextInputMethod` "Added in API level 28"; `onUpdateSelection` API 3; fullscreen default in landscape).
 - **S4** TalkBack gestures, Android Accessibility Help, https://support.google.com/accessibility/android/answer/6151827 ("Double-tap" activates; "Double-tap and hold" long-presses; pass-through is a 4-finger double tap and hold). The page does not describe on-screen keyboard typing behaviour.
 - **S5** W3C, Understanding SC 2.5.2 Pointer Cancellation (WCAG 2.2), https://www.w3.org/WAI/WCAG22/Understanding/pointer-cancellation.html (four options: no down-event, abort or undo, up reversal, essential). It does not mention push-to-talk; mapping hold-to-talk onto "abort or undo" is my reading [Assumption].
+- **S6** Android copy and paste guide, https://developer.android.com/develop/ui/views/touch-and-input/copy-paste (sensitive flag, Android 13 confirmation and preview).
+- **S7** Secure clipboard handling, https://developer.android.com/privacy-and-security/risks/secure-clipboard-handling (automatic clearing from API 33).
+- **S8** Android 16 behavior changes for all apps, https://developer.android.com/about/versions/16/behavior-changes-all ("Deprecating disruptive accessibility announcements").
