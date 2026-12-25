@@ -97,7 +97,6 @@ from yazses.inject.erase import (
 )
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
-from yazses.language.capability import normalise_language
 from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
@@ -5100,6 +5099,9 @@ class Daemon:
         """The language of the text just decoded; "" when nothing says."""
         if task == "translate":
             return "en"  # the output is English whatever was spoken
+        # Lazy: the package is outside the daemon's start-up module budget.
+        from yazses.language.capability import normalise_language
+
         configured = normalise_language(self._config.stt.language)
         if configured:
             return configured
