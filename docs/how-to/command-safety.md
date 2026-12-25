@@ -54,7 +54,7 @@ From `cmdsafety/classify.py`, first match wins:
 | `rm -rf`, `rm -r`, `rm -f` | recursive/forced delete |
 | `dd … of=` | raw disk write |
 | `mkfs` | format filesystem |
-| `shutdown`, `reboot`, `halt`, `poweroff` | power state change |
+| `shutdown`, `reboot`, `halt`, `poweroff`, `init 0` | power state change |
 | `git push --force` / `-f` | force push |
 | `git reset --hard` | discards changes |
 | `curl … \| sh`, `wget … \| bash` | pipe download to shell |

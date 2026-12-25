@@ -702,7 +702,7 @@ Measure your room and your voice, and put the VAD threshold between them.
 
 ## `yazses model`
 
-Manage SLM intent-routing models (download / list).
+Manage speech and other models (list / download / remove).
 
 ### `yazses model disk`
 

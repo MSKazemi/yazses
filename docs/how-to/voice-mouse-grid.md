@@ -49,7 +49,7 @@ Every phrase must be the **whole** utterance. "Click the link" is dictation, and
 
 ## What it never does
 
-- **It never claims words while no grid is open**, except the exact phrase "mouse grid".
+- **It never claims words while no grid is open**, except the exact phrase "mouse grid" (or "show mouse grid").
   Your dictation is unchanged until you say it.
 - **It never swallows speech it does not understand.** While a grid is open, anything that
   is not a grid command closes the grid and is dictated as usual.

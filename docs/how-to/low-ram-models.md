@@ -73,7 +73,7 @@ between utterances.
 
 ```bash
 # While the daemon is running:
-ps -o rss=,comm= -C python3 | sort -rn | head -3     # resident KB
+ps -eo rss=,args= | grep -E '[y]azses(-daemon|\.main)'   # daemon's resident KB
 free -m                                              # is `swap used` climbing?
 ```
 
