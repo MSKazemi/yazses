@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A spoken address after "email me at" (or a similar contact cue) is now written as an
+  address, so redaction can mask it; "underscore", "dash" and "hyphen" before the "at" are
+  kept in the address. Redaction also masks phone numbers written with brackets or dots.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.
