@@ -177,3 +177,23 @@ def test_a_claim_in_progress_already_holds():
     assert owner.claim("face", recording=False, latched=False) == "key"
     owner.opened()
     assert owner.claim("face", recording=False, latched=False) is None  # that hold is over
+
+
+def test_a_refused_command_squeeze_does_not_swallow_the_next_command_release(sd):
+    from yazses.hotkeys.toggle import ToggleTurn
+
+    d = _daemon(sd)
+    d._biosignal_lock = threading.Lock()
+    d._toggle = ToggleTurn(max_seconds=0)
+    d._on_toggle_press(0)
+    d._on_toggle_release()
+    _speak(d, 0.5)
+    d._biosignal_mode_start("command")  # ignored: a toggle dictation is open
+    d._biosignal_mode_end()
+    d._on_toggle_press(0)
+    d._on_toggle_release()
+
+    d._on_command_hold_start(0)
+    _speak(d, 0.5)
+    d._on_command_hold_end()
+    assert d._state.state is not TrayState.RECORDING, "the command key release was swallowed"

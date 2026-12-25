@@ -1310,7 +1310,7 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 
 ### Fixed — a second switch or key could restart and end another one's recording
 
-- While you were dictating with the hotkey, a face switch, `[emg]` squeeze, biosignal switch or the command key restarted the recording, losing what you had said, and its release ended your dictation. The reverse happened too. A hold now belongs to whatever started it: a press or release from any other source is ignored until it ends. A tapped auto-stop turn, with nothing held down, can still be stopped from another source, and a toggle dictation is still stopped by the hotkey. No config key, IPC method or flag changed.
+- While you were dictating with the hotkey, a face switch, `[emg]` squeeze, biosignal switch or the command key restarted the recording, losing what you had said, and its release ended your dictation. The reverse happened too. A hold now belongs to whatever started it: a press or release from any other source is ignored until it ends. A tapped auto-stop turn, with nothing held down, can still be stopped from another source, and a toggle dictation is still stopped by the hotkey. Also fixed: a biosignal command squeeze made during a toggle dictation left the next command-key release ignored, so that recording stayed open. No config key, IPC method or flag changed.
 
 ### Fixed — a paused face switch could end a keyboard dictation
 
