@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — an older `wl-copy` was asked for `--sensitive` on every paste
+
+- With wl-clipboard older than 2.3.0, every clipboard write ran a command that failed before the one that worked. Once `wl-copy --help` confirms the option is missing, the running process no longer tries it.
+
 ### Fixed — on Windows and macOS, "copied to the clipboard" always failed
 
 - When YazSes could not type a dictation (no text field, a window running as administrator, a re-ask that timed out, a failed correction), it tried to copy the text with Linux tools only. On Windows and macOS the copy always failed, the notice said so, and the words were lost. They are now copied with the native clipboard.
