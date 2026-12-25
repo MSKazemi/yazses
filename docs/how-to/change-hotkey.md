@@ -62,7 +62,9 @@ yazses restart                      # apply
 
 Now:
 
-- Hold the **dictation key** → whatever you say is typed as text.
+- Hold the **dictation key** → it behaves as before: your words are typed, and a whole
+  utterance that is a known command (such as "undo that") is still carried out. To have
+  this key type everything, set `[commands] enabled = false`.
 - Hold the **command key** → whatever you say is parsed as a command and never
   typed as literal text. An unrecognised phrase is simply ignored, not inserted.
 

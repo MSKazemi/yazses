@@ -295,7 +295,7 @@ sequences** instead of typing them:
 | *"select all"* · *"select to end"* | Selection commands |
 | *"comment this line"* | Toggles a comment |
 | *"go to line 42"* | Jumps to line 42 |
-| *"go to function parse_config"* | Jumps to the symbol (via LSP, opt-in) |
+| *"go to function parse_config"* | Opens the editor's symbol search (Ctrl+Shift+O, Cmd+Shift+O on macOS) and types the name |
 | *"run the tests"* / *"run the build"* | Runs the editor/terminal action |
 | *"rename this to user_id"* | Renames the symbol |
 
@@ -553,7 +553,7 @@ for everything else.
 | `yazses mark-wrong` | Flag the last dictation as a misrecognition (feeds the learning corpus) |
 | `yazses tune` | Analyse the learning corpus and propose accuracy improvements; `--apply` to write changes |
 | `yazses corpus` | Manage the local learning corpus (`status`, `forget`, `destroy`) |
-| `yazses model` | List or download the optional SLM intent-routing model |
+| `yazses model` | List or download speech models and the optional intent-routing model |
 | `yazses remote HOST` | Forward voice typing to a remote host over SSH |
 
 ---
