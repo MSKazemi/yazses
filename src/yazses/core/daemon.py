@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from yazses.gaze.camera_binding import CameraBinding, CameraRef
     from yazses.gaze.refine_runtime import RefinementRuntime
     from yazses.gaze.targeter import GazeTargeter
+    from yazses.handsfree.holdowner import HoldOwner
     from yazses.handsfree.switchhold import SwitchHold
     from yazses.hesitation.stream import HesitationMonitor
     from yazses.hotkeys.toggle import ToggleTurn
@@ -644,6 +645,8 @@ class Daemon:
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
     _keyless_local = threading.local()
+    #: Which activation source owns the open hold (handsfree/holdowner.py); see `_hold_owner`.
+    _hold_owner_state: "HoldOwner | None" = None
     #: The `[emg]` devices' shared hold (handsfree/switchhold.py), or None: none configured.
     _emg_hold: "SwitchHold | None" = None
     #: `handsfree pause` with the global stop off: `[emg]` squeezes are refused.
@@ -2841,7 +2844,7 @@ class Daemon:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             log.info("Biosignal: hands-free pause during a held squeeze; releasing it.")
-            with self._keyless_hold():
+            with self._keyless_hold("biosignal"):
                 self._on_hold_end()
 
     def _biosignal_note_cancelled(self) -> None:
@@ -2910,7 +2913,8 @@ class Daemon:
                 return
             held = self._biosignal_mode
             if held:
-                if mode == "command" and held != "command":
+                if (mode == "command" and held != "command"
+                        and not self._hold_owner().was_refused("biosignal")):
                     self._biosignal_mode = "command"
                     self._command_mode = True
                 return
@@ -2926,7 +2930,7 @@ class Daemon:
         try:
             # Busy, like the end: the start may wait for a capped take still being
             # transcribed (#1020), and a runner blocked here must not age out of the gate.
-            with self._biosignal_runner_busy(), self._keyless_hold():
+            with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                 if mode == "command":
                     self._on_command_hold_start(0)
                 else:
@@ -2936,7 +2940,7 @@ class Daemon:
                 self._biosignal_starting = False
                 deferred, self._biosignal_end_deferred = self._biosignal_end_deferred, False
             if deferred:
-                with self._biosignal_runner_busy(), self._keyless_hold():
+                with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                     self._on_hold_end()
         # A pause that landed between the gate check above and the start: do not wait for
         # the next watcher tick (up to 100 ms) to close the microphone.
@@ -2954,7 +2958,7 @@ class Daemon:
             if deferred:
                 self._biosignal_end_deferred = True
         if held and not deferred:
-            with self._biosignal_runner_busy(), self._keyless_hold():
+            with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                 self._on_hold_end()  # consumes `_command_mode` when the turn was a command
 
     def _biosignal_intent(self, intent) -> None:
@@ -4751,7 +4755,8 @@ class Daemon:
                 turn.cancel()  # the recording ended another way (mic lost, paused, shutdown)
                 return
             if turn.tick(time.monotonic(), level >= threshold):
-                self._on_hold_end()
+                with self._as_hold_source("daemon"):
+                    self._on_hold_end()
                 return
 
     def _build_toggle(self, cfg) -> ToggleTurn | None:
@@ -4814,7 +4819,7 @@ class Daemon:
                     log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
             return
         self._on_hold_start(leaked)
-        if self._hold_start_failed:
+        if self._hold_start_failed or self._hold_owner().was_refused(self._hold_source()):
             turn.cancel()  # the microphone did not open: nothing is latched
             return
         self._toggle_gen += 1
@@ -4845,38 +4850,91 @@ class Daemon:
             if turn.expired(time.monotonic()):
                 log.warning("Toggle dictation: the recording reached max_record_seconds "
                             "(%d s) and was stopped.", int(turn.max_seconds))
-                self._on_hold_end()
+                with self._as_hold_source("daemon"):
+                    self._on_hold_end()
                 return
 
     @contextlib.contextmanager
-    def _keyless_hold(self) -> Iterator[None]:
+    def _keyless_hold(self, source: str = "switch") -> Iterator[None]:
         """Mark the hold handlers called inside as a face switch's or biosignal's (#1020)."""
         local = self._keyless_local
-        previous = getattr(local, "on", False)
-        local.on = True
+        previous = getattr(local, "on", False), getattr(local, "source", None)
+        local.on, local.source = True, source
         try:
             yield
         finally:
-            local.on = previous
+            local.on, local.source = previous
 
     def _is_keyless_hold(self) -> bool:
         return bool(getattr(self._keyless_local, "on", False))
 
-    def _on_switch_hold_start(self, leaked: int = 0) -> None:
+    @contextlib.contextmanager
+    def _as_hold_source(self, source: str) -> Iterator[None]:
+        """Name who is calling the hold handlers, unless an outer caller already has."""
+        local = self._keyless_local
+        previous = getattr(local, "source", None)
+        local.source = previous or source
+        try:
+            yield
+        finally:
+            local.source = previous
+
+    def _hold_source(self) -> str:
+        return getattr(self._keyless_local, "source", None) or "key"
+
+    def _hold_owner(self) -> HoldOwner:
+        owner = self._hold_owner_state
+        if owner is None:
+            from yazses.handsfree.holdowner import HoldOwner
+
+            with self._lock:
+                if self._hold_owner_state is None:
+                    self._hold_owner_state = HoldOwner()
+                owner = self._hold_owner_state
+        return owner
+
+    def _claim_hold(self, leaked: int) -> bool:
+        """Take the hold for the calling source; False while another source holds it."""
+        from yazses.handsfree.holdowner import KEY_SOURCES
+
+        source = self._hold_source()
+        owner = self._hold_owner()
+        autostop = self._autostop
+        with self._lock:
+            holder = owner.claim(
+                source,
+                recording=self._state.state == TrayState.RECORDING,
+                latched=autostop is not None and autostop.latched,
+            )
+        if holder is None:
+            return True
+        log.info("Press from %s ignored: a recording started by %s is open.", source, holder)
+        # A character hotkey typed something first. Never under another key that is down:
+        # its modifier would turn the backspace into a word delete.
+        if leaked > 0 and self._injector is not None and holder not in KEY_SOURCES:
+            try:
+                self._injector.inject_backspaces(leaked)
+            except Exception as exc:
+                log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
+        return False
+
+    def _on_switch_hold_start(self, leaked: int = 0, source: str = "face") -> None:
         """Hold-start from a face switch: no keyboard key is down."""
-        with self._keyless_hold():
+        with self._keyless_hold(source):
             self._on_hold_start(leaked)
 
-    def _on_switch_hold_end(self) -> None:
-        with self._keyless_hold():
+    def _on_switch_hold_end(self, source: str = "face") -> None:
+        with self._keyless_hold(source):
             self._on_hold_end()
 
-    def _on_switch_command_hold_start(self, leaked: int = 0) -> None:
-        with self._keyless_hold():
+    def _on_switch_command_hold_start(
+        self, leaked: int = 0, source: str = "face-command"
+    ) -> None:
+        with self._keyless_hold(source):
             self._on_command_hold_start(leaked)
 
-    def _on_switch_command_hold_end(self) -> None:
-        with self._keyless_hold():
+    def _on_switch_command_hold_end(self, source: str = "face-command") -> None:
+        with self._keyless_hold(source):
             self._on_command_hold_end()
 
     def _switches_paused(self) -> bool:
@@ -4887,11 +4945,12 @@ class Daemon:
 
     def _on_emg_hold_start(self, leaked: int = 0) -> None:
         """Hold-start from an `[emg]` device: refused while paused, and no key is down."""
-        self._emg_start(lambda: self._on_switch_hold_start(leaked), self._on_switch_hold_end)
+        self._emg_start(lambda: self._on_switch_hold_start(leaked, "emg"),
+                        lambda: self._on_switch_hold_end("emg"))
 
     def _on_emg_command_hold_start(self, leaked: int = 0) -> None:
-        self._emg_start(lambda: self._on_switch_command_hold_start(leaked),
-                        self._on_switch_command_hold_end)
+        self._emg_start(lambda: self._on_switch_command_hold_start(leaked, "emg"),
+                        lambda: self._on_switch_command_hold_end("emg"))
 
     def _emg_start(self, begin: Callable[[], None], end: Callable[[], None]) -> None:
         hold = self._emg_hold
@@ -4916,23 +4975,30 @@ class Daemon:
             log.info("Command key ignored: a toggle dictation is open; press the "
                      "dictation key to stop it.")
             return
-        self._command_mode = True
-        self._on_hold_start(leaked)
+        with self._as_hold_source("command-key"):
+            if not self._claim_hold(leaked):
+                return  # before `_command_mode`: the open hold stays what it was
+            self._command_mode = True
+            self._on_hold_start(leaked)
 
     def _on_command_hold_end(self) -> None:
         """Hold-end for the command key. `_on_hold_end` consumes _command_mode."""
         if self._command_press_ignored:
             self._command_press_ignored = False
             return
-        self._on_hold_end()
+        with self._as_hold_source("command-key"):
+            self._on_hold_end()
 
     def _on_hold_start(self, leaked: int) -> None:
         # A face switch or biosignal hold, not a key (#1020): see `_keyless_hold`.
         keyless = self._is_keyless_hold()
+        if not self._claim_hold(leaked):
+            return
         # Bursts stay ordered: a capped burst still being transcribed on its own thread
         # finishes before this one opens the microphone.
         self._join_cap_thread()
         if self._autostop is not None and self._autostop.press(time.monotonic()):
+            self._hold_owner().opened()
             return  # a second tap while latched: its release ends the turn
         self._hold_start_failed = False
         if self._hesitation is not None:
@@ -4964,6 +5030,7 @@ class Daemon:
             proofback.disarm()
         with self._lock:
             self._state.state = TrayState.RECORDING
+            self._hold_owner().opened()
             self._hold_seq += 1
             self._cap_seq = self._hold_seq
             self._hold_keyless = keyless
@@ -5273,6 +5340,17 @@ class Daemon:
         # A face switch's or biosignal's release, not a key's: see `_keyless_hold`.
         keyless = self._is_keyless_hold()
         capped_clip = False
+        if not from_cap and self._hold_source() != "daemon":
+            owner = self._hold_owner()
+            with self._lock:
+                foreign = owner.drop_release(
+                    self._hold_source(),
+                    recording=self._state.state == TrayState.RECORDING,
+                )
+            if foreign:
+                log.info("Release from %s ignored: it did not start this recording.",
+                         self._hold_source())
+                return
         if not from_cap:
             if keyless:
                 if self._take_capped_release():

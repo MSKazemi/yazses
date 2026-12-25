@@ -36,6 +36,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With `[handsfree_safety]` off the hands-free page cannot see the microphone inputs (Vocal Joystick, Mouth-Sound Switch, Vocal Morse), so it could disable Pause while one of them was still running. With the gate off, Pause now stays enabled whenever YazSes is running; at worst it finds nothing to stop. With the global stop on, Pause also stays enabled while a source resumed by name can act during a pause. No config key, IPC method or flag changed.
 
+### Fixed — a second switch or key could restart and end another one's recording
+
+- While you were dictating with the hotkey, a face switch, `[emg]` squeeze, biosignal switch or the command key restarted the recording, losing what you had said, and its release ended your dictation. The reverse happened too. A hold now belongs to whatever started it: a press or release from any other source is ignored until it ends. A tapped auto-stop turn, with nothing held down, can still be stopped from another source, and a toggle dictation is still stopped by the hotkey. No config key, IPC method or flag changed.
+
 ### Fixed — a paused face switch could end a keyboard dictation
 
 - With `[facegesture]` hold-to-talk and hands-free input paused, the face switch refused the press but still delivered the release when the face relaxed. If you were dictating with the hotkey at that moment (talking moves the jaw), your recording ended early. A release is now dropped when its press was refused, or when the hold had already been closed.
