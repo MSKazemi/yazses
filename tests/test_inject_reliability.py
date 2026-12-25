@@ -268,8 +268,9 @@ def _windows_clipboard(monkeypatch, *, accepted):
     monkeypatch.setattr(win_clipboard, "_load_clipboard_user32", _User32)
     monkeypatch.setattr(win_clipboard, "_load_kernel32", lambda: None)
     monkeypatch.setattr(win_clipboard, "_read_unicode_text", lambda *_a: "before\nit")
+    monkeypatch.setattr(win_clipboard, "_read_marks", lambda *_a: {})
     monkeypatch.setattr(
-        win_clipboard, "_write_unicode_text", lambda _u, _k, text: writes.append(text)
+        win_clipboard, "_write_unicode_text", lambda _u, _k, text, *_m: writes.append(text)
     )
     monkeypatch.setattr(win_clipboard.ctypes, "get_last_error", lambda: 5, raising=False)
     monkeypatch.setattr(win_clipboard.time, "sleep", lambda _s: None)

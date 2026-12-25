@@ -159,6 +159,7 @@ def _daemon(reported, ledger_text="the foo is here"):
         # reaches the clipboard step, and a test must not overwrite the developer's.
         _rescue_to_clipboard=lambda _rescued: False,
         _log_replacement_steps=Daemon._log_replacement_steps,
+        _paste_chord=lambda: "Ctrl+V",
     )
     daemon._notify_mic = lambda title, body, **_kw: daemon.notices.append((title, body))
     daemon._replace_last_burst = types.MethodType(Daemon._replace_last_burst, daemon)
