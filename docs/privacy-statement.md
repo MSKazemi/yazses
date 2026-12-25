@@ -80,7 +80,7 @@ You stay in control of the corpus:
 | Auto-expire old events | `retention_days` / `max_corpus_mb` under `[learning]` |
 | Scrub patterns from stored text | `redact_patterns` under `[learning]` |
 | Inspect what is stored | `yazses corpus status` |
-| Erase the corpus | `yazses corpus destroy --i-mean-it` deletes `corpus.db`, `clips/` and the plain-text copies `yazses tune` made of corpus utterances, and leaves `corpus.key`; to remove the key as well, delete `corpus.key` yourself (it also protects `voiceprint.enc` and `participants/`, so those become unreadable) |
+| Erase the corpus | `yazses corpus destroy --i-mean-it` deletes `corpus.db`, `clips/` and the few-shot file of utterances `yazses tune` copied from the corpus, and leaves `corpus.key` and any words `yazses tune --apply` wrote to `config.toml`; to remove the key as well, delete `corpus.key` yourself (it also protects `voiceprint.enc` and `participants/`, so those become unreadable) |
 
 `redact_patterns` are regular expressions removed from every transcript column before it is
 encrypted — but a redaction cannot reach into a waveform. With `capture_audio` on (the
