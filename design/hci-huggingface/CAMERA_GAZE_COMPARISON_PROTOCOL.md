@@ -103,8 +103,9 @@ Every rate is reported with its numerator and denominator. No single "gaze accur
 - **Calibration points and validation points are disjoint.** Error is measured on points the
   calibration did not use.
 - **Any threshold, confidence cut-off or model choice** is made on a development partition split by
-  participant or session and then frozen before the evaluation partition is touched. If nothing is
-  tuned, say so.
+  participant, device and session together (none of the three appears in both partitions) and then
+  frozen before the evaluation partition is touched. A study on one device therefore has no valid
+  split: tune nothing on it. If nothing is tuned, say so.
 - **Report per participant, device and session**, not only pooled, and report the number of units.
 - **Paired comparison.** Candidates are compared on the same participants, screen and calibration
   conditions. Because raw frames cannot be stored, candidates cannot be replayed on recorded video;
@@ -118,13 +119,13 @@ Every rate is reported with its numerator and denominator. No single "gaze accur
 ## 8. CI without hardware
 
 The metric code gets E2-style tests with fake numeric samples and known answers: angular-error
-geometry on constructed points, the leakage guard (a split that puts one session on both sides
-fails), and report-schema checks. These tests use no camera, no image and no model download.
+geometry on constructed points, the leakage guard (a split that puts one participant, device or
+session on both sides fails), and report-schema checks. These tests use no camera, no image and no model download.
 
 **Implemented** in `scripts/hci_gaze_compare.py`, tested in `tests/test_hci_gaze_compare.py`:
 angular error (and its refusal without the display geometry), nearest-rank median and p95 with `n`,
-a participant/session leakage guard (which also requires session ids to be unique across participants,
-in one split or across both, so that sessions are counted as separate units), a calibration/validation
+a participant/device/session leakage guard (each record names all three; session ids must also be
+unique across participants, in one split or across both, so that sessions are counted as separate units), a calibration/validation
 disjointness check, and a report-shape
 check that requires limitations and non-claims, refuses a moving ref as a revision, and rejects any raw
 or identifying field (frames, images, landmarks, video, audio, embeddings). Exposure-based rate

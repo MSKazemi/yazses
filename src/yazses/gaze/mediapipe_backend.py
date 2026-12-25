@@ -86,11 +86,39 @@ class MediapipeGazeBackend:
     _lost = ""
     #: The covered-camera check (#923): measures own-capture frames, keeps none.
     _frame_observer: Callable[[int, object], None] | None = None
+    #: Names the other feature that owns a camera index, or ``""``; set by the daemon.
+    _camera_owner: Callable[[int], str] | None = None
+
+    def set_camera_owner_check(self, owner_of: Callable[[int], str]) -> None:
+        """Ask ``owner_of(camera_index)`` before using a camera (ADR-v2-145).
+
+        This is the own-capture path: `camera use` can move it onto a camera that
+        another feature owns. It stays off that camera instead of opening it again.
+        """
+        self._camera_owner = owner_of
+
+    def _refuse_owned_camera(self) -> bool:
+        """Release and report when another feature owns the camera. Lock held."""
+        owner = "" if self._camera_owner is None else self._camera_owner(self._camera_index)
+        if not owner:
+            return False
+        reason = (
+            f"camera {self._camera_index} is already owned by {owner}, and gaze with its "
+            "own capture cannot share it; turn that feature off, give gaze another camera, "
+            "or enable [perception] with the same camera_index as [gaze] and restart"
+        )
+        if reason != self._camera_failure:  # once, not on every hold
+            log.warning("Gaze stays off the camera: %s.", reason)
+        self.close()
+        self._camera_failure = reason
+        return True
 
     def _ensure_camera(self):
         with self._camera_lock:
             if self._camera_off:
                 return None  # switched off at runtime (perception/switch.py): hold nothing
+            if self._refuse_owned_camera():
+                return None
             if self._cap is None:
                 if time.monotonic() < self._open_retry_at:
                     return None  # it failed a moment ago: do not retry on every frame
