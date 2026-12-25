@@ -89,6 +89,9 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     # downstream of capture.
     "window_action_failed",
     "deixis_no_target",
+    # A deixis command said while hands-free input is paused: heard, decoded and parsed,
+    # then refused by the pause, downstream of capture.
+    "deixis_paused",
     # A destructive deixis command was refused because gaze could not pick the window and
     # `[gaze] refuse_destructive_fallback` is on: heard and decoded, refused downstream.
     "deixis_gaze_unavailable",
