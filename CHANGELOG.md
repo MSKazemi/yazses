@@ -18,6 +18,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Both named PySide6 without the `<6.12` cap that `pyproject.toml` sets, so a build or install could take 6.12, which adds a bundled Chromium and a licence string the dependency review rejects. Both now use the same bounds. Not built as a snap.
 
+### Fixed — the Intel macOS app was built without Qt
+
+- The Intel branch of `scripts/build-macos.sh` installed YazSes without the `desktop` extra, so the x86_64 `.dmg` had no PySide6 and its Settings window could not open. It now installs `.[desktop]`, as the Apple Silicon build does. The bundle was not built or run to check this.
+
 ### Fixed — the first import of an add-on could skip an import finder
 
 - The finder that binds an add-on to YazSes's own shared library removed itself from `sys.meta_path` while Python was walking that list, so the next finder was not asked for that import (and another thread importing at that moment could miss one too), which can surface as a "No module named" error. It now stays in place and does nothing after the first binding.
