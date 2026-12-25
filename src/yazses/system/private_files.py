@@ -188,7 +188,8 @@ _REPLACE_ATTEMPTS = 5
 _REPLACE_RETRY_S = 0.1
 
 
-def _replace(src: str, dst: Path) -> None:
+def replace_file(src: str | Path, dst: Path) -> None:
+    """``os.replace``, retried while a Windows scanner or indexer holds ``dst`` open."""
     for attempt in range(1, _REPLACE_ATTEMPTS + 1):
         try:
             os.replace(src, dst)
@@ -256,7 +257,7 @@ def _replace_private(
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
-        _replace(tmp, p)
+        replace_file(tmp, p)
     except BaseException:
         try:
             os.unlink(tmp)

@@ -15,7 +15,6 @@ from __future__ import annotations
 
 import logging
 import re
-import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -125,7 +124,7 @@ def load_macros(path: Path | str | None) -> MacroTable:
         return MacroTable(macros)
     try:
         data = tomlio.read(p)
-    except (tomllib.TOMLDecodeError, OSError) as exc:
+    except (OSError, ValueError) as exc:  # ValueError: bad TOML, or not UTF-8
         log.error("could not parse macros file %s: %s", p, exc)
         return MacroTable(macros)
 
@@ -144,17 +143,17 @@ def load_macros(path: Path | str | None) -> MacroTable:
 
     for entry in entries:
         if not isinstance(entry, dict):
-            log.warning("skipping macro entry that is not a table: %r", entry)
+            log.warning("skipping macro entry that is not a table")
             continue
         trigger = entry.get("trigger", "")
         mtype = entry.get("type", "")
         # A non-string trigger reached `normalize`, which strips it. Checked here rather
         # than there so `normalize` stays a pure text function with one job.
         if not isinstance(trigger, str) or not isinstance(mtype, str):
-            log.warning("skipping macro entry with a non-string trigger/type: %r", entry)
+            log.warning("skipping macro entry with a non-string trigger/type")
             continue
         if not trigger or mtype not in _VALID_TYPES:
-            log.warning("skipping invalid macro entry: %r", entry)
+            log.warning("skipping invalid macro entry: trigger=%r type=%r", trigger, mtype)
             continue
         norm = normalize(trigger)
         if not norm:
@@ -163,12 +162,15 @@ def load_macros(path: Path | str | None) -> MacroTable:
         if norm in macros:
             log.warning("duplicate macro trigger %r ignored (first wins)", trigger)
             continue
+        body = entry.get(mtype, [] if mtype == "actions" else "")
+        if not isinstance(body, list if mtype == "actions" else str):
+            log.warning("skipping macro %r: %r has the wrong type", trigger, mtype)
+            continue
         if mtype == "actions":
             macros[norm] = Macro(trigger=norm, type=mtype,
-                                 actions=tuple(_parse_actions(entry.get("actions", []))))
+                                 actions=tuple(_parse_actions(body)))
         else:
-            macros[norm] = Macro(trigger=norm, type=mtype,
-                                 template=entry.get(mtype, ""))
+            macros[norm] = Macro(trigger=norm, type=mtype, template=body)
     return MacroTable(macros)
 
 

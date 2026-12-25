@@ -6,6 +6,17 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — saved settings, the dictionary, macros, recall and snippets
+
+- A full disk or a crash during `yazses vocab add`, `remove` or `import`, or while a single
+  setting was being saved, can no longer leave the dictionary or `config.toml` truncated.
+  A symlinked `config.toml` now stays a link.
+- A `macros.toml` that is not UTF-8, or a macro whose body has the wrong type, no longer
+  stops the daemon; macro bodies are no longer copied into the log.
+- `yazses recall` with a query in a non-Latin script returned recent dictations instead of
+  matches, and snippet triggers in such scripts could expand to the wrong snippet.
+- `yazses vocab` on a dictionary that is not UTF-8 says so instead of showing a traceback.
+
 ### Fixed — a failed re-enrollment could destroy the saved voiceprint
 
 - `yazses enroll-voice` and participant enrollment truncated the voiceprint file before writing the new one, so a full disk or a crash left an unreadable file and speaker recognition stopped. The new file is now written beside it, owner-only, and renamed over it.

@@ -9,6 +9,8 @@ from __future__ import annotations
 import logging
 from pathlib import Path
 
+from yazses.system.configedit import replace_text_atomic
+
 log = logging.getLogger(__name__)
 
 
@@ -155,8 +157,7 @@ def add_vocab(path, words) -> list[str]:
         if w and w.lower() not in seen:
             existing.append(w)
             seen.add(w.lower())
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("\n".join(existing) + ("\n" if existing else ""), encoding="utf-8")
+    replace_text_atomic(p, "\n".join(existing) + ("\n" if existing else ""))
     return existing
 
 
@@ -181,8 +182,7 @@ def remove_vocab(path, word) -> list[str]:
     remaining = [w for w in existing if w.lower() != target]
     if len(remaining) == len(existing):
         return remaining
-    p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text("\n".join(remaining) + ("\n" if remaining else ""), encoding="utf-8")
+    replace_text_atomic(p, "\n".join(remaining) + ("\n" if remaining else ""))
     return remaining
 
 
@@ -242,8 +242,7 @@ def import_vocab(path, text: str, *, replace: bool = False) -> tuple[list[str], 
     incoming = parse_vocab(text)
     if replace:
         p = Path(path)
-        p.parent.mkdir(parents=True, exist_ok=True)
-        p.write_text("\n".join(incoming) + ("\n" if incoming else ""), encoding="utf-8")
+        replace_text_atomic(p, "\n".join(incoming) + ("\n" if incoming else ""))
         return incoming, len(incoming)
 
     before = len(load_vocab(path))
