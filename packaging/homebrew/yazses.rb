@@ -19,8 +19,8 @@
 # worse than no cask: Homebrew refuses the download, so the first thing a new
 # user sees is a failure that looks like the project is broken.
 cask "yazses" do
-  version "2.52.0"
-  sha256 "d9bae748a679bd2741d9a3e1f9565554dd5df71e68c21bf6d668cb7abd9a465d"
+  version "2.53.0"
+  sha256 "8463028b9ecf49041127ada58d091437936779ad8562d75b07d3f6d9a920df4b"
 
   # arm64 explicitly in the filename since ADR-017: the .dmg used to be named as
   # though it were for everybody, which is a large part of why an Apple-silicon-only
