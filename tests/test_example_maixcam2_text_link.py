@@ -1072,6 +1072,9 @@ def test_iter_device_sets_pyserial_line_flags_and_restores_them(baud):
     import pty
     import termios
 
+    if not reader._termios_has_speed(baud):
+        pytest.importorskip("serial")  # without pyserial the reader refuses this rate by design
+
     master, slave = pty.openpty()
     try:
         # Start from a line with the flags the reader sets cleared, so the test shows the
