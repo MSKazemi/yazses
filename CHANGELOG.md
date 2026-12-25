@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses update` could report success after an upgrade that changed nothing
+
+- The installed version was read from the last word of `yazses --version`'s output and error streams joined, so any warning on stderr was taken as a new version. The error stream is now read only when there is no other output.
+
 ### Fixed — `yazses report` copied misplaced config values verbatim
 
 - A value written above the first `[section]` header (`initial_prompt = "…"`), or a table written as `[[snippets]]`, went into the diagnostic bundle unredacted, and a config problem quoted it again. Such entries are now described by size only.
