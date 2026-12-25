@@ -59,6 +59,8 @@ class LinuxTray:
         self._latest: dict = {}
         self._lock = threading.Lock()
         self._controller: TrayController | None = None
+        # From the last status poll: Restart and Stop warn that a recording ends.
+        self._meeting_active = False
 
     # ---- TrayBackend protocol ---------------------------------------------
 
@@ -172,6 +174,7 @@ class LinuxTray:
 
     def _apply_model(self, status: dict) -> None:
         """GUI-thread slot: refresh the icon/tooltip from a status snapshot."""
+        self._meeting_active = bool(status.get("meeting_active"))
         self._apply_status(status)
 
     def _apply_status(self, status: dict) -> None:
@@ -498,6 +501,12 @@ class LinuxTray:
             except Exception:
                 pass
 
+    def _notify_from_thread(self, title: str, body: str) -> None:
+        """`_notify` for a worker thread: the bridge's signal crosses to the Qt one."""
+        bridge = self._bridge
+        if bridge is not None:
+            bridge.notified.emit((title, body))
+
     def _on_pick_device(self, device: str) -> None:
         if self._controller is None:
             return
@@ -582,18 +591,25 @@ class LinuxTray:
 
     def _on_restart(self) -> None:
         if self._controller is not None:
-            ok = self._controller.restart()
+            from yazses.tray.fix import MEETING_ENDS
+
+            ok = self._controller.restart(self._notify_from_thread)
+            done = MEETING_ENDS if self._meeting_active else "Restarting the daemon…"
             self._notify(
                 "YazSes",
-                "Restarting the daemon…" if ok
-                else "Could not run `yazses restart` — is yazses on PATH?",
+                done if ok else "Could not run `yazses restart` — is yazses on PATH?",
             )
 
     def _on_stop_daemon(self) -> None:
         if self._controller is not None:
+            from yazses.tray.fix import MEETING_ENDS
+
             res = self._controller.stop_daemon()
             if res.get("ok"):
-                self._notify("YazSes", "Stopping the daemon…")
+                self._notify(
+                    "YazSes",
+                    MEETING_ENDS if self._meeting_active else "Stopping the daemon…",
+                )
             else:
                 self._notify("YazSes", _daemon_words(res, "Could not stop the daemon."))
 

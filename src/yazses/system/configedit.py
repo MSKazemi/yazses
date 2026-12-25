@@ -78,6 +78,93 @@ def _render_toml_value(value) -> str:
     return quote_toml_string(value)
 
 
+def _statements(text: str) -> list[tuple[int, int]]:
+    """``(start, end)`` of every logical TOML statement in *text*, newline excluded. Pure.
+
+    A statement is not a line: an array or inline table may span many, and so may a
+    triple-quoted string. Editing by line replaced only the first line of a multi-line
+    value and left the rest behind, and took a ``[`` inside one for the next section.
+    """
+    spans: list[tuple[int, int]] = []
+    start = i = depth = 0
+    quote = ""
+    size = len(text)
+    while i < size:
+        ch = text[i]
+        if quote:
+            if ch == "\\" and quote[0] == '"':
+                i += 2
+                continue
+            if text.startswith(quote, i):
+                i += len(quote)
+                # `""""` closes with the last three: a quote may sit against the delimiter.
+                while len(quote) == 3 and i < size and text[i] == quote[0]:
+                    i += 1
+                quote = ""
+                continue
+            if ch == "\n" and len(quote) == 1:
+                quote = ""  # unterminated: the file is already broken, end the line here
+                continue
+        elif ch in "\"'":
+            quote = ch * 3 if text.startswith(ch * 3, i) else ch
+            i += len(quote)
+            continue
+        elif ch == "#":
+            newline = text.find("\n", i)
+            i = size if newline < 0 else newline
+            continue
+        elif ch in "[{":
+            depth += 1
+        elif ch in "]}":
+            depth = max(0, depth - 1)
+        elif ch == "\n" and depth == 0:
+            spans.append((start, i))
+            start = i + 1
+        i += 1
+    if start < size:
+        if depth or len(quote) == 3:
+            # Never closed: fall back to lines, so a broken file can still be edited.
+            for raw in text[start:].splitlines(keepends=True):
+                spans.append((start, start + len(raw.rstrip("\n"))))
+                start += len(raw)
+        else:
+            spans.append((start, size))
+    return spans
+
+
+def _header_pattern(section: str) -> re.Pattern[str]:
+    """Every spelling of ``[section]``: indented, spaced, quoted or with a comment."""
+    parts = (rf"""(?:{p}|"{p}"|'{p}')""" for p in map(re.escape, section.split(".")))
+    name = r"[ \t]*\.[ \t]*".join(parts)
+    return re.compile(rf"[ \t]*\[[ \t]*{name}[ \t]*\][ \t]*(?:#.*)?")
+
+
+def _parses(text: str) -> bool:
+    try:
+        tomlio.loads(text)
+    except tomllib.TOMLDecodeError:
+        return False
+    return True
+
+
+def _unparseable_refusal(path: Path) -> str:
+    return (
+        f"{path} was not changed: this edit would leave it unparseable. "
+        "Edit it by hand."
+    )
+
+
+def _write_edit(path: Path, before: str, after: str) -> None:
+    """Write *after*, unless the edit is what would stop the file parsing.
+
+    An unparseable config.toml makes the loader use defaults for every setting, so
+    refusing one edit is far cheaper. A file that was already broken is still written.
+    """
+    if not _parses(after) and _parses(before):
+        raise ConfigEditValidationError(_unparseable_refusal(path))
+    path.write_text(after, encoding="utf-8")
+
+
 def _set_config_key_unlocked(path, section: str, key: str, value, *, quote: bool | None = None) -> str:
     """Set ``[section] key = value`` in *path*, preserving comments and other keys.
 
@@ -100,28 +187,30 @@ def _set_config_key_unlocked(path, section: str, key: str, value, *, quote: bool
     # utf-8-sig: a BOM written by an earlier editor is dropped rather than carried
     # into the rewritten file, where it would keep the whole config unparseable.
     text = p.read_text(encoding="utf-8-sig")
-    header = re.search(rf"(?m)^\[{re.escape(section)}\]\s*$", text)
-    if not header:
+    spans = _statements(text)
+    header_re = _header_pattern(section)
+    index = next(
+        (n for n, (a, b) in enumerate(spans) if header_re.fullmatch(text[a:b])), None
+    )
+    if index is None:
         sep = "" if (not text or text.endswith("\n")) else "\n"
-        p.write_text(f"{text}{sep}\n[{section}]\n{line}\n", encoding="utf-8")
+        _write_edit(p, text, f"{text}{sep}\n[{section}]\n{line}\n")
         return f"added [{section}] {line}"
 
-    # Bound the section: from the header to the next "[...]" line (or EOF).
-    start = header.end()
-    nxt = re.search(r"(?m)^\[", text[start:])
-    end = start + nxt.start() if nxt else len(text)
-    block = text[start:end]
-
-    key_re = re.compile(rf"(?m)^[ \t]*{re.escape(key)}[ \t]*=.*$")
-    if key_re.search(block):
-        new_block = key_re.sub(line, block, count=1)
-        p.write_text(text[:start] + new_block + text[end:], encoding="utf-8")
-        return f"updated [{section}] {line}"
+    header_end = spans[index][1]
+    name = re.escape(key)
+    key_re = re.compile(rf"""[ \t]*(?:{name}|"{name}"|'{name}')[ \t]*=""")
+    # The section runs from its header to the next "[...]" statement (or EOF).
+    for start, end in spans[index + 1:]:
+        if text[start:end].lstrip(" \t").startswith("["):
+            break
+        if key_re.match(text, start, end):
+            _write_edit(p, text, text[:start] + line + text[end:])
+            return f"updated [{section}] {line}"
 
     # Section exists but the key doesn't — insert right after the header.
-    p.write_text(text[:header.end()] + "\n" + line + text[header.end():], encoding="utf-8")
+    _write_edit(p, text, text[:header_end] + "\n" + line + text[header_end:])
     return f"added {line} under [{section}]"
-
 
 
 @dataclass(frozen=True)
@@ -271,16 +360,20 @@ def set_config_keys_atomic(
             temp_path.unlink()
 
         descriptions: list[str] = []
-        for change in planned:
-            descriptions.append(
-                _set_config_key_unlocked(
-                    temp_path,
-                    change.section,
-                    change.key,
-                    change.value,
-                    quote=change.quote,
+        try:
+            for change in planned:
+                descriptions.append(
+                    _set_config_key_unlocked(
+                        temp_path,
+                        change.section,
+                        change.key,
+                        change.value,
+                        quote=change.quote,
+                    )
                 )
-            )
+        except ConfigEditValidationError:
+            # Name the user's file, not the temporary copy the edit was tried on.
+            raise ConfigEditValidationError(_unparseable_refusal(p)) from None
 
         # Parse the complete candidate before the target path becomes visible. Through
         # `tomlio` rather than `tomllib` directly: a value nested past the recursion limit

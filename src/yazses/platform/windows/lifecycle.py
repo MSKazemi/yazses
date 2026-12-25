@@ -356,8 +356,16 @@ class WindowsLifecycle:
             log.info("No graceful shutdown for daemon %s; terminating.", pid)
         try:
             os.kill(pid, signal.SIGTERM)
-        except OSError:
-            return  # exited between the last probe and the signal — that is success
+        except OSError as exc:
+            # Windows also answers "access denied" for a process that is already
+            # exiting, so give it the same time to go as a successful terminate.
+            if self._wait_for_exit(pid, _FORCE_GRACE_S):
+                return  # exited between the last probe and the signal — that is success
+            # Access denied: returning here had `yazses stop` print "stopped".
+            raise OSError(
+                f"could not terminate daemon {pid}, which is still running ({exc}). "
+                "If it runs as administrator, stop it from an elevated terminal."
+            ) from exc
         if not self._wait_for_exit(pid, _FORCE_GRACE_S):
             # Nothing further we can do that does not risk a recycled-PID kill.
             # Say so loudly instead of pretending; the supervisor in cli sees the

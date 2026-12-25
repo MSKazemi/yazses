@@ -120,11 +120,14 @@ class _FriendlyGroup(TyperGroup):
             )
         except RuntimeError as exc:
             # Imported here: the config editor is not part of every command's start-up.
-            from yazses.system.configedit import ConfigEditBusyError
+            from yazses.system.configedit import ConfigEditBusyError, ConfigEditValidationError
 
-            if not isinstance(exc, ConfigEditBusyError):
+            if isinstance(exc, ConfigEditValidationError):
+                typer.echo(str(exc), err=True)
+            elif isinstance(exc, ConfigEditBusyError):
+                typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
+            else:
                 raise
-            typer.echo(f"{exc}\n  Wait a moment, then run the command again.", err=True)
         raise typer.Exit(1)
 
 
@@ -1756,15 +1759,20 @@ def _restart_daemon(platform) -> None:
     import signal
     import time
 
+    # Asked first: once the daemon is gone there is nobody to ask.
+    meeting_active = _daemon_status_flag(platform, "meeting_active")
     if _systemd_managed():
         try:
             __import__("subprocess").run(["systemctl", "--user", "stop", "yazses"])
         except Exception:
             pass
     pid = platform.lifecycle.read_pid()
+    refusal: OSError | None = None
     if pid:
         try:
             platform.lifecycle.stop_daemon(pid)
+        except OSError as exc:
+            refusal = exc  # said below, if the daemon really is still there
         except Exception:
             pass
     _kill_yazses_daemons(signal.SIGTERM)
@@ -1798,12 +1806,16 @@ def _restart_daemon(platform) -> None:
             f"one, which would type everything twice.",
             err=True,
         )
+        if refusal is not None:
+            typer.echo(f"  {refusal}", err=True)
         typer.echo(
             "  Stop it yourself (`yazses stop`, or end that process), then run "
             "`yazses start`. `yazses doctor` shows what is running.",
             err=True,
         )
         raise typer.Exit(1)
+    if meeting_active:
+        _warn_meeting_ended()
     try:
         lock_path.unlink(missing_ok=True)
     except Exception:
@@ -2108,15 +2120,32 @@ def _finalizing_meeting(platform) -> bool:
     unreachable or older daemon answers False and the command proceeds, because refusing
     to stop a daemon you cannot query would be worse than the loss it guards against.
     """
+    return _daemon_status_flag(platform, "meeting_finalizing")
+
+
+def _daemon_status_flag(platform, key: str) -> bool:
+    """True only when a reachable daemon's ``status`` says *key*. Never raises."""
     try:
         client = platform.ipc_client_factory(platform.paths.ipc_socket)
         if not client.is_reachable():
             return False
-        return bool(
-            client.call("status", consume_notifications=False).get("meeting_finalizing")
-        )
+        return client.call("status", consume_notifications=False).get(key) is True
     except Exception:
         return False
+
+
+def _warn_meeting_ended() -> None:
+    """Said after a stop or restart cut off a recording meeting: how to get it back.
+
+    A warning and not a refusal: shutting down closes the recording cleanly and nothing
+    deletes it, so ``meeting recover`` can still write it up.
+    """
+    typer.echo(
+        "Warning: a meeting was recording and has ended without notes. The recording is "
+        "kept: find its id with `yazses meeting list`, then run "
+        "`yazses meeting recover <id>`.",
+        err=True,
+    )
 
 
 def _refuse_while_finalizing(platform, action: str, force: bool) -> None:
@@ -4881,8 +4910,18 @@ def stop(
         noted = True
     except Exception:  # noqa: BLE001 — a missing note must never stop the stop
         noted = False
-    platform.lifecycle.stop_daemon(pid)
+    meeting_active = _daemon_status_flag(platform, "meeting_active")
+    try:
+        platform.lifecycle.stop_daemon(pid)
+    except ProcessLookupError:
+        pass  # it exited on its own before the signal
+    except OSError as exc:
+        _clear_stop_request(platform)  # still running: a later crash is not this stop
+        typer.echo(f"YazSes was not stopped: {exc}", err=True)
+        raise typer.Exit(1) from None
     typer.echo("YazSes stopped. Start it again with `yazses start`.")
+    if meeting_active:
+        _warn_meeting_ended()
     if not noted:
         typer.echo("  (note: a running tray icon may restart it; quit the tray to stop fully.)")
 
