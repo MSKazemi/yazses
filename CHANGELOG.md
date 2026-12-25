@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — enabling Glance-Type on Wayland did not say it cannot pick a window (#418)
+
+- `yazses features enable gaze`, `yazses handsfree enable` and the Settings window now say, on a session with no gaze target (Wayland, Windows, macOS, X11 without `xdotool`), that Glance-Type cannot pick a window there, with the reason and, where one exists, what would change it. Advice only: the feature is still enabled and nothing is refused. The comparison page and the gaze how-to description now say X11 only. No config key, flag or IPC method changed.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

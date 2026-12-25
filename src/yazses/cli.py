@@ -9060,6 +9060,11 @@ def handsfree_enable(
             raise typer.Exit(1)
     set_config_key(platform.paths.config_file, "handsfree", "enabled", True)
     typer.echo("Enabled the hands-free preset. Its values are provisional starting points.")
+    from yazses.system.features import PRESET_SLUG, enable_caveat
+
+    caveat = enable_caveat(PRESET_SLUG, cfg)
+    if caveat:
+        typer.echo(f"\n{caveat}\n")
     # Installed in turn, and every one attempted even after a failure: the camera
     # features share mediapipe, so one failure usually means all, but a partial run
     # must still leave as much working as it can and then say what is not.

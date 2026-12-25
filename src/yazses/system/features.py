@@ -1941,6 +1941,28 @@ def inactive_reason(slug: str, cfg) -> str:
     )
 
 
+def _gaze_session_caveat(*, preset: bool) -> str | None:
+    """Why Glance-Type can pick no window on this session, or ``None`` (#418).
+
+    Wayland gives no gaze target, so without this the toggle installed the camera
+    libraries and read ON with nothing said. A ``headless`` answer is silent: a shell
+    over SSH sees no display while the daemon may well be running in one.
+    """
+    from yazses.gaze.target_semantics import describe_gaze_target
+
+    try:
+        plan = describe_gaze_target()
+    except Exception:  # noqa: BLE001 - advice is optional, never a reason to fail an enable
+        return None
+    if plan.available or plan.session == "headless":
+        return None
+    what = "the preset's Glance-Type part" if preset else "Glance-Type"
+    advice = f"Heads up: {what} cannot pick a window on this session: {plan.reason}."
+    if plan.remedy:
+        advice += f" To change that: {plan.remedy}."
+    return advice
+
+
 def enable_caveat(slug: str, cfg) -> str | None:
     """A measured reason this capability may not do what the user expects *here*.
 
@@ -1954,6 +1976,12 @@ def enable_caveat(slug: str, cfg) -> str | None:
     reason, and the honest move is to hand them the number, not the veto.
     """
     slug = (slug or "").strip().lower()
+    if slug == "gaze" or (
+        slug == PRESET_SLUG and getattr(getattr(cfg, "handsfree", None), "gaze", False)
+    ):
+        advice = _gaze_session_caveat(preset=slug == PRESET_SLUG)
+        if advice:
+            return advice
     if slug in SPOKEN_COMMAND_SLUGS:
         # These only ever run inside command mode, and command mode exists
         # only while a dedicated command key is held. With [hotkey] command_key
