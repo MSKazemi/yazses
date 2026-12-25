@@ -8156,11 +8156,11 @@ class Daemon:
             self._config.cmdsafety.cancel_words,
         )
         if control == "confirm":
-            self._cmdsafety.confirm()
+            held = self._cmdsafety.confirm()
             event["cmdsafety_action"] = "confirm"
             log.info("Command safety: confirmed, running the held command.")
-            self._notify_cmdsafety("Confirmed \u2014 running the held command.")
-            self._cmdsafety_dispatch_held()
+            # The held item may be text (a snippet, "spell ...") and not a command.
+            self._switch_release_held(held)
             return True
         self._cmdsafety.cancel()
         self._cmdsafety_intent = None
