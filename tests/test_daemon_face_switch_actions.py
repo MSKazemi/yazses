@@ -403,7 +403,7 @@ def test_pause_pointer_with_no_gate_and_no_pointer_runs_handsfree_pause(monkeypa
         source = rig.d._build_face_gesture_source(rig.d._config)[0]
     assert source._mapper.unwired() == []
     assert source._mapper._handlers["pause_pointer"].press == rig.d._switch_pause_all
-    assert "pause_pointer has nothing to pause" not in caplog.text
+    assert not [r for r in caplog.records if "pause_pointer" in r.getMessage()]
 
 
 def test_a_pause_the_pointer_refuses_is_logged_and_never_raises(caplog):
