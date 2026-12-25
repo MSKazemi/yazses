@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — dictated text on the clipboard was not marked as sensitive
+
+- Windows, `[injection] backend = "clipboard"`: the dictation is now written with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0, so it stays out of clipboard history (Win+V) and is not synced to your other devices. Restoring your previous text keeps whichever of these it already had and adds none.
+- Linux on Wayland: text YazSes copies (clipboard paste, and the copy-instead-of-type fallbacks) is written with `wl-copy --sensitive` when wl-clipboard is 2.3.0 or later, which KDE's clipboard history honours. Older versions copy as before.
+- Not covered: X11 (`xclip`, `xsel`, including the standalone remote agent) and older `wl-copy` cannot mark a write, so a clipboard manager may keep it. Clipboard managers that ignore the KDE hint keep it too.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

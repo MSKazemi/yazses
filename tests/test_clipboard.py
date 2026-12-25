@@ -15,7 +15,7 @@ def test_wl_copy_passes_text_as_arg(mocker):
     runner = mocker.MagicMock()
     ok = set_clipboard("hi", runner=runner, candidates=[["wl-copy", "--"]])
     assert ok is True
-    assert runner.call_args.args[0] == ["wl-copy", "--", "hi"]
+    assert runner.call_args.args[0] == ["wl-copy", "--sensitive", "--", "hi"]
 
 
 def test_xclip_passes_text_on_stdin(mocker):
