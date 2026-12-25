@@ -1924,9 +1924,16 @@ def inactive_reason(slug: str, cfg) -> str:
         unmet = floor_unmet(handsfree_preset(cfg), cfg)
         if not unmet:
             return ""
+        # Only the keys the file itself set: the rest of `unmet` is unset because nothing applied.
+        theirs = getattr(cfg, "handsfree_weakened", ())
+        if not theirs:
+            return (
+                "Your config says [handsfree] enabled = true, but these safety settings are not "
+                f"in effect: {', '.join(unmet)}. `yazses handsfree explain` says why."
+            )
         return (
             "Your config says [handsfree] enabled = true, but the preset is not applied: "
-            f"your own {', '.join(unmet)} weakens its safety floor, so it set nothing. "
+            f"your own {', '.join(theirs)} weakens its safety floor, so it set nothing. "
             "`yazses handsfree explain` names the fix."
         )
     if (slug or "").strip().lower() == "voiceguard":

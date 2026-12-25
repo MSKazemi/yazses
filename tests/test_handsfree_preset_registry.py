@@ -263,6 +263,8 @@ def test_a_refused_preset_reads_as_inactive_not_as_working(tmp_path):
     reason = F.inactive_reason(F.PRESET_SLUG, cfg)
     assert "[cmdsafety] enabled" in reason and "not applied" in reason
     assert cfg.headpointer.enabled is False, "a refused preset applies nothing"
+    # Unset keys are not reported as the user's own.
+    assert "handsfree_safety" not in reason and "[gaze]" not in reason
 
 
 def test_an_applied_preset_has_no_inactive_reason(tmp_path):
