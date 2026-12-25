@@ -208,6 +208,16 @@ def test_a_short_identifier_is_not_matched() -> None:
     assert privacy_problems(doc, LocalIdentifiers(hostname="ab", usernames=("pc",))) == []
 
 
+@pytest.mark.parametrize("name", ["tim", "mac", "ram", "con", "rat", "ali"])
+def test_a_login_that_is_part_of_an_ordinary_word_is_not_flagged(name: str) -> None:
+    """`machine`, `timestamp`, `ram_gb` and `config` are this tool's own words."""
+    doc = _real_result()
+    ids = LocalIdentifiers(hostname="build-host-01", usernames=(name,))
+    assert privacy_problems(doc, ids) == []
+    doc["protocol"]["protocol_id"] = f"run by {name}"  # type: ignore[index]
+    assert privacy_problems(doc, ids)
+
+
 # --- the tool's own constant is not a leak -------------------------------------------------
 
 

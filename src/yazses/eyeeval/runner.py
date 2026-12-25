@@ -667,6 +667,10 @@ def privacy_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> l
     (ADR-021). The lowercase form of the same name almost always arrives inside a path,
     which the `/home/<name>` pattern catches regardless of case handling.
 
+    A login or hostname matches only as a whole word (`_` counts as part of a word), so a
+    login `mac` or `tim` is not found inside this tool's own `machine` or `timestamp` keys
+    and every result on that account refused. The home directory is matched anywhere.
+
     Key names are swept too -- a key *named* after the login would leak just as well as a
     value -- but the `FORBIDDEN_FIELD_TOKENS` rule is not repeated here:
     `schema.forbidden_field_problems` already owns it, and reporting one finding under two
@@ -674,15 +678,19 @@ def privacy_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> l
     """
     problems: list[str] = []
     ids = identifiers or LocalIdentifiers()
-    needles: list[tuple[str, str]] = []
+    needles: list[tuple[re.Pattern[str], str]] = []
+
+    def _word(value: str) -> re.Pattern[str]:
+        return re.compile(rf"(?<!\w){re.escape(value)}(?!\w)")
+
     if len(ids.hostname) >= _MIN_IDENTIFIER_LEN:
-        needles.append((ids.hostname, "this machine's hostname"))
+        needles.append((_word(ids.hostname), "this machine's hostname"))
     for name in ids.usernames:
         if len(name) >= _MIN_IDENTIFIER_LEN:
-            needles.append((name, "this account's login name"))
+            needles.append((_word(name), "this account's login name"))
     for home in ids.home_paths:
         if len(home) >= _MIN_IDENTIFIER_LEN:
-            needles.append((home, "this account's home directory"))
+            needles.append((re.compile(re.escape(home)), "this account's home directory"))
 
     for path, text in _walk_strings(doc, ""):
         for label, pattern in _LEAK_PATTERNS:
@@ -701,7 +709,7 @@ def privacy_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> l
         if path == "software.generator" and text == GENERATOR:
             continue
         for needle, label in needles:
-            if needle in text:
+            if needle.search(text):
                 problems.append(
                     f"{path}: contains {label}. A result is shared in a public issue and "
                     f"public content persists in mirrors and archives, so the value must "
