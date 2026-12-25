@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Tests — the suite can no longer touch the real desktop or user files
 
-- A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory, the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
+- A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory (or removal of a directory holding them), the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
 
 ### Fixed — a sandbox could silently use the real runtime directory
 

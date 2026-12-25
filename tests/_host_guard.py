@@ -7,8 +7,9 @@ effect itself and not the function a test remembered to mock. Refused:
 * writing, creating, renaming or removing anything in YazSes's real directories, in the
   real runtime directory, or among the user's autostart and service files;
 * `sqlite3.connect` on a database there, and writing `/dev/uinput`;
-* binding or connecting an AF_UNIX socket there (the daemon's socket, the session bus,
-  Wayland, ydotool) or on the X server;
+* removing or renaming a directory that holds any of those (`rmtree`, `rename`);
+* binding, connecting or sending to an AF_UNIX socket there (the daemon's socket, the
+  session bus, Wayland, ydotool) or on the X server;
 * starting a program that types, writes or reads the clipboard, notifies, or changes
   the running desktop or services, unless it is a stub in a temporary directory;
 * signalling the daemon that was running when the session started.
@@ -28,6 +29,7 @@ import shutil
 import sys
 import tempfile
 from pathlib import Path
+from urllib.parse import unquote, urlsplit
 
 REFUSED = "the test suite may not touch the real user's"
 
@@ -170,6 +172,23 @@ class HostGuard:
                 return text
         return None
 
+    def holds_protected(self, path: object) -> str | None:
+        """*path* as text if it is a parent of real user state, else None.
+
+        `rmtree` removes by names relative to open directories, which are not judged,
+        so the tree has to be refused at its top. Nothing inside temp is refused here.
+        """
+        if not isinstance(path, (str, bytes, os.PathLike)):
+            return None
+        text = os.fsdecode(path)
+        head, tail = os.path.split(os.path.abspath(text))
+        full = os.path.normcase(os.path.join(os.path.realpath(head), tail))
+        if any(_within(full, t) for t in self.temp):
+            return None
+        if any(root != full and _within(root, full) for root in self.roots):
+            return text
+        return None
+
     def socket_target(self, address: object) -> str | None:
         if not isinstance(address, (str, bytes)):
             return None  # an internet address is `_net_guard`'s business
@@ -225,6 +244,20 @@ class HostGuard:
             if (target := self.protected(path, follow)) is not None:
                 self._refuse("files", target)
 
+    def _trees(self, path: object) -> None:
+        if (target := self.holds_protected(path)) is not None:
+            self._refuse("files", target)
+
+    @staticmethod
+    def _database(database: object) -> object:
+        """The file behind a `file:` URI; anything else unchanged."""
+        if not isinstance(database, str) or not database.startswith("file:"):
+            return database
+        path = unquote(urlsplit(database).path)
+        if _WIN and path[:1] == "/" and path[2:3] == ":":
+            path = path[1:]  # `file:///C:/...`
+        return path
+
     def _hook(self, event: str, args: tuple) -> None:
         if not self.enabled:
             return
@@ -235,7 +268,9 @@ class HostGuard:
             if isinstance(flags, int) and flags & _WRITE_FLAGS:
                 if flags & os.O_CREAT or self._exists(args[0]):
                     self._files(args[0], follow=True)
-        elif event in ("os.remove", "os.rmdir", "os.mkdir", "os.chmod", "shutil.rmtree"):
+        elif event in (
+            "os.remove", "os.rmdir", "os.mkdir", "os.chmod", "os.utime", "shutil.rmtree",
+        ):
             path, dir_fd = args[0], args[-1]
             # A name relative to an open directory cannot be placed; the walk that
             # opened it was judged by its absolute path.
@@ -243,18 +278,28 @@ class HostGuard:
                 isinstance(path, (str, bytes, os.PathLike)) and os.path.isabs(path)
             ):
                 if self._exists(path) != (event == "os.mkdir"):
-                    self._files(path, follow=event == "os.chmod")
+                    self._files(path, follow=event in ("os.chmod", "os.utime"))
+                    if event == "shutil.rmtree":
+                        self._trees(path)
         elif event in ("os.rename", "shutil.move"):
             if self._exists(args[0]):
                 self._files(*args[:2])
+                # A name relative to an open directory cannot be placed (see above).
+                src_fd = args[2] if event == "os.rename" else None
+                if src_fd in (None, -1) or os.path.isabs(args[0]):
+                    self._trees(args[0])
         elif event in ("os.link", "os.symlink"):
             self._files(args[1])
-        elif event in ("os.truncate", "sqlite3.connect"):
+        elif event == "os.truncate":
             self._files(args[0], follow=True)
+        elif event == "sqlite3.connect":
+            self._files(self._database(args[0]), follow=True)
+        elif event == "_winapi.CopyFile2":  # `shutil.copy2` on Windows: no `open`
+            self._files(args[1], follow=True)
         # Windows' `xdg-open`, and `webbrowser`, which on Linux may run a browser by name.
         elif event in ("os.startfile", "os.startfile/2", "webbrowser.open"):
             self._refuse("desktop", str(args[0]), FileNotFoundError)
-        elif event in ("socket.connect", "socket.bind"):
+        elif event in ("socket.connect", "socket.bind", "socket.sendto", "socket.sendmsg"):
             if (target := self.socket_target(args[1])) is not None:
                 self._refuse("sockets", target)
         elif event == "subprocess.Popen":
