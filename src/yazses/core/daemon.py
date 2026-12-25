@@ -89,6 +89,7 @@ from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.core.inflight import InFlight
+from yazses.inject.clipboard import CopiedAfterPartialTyping
 from yazses.inject.erase import PartialEraseError, backspace_count, send_backspaces
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
@@ -7293,6 +7294,11 @@ class Daemon:
                 # Confidence-Gated Re-Ask (ADR-v2-077): one uncertain their/there-style
                 # word waits for a spoken pick instead of being guessed. Opt-in.
                 if self._config.reask.enabled and not released:
+                    # A held burst goes to the clipboard when unanswered, which a
+                    # refused field's words must never do.
+                    if self._fieldaware_refuses(event):
+                        self._cancel_stream_partials(use_streaming, stream_injector)
+                        return
                     asked = self._reask_gate(text, prosody_words, event)
                     if asked is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -9862,7 +9868,12 @@ class Daemon:
                 # Focus can move between clauses; False leaves the rest untyped.
                 if self._fieldaware_refuses(event, self._current_field_role()):
                     return False
-            injector.inject(chunk.text if chunk.delay_ms == 0 else " " + chunk.text)
+            try:
+                injector.inject(chunk.text if chunk.delay_ms == 0 else " " + chunk.text)
+            except CopiedAfterPartialTyping:
+                # Only this clause was copied, and the notice says "your words".
+                self._rescue_to_clipboard(text)
+                raise
             # Counted after the call returns, so a failure on a later chunk can tell the
             # notice that earlier clauses are already on screen.
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
@@ -10279,19 +10290,32 @@ class Daemon:
             if self._fieldaware_refuses(event, self._current_field_role()):
                 raise RuntimeError("the focused field does not take dictation")
             self._forget_typed_text()
-            if self._config.suggestmode.enabled:
-                from yazses.suggestmode.critic import diff_to_critic
+            try:
+                if self._config.suggestmode.enabled:
+                    from yazses.suggestmode.critic import diff_to_critic
 
-                injector.inject(diff_to_critic(_seen.get("original", ""), rewritten))
-            else:
-                injector.inject(rewritten)
+                    injector.inject(diff_to_critic(_seen.get("original", ""), rewritten))
+                else:
+                    injector.inject(rewritten)
+            except CopiedAfterPartialTyping as exc:
+                # The injector put the rewrite over the saved original, which the
+                # partial typing may already have replaced on screen.
+                if not self._rescue_to_clipboard(_seen.get("saved", "")):
+                    raise
+                raise RuntimeError(
+                    "typing failed part-way; your original text is on the clipboard"
+                ) from exc
+
+        def _save_original(original: str) -> bool:
+            _seen["saved"] = original
+            return set_clipboard(original)
 
         outcome = rewrite_selection(
             intent,
             read_selection=_read_and_remember,
             rewrite=cleaner.rewrite,
             inject=_inject_rewrite,
-            save_original=set_clipboard,
+            save_original=_save_original,
             fallback_text=self._ledger.last_text() or "",
         )
         event["rewrite_ok"] = outcome.ok
