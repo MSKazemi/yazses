@@ -160,7 +160,8 @@ def test_a_new_wl_copy_is_asked_to_mark_the_text():
     assert calls == [["wl-copy", "--sensitive", "--", "hi"]]
 
 
-def test_an_old_wl_copy_still_copies():
+def test_an_old_wl_copy_still_copies(monkeypatch):
+    monkeypatch.setattr("yazses.system.clipboard._sensitive_unsupported", False)
     calls: list[list[str]] = []
 
     def run(cmd, **_k):
@@ -169,4 +170,28 @@ def test_an_old_wl_copy_still_copies():
             raise subprocess.CalledProcessError(1, cmd)
 
     assert set_clipboard("hi", runner=run, candidates=[["wl-copy", "--"]])
-    assert calls[-1] == ["wl-copy", "--", "hi"]
+    # Not necessarily the last call: the `wl-copy --help` probe follows the copy.
+    assert calls[1] == ["wl-copy", "--", "hi"]
+
+
+@pytest.mark.parametrize(
+    ("usage", "asked_again"),
+    [
+        (b"  -p, --primary  Use the primary clipboard.", False),
+        (b"  -p, --primary\n  -o, --sensitive", True),
+        (b"", True),
+    ],
+)
+def test_a_wl_copy_without_the_option_is_asked_once(monkeypatch, usage, asked_again):
+    monkeypatch.setattr("yazses.system.clipboard._sensitive_unsupported", False)
+    calls: list[list[str]] = []
+
+    def run(cmd, **_k):
+        calls.append(cmd)
+        if "--sensitive" in cmd:
+            raise subprocess.CalledProcessError(1, cmd)
+        return subprocess.CompletedProcess(cmd, 0, stdout=usage, stderr=b"")
+
+    for _ in range(2):
+        assert set_clipboard("hi", runner=run, candidates=[["wl-copy", "--"]])
+    assert sum("--sensitive" in c for c in calls) == (2 if asked_again else 1)

@@ -28,6 +28,9 @@ from yazses.system.wayland_env import wayland_run_kwargs
 
 log = logging.getLogger(__name__)
 
+#: Set once this process has confirmed that its ``wl-copy`` has no ``--sensitive``.
+_sensitive_unsupported = False
+
 
 def _candidates() -> list[list[str]]:
     """Clipboard-set commands to try, in order, for the current session."""
@@ -53,22 +56,41 @@ def run_wl_copy(
     """``wl-copy`` *text*, marked sensitive when this ``wl-copy`` can. Raises on failure.
 
     A ``wl-copy`` older than 2.3.0 rejects ``--sensitive`` and exits before copying,
-    so the plain command is then run instead. Its usage text is discarded.
+    so the plain command is then run instead. Its usage text is discarded. When
+    ``wl-copy --help`` confirms the option is missing, later calls in this process
+    do not try it again.
     """
-    try:
-        runner(
-            ["wl-copy", "--sensitive", "--", text],
-            check=True,
-            **{**kwargs, "stderr": subprocess.DEVNULL},
-        )
-        return
-    except subprocess.CalledProcessError:
-        log.debug("wl-copy did not accept --sensitive; copying unmarked")
-    except subprocess.TimeoutExpired:
-        with hide_payload():
-            raise
+    global _sensitive_unsupported
+    refused = False
+    if not _sensitive_unsupported:
+        try:
+            runner(
+                ["wl-copy", "--sensitive", "--", text],
+                check=True,
+                **{**kwargs, "stderr": subprocess.DEVNULL},
+            )
+            return
+        except subprocess.CalledProcessError:
+            refused = True
+            log.debug("wl-copy did not accept --sensitive; copying unmarked")
+        except subprocess.TimeoutExpired:
+            with hide_payload():
+                raise
     with hide_payload():
         runner(["wl-copy", "--", text], check=True, **kwargs)
+    # A failure that was not about the option must not stop later writes being marked.
+    if refused and _lacks_sensitive(runner):
+        _sensitive_unsupported = True
+
+
+def _lacks_sensitive(runner: Callable[..., subprocess.CompletedProcess]) -> bool:
+    """True only when ``wl-copy --help`` lists its options without ``--sensitive``."""
+    try:
+        done = runner(["wl-copy", "--help"], capture_output=True, check=False, timeout=5)
+        usage = done.stdout + done.stderr
+        return b"--primary" in usage and b"--sensitive" not in usage
+    except Exception:  # noqa: BLE001 - when in doubt, keep asking for the mark
+        return False
 
 
 def set_clipboard(
