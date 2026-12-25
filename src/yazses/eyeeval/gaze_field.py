@@ -875,7 +875,8 @@ def report_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> li
     if not isinstance(doc, dict):
         return problems
     problems += privacy_problems(doc, identifiers)
-    if (doc.get("protocol") or {}).get("task") != TASK:
+    protocol = doc.get("protocol")
+    if not isinstance(protocol, dict) or protocol.get("task") != TASK:
         problems.append(f"protocol.task: expected {TASK!r}.")
     metrics = doc.get("metrics")
     if not isinstance(metrics, dict):
