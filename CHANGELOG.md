@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Changed — the `install-pipx.sh` service unit passes `DISPLAY` and `XAUTHORITY`
+
+- It now has the same `PassEnvironment` line as `contrib/yazses.service`.
+
 ### Fixed
 
 - Windows: uninstalling now closes the tray first. It used to restart the daemon the
