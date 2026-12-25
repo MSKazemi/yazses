@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the `send to` success message claimed more than is known
+
+- It said the client opened with the text "pre-filled". YazSes only knows the desktop accepted the hand-off, not what the client shows, so the message now asks you to check the prompt box before pressing Enter.
+
 ### Fixed — `yazses chords` named the page keys in a way injectors reject
 
 - "page up" and "page down" printed `Prior` and `Next`, which the ydotool and unicode injectors do not know. They now print `Page_Up` and `Page_Down`, the names the voice commands already use. A script matching the old output needs updating.
