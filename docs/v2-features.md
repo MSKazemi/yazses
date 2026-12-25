@@ -67,9 +67,14 @@ Without one bound, `yazses features enable spelling` still writes the config key
 says so:
 
 ```
-Heads up: this capability only runs while the dedicated command key is held, and
-[hotkey] command_key is not set — so enabling it now changes nothing you can trigger.
+Heads up: this capability only runs in command mode, [hotkey] command_key is not set
+and no other configured input enters command mode — so enabling it now changes nothing
+you can trigger.
 ```
+
+Another configured route into command mode also counts, and then nothing is said: a
+face-gesture switch or muscle squeeze set to command, or the Whisper-Aware Mode command
+channel.
 
 Every trigger is anchored at **both** ends, so "the code review is on Friday" is typed
 rather than interpreted, and each capability's output goes through the same command-safety

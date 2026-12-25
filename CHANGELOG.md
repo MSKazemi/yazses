@@ -8,7 +8,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — enabling a command-mode feature did not always say that `[hotkey] command_key` is unset
 
-- `yazses features enable rewrite`, `enable spoken-edit` and `enable windowctl` now warn, as the other command-mode capabilities do, that they run only while the dedicated command key is held and that none is set. The same advice appears in Settings.
+- `yazses features enable rewrite`, `enable spoken-edit` and `enable windowctl` now warn, as the other command-mode capabilities do, that they run only in command mode and that no command key is set. The same advice appears in Settings.
+- The warning is no longer shown when another configured input already enters command mode: a face-gesture switch set to command, an EMG or biosignal squeeze mapped to command, or the Whisper-Aware Mode command channel.
 
 ### Fixed — on Windows and macOS, a spoken rewrite could replace your selection with other text
 

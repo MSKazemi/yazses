@@ -2142,7 +2142,9 @@ so "Save file." works the same as "save". Spelled-out numbers ("delete the last
     Friday" would have executed it in whatever window had focus.
 
     So the open-ended form only fires while the **command key** is held
-    (`[hotkey] command_key`). Without it, the words are typed like any other
+    (`[hotkey] command_key`), or in command mode entered another way (a face switch
+    or muscle squeeze set to command, or a whisper with Whisper-Aware Mode's command
+    channel). Otherwise the words are typed like any other
     dictation. The closed-vocabulary forms — "run the tests", "run the build",
     "run that" — are unambiguous whole utterances and still work without it.
 

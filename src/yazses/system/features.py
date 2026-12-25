@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from yazses.system.command_routes import other_command_routes
+
 # Recommendation tiers (drive the advice column + enable/disable guard).
 CORE = "core"            # always on, not toggleable
 DEFAULT_ON = "on"        # on out of the box — keep it
@@ -1977,19 +1979,20 @@ def enable_caveat(slug: str, cfg) -> str | None:
                 "enabling this changes nothing you dictate."
             )
     if slug in COMMAND_MODE_SLUGS:
-        # These only ever run inside command mode, and command mode exists
-        # only while a dedicated command key is held. With [hotkey] command_key
-        # unset — the default — `features enable spelling` writes a true config
+        # These only ever run inside command mode. With [hotkey] command_key
+        # unset — the default — and no other route into it (a face switch, a
+        # squeeze, a whisper), `features enable spelling` writes a true config
         # key that no burst can ever reach, and `yazses features` then lists the
         # capability as ON. That is the "toggle that lies" shape this registry
         # exists to prevent, and it is not expressible statically: the same
         # feature is perfectly live on a machine that has bound the key.
         bound = (getattr(getattr(cfg, "hotkey", None), "command_key", "") or "").strip()
-        if not bound:
+        if not bound and not other_command_routes(cfg):
             return (
-                "Heads up: this capability only runs while the dedicated command key "
-                "is held, and [hotkey] command_key is not set — so enabling it now "
-                "changes nothing you can trigger. Bind one first, e.g. "
+                "Heads up: this capability only runs in command mode, [hotkey] "
+                "command_key is not set and no other configured input enters command "
+                "mode — so enabling it now changes nothing you can trigger. Bind a "
+                "command key, e.g. "
                 "`yazses hotkey command right_ctrl`, then `yazses restart`."
             )
     if slug == "persian-normalisation":
