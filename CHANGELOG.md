@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — macOS: a failed insert was counted as typed
+
+- When macOS could not create a key event, the text was not typed (or only partly) but was recorded as typed, so a later "scratch that" or undo could delete your own text. It is now reported as a failed insert. Tested with a fake Quartz, not on a Mac.
+
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
 - With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.

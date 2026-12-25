@@ -164,17 +164,22 @@ class MacosInjector:
             kCGHIDEventTap,
         )
 
+        posted = False
         for step in _text_steps(text):
             keycode, chunk = (step, None) if isinstance(step, int) else (0, step)
             for is_down in (True, False):
                 event = CGEventCreateKeyboardEvent(None, keycode, is_down)
                 if event is None:
-                    log.warning("CGEventCreateKeyboardEvent returned NULL")
-                    return
+                    # Raised, not logged: returning would record the whole text as
+                    # typed, and a later "scratch that" would delete the user's own.
+                    error = RuntimeError("CGEventCreateKeyboardEvent returned NULL")
+                    error.maybe_partial = posted  # type: ignore[attr-defined]
+                    raise error
                 _set_modifiers(event)
                 if chunk is not None:
                     CGEventKeyboardSetUnicodeString(event, len(chunk), chunk)
                 CGEventPost(kCGHIDEventTap, event)
+                posted = True
 
     def inject_backspaces(self, count: int) -> None:
         if count <= 0:
