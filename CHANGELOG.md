@@ -14,6 +14,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With the face switch and gaze on different camera indexes, one camera covered and the global stop off, unplugging and replugging between `handsfree pause` and `handsfree resume` could move the covered camera to the other index, which the resume then opened. The resume now leaves an input closed while a cover stands and its index holds another camera, and says so; `yazses camera on`, or the covered camera coming back uncovered, reopens it. Tested with stand-ins only, not on cameras.
 
+### Fixed — Flathub would have tried an aarch64 Flatpak build that could not work
+
+- The generated dependency wheels are x86_64 only, but Flathub also builds aarch64 by default. A new `packaging/flatpak/flathub.json` limits the build to x86_64.
+
 ### Fixed — the Flatpak dependency generator picked an onnxruntime that NumPy 2 cannot load
 
 - It resolved for `manylinux2014`, so it chose onnxruntime 1.16.3 next to NumPy 2.4.6; onnxruntime before 1.19 does not import under NumPy 2, and faster-whisper's voice-activity detection needs it. It now resolves for `manylinux_2_28` and fails if that pair comes back. The committed `python3-yazses.json` still has the old pair until the Flatpak workflow is run with `regenerate`. No Flatpak was built or run to check this.
@@ -1842,6 +1846,7 @@ An independent review of the camera switch found seven defects, all fixed with f
 ### Added — tray: a Camera toggle and a held/released line (#924)
 
 The tray menu (Linux, Windows and macOS) gains a **Camera** entry, checked while the camera is ON, that does what `yazses camera on|off` does: one click releases the webcam for every YazSes camera feature, another takes it back, and voice dictation is untouched. A line under it says whether YazSes holds the device right now and which features do ("Camera held by: gaze"), that it is released, or which feature could not reopen it. The entry only appears when a camera feature is enabled, so an install without one sees no new menu item. The daemon `status` reply gains a `camera` block (`state`, `holders`, `failures`, `consumers`) from the same switch; no new config key or IPC method. The Linux menu rebuilds on open and the Windows menu on change, so the checkmark follows a CLI switch; the macOS menu is updated on the tray's status poll. Tested on fake status payloads and a stand-in `pystray`; the Qt and macOS menus themselves were not run on a real desktop or Mac.
+
 ### Added — `yazses camera list` and `yazses camera use <name-or-path>`: pick the webcam by name, not by guessed index (#924)
 
 `yazses camera list` shows every camera with its index, its name and its stable `/dev/v4l/by-id/...` path (Linux reads `/sys/class/video4linux` and `/dev/v4l/by-id`; other systems briefly open indexes 0 to 7 and call them `Camera N`, which cannot see a camera something else holds). `yazses camera use "Logitech C920"` (a name, part of a name, an index or a by-id path) switches every camera feature to that camera at once: the camera goes OFF, the shared source, the face switch and gaze are pointed at the new index, and it comes back ON, with no restart. A name that is missing or matches two cameras changes nothing and prints the list to choose from; two identical webcams are told apart by index or path. `yazses camera status` now names the chosen camera. The choice is runtime-only and is **not** saved: a restarted daemon uses `camera_index` from config again (saving it needs a config key, which the ADR-030 freeze leaves to the owner). The `camera` IPC method gains the `list` and `use` actions (`target` param). The resolver is a pure module, `yazses.perception.devices`.

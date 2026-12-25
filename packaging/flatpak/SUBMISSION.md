@@ -67,10 +67,10 @@ no amount of local non-Flatpak testing would reveal.
 **Base branch must be `new-pr`.** Not `master`. A PR against the wrong base is closed
 without review.
 
-Repository: `flathub/flathub` · Branch name: `com.mskazemi.YazSes` · **Four files added,
+Repository: `flathub/flathub` · Branch name: `com.mskazemi.YazSes` · **Six files added,
 flat, exactly as they sit in this directory** — `com.mskazemi.YazSes.yml`,
 `com.mskazemi.YazSes.metainfo.xml`, `com.mskazemi.YazSes.desktop` and
-`com.mskazemi.YazSes.svg`, plus the generated `python3-yazses.json`.
+`com.mskazemi.YazSes.svg`, plus the generated `python3-yazses.json` and `flathub.json`.
 
 Not the manifest alone: its `path:` sources are resolved relative to the manifest, so a
 repository holding only the `.yml` fails the build on the first `install` command. The
