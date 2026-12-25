@@ -9,6 +9,8 @@ from __future__ import annotations
 
 from dataclasses import replace
 
+import pytest
+
 from yazses.config import Config, StagedConfig
 from yazses.core.daemon import Daemon
 from yazses.ipc.protocol import Request
@@ -138,6 +140,151 @@ def test_no_injector_at_all_also_keeps_the_text(mocker):
     result = _staged(d, "commit")
     assert result["committed"] is False
     assert d._staged.text == "still mine"
+
+
+# ---- IPC commit passes the same guards as speech ---------------------------
+
+
+def _ready(mocker, config=None):
+    d = _daemon(mocker) if config is None else Daemon(config=config, platform=get_platform())
+    d._notify_staged = mocker.MagicMock()
+    d._notify_mic = mocker.MagicMock()
+    d._notify_spoken = mocker.MagicMock()
+    d._injector = mocker.MagicMock()
+    return d
+
+
+def _detector(mocker, *, ok=True, role=""):
+    from yazses.inject.target import TargetDetector
+
+    detector = mocker.create_autospec(TargetDetector, instance=True)
+    detector.resolve.return_value = ok
+    detector.get_app_class.return_value = ""
+    detector.get_field_role.return_value = role
+    detector.last_block_reason = None
+    return detector
+
+
+def test_ipc_commit_with_no_text_target_keeps_the_bursts(mocker):
+    d = _ready(mocker)
+    d._target_detector = _detector(mocker, ok=False)
+    mocker.patch("yazses.system.clipboard.set_clipboard", return_value=False)
+    d._stage_or_commit("one", {})
+    d._stage_or_commit("two", {})
+
+    result = _staged(d, "commit")
+
+    assert result["committed"] is False
+    d._injector.inject.assert_not_called()
+    assert d._staged.chunks == ["one", "two"]
+
+
+def test_ipc_commit_refuses_a_password_field(mocker):
+    from yazses.config import FieldAwareConfig
+
+    cfg = replace(Config(), staged=StagedConfig(enabled=True),
+                  fieldaware=FieldAwareConfig(enabled=True))
+    d = _ready(mocker, cfg)
+    d._target_detector = _detector(mocker, role="password text")
+    d._stage_or_commit("not a password", {})
+
+    result = _staged(d, "commit")
+
+    assert result["committed"] is False
+    d._injector.inject.assert_not_called()
+    assert d._staged.text == "not a password"
+
+
+def test_ipc_commit_can_be_scratched(mocker):
+    d = _ready(mocker)
+    d._stage_or_commit("hello world", {})
+    _staged(d, "commit")
+    assert d._ledger.last_text() == "hello world"
+
+
+def test_a_second_commit_is_separated_from_the_first(mocker):
+    d = _ready(mocker)
+    d._stage_or_commit("first", {})
+    _staged(d, "commit")
+    d._stage_or_commit("second", {})
+    _staged(d, "commit")
+    assert d._injector.inject.call_args_list == [mocker.call("first"), mocker.call(" second")]
+
+
+# ---- commands while text is pending ----------------------------------------
+
+
+def _intent(d, phrase):
+    from yazses.commands.grammar import classify
+
+    return classify(phrase, d._config.commands.profile)
+
+
+@pytest.mark.parametrize("phrase", ["undo", "undo that"])
+def test_voice_undo_edits_the_buffer_while_pending(mocker, phrase):
+    d = _daemon(mocker)
+    d._stage_or_commit("keep", {})
+    d._stage_or_commit("drop", {})
+    assert d._hold_while_staged(_intent(d, phrase), {}) is True
+    assert d._staged.text == "keep"
+
+
+@pytest.mark.parametrize("phrase", ["new line", "press enter", "enter", "run the tests"])
+def test_a_command_that_would_edit_or_submit_is_held_while_pending(mocker, phrase):
+    d = _daemon(mocker)
+    d._stage_or_commit("pending", {})
+    event: dict = {}
+    assert d._hold_while_staged(_intent(d, phrase), event) is True
+    assert event["discard_reason"] == "staged_pending"
+    assert d._staged.text == "pending"
+
+
+def test_commands_run_when_nothing_is_staged_or_only_move(mocker):
+    d = _daemon(mocker)
+    assert d._hold_while_staged(_intent(d, "press enter"), {}) is False
+    d._stage_or_commit("pending", {})
+    assert d._hold_while_staged(_intent(d, "page down"), {}) is False
+
+
+def test_a_timeline_word_undo_leaves_the_buffer_and_the_document_alone(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("two words", {})
+    event: dict = {}
+    d._timeline_on_staged("undo", 1, "word", event)
+    assert event["discard_reason"] == "staged_pending"
+    assert d._staged.text == "two words"
+
+
+def test_a_timeline_burst_undo_edits_the_buffer(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("keep", {})
+    d._stage_or_commit("drop", {})
+    d._timeline_on_staged("undo", 1, "last", {})
+    assert d._staged.text == "keep"
+
+
+def test_a_paragraph_break_said_alone_is_kept_between_bursts(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("first", {})
+    d._stage_or_commit("\n\n", {})
+    assert d._staged.text == "first", "never a trailing Enter"
+    d._stage_or_commit("second", {})
+    assert d._staged.text == "first\n\nsecond"
+
+
+def test_a_break_with_nothing_before_it_is_reported_not_staged(mocker):
+    d = _daemon(mocker)
+    event: dict = {}
+    d._stage_or_commit("\n\n", event)
+    assert event["staged_action"] == "blank"
+    assert d._staged.chunks == []
+
+
+def test_ipc_status_returns_all_of_a_long_buffer(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("marker " + "word " * 400, {})
+    assert _staged(d)["text"].startswith("marker")
+    assert "text" not in d.staged_state()
 
 
 def test_ipc_discard_reports_how_much_it_dropped(mocker):

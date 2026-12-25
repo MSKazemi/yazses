@@ -284,3 +284,16 @@ def test_linux_route_is_x11_only():
     assert _focused_cwd_route({"XDG_SESSION_TYPE": "x11", "DISPLAY": ":0"}) is not None
     assert _focused_cwd_route({"XDG_SESSION_TYPE": "wayland", "WAYLAND_DISPLAY": "w"}) is None
     assert _focused_cwd_route({}) is None
+
+
+def test_hint_terms_strip_control_characters_and_cap_length():
+    hint = GitHint("proj\n\x1b[31m\u202ename " + "x" * 500, "fix\x00tray\r\n" + "-word" * 500)
+    terms = hint_terms(hint)
+    assert terms
+    for term in terms:
+        assert term.isprintable()
+        assert len(term) <= 64
+
+
+def test_hint_terms_keep_a_zero_width_non_joiner():
+    assert hint_terms(GitHint("می\u200cشود", None)) == ["می\u200cشود"]
