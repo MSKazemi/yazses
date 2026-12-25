@@ -109,6 +109,13 @@ by hand, what a script runs, or what a command does once confirmed.
 **It holds one command at a time.** A second dangerous command replaces the first,
 which is discarded rather than queued.
 
+## Confirming and cancelling
+
+Saying "confirm" releases what is held, including a number held by the check-digit guard.
+"Cancel that" or "scratch that" cancels what is held instead of deleting the previous
+dictation. Saying anything else on the dictation key discards a held command. A sentence
+that only mentions a reboot or shutdown is typed as usual.
+
 ## Change the words
 
 ```toml

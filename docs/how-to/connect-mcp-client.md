@@ -136,3 +136,9 @@ YazSes `config.toml`, then restart the MCP client so it starts a new server:
 ask_human = true
 ask_human_per_hour = 3   # spoken questions allowed per hour, shared by every agent
 ```
+
+`ask_human` needs a working text-to-speech voice: without one, or when playback fails, it
+refuses and does not listen. It also refuses during a meeting or voice enrolment, and takes
+one question at a time. Holding the dictation key while it listens takes the microphone
+back; the agent is told that a dictation interrupted the question. A question that was
+spoken counts against the hourly limit even if you do not answer it.

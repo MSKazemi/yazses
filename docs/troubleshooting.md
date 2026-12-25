@@ -181,6 +181,32 @@ no-op in terminals. Approve it, or run `yazses setup`, then `yazses restart`. Wh
 can press Ctrl+V (the snap on GNOME or KDE Wayland), the text stays on the clipboard and a
 notification asks you to paste it.
 
+## Typing stopped after I ended the sharing session (Wayland portal)
+
+If the desktop ends the Remote Desktop session, for example from its sharing indicator,
+YazSes notices at the next use and tells you. Text not yet sent goes to the clipboard
+fallback. It does not ask for permission again until you restart it:
+
+```sh
+yazses restart
+```
+
+## "Not opening the IPC socket" or "Not connecting to ..."
+
+On Linux and macOS, YazSes refuses its local socket when the socket's directory, or the one
+above it, belongs to another user (other than root), is another user's symlink, or is
+writable by everyone, because someone else could then receive what is sent to it. This
+mostly happens without `XDG_RUNTIME_DIR`, where the socket is under `/tmp/runtime-<uid>`.
+The message names the directory. Remove it, or set `XDG_RUNTIME_DIR` to a directory only
+you can use, then run `yazses restart`.
+
+## X11: the default hotkey on a German, French or other AltGr layout
+
+Such a layout has no separate Right Alt key. With the default `right_alt`, YazSes uses the
+AltGr key instead, so AltGr characters cannot be typed while it is the hotkey. Choose
+another key with `yazses hotkey set` if you need them. A hotkey that the layout does not
+have at all stops with an error that names the fix.
+
 ## `yazses start` says it started, but `yazses status` says "not running"
 
 YazSes now tells you why instead of printing a hopeful "still loading". If no daemon

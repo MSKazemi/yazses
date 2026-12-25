@@ -225,6 +225,22 @@ pick up your editor cursor position. Nothing in YazSes writes it, and the compan
 Code extension that was designed to write it has never been published — so in practice
 the file is absent. Removing the cache directory removes it.
 
+## The clipboard
+
+YazSes uses the clipboard when `[injection] backend = "clipboard"` is set, and as a
+fallback when it cannot type. On Windows these copies are marked to stay out of clipboard
+history and cloud sync. On macOS a copy made because typing failed stays on this Mac and is
+marked as concealed, which a clipboard manager may ignore. On Wayland they are marked as
+sensitive with wl-clipboard 2.3.0 or later, which KDE's clipboard history honours. X11 and
+older `wl-copy` cannot mark a copy, so a clipboard manager may keep it.
+
+## The encryption key is not replaced
+
+If `corpus.key` goes missing while encrypted data still exists, YazSes does not make a new
+one. It says what is still there and what to do. Dictation keeps working, and
+`yazses corpus status` and `forget` still run. Restore the key from your backup to read the
+old data again.
+
 ## Configuration file
 
 YazSes reads a TOML configuration file at startup:
