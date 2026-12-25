@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — speech while the microphone is open
+
+- `yazses say` and read-back no longer speak while the microphone is in use (a held or
+  latched dictation, enrolment, a Punch-In re-speak or a spoken question). Before, the
+  speech was recorded and the tray state was overwritten, which could leave a latched
+  recording open. A new utterance now replaces the one playing instead of the two
+  cutting each other off, and a spoken question or re-speak stops read-back first.
+
 ### Fixed — utterances that typed nothing were recorded as typed
 
 - A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.

@@ -8704,6 +8704,7 @@ class Daemon:
         """
         if self._recorder is None or self._engine is None:
             return ""
+        self._silence_readback()
         token = self._start_side_recording()
         if token is None:
             return ""
@@ -10064,7 +10065,10 @@ class Daemon:
         if self._tts is None:
             return {"ok": False, "reason": "TTS disabled — turn it on with `yazses features enable read-back` "
                                   "(it writes [tts] enabled and [accessibility] read_back)"}
-        self._speak_readback(text)
+        if self._speak_readback(text) is False:
+            return {"ok": False, "reason": "the microphone is in use (a dictation, "
+                                           "enrolment or spoken question); try again "
+                                           "when it is done"}
         return {"ok": True, "backend": self._tts.name}
 
     def _maybe_read_back(self, text: str) -> None:
@@ -10093,9 +10097,37 @@ class Daemon:
                 )
                 self._speak_readback(rb, proofback_session=session)
 
+    def _speech_blocked(self) -> bool:
+        """Whether speaking now would be recorded as the user's own voice.
+
+        A hold or latched dictation, an enrolment, a Punch-In re-speak or a spoken
+        question. The state must also not be overwritten by READBACK then: the
+        watchers that end a latched recording read it. Caller holds ``self._lock``.
+        """
+        turn = getattr(self, "_side_mic_turn", None)
+        return (
+            self._state.state in (TrayState.RECORDING, TrayState.ENROLLING)
+            or getattr(self, "_side_take", None) is not None
+            or (turn is not None and turn.locked())
+        )
+
+    def _silence_readback(self) -> None:
+        """Stop a read-back, playing or still queued, before the microphone opens."""
+        tts = getattr(self, "_tts", None)
+        if tts is None:
+            return
+        with self._lock:
+            self._readback_seq += 1
+            if self._state.state == TrayState.READBACK:
+                try:
+                    tts.cancel()
+                except Exception:  # noqa: BLE001 - silencing must never break the caller
+                    log.debug("Read-back cancel failed", exc_info=True)
+                self._state.state = self._resting_state()
+
     def _speak_readback(
         self, text: str, proofback_session: ReadbackSession | None = None
-    ) -> None:
+    ) -> bool:
         """Enter READBACK and speak *text* on a background thread.
 
         Runs off the hotkey loop so playback never blocks recording. The recorder
@@ -10105,13 +10137,26 @@ class Daemon:
         With ``[proofback]`` on, *proofback_session* is the read-back of a dictated
         burst; its timeline is fed by the backend's optional playback listener. Any
         other utterance (``yazses say``) passes ``None`` and can never be edited.
+
+        A new utterance replaces the one playing: two at once would cut each other off
+        sentence by sentence on the one output stream. Returns False, saying nothing,
+        while the microphone is in use (:meth:`_speech_blocked`).
         """
         if self._tts is None:
-            return
+            return False
         tts = self._tts
         proofback = getattr(self, "_proofback", None)
         with self._lock:
+            if self._speech_blocked():
+                log.info("Read-back skipped: the microphone is in use.")
+                return False
+            self._readback_seq += 1
             seq = self._readback_seq
+            if self._state.state == TrayState.READBACK:
+                try:
+                    tts.cancel()
+                except Exception:  # noqa: BLE001 - a cancel must never break read-back
+                    log.debug("Read-back cancel failed", exc_info=True)
 
         def _run() -> None:
             # One critical section decides whether this utterance still stands and
@@ -10120,6 +10165,10 @@ class Daemon:
             # will no longer clear. There is no window between the two.
             with self._lock:
                 if seq != self._readback_seq:
+                    return
+                if self._speech_blocked():
+                    if self._state.state == TrayState.READBACK:
+                        self._state.state = self._resting_state()
                     return
                 begin = getattr(tts, "begin", None)
                 if begin is not None:
@@ -10149,10 +10198,12 @@ class Daemon:
                 if proofback is not None:
                     proofback.playback_finished(proofback_session)
                 with self._lock:
-                    if self._state.state == TrayState.READBACK:
+                    # Not when a newer utterance has taken over READBACK.
+                    if seq == self._readback_seq and self._state.state == TrayState.READBACK:
                         self._state.state = self._resting_state()
 
         threading.Thread(target=_run, daemon=True, name="readback").start()
+        return True
 
     def _proofback_barge_in(self, proofback: ProofbackController, reading: bool) -> None:
         """A hold started: arm a proofreading target if it interrupted a read-back.
@@ -11378,6 +11429,9 @@ class Daemon:
 
         speaker = self._ask_human_speaker()
         if mcp_on:
+            # A read-back still playing would cut the question off and be recorded
+            # into the answer.
+            self._silence_readback()
             # Claim the utterance in the same step as reading the hold count, on the
             # thread that will speak: a hold from here on cancels the question even if
             # `speak` has not been entered yet (see `_speak_readback`).
