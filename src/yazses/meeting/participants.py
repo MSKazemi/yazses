@@ -14,6 +14,7 @@ Requires the meeting's ``audio.wav`` to still exist, which only happens when
 from __future__ import annotations
 
 import logging
+import re
 from pathlib import Path
 
 import numpy as np
@@ -25,6 +26,8 @@ from yazses.voiceprint.store import load_voiceprint, save_voiceprint
 log = logging.getLogger(__name__)
 
 _SUFFIX = ".vp"
+_MAX_STEM_BYTES = 180  # leaves room for the suffix and the atomic-write temp name
+_DEVICE_NAME = re.compile(r"CON|PRN|AUX|NUL|CONIN\$|CONOUT\$|(COM|LPT)[0-9¹²³]")
 
 
 def participants_dir(config=None) -> Path:
@@ -38,9 +41,25 @@ def participants_dir(config=None) -> Path:
 
 
 def participant_stem(name: str) -> str:
-    """Filesystem-safe stem for a display name (preserves it where possible). Pure."""
-    cleaned = "".join(c for c in name.strip() if c not in '/\\\0').strip()
+    """Filesystem-safe stem for a display name (preserves it where possible). Pure.
+
+    The same on every platform, so it follows Windows: a ``:`` there names a drive
+    (``D:x`` leaves the folder) or an alternate data stream, and ``CON``/``NUL`` are
+    devices whatever extension follows.
+    """
+    cleaned = "".join(
+        "_" if c in '<>:"|?*' or ord(c) < 32 else c for c in name.strip() if c not in "/\\\0"
+    )
+    cleaned = cleaned.encode("utf-8")[:_MAX_STEM_BYTES].decode("utf-8", "ignore").strip()
+    head, dot, rest = cleaned.partition(".")
+    if _DEVICE_NAME.fullmatch(head.rstrip().upper()):
+        cleaned = f"{head}_{dot}{rest}"
     return cleaned or "participant"
+
+
+def _legacy_stem(name: str) -> str:
+    """The stem earlier versions wrote; only for finding a profile already on disk."""
+    return "".join(c for c in name.strip() if c not in "/\\\0").strip()
 
 
 def _cluster_audio(audio, assigned, speaker_id, sample_rate: int) -> np.ndarray:
@@ -82,14 +101,15 @@ def participant_path(name: str, config=None) -> Path:
     d = participants_dir(config)
     stem = participant_stem(name)
     if d.is_dir():
-        folded = stem.casefold()
+        stems = (stem, _legacy_stem(name))
+        folded = {s.casefold() for s in stems}
         fallback: Path | None = None
         # sorted() so a directory holding several case-variants resolves the same way
         # every time rather than in whatever order the filesystem hands them over.
         for existing in sorted(d.glob("*" + _SUFFIX)):
-            if existing.stem == stem:
+            if existing.stem in stems:
                 return existing
-            if fallback is None and existing.stem.casefold() == folded:
+            if fallback is None and existing.stem.casefold() in folded:
                 fallback = existing
         if fallback is not None:
             return fallback
