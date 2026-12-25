@@ -7810,7 +7810,8 @@ class Daemon:
         if result.suggestion:
             event["checkdigit_suggestion"] = result.suggestion
         log.warning("Check digit: holding a number that fails %s.", result.scheme)
-        self._notify_cmdsafety(describe(result))
+        # The message can quote the dictated number ("did you mean ...?").
+        self._notify_cmdsafety(describe(result), quotes_user=True)
         return None
 
     def _reask_gate(self, text: str, words: list[Word], event: dict) -> str | None:
@@ -7841,7 +7842,8 @@ class Daemon:
             try:
                 from yazses.system.notify import notify
 
-                notify("YazSes \u2014 re-ask", verdict.prompt)
+                # The prompt quotes the words in doubt: screen only, never the log.
+                notify("YazSes \u2014 re-ask", verdict.prompt, log_body=False)
             except Exception:  # pragma: no cover - notification is never load-bearing
                 log.debug("Re-ask notification failed", exc_info=True)
         return verdict.text
@@ -8022,13 +8024,17 @@ class Daemon:
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Predictive completion notification failed", exc_info=True)
 
-    def _notify_cmdsafety(self, message: str) -> None:
-        """Say what the gate did. Best-effort; never raises into dictation."""
-        log.info("Command safety: %s", message)
+    def _notify_cmdsafety(self, message: str, *, quotes_user: bool = False) -> None:
+        """Say what the gate did. Best-effort; never raises into dictation.
+
+        ``quotes_user`` keeps a message that repeats dictated text out of the log.
+        """
+        if not quotes_user:
+            log.info("Command safety: %s", message)
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes — command safety", message)
+            notify("YazSes — command safety", message, log_body=not quotes_user)
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Command-safety notification failed", exc_info=True)
 
@@ -8461,8 +8467,10 @@ class Daemon:
             return text
         if changes:
             event["vocab_corrections"] = [(c.heard, c.corrected) for c in changes]
-            log.info("Vocabulary correction: %s",
-                     ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
+            # INFO: the count. DEBUG: the words, which are dictated text.
+            log.info("Vocabulary correction: %d word(s) changed.", len(changes))
+            log.debug("Vocabulary correction: %s",
+                      ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
         return fixed
 
     def _vocabulary_terms(self) -> list:
@@ -9331,11 +9339,14 @@ class Daemon:
             log.debug("Echo playback failed", exc_info=True)
 
     def _notify_spoken(self, message: str) -> None:
-        """Best-effort desktop notification for a spoken capability."""
+        """Best-effort desktop notification for a spoken capability.
+
+        Shown, not logged: it can quote a dictated bookmark name or an on-screen label.
+        """
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes", message)
+            notify("YazSes", message, log_body=False)
         except Exception:
             log.debug("Spoken notification failed", exc_info=True)
 
