@@ -6445,17 +6445,7 @@ class Daemon:
                 # recent burst, so consecutive hold-to-talk utterances don't
                 # glue together at the boundary ("words together" + "I mean"
                 # -> "... togetherI mean"). Suppressed before closing punctuation.
-                if self._config.injection.continuation_window_ms > 0:
-                    window_s = self._config.injection.continuation_window_ms / 1000.0
-                    had_recent = (
-                        self._last_dictation_monotonic is not None
-                        and (time.monotonic() - self._last_dictation_monotonic) <= window_s
-                    )
-                    text = continuation_prefix(
-                        text,
-                        had_recent_injection=had_recent,
-                        previous_tail=getattr(self, "_last_dictation_tail", ""),
-                    ) + text
+                text = self._continued(text)
                 event["final_text"] = text
 
             if not is_dictation:
@@ -6541,7 +6531,8 @@ class Daemon:
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
                     undelivered_chunks = chunks_before
-                    text = staged_text
+                    # The prefix added above went with the "commit that" utterance.
+                    text = self._continued(staged_text)
                     event["final_text"] = text
 
                 # "No text target" guard: if there was no editable field focused, don't
@@ -7235,7 +7226,7 @@ class Daemon:
             return _kept("no injector available")
 
         event: dict = {}
-        text = result.text
+        text = self._continued(result.text)
         try:
             detector = self._target_detector
             if detector is not None:
@@ -7269,6 +7260,21 @@ class Daemon:
         self._record_typed(text)
         return {"ok": True, "committed": True, "text": result.text,
                 "pending": self.staged_state()}
+
+    def _continued(self, text: str) -> str:
+        """*text* with the separator it needs when it continues a recent burst."""
+        window_ms = self._config.injection.continuation_window_ms
+        if window_ms <= 0:
+            return text
+        had_recent = (
+            self._last_dictation_monotonic is not None
+            and (time.monotonic() - self._last_dictation_monotonic) <= window_ms / 1000.0
+        )
+        return continuation_prefix(
+            text,
+            had_recent_injection=had_recent,
+            previous_tail=getattr(self, "_last_dictation_tail", ""),
+        ) + text
 
     def _as_suggestion(self, text: str, event: dict) -> str:
         """Suggestion-Mode (ADR-v2-113): wrap *text* as a proposed insertion."""

@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — turning streaming off during a hold typed the text twice
 
 - **`yazses staged commit` applies the same guards as a spoken commit.** It now checks the focused window, honours Field-Aware Dictation and Suggestion-Mode, and can be undone with "scratch that". A refused commit keeps the text staged.
+- **Two staged commits no longer run together.** The second one gets the same separating space as two ordinary dictations.
 - `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
 
 ### Fixed — `yazses remote` during a recording could leave the microphone open

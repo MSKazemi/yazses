@@ -200,6 +200,15 @@ def test_ipc_commit_can_be_scratched(mocker):
     assert d._ledger.last_text() == "hello world"
 
 
+def test_a_second_commit_is_separated_from_the_first(mocker):
+    d = _ready(mocker)
+    d._stage_or_commit("first", {})
+    _staged(d, "commit")
+    d._stage_or_commit("second", {})
+    _staged(d, "commit")
+    assert d._injector.inject.call_args_list == [mocker.call("first"), mocker.call(" second")]
+
+
 def test_ipc_discard_reports_how_much_it_dropped(mocker):
     d = _daemon(mocker)
     d._stage_or_commit("three whole words", {})
