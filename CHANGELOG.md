@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — a collector for the semantic-coverage study (#444)
+
+- `scripts/measure_semantic_coverage.py` reads the active window over AT-SPI once and prints counts only: labelled and actionable controls, how many have usable bounds, standard role names, and, for a region size you state, how many controls fall inside it. It records no label, window title or coordinate, and it does not change the daemon. No measurement on a real desktop has been made with it yet.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

@@ -142,6 +142,13 @@ Suggested classes:
 
 Use a local test page/document with invented text so reports are publishable.
 
+On Linux, `scripts/measure_semantic_coverage.py` collects the counts for one window (see its
+docstring for the command and the report format in `src/yazses/grounding/coverage.py`). It
+sees only showing nodes that have a name or text, so compare `labelled_nodes` and
+`actionable_nodes` with the controls you counted by eye (`--eligible`); unnamed controls appear
+only as that difference. It does not measure stale-tree behaviour. macOS and Windows have no
+collector yet.
+
 ### Layer D — end-to-end gaze + voice study
 
 Only after resolver + semantic source are stable.
