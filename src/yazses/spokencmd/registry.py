@@ -42,6 +42,15 @@ _SPACING: tuple[tuple[re.Pattern[str], str], ...] = (
 )
 
 
+#: A dot spoken straight after one of these, at the start of the phrase, is a path
+#: argument and not attribute access: ``git add .``, ``cd ..``, ``cat .env``. The list
+#: is closed and case-sensitive on purpose, so ``os.path`` and ``Cat.name`` are untouched.
+_SHELL_PATH_DOT = re.compile(
+    r"^\s*(?P<command>cd|ls|cat|find|git\s+add|docker\s+build|pip\s+install)"
+    r"\s+(?P<dots>\.(?:\s*\.)?)(?!\s*\.)"
+)
+
+
 def tighten_code(text: str) -> str:
     """Close up the spaces `spoken_symbols` leaves around punctuation. Pure.
 
@@ -61,9 +70,18 @@ def tighten_code(text: str) -> str:
     wrong more often than right.
     """
     out = text or ""
+    head = ""
+    shell = _SHELL_PATH_DOT.match(out)
+    if shell is not None:
+        dots = "".join(shell["dots"].split())
+        head = f"{shell['command']} {dots}"
+        out = out[shell.end():]
+        if dots == ".":
+            # A single dot opens a hidden file's name: "cat dot env" -> "cat .env".
+            out = re.sub(r"^\s+(?=\w)", "", out)
     for pattern, replacement in _SPACING:
         out = pattern.sub(replacement, out)
-    return re.sub(r"[ \t]{2,}", " ", out).strip()
+    return re.sub(r"[ \t]{2,}", " ", head + out).strip()
 
 
 def _code() -> SpokenHandler:
