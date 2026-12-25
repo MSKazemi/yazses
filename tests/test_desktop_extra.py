@@ -19,8 +19,12 @@ They also pin the two ways the move could silently break a user:
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
+
+import pytest
+from packaging.requirements import Requirement
 
 REPO_ROOT = Path(__file__).resolve().parent.parent
 
@@ -56,6 +60,22 @@ def test_snap_stages_qt_explicitly() -> None:
         "snapcraft.yaml no longer stages PySide6. It used to arrive as a base "
         "dependency; now that it is an extra it must be listed under python-packages, "
         "or the tray and overlay disappear from the snap for good."
+    )
+
+
+@pytest.mark.parametrize("script", ["install.sh", "scripts/install-local.sh"])
+def test_install_scripts_name_qt_with_the_extra_s_bounds(script: str) -> None:
+    """These name PySide6 by hand, so the extra's floor and cap do not reach them."""
+    (wanted,) = [
+        Requirement(d)
+        for d in _pyproject()["project"]["optional-dependencies"]["desktop"]
+        if Requirement(d).name == "PySide6"
+    ]
+    text = (REPO_ROOT / script).read_text(encoding="utf-8")
+    named = re.findall(r'--with "(PySide6[^"]*)"', text)
+    assert named, f"{script} no longer names PySide6"
+    assert all(Requirement(n).specifier == wanted.specifier for n in named), (
+        f"{script} asks for {named}; the desktop extra asks for {wanted}"
     )
 
 

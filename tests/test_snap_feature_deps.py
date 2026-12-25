@@ -21,10 +21,15 @@ writing config — for the ones that provably cannot.
 from __future__ import annotations
 
 import os
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 from yazses.system import deps
 from yazses.system.snap import dependency_install_advice
@@ -206,3 +211,69 @@ def test_bundled_features_cover_meeting_mode():
 
     for slug in ("meeting", "recimport", "diarize"):
         assert any("sherpa-onnx" in p for p in _FEATURE_DEPS[slug][1])
+
+
+def _floor(req: Requirement) -> Version | None:
+    floors = [Version(s.version) for s in req.specifier if s.operator == ">="]
+    return max(floors, default=None)
+
+
+def _pyproject_requirements() -> list[Requirement]:
+    pyproject = _SNAPCRAFT.parents[1] / "pyproject.toml"
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+    groups = [project["dependencies"], *project["optional-dependencies"].values()]
+    return [Requirement(req) for group in groups for req in group]
+
+
+def _snap_requirements() -> list[Requirement]:
+    """The hand-written list entries of snapcraft.yaml that parse as requirements,
+    versioned or not. Apt package names match too and are ignored by name."""
+    listed = re.findall(
+        r"^\s*- ([A-Za-z0-9][\w.-]*(?:\[[\w,-]+\])?(?:[<>=!~][\w.,<>=!~*]*)?)\s*$",
+        _SNAPCRAFT.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    reqs = [Requirement(line) for line in listed]
+    assert any(req.specifier for req in reqs), "found no versioned python-packages"
+    return reqs
+
+
+@pytest.mark.skipif(not _SNAPCRAFT.exists(), reason="snap packaging not in this tree")
+def test_snap_floors_are_not_below_pyproject():
+    """The snap repeats requirements by hand, so a floor raised in pyproject.toml
+    does not reach it on its own."""
+    floors: dict[str, Version] = {}
+    for req in _pyproject_requirements():
+        floor = _floor(req)
+        if floor is not None:
+            name = canonicalize_name(req.name)
+            floors[name] = max(floor, floors.get(name, floor))
+
+    stale = [
+        f"{req} (pyproject.toml: >={floors[name]})"
+        for req in _snap_requirements()
+        if (name := canonicalize_name(req.name)) in floors
+        and (floor := _floor(req)) is not None
+        and floor < floors[name]
+    ]
+    assert not stale, f"snap floors are behind pyproject.toml: {stale}"
+
+
+@pytest.mark.skipif(not _SNAPCRAFT.exists(), reason="snap packaging not in this tree")
+def test_snap_keeps_pyproject_caps_and_exclusions():
+    """A cap in pyproject.toml does not reach a requirement the snap names itself
+    either. Marker-limited caps (Intel macOS) do not apply to the snap."""
+    caps: dict[str, set[str]] = {}
+    for req in _pyproject_requirements():
+        if req.marker is None:
+            limits = {str(s) for s in req.specifier if s.operator not in (">=", ">")}
+            if limits:
+                caps.setdefault(canonicalize_name(req.name), set()).update(limits)
+
+    uncapped = [
+        f"{req} (pyproject.toml: {','.join(sorted(missing))})"
+        for req in _snap_requirements()
+        if (missing := caps.get(canonicalize_name(req.name), set())
+            - {str(s) for s in req.specifier})
+    ]
+    assert not uncapped, f"snap is missing pyproject.toml caps: {uncapped}"

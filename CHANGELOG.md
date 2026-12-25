@@ -14,6 +14,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - It resolved for `manylinux2014`, so it chose onnxruntime 1.16.3 next to NumPy 2.4.6; onnxruntime before 1.19 does not import under NumPy 2, and faster-whisper's voice-activity detection needs it. It now resolves for `manylinux_2_28` and fails if that pair comes back. The committed `python3-yazses.json` still has the old pair until the Flatpak workflow is run with `regenerate`. No Flatpak was built or run to check this.
 
+### Fixed — the snap and the local install script could pull PySide6 6.12
+
+- Both named PySide6 without the `<6.12` cap that `pyproject.toml` sets, so a build or install could take 6.12, which adds a bundled Chromium and a licence string the dependency review rejects. Both now use the same bounds. Not built as a snap.
+
 ### Fixed — the first import of an add-on could skip an import finder
 
 - The finder that binds an add-on to YazSes's own shared library removed itself from `sys.meta_path` while Python was walking that list, so the next finder was not asked for that import (and another thread importing at that moment could miss one too), which can surface as a "No module named" error. It now stays in place and does nothing after the first binding.

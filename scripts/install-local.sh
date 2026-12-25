@@ -51,7 +51,7 @@ uv cache clean yazses 2>/dev/null || true
 # ── 3. Fresh install from local repo ────────────────────────────────────────
 info "Installing YazSes from $REPO_ROOT ..."
 EXTRA_WITH=()
-[[ $WITH_OVERLAY -eq 1 ]] && EXTRA_WITH+=(--with "PySide6>=6.7")
+[[ $WITH_OVERLAY -eq 1 ]] && EXTRA_WITH+=(--with "PySide6>=6.11.1,<6.12")
 if [[ $WITH_VOICEPRINT -eq 1 ]]; then
     # Speaker voiceprint (Cocktail Filter / Voiceprint Mind). Pin CPU torch wheels
     # (UV_TORCH_BACKEND=cpu) — the default CUDA build is ~5GB and ships a torch
