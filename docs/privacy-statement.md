@@ -32,12 +32,16 @@ Hands-Free Auto-Stop, one tap starts a recording that stops itself when you fall
 Some other things open the microphone without that key, and each is something you turned on or
 ran yourself:
 
-- Vocal Morse, the Mouth-Sound Switch and the Vocal Joystick keep the microphone **open** while
-  they are on or armed, so that they can hear your sounds.
+- Holding the separate command key, if you set `[hotkey] command_key`, records a command.
+- Vocal Morse (while it listens for its entry hum or is in Morse mode), the Mouth-Sound Switch
+  and the Vocal Joystick (while armed) keep the microphone **open** so that they can hear your
+  sounds. `yazses handsfree pause` closes it.
 - `ask_human` (see [Agents connected over MCP](#agents-connected-over-mcp)) records your answer
   after speaking a connected agent's question aloud.
-- Punch-In records a re-spoken phrase, and commands such as `yazses enroll`,
-  `yazses meeting enroll` and `yazses mic-level` record when you run them.
+- Punch-In records a re-spoken phrase.
+- `yazses enroll`, `yazses enroll-voice`, `yazses verify`, `yazses mic-level`,
+  `yazses doctor --mic`, the microphone step of `yazses setup` and the *Re-calibrate* button
+  record when you use them.
 
 Audio is processed in memory on your device and then discarded. Outside Meeting Mode, audio is
 never written to disk, never logged, and never transmitted anywhere — unless you explicitly opt
@@ -211,6 +215,10 @@ not one. The other three are listed [below](#the-other-directories); the
 | `voiceprint.enc` | your own enrolled voiceprint | yes |
 | `diarization/`, `tts/` | downloaded model files — no content of yours | n/a |
 | `corpus.lock`, `daemon.lock`, `tray.lock`, `overlay.lock`, `overlay.takeover`, `tray-stderr.log` | single-instance locks, the token a newer overlay uses to replace an older one, and the tray's stderr | n/a |
+| `gaze_calibration*`, `facegesture_*.json`, `biosignal_calibration.json`, `biosignal_ledger.json` | calibration numbers from your eyes, face or muscle sensor, and activation counts, for the features you used | not encrypted; nothing you said |
+| `portal_remote_desktop_token*` | Linux Wayland: the desktop's permission token that lets YazSes type without asking again | not encrypted; nothing you said |
+| `packs/` | add-on packs you installed (program code) | n/a |
+| `daemon.pid`, `autostart-off`, `stop-requested`, `first-run-setup`, `shown-project-pointer`, `shown_notices.json`, `daemon_replacements.json` | small state markers: process id, your autostart and stop choices, which notices were already shown | n/a |
 | `yazses-report.json` | the last `yazses report` bundle you generated, already redacted | n/a |
 | `launch-agent-disabled.plist` | macOS only: a copy of the login item that `yazses autostart disable` removed (the start command and log paths, which can include your account name); the next `yazses autostart enable` deletes it | n/a — no dictated content |
 
@@ -348,8 +356,8 @@ already-transcribed text, and only when you have turned cleanup on.
 ## Agents connected over MCP
 
 `yazses mcp-server` does nothing until an MCP client on your machine (an AI assistant or
-editor that you configured) starts it. It talks to that client over pipes and opens no network
-connection. It does hand text to the client: the transcript of a file the client asks it to
+editor that you configured) starts it. It talks to that client over pipes and listens on no network
+port. Like `yazses transcribe`, it downloads a speech model that is not on your machine yet. It does hand text to the client: the transcript of a file the client asks it to
 `transcribe`, and, only if you set `[mcp] ask_human = true`, your spoken answer to a question
 it asked. **What the client does with that text is outside YazSes.** A client backed by a
 cloud model will normally send it to that provider. Connect only a client whose handling of it
