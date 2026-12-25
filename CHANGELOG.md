@@ -19,6 +19,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `yazses start` on a running daemon, and `yazses autostart disable` where systemd runs
   it, now refuse while a meeting is still being written up, as `stop` and `restart` do.
 
+### Fixed — semantic line breaks split a sentence after "Dr." or "p.m."
+
+- With `[sembr]` on, a full stop belonging to an abbreviation ("Dr.", "e.g.", "No. 5", initials) no longer ends the
+  line. After one that can also close a sentence ("p.m.", "etc."), the line breaks only before a clear sentence
+  opener such as "The" or "It". `[stt] language` picks the abbreviations for `de`, `fr`, `es`, `tr` and `ar`;
+  other values use the English ones.
+
 ### Fixed — other text stages could remove a spoken "new line" or "tab key"
 
 - With the disfluency filter and `voice_punctuation` both on, "new line new line" or "tab key tab key" was taken for a
