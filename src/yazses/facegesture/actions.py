@@ -318,7 +318,7 @@ def resolve_confirmation(
             holder.cancel()
             if on_cancel is not None:
                 on_cancel()
-            return ActionOutcome(action, DONE, "dropped the held command", clock())
+            return ActionOutcome(action, DONE, "dropped what was held", clock())
         held = holder.confirm()
         if held is None:
             return ActionOutcome(action, NOOP, "nothing is waiting for confirmation", clock())
@@ -328,6 +328,6 @@ def resolve_confirmation(
             return ActionOutcome(
                 action, REFUSED, f"confirmed, but releasing it failed ({type(exc).__name__})", clock()
             )
-        return ActionOutcome(action, DONE, "released the held command", clock())
+        return ActionOutcome(action, DONE, "released what was held", clock())
     except Exception as exc:
         return ActionOutcome(action, REFUSED, f"failed ({type(exc).__name__})", clock())
