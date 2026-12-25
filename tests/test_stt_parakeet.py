@@ -225,6 +225,22 @@ def test_a_cached_pinned_revision_wins_over_the_default_branch(monkeypatch):
     assert loads == [pin] and downloads == []
 
 
+@pytest.mark.parametrize(
+    "model", ["nemo-parakeet-tdt-0.6b-v2", "istupakov/parakeet-tdt-0.6b-v2-onnx"]
+)
+def test_a_former_pin_loads_without_a_download_after_the_pin_moves(monkeypatch, model):
+    from yazses.stt.parakeet import ParakeetEngine
+    from yazses.system import model_pins
+
+    former = "c" * 40
+    monkeypatch.setattr(
+        model_pins, "FORMER_REVISIONS", {"istupakov/parakeet-tdt-0.6b-v2-onnx": (former,)}
+    )
+    loads, downloads = _install_revision_aware_onnx_asr(monkeypatch, cached={former})
+    ParakeetEngine(SttConfig(engine="parakeet", model=model))
+    assert loads[-1] == former and downloads == []
+
+
 def test_another_checkpoint_is_not_given_a_revision(monkeypatch):
     from yazses.stt.parakeet import ParakeetEngine
 

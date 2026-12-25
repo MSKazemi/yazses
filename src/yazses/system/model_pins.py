@@ -44,6 +44,11 @@ ECAPA_FILES = (
     "label_encoder.txt",
 )
 
+#: Pins this project shipped before the current one, by repository, newest first. A model
+#: downloaded by commit has no ``refs/main``, so this list is the only way to find it
+#: again. **When a pin changes (here or in ``stt/parakeet.py``), add the old one.**
+FORMER_REVISIONS: dict[str, tuple[str, ...]] = {}
+
 
 def revision_for(
     repo: str,
@@ -51,18 +56,21 @@ def revision_for(
     complete: Callable[[Path], bool],
     cache_dir: Path | None = None,
 ) -> str | None:
-    """*revision*, or None when only an older download of the default branch is usable.
+    """The commit to load, or None when only a download of the default branch is usable.
 
-    *complete* says whether one ``snapshots/<commit>/`` directory holds the model. None
-    means "name no revision", which loads the cached ``main`` as before the pin.
+    The first complete copy in the cache wins: the pin *revision*, then each of
+    :data:`FORMER_REVISIONS`, then the cached ``main`` (None, "name no revision"). With
+    none, *revision*, which is what gets downloaded. *complete* says whether one
+    ``snapshots/<commit>/`` directory holds the model.
     """
     from yazses.stt.download import hub_cache_dir
 
     folder = (hub_cache_dir() if cache_dir is None else cache_dir) / (
         "models--" + repo.replace("/", "--")
     )
-    if complete(folder / "snapshots" / revision):
-        return revision
+    for commit in (revision, *FORMER_REVISIONS.get(repo, ())):
+        if complete(folder / "snapshots" / commit):
+            return commit
     try:
         main = (folder / "refs" / "main").read_text(encoding="utf-8").strip()
     except OSError:

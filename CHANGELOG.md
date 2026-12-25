@@ -29,6 +29,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - New downloads of the Whisper sizes (including `[latency] light_model`), Parakeet v3, Moonshine, the ECAPA speaker encoder and the two intent-routing GGUF files now take one fixed Hugging Face commit. The GGUF files are also checked against their SHA-256.
 - The sherpa speaker-embedding download is checked against its SHA-256.
+- A later change of pin does not force a new download either: a complete copy of a previously pinned commit keeps loading, including offline. An incomplete copy is not used.
 - A model already in the cache is loaded as before, including offline, and is not downloaded again. `yazses model download` of an already cached Whisper size no longer asks the hub for newer files.
 - Not pinned: pyannote (its sub-models are named by the upstream config without a revision), the Kokoro voice and the sherpa segmentation model (release tag only; no published SHA-256), the face model (versioned URL; no published SHA-256), and any custom model repository.
 

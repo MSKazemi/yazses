@@ -172,6 +172,7 @@ class ParakeetEngine:
         import onnx_asr  # type: ignore[import-not-found]
 
         from yazses.system.hfcache import load_cache_first, offline_requested
+        from yazses.system.model_pins import FORMER_REVISIONS
 
         pinned = PINNED_REVISIONS.get(self._model_name)
         if pinned and not _accepts_revision(onnx_asr.load_model):
@@ -221,7 +222,11 @@ class ParakeetEngine:
             return model
 
         def _open():
-            """The pinned revision; from the cache only, else whatever it already holds."""
+            """The pinned revision; from the cache only, else whatever it already holds.
+
+            "Already holds" is a former pin, newest first, then the default branch. A
+            snapshot missing a file fails to load, so the next one is tried.
+            """
             if not pinned:
                 return _open_at({})
             if not offline_requested():
@@ -230,10 +235,12 @@ class ParakeetEngine:
             # Cache only (`load_cache_first`'s first pass, or the user's own offline
             # setting). A model downloaded before the pin is stored under the branch
             # it came from, not under this commit, and must keep loading as it is.
-            try:
-                return _open_at({"revision": pinned})
-            except Exception:
-                return _open_at({})
+            for commit in (pinned, *FORMER_REVISIONS.get(_repo_of(self._model_name), ())):
+                try:
+                    return _open_at({"revision": commit})
+                except Exception as exc:
+                    log.debug("Parakeet revision %s is not usable from the cache: %s", commit, exc)
+            return _open_at({})
 
         # Cache-first, because `onnx_asr.load_model` exposes no offline switch and the
         # checkpoint is ~600 MB: once it is on disk, loading it must not depend on the
@@ -310,6 +317,13 @@ def _providers_for(device: str) -> list[str]:
             "onnxruntime, or set [stt] device = \"cpu\"."
         )
     return providers
+
+
+def _repo_of(model_name: str) -> str:
+    """The Hub repository behind a pinned `[stt] model` name."""
+    if "/" in model_name:
+        return model_name
+    return f"istupakov/{model_name.removeprefix('nemo-')}-onnx"
 
 
 def _accepts_revision(load_model) -> bool:

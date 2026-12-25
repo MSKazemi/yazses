@@ -319,8 +319,11 @@ def download_stt_model(name: str, *, echo=print) -> Path:
     repo = whisper_repo_id(name) or name
     revision = whisper_revision(name)
     echo(f"Downloading STT model {name!r} from {_HUB}/{repo} ...")
-    if revision:
+    if revision and revision == WHISPER_REVISIONS.get(repo):
         path = Path(download_model(name, revision=revision))
+    elif revision:
+        # A former pin is complete in the cache: no network needed.
+        path = Path(download_model(name, revision=revision, local_files_only=True))
     else:
         # A pinned repo with no revision to name is already cached from `main`:
         # asking the hub again could fetch newer files.

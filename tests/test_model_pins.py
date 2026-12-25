@@ -44,6 +44,33 @@ def test_revision_for(tmp_path, snapshots, main, expected):
     assert model_pins.revision_for("org/repo", PIN, _complete, cache) == expected
 
 
+FORMER = "c" * 40
+OLDER = "d" * 40
+
+
+@pytest.mark.parametrize(
+    ("snapshots", "main", "expected"),
+    [
+        ((FORMER,), None, FORMER),  # pin moved, downloaded by commit: no refs/main
+        ((FORMER, PIN), None, PIN),  # the current pin wins
+        ((OLDER, FORMER), None, FORMER),  # newest former pin first
+        ((OLD, FORMER), OLD, FORMER),  # a former pin before the default branch
+        ((OLD,), None, PIN),  # a commit that was never a pin is not used
+    ],
+)
+def test_revision_for_after_a_pin_change(tmp_path, monkeypatch, snapshots, main, expected):
+    monkeypatch.setattr(model_pins, "FORMER_REVISIONS", {"org/repo": (FORMER, OLDER)})
+    cache = _cache(tmp_path, snapshots=snapshots, main=main)
+    assert model_pins.revision_for("org/repo", PIN, _complete, cache) == expected
+
+
+def test_an_incomplete_former_snapshot_is_not_used(tmp_path, monkeypatch):
+    monkeypatch.setattr(model_pins, "FORMER_REVISIONS", {"org/repo": (FORMER, OLDER)})
+    cache = _cache(tmp_path, snapshots=(OLDER,))
+    (cache / "models--org--repo" / "snapshots" / FORMER).mkdir()
+    assert model_pins.revision_for("org/repo", PIN, _complete, cache) == OLDER
+
+
 def test_every_whisper_model_is_pinned_to_a_full_commit_id():
     assert set(model_pins.WHISPER_REVISIONS) == set(download.WHISPER_MODELS.values())
     pins = [*model_pins.WHISPER_REVISIONS.values(),
