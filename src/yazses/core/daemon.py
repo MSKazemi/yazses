@@ -6086,6 +6086,11 @@ class Daemon:
                     action, count, scope = t_cmd
                     if use_streaming and stream_injector is not None:
                         stream_injector.cancel()
+                    # While something is staged this edits the buffer, never the
+                    # committed text in the document.
+                    if self._config.staged.enabled and not self._staged.is_empty:
+                        self._timeline_on_staged(action, count, scope, event)
+                        return
                     # Both branches below return before ever reaching the
                     # no-text-target guard on the dictation path ~250 lines down,
                     # so they replayed history into whatever window had focus.
@@ -7894,6 +7899,27 @@ class Daemon:
         event["staged_action"] = "undo"
         self._notify_staged("Removed the last staged burst." if removed == 1
                             else f"Removed {removed} staged bursts.")
+
+    def _timeline_on_staged(
+        self, action: str, count: int, scope: str, event: dict
+    ) -> None:
+        """A timeline "undo" or "redo" spoken while staged text is pending.
+
+        The buffer holds whole bursts and no redo history, so what it cannot do
+        exactly ("the last word", "redo") changes nothing and says so.
+        """
+        if action == "undo" and scope in ("last", "burst"):
+            self._undo_staged(count, event)
+        elif action == "undo" and scope == "all":
+            self._staged.discard()
+            event["staged_action"] = "discard"
+            self._notify_staged("Discarded everything pending.")
+        else:
+            event["discard_reason"] = "staged_pending"
+            event["command_mode"] = True
+            self._notify_staged(
+                "Not done: while text is staged, only a whole burst can be undone."
+            )
 
     def _stage_or_commit(self, text: str, event: dict) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.

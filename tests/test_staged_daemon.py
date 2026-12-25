@@ -246,6 +246,23 @@ def test_commands_run_when_nothing_is_staged_or_only_move(mocker):
     assert d._hold_while_staged(_intent(d, "page down"), {}) is False
 
 
+def test_a_timeline_word_undo_leaves_the_buffer_and_the_document_alone(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("two words", {})
+    event: dict = {}
+    d._timeline_on_staged("undo", 1, "word", event)
+    assert event["discard_reason"] == "staged_pending"
+    assert d._staged.text == "two words"
+
+
+def test_a_timeline_burst_undo_edits_the_buffer(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("keep", {})
+    d._stage_or_commit("drop", {})
+    d._timeline_on_staged("undo", 1, "last", {})
+    assert d._staged.text == "keep"
+
+
 def test_ipc_discard_reports_how_much_it_dropped(mocker):
     d = _daemon(mocker)
     d._stage_or_commit("three whole words", {})
