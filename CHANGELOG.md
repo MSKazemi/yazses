@@ -23,6 +23,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - macOS: a changed login item is now reloaded at once. `launchctl` refused to load it over
   the one already running, so the change waited for the next login while the command
   reported success. Reloading restarts a daemon that launchd started.
+- macOS: `yazses autostart disable` no longer stops a daemon that launchd started. It
+  removes the login item and leaves the running daemon until you stop it or log out.
 
 ### Fixed — the checksum workflow passed an artifact that had no checksum
 

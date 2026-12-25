@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import os
 import signal
 import subprocess
@@ -121,6 +122,11 @@ class MacosLifecycle:
     def _plist_path(self) -> Path:
         return Path.home() / "Library" / "LaunchAgents" / f"{_LABEL}.plist"
 
+    @property
+    def _disabled_copy(self) -> Path:
+        """The plist :meth:`uninstall_autostart` removed; launchd may still hold it."""
+        return self._paths.data_dir / "launch-agent-disabled.plist"
+
     def install_autostart(self) -> None:
         self._plist_path.parent.mkdir(parents=True, exist_ok=True)
         log_dir = self._paths.log_dir
@@ -135,11 +141,11 @@ class MacosLifecycle:
         # so a changed plist takes effect now only after a bootout. An unchanged one is
         # left alone: bootout would stop a daemon that launchd is running.
         if self._is_loaded():
-            try:
-                previous = self._plist_path.read_text(encoding="utf-8", errors="replace")
-            except FileNotFoundError:
-                previous = None
+            previous = _read(self._plist_path)
+            if previous is None:  # disabled earlier in this login session
+                previous = _read(self._disabled_copy)
             if previous == plist:
+                self._plist_path.write_text(plist, encoding="utf-8")
                 return
             # Before the write: if the old job stays, the old file stays with it, and
             # the next attempt still sees a difference.
@@ -193,15 +199,31 @@ class MacosLifecycle:
         return result.returncode == 0
 
     def uninstall_autostart(self) -> None:
-        uid = os.getuid()
-        subprocess.run(
-            ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"],
-            check=False,
-        )
+        """Remove the login item and leave the running daemon alone.
+
+        No ``launchctl bootout``: it stops the job, and so a daemon that launchd
+        started. Without the plist there is nothing to load at the next login. The
+        job stays loaded until logout, still restarting the daemon if it crashes.
+        """
+        previous = _read(self._plist_path)
+        if previous is not None:
+            # Lets a re-enable see that the loaded job needs no reload. Without the
+            # copy it reloads, which is safe, so a failed write is not an error.
+            with contextlib.suppress(OSError):
+                self._disabled_copy.parent.mkdir(parents=True, exist_ok=True)
+                self._disabled_copy.write_text(previous, encoding="utf-8")
         self._plist_path.unlink(missing_ok=True)
 
     def is_autostart_installed(self) -> bool:
         return self._plist_path.exists() and self._is_loaded()
+
+
+def _read(path: Path) -> str | None:
+    """The text of *path*, or None when there is no such file."""
+    try:
+        return path.read_text(encoding="utf-8", errors="replace")
+    except FileNotFoundError:
+        return None
 
 
 def _reason(result: subprocess.CompletedProcess[str]) -> str:

@@ -51,7 +51,8 @@ def _setup(tmp_path, monkeypatch, *, previous=None, **launchd):
     monkeypatch.setattr(lc.Path, "home", lambda: tmp_path)
     monkeypatch.setattr(lc.os, "getuid", lambda: 501, raising=False)
     monkeypatch.setattr(lc.time, "sleep", lambda s: None)
-    lifecycle = lc.MacosLifecycle(SimpleNamespace(log_dir=tmp_path / "logs"))
+    paths = SimpleNamespace(log_dir=tmp_path / "logs", data_dir=tmp_path / "data")
+    lifecycle = lc.MacosLifecycle(paths)
     path = lifecycle._plist_path
     if previous is not None:
         path.parent.mkdir(parents=True)
@@ -123,3 +124,37 @@ def test_a_refused_reload_is_reported(tmp_path, monkeypatch):
     with pytest.raises(RuntimeError, match="is not loaded"):
         lifecycle.install_autostart()
     assert fake.loaded is None
+
+
+def test_disable_removes_the_login_item_without_stopping_the_job(tmp_path, monkeypatch):
+    lifecycle, fake, path = _setup(tmp_path, monkeypatch)
+    lifecycle.install_autostart()
+    fake.verbs.clear()
+
+    lifecycle.uninstall_autostart()
+
+    assert not path.exists()
+    assert fake.verbs == []
+    assert fake.loaded is not None
+
+
+def test_enable_after_disable_leaves_the_loaded_job_running(tmp_path, monkeypatch):
+    lifecycle, fake, path = _setup(tmp_path, monkeypatch)
+    lifecycle.install_autostart()
+    lifecycle.uninstall_autostart()
+    lifecycle.uninstall_autostart()  # a second disable keeps what the first recorded
+    fake.verbs.clear()
+
+    lifecycle.install_autostart()
+
+    assert fake.verbs == ["print"]
+    assert path.read_text(encoding="utf-8") == fake.loaded
+
+
+def test_enable_after_disable_reloads_a_changed_definition(tmp_path, monkeypatch):
+    lifecycle, fake, path = _setup(tmp_path, monkeypatch, previous="old", loaded="old")
+    lifecycle.uninstall_autostart()
+
+    lifecycle.install_autostart()
+
+    assert fake.loaded == path.read_text(encoding="utf-8") != "old"
