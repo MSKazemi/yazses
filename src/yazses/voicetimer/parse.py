@@ -36,8 +36,14 @@ _TERM = re.compile(
     rf"(?:\s+and\s+a\s+(half|quarter)\b(?!\s+(?:of\s+)?(?:an?\s+)?{_UNIT}))?",
     re.IGNORECASE,
 )
-# "a hundred and twenty minutes" is not read; refusing beats a 20 minute timer.
-_TOO_BIG = re.compile(rf"\b(?:hundred|thousand)\b[\w\s-]*?\b{_UNIT}\b", re.IGNORECASE)
+# "a hundred and twenty minutes" is not read; refusing beats a 20 minute timer. Only number
+# words may stand before the unit: "pay five hundred dollars in 10 minutes" is 10 minutes.
+_TOO_BIG = re.compile(
+    rf"\b(?:hundred|thousand)(?:[\s-]+(?:and|of|\d+|{_QUANTITY}))*[\s-]+{_UNIT}\b",
+    re.IGNORECASE,
+)
+# Without this "three quarters of an hour" read only "an hour".
+_THREE_QUARTERS = re.compile(r"(?<!and )\bthree[\s-]+quarters(?=\s+of\s+an\s+hour\b)", re.IGNORECASE)
 
 
 def _quantity(token: str) -> float:
@@ -55,6 +61,7 @@ def parse_duration(text: str):
     spoken = _THOUSANDS.sub("", text or "")
     if _TOO_BIG.search(spoken):
         return None
+    spoken = _THREE_QUARTERS.sub("0.75", spoken)
     spoken = _COMPOUND.sub(
         lambda m: str(_NUM_WORDS[m.group(1).lower()] + _NUM_WORDS[m.group(2).lower()]), spoken
     )

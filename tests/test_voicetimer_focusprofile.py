@@ -65,3 +65,9 @@ def test_parse_duration_reads_compound_numbers_and_halves():
     assert parse_duration("ninety minutes") == 90 * 60
     assert parse_duration("1,000 seconds") == 1000
     assert parse_duration("a hundred and twenty minutes") is None
+
+
+def test_parse_duration_ignores_unrelated_magnitudes_and_reads_three_quarters():
+    assert parse_duration("pay five hundred dollars in 10 minutes") == 600
+    assert parse_duration("three quarters of an hour") == 2700
+    assert parse_duration("one thousand two hundred seconds") is None
