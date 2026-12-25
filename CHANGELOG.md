@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: installing the benchmark app would have replaced the YazSes app
+
+- `:bench` used the same application id as `:app` (`com.yazses.android`), so Android treated the two as one app: installing one would replace the other or fail on a signature mismatch. The benchmark app is now `com.yazses.bench`. It is still a placeholder.
+
 ### Fixed — Android: the model catalogue named an engine the engine factory would refuse
 
 - `models.json` gave the engine of both models as `whisper.cpp`, but the engine id (ADR-MOB-005) is `whisper-cpp`, so creating the engine for either model would have failed. Nothing calls this yet. A test now checks every bundled engine name against the factory.
