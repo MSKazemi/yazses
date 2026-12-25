@@ -27,7 +27,7 @@ rows below describes you.
 ¹ Resident memory of a process that has imported `yazses.core.daemon` and loaded the
 model (int8, CPU), re-measured 2026-10-21 on an AMD Ryzen 5 PRO 4650U. Decoding an 11 s
 clip then peaks at 272 / 344 / 618 MB. The earlier 857 / 874 / 1,340 MB figures were taken
-on 2026-08-06, when importing the daemon's dependencies alone cost about 820 MB; see the
+on 2026-07-30, when importing the daemon's dependencies alone cost about 820 MB; see the
 [benchmarks memory section](benchmarks.md#memory). The running daemon adds whatever
 switched-on features load at start.
 

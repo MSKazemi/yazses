@@ -181,6 +181,12 @@ recordings, 543.7 minutes, `only_words` references, collar 0:
 | `cluster_threshold = 1.2` | **26.71%** | +2.06 | 2/16 |
 | `max_speakers = 4` | 29.42% | +0.06 | 16/16 by construction |
 
+> **Correction (2026-12-25).** The last cell of the `max_speakers = 4` row is 15/16, not
+> 16/16: `EN2002c` has three speakers and was given four
+> (`huggingface/benchmarks/data/diarization_recordings.csv`, threshold 1.2 with the cap).
+> "By construction" guarantees the number of clusters asked for, not the true number of
+> speakers. The decision is unaffected.
+
 Per recording the shipped default runs from 53.7% to 92.0% DER, finding between 81 and 272
 speakers in rooms holding four people.
 

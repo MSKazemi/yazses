@@ -521,7 +521,8 @@ of move this page exists to prevent.
 the setting helps. It says that on 200 utterances of read audiobook speech, **no lead-in
 value is measurably better than no lead-in at all**, in either direction, once the
 comparison is made properly. It costs nothing measurable when the onset is intact
-(`p = 0.125`), which is the overwhelmingly common case, so the default is left where it is
+(`p = 0.375` at the shipped 300 ms; `p = 0.125` at the other three lead-ins), which is the
+overwhelmingly common case, so the default is left where it is
 — not because it was vindicated, but because there is no evidence on which to move it.
 
 What the grid does establish, and establishes clearly, is the thing the setting was
@@ -598,7 +599,7 @@ be several times quicker. It is not: the beam is not where a Whisper decode spen
 time. On a five-second utterance the whole saving is 22–38 ms.
 
 **"Worse" depends on the model and the audio.** Greedy costs `base.en` 0.38 points on
-clean audio (`p = 0.024`) and 1.10 on hard audio (`p = 0.0010`) — the harder the audio,
+clean audio (`p = 0.019`) and 1.10 on hard audio (`p = 0.0010`) — the harder the audio,
 the more the search is worth, and both of those hold up paired. The apparent *reversal*
 on `small.en` and clean audio, where greedy scored better (2.53 % against 2.66 %), does
 not: paired, that gap is 0.13 points with `p = 0.15`. It is reported because it is what
@@ -607,10 +608,11 @@ changes.
 
 **More beam is not monotonically better — but that ordering is not established.**
 `base.en` on hard audio scores 9.46 % at beam 5 and 9.84 % at beam 8, and an earlier
-version of this section presented the reversal as a finding. Paired against beam 2, beam
-8 is 0.35 points worse with a 95 % interval of [−1.18, +0.34] and `p = 0.40`: the
-direction is consistently negative across both splits, and the size is not
-distinguishable from noise on 200 utterances. What survives is the weaker, sufficient
+version of this section presented the reversal as a finding. The public data has no paired
+test of beam 8 against beam 5. The nearest one is against beam 2: on hard audio beam 8 is
+0.35 points worse with a 95 % interval of [−1.18, +0.34] and `p = 0.40`, and on clean audio
+the two do not differ (0.00 points, `p = 1.00`). Neither is distinguishable from noise on
+200 utterances. What survives is the weaker, sufficient
 statement — **a wider beam buys nothing here, and costs 16–19 % more decode than beam 2.**
 
 **Everything beam 5 buys, beam 2 already has — and this one is settled.** Paired on the
@@ -847,6 +849,15 @@ So the honest guidance is narrower than "streaming buys perceived latency":
   injection-correctness reason it was originally defaulted off for
   ([troubleshooting](troubleshooting.md)).
 
+**Where these figures can be checked.** The table and the counts above have no public
+artifact.
+[`streaming_latency.csv`](https://github.com/MSKazemi/yazses/blob/main/huggingface/benchmarks/data/streaming_latency.csv)
+holds a different, later run (2026-08-23, v2.30.0, same laptop CPU, 1-minute load average
+24.13). Its medians are: batch 1.38 s and streaming 2.37 s on `tiny.en`, 4.02 s and 7.61 s
+on `base.en`; text visible at release 59 % and 0 %; no partial before release in 0 of 15
+and 12 of 15 utterances. It agrees that streaming delays the final text and that `base.en`
+usually shows nothing. It does not reproduce the figures above.
+
 Caveats, in the spirit of the rest of this page: one machine, one run, n=15, and read
 audiobook speech rather than spontaneous dictation. The direction of the result is
 large and consistent; the exact percentages are not precise to the point given.
@@ -860,7 +871,7 @@ large and consistent; the exact percentages are not precise to the point given.
 | `small.en` | 1,340 MB | 1,340 MB | 520 MB |
 
 The 820 MB baseline is the Python process with its dependencies loaded, before any
-model, measured on 2026-08-06. This is the honest cost of a Python daemon — it is why the
+model, measured on 2026-07-30. This is the honest cost of a Python daemon — it is why the
 requirements say 4 GB minimum and 8 GB comfortable.
 
 **Re-measured 2026-10-21.** The baseline has since fallen to about 70 MB: features that
@@ -1040,7 +1051,7 @@ than on FLEURS (59.43 → 75.89), so the corpora differ in difficulty for a zero
 model; the fine-tune is 8.7 points worse (37.34 → 46.04) even on its own domain,
 which says Common Voice is the harder corpus rather than that the fine-tune
 degrades. Exact match is 11.8 % of utterances under `steja` versus 1.3 % under stock
-`small` (FLEURS: 0.6 % vs 0.6 % at full-split scale). Peak RSS 1205.4 MB (`steja`)
+`small` (FLEURS: 0.6 % vs 0.0 % at full-split scale). Peak RSS 1205.4 MB (`steja`)
 and 1266.6 MB (`small`) both fit the 8 GB box; `model_load_s` 1.79 vs 5.57. The §9
 speed statement is unchanged: neither cell is faster than real time (RTF 2.20 / 2.37),
 and both ran at provenance load average 4.2–4.6, so these RTFs are conservative
@@ -1186,9 +1197,15 @@ two of the rows differed in both — see the reading below.
 | | `cluster_threshold` | speaker count | DER (collar 0) | mean speaker-count error | exact count |
 |---|---|---|---|---|---|
 | defaults **before v2.30** | 0.5 | estimated | **75.21%** | **+155.19** | 0 / 16 |
-| the same, count supplied | 0.5 | `max_speakers = 4` | 29.42% | +0.06 | 16 / 16 |
+| the same, count supplied | 0.5 | `max_speakers = 4` | 29.42% | +0.06 | 15 / 16 |
 | defaults **now** (`[meeting]`) | **1.2** | estimated | **26.71%** | +2.06 | 2 / 16 |
-| threshold 1.2 **and** the count | 1.2 | `max_speakers = 4` | 29.42% | +0.06 | 16 / 16 |
+| threshold 1.2 **and** the count | 1.2 | `max_speakers = 4` | 29.42% | +0.06 | 15 / 16 |
+
+The one miss with the count supplied is EN2002c, which has three speakers: the setting pins
+the cluster count, so it was given four. The last two columns of this row said "16 / 16" until
+2026-12-25; `diarization_recordings.csv` shows 15. The threshold-0.5 count-supplied run has
+no per-recording public data, and its figure follows from being identical to this one
+(below).
 
 Per recording the old default ran from 53.7% to 92.0% DER, finding between **81 and 272**
 speakers in rooms holding four people. The threshold change is
@@ -1259,7 +1276,7 @@ clustering found **two** speakers for four — a *maximum* cannot fix under-spli
 the cap is not even a safety net in the direction people expect.
 
 **What the count reliably buys is the count**, not the transcript: mean speaker-count
-error 2.06 → 0.06, right in 16 of 16 recordings against 2 of 16. If a downstream step
+error 2.06 → 0.06, right in 15 of 16 recordings against 2 of 16. If a downstream step
 needs "exactly four speakers", ask for it. If you want the better diarization, leave it
 alone and keep the tuned threshold.
 

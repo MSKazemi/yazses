@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — benchmark figures that did not match the published data
+
+- AMI diarization with four speakers supplied gets the count right in 15 of 16 recordings, not 16 (docs/benchmarks.md; dated correction in ADR-v2-133).
+- `docs/benchmarks.md`: the onset `p` value at the shipped 300 ms is 0.375; the clean-audio greedy-beam `p` against beam 5 is 0.019; the beam 8 paragraph now says which pairs were tested; FLEURS exact match is 0.6 % against 0.0 %; the memory baseline was measured on 2026-07-30 (also `docs/models.md`).
+- The streaming figures now say they have no public artifact and how the published `streaming_latency.csv` run differs from them.
+- `[stt] model` reference: `small.en` costs about 0.3 s more than `base.en` on a five-second burst, not half a second.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
