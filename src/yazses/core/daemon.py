@@ -6553,9 +6553,11 @@ class Daemon:
                         self._inject_paced(text, injector, event)
                     else:
                         injector.inject(text)
-                except Exception:
+                except Exception as failure:
                     inject_maybe_partial = (
-                        use_streaming or int(event.get("srpace_chunks_typed", 0)) > 0
+                        use_streaming
+                        or int(event.get("srpace_chunks_typed", 0)) > 0
+                        or bool(getattr(failure, "maybe_partial", False))
                     )
                     # `event["injected"]` was set to True before dispatch, as the intent
                     # to type. The call just failed, so the words did NOT reach the
@@ -9396,10 +9398,9 @@ class Daemon:
         It is no longer the setting that decides whether the transcript is readable --
         that was true against the old `cluster_threshold = 0.5` (84.09% DER at auto
         against 28.55% supplied), and ADR-v2-133 closed most of that gap with the
-        default alone: auto at `1.2` scores 26.71% on the full AMI test split. It is
-        *not* known to have reversed -- the 29.42% supplied-count figure was measured at
-        the old threshold, so the two differ in two variables and cannot be compared, and
-        `1.2` with a supplied count is unmeasured. It stays because the
+        default alone: auto at `1.2` scores 26.71% on the full AMI test split, and `1.2`
+        with a supplied count scores 29.42% on the same split (the threshold is inert under
+        a pinned count). So supplying it does not lower DER there. It stays because the
         clustering's estimate is still wrong in both directions -- exact on 2 of 16 AMI
         meetings -- and a user who *knows* the number deletes that error term. On this
         backend it is an exact count rather than a cap, so a user who is guessing should

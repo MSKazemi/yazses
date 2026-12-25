@@ -37,6 +37,19 @@ _NAMED: dict[str, int] = {
     "next": 0xFF56,
     "end": 0xFF57,
     "insert": 0xFF63,
+    # Punctuation by its keysym name, as combos spell it ("ctrl+slash" is the
+    # "comment" command). The value is the ASCII code point, as above.
+    "slash": 0x2F,
+    "backslash": 0x5C,
+    "period": 0x2E,
+    "comma": 0x2C,
+    "minus": 0x2D,
+    "equal": 0x3D,
+    "semicolon": 0x3B,
+    "apostrophe": 0x27,
+    "bracketleft": 0x5B,
+    "bracketright": 0x5D,
+    "grave": 0x60,
 }
 
 # Modifier keysyms. Left-hand variants throughout: a compositor treats the two
