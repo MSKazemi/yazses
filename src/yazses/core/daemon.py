@@ -708,6 +708,13 @@ class Daemon:
     _biosignal_end_deferred: bool = False
     #: Ending a squeeze's turn on a pause raised: its release tries once more.
     _biosignal_end_failed: bool = False
+    #: Numbers each squeeze's turn; `_biosignal_ending` is the turn a pause is ending now,
+    #: `_biosignal_late` that the squeeze was let go meanwhile, `_biosignal_retrying` that
+    #: the end is being retried for it (no new turn may open under it).
+    _biosignal_turn: int = 0
+    _biosignal_ending: int | None = None
+    _biosignal_late: bool = False
+    _biosignal_retrying: bool = False
     _biosignal_gate_armed: bool = False
     #: True while the runner's exposure accounting is paused because the hands-free gate said
     #: no. Flipped only on a transition (see `_biosignal_set_accounting`), so the watcher's
@@ -3095,18 +3102,46 @@ class Daemon:
             held, self._biosignal_mode = self._biosignal_mode, ""
             if held:
                 self._biosignal_latched = True
+                self._biosignal_ending, self._biosignal_late = self._biosignal_turn, False
+            turn = self._biosignal_turn
             deferred = bool(held) and self._biosignal_starting
             if deferred:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             log.info("Biosignal: hands-free pause during a held squeeze; releasing it.")
+            self._biosignal_pause_end(turn)
+
+    def _biosignal_pause_end(self, turn: int) -> None:
+        """End the turn a pause cut short; retry if it fails after the squeeze was let go.
+
+        A failure with the squeeze still held leaves the retry to `_biosignal_mode_end`.
+        """
+        lock = self._biosignal_lock
+        assert lock is not None
+        while True:
             try:
-                with self._keyless_hold("biosignal"):
+                with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                     self._on_hold_end()
             except BaseException:
                 with lock:
-                    self._biosignal_end_failed = True
-                raise
+                    # A newer turn owns the state now: this end is not repeated over it.
+                    current = self._biosignal_turn == turn
+                    retry = current and self._biosignal_late
+                    if current:
+                        self._biosignal_late, self._biosignal_retrying = False, retry
+                        if not retry:
+                            self._biosignal_ending = None
+                            self._biosignal_end_failed = self._biosignal_latched
+                if not retry:
+                    raise
+                log.warning("Biosignal: ending the turn failed after its release; retrying.",
+                            exc_info=True)
+                continue
+            with lock:
+                if self._biosignal_turn == turn:
+                    self._biosignal_ending = None
+                    self._biosignal_late = self._biosignal_retrying = False
+            return
 
     def _biosignal_note_cancelled(self) -> None:
         """A spoken undo just ran: count the switch's latest activation as a mistake."""
@@ -3170,6 +3205,8 @@ class Daemon:
             log.info("Biosignal squeeze ignored: hands-free input is paused.")
             return
         with lock:
+            if self._biosignal_retrying:
+                self._biosignal_latched = True  # ignored until the signal relaxes
             if self._biosignal_latched:
                 return
             held = self._biosignal_mode
@@ -3180,6 +3217,9 @@ class Daemon:
                     self._command_mode = True
                 return
             self._biosignal_mode = mode
+            self._biosignal_turn += 1
+            turn = self._biosignal_turn
+            self._biosignal_ending, self._biosignal_late = None, False
             self._biosignal_end_failed = False
             self._biosignal_starting = True
             self._biosignal_end_deferred = False
@@ -3201,15 +3241,12 @@ class Daemon:
             with lock:
                 self._biosignal_starting = False
                 deferred, self._biosignal_end_deferred = self._biosignal_end_deferred, False
-            if deferred:
-                try:
-                    with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
-                        self._on_hold_end()
-                except BaseException:
-                    with lock:
-                        # Latched: a pause asked for this end, so the release is still due.
-                        self._biosignal_end_failed = self._biosignal_latched
-                    raise
+                paused = self._biosignal_ending == turn
+            if deferred and paused:
+                self._biosignal_pause_end(turn)
+            elif deferred:
+                with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
+                    self._on_hold_end()
         # A pause that landed between the gate check above and the start: do not wait for
         # the next watcher tick (up to 100 ms) to close the microphone.
         self._biosignal_check_gate()
@@ -3223,6 +3260,8 @@ class Daemon:
             held, self._biosignal_mode = self._biosignal_mode, ""
             self._biosignal_latched = False
             failed, self._biosignal_end_failed = self._biosignal_end_failed, False
+            if not (held or failed) and self._biosignal_ending is not None:
+                self._biosignal_late = True  # the pause's end is still running
             deferred = bool(held) and self._biosignal_starting
             if deferred:
                 self._biosignal_end_deferred = True
