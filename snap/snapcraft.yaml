@@ -86,7 +86,7 @@ confinement: strict
 # Declared explicitly, because "unset" does not mean "amd64" to the build
 # service -- it means EVERY architecture Launchpad supports, and five of those
 # can never succeed. The runtime stack is wheel-only: ctranslate2 (via
-# faster-whisper), onnxruntime (via onnx-asr) and PySide6 publish manylinux
+# faster-whisper), onnxruntime (via faster-whisper) and PySide6 publish manylinux
 # wheels for x86_64 and aarch64 and nothing else, so armhf / i386 / ppc64el /
 # s390x / riscv64 builds fail at pip-install every single time. Requesting them
 # just fills the build history with red that nobody can act on.
@@ -236,9 +236,9 @@ parts:
       #
       # sherpa-onnx: speaker diarization — unlocks `meeting`, `recimport` and
       # `diarize`, i.e. Meeting Mode, the headline capability. ~40 MB.
-      - sherpa-onnx>=1.13.4
+      - sherpa-onnx>=1.13.6
       # kokoro-onnx + soundfile: the Read-Back voice (`read-back`). onnxruntime
-      # is already staged for onnx-asr, so this only adds the TTS front end.
+      # is already staged for faster-whisper, so this only adds the TTS front end.
       - kokoro-onnx>=0.5.0
       - soundfile>=0.14.0
       #

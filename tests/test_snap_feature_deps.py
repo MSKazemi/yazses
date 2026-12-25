@@ -21,10 +21,15 @@ writing config — for the ones that provably cannot.
 from __future__ import annotations
 
 import os
+import re
 import sys
+import tomllib
 from pathlib import Path
 
 import pytest
+from packaging.requirements import Requirement
+from packaging.utils import canonicalize_name
+from packaging.version import Version
 
 from yazses.system import deps
 from yazses.system.snap import dependency_install_advice
@@ -206,3 +211,37 @@ def test_bundled_features_cover_meeting_mode():
 
     for slug in ("meeting", "recimport", "diarize"):
         assert any("sherpa-onnx" in p for p in _FEATURE_DEPS[slug][1])
+
+
+def _floor(req: Requirement) -> Version | None:
+    floors = [Version(s.version) for s in req.specifier if s.operator == ">="]
+    return max(floors, default=None)
+
+
+@pytest.mark.skipif(not _SNAPCRAFT.exists(), reason="snap packaging not in this tree")
+def test_snap_floors_are_not_below_pyproject():
+    """The snap repeats requirements by hand, so a floor raised in pyproject.toml
+    does not reach it on its own."""
+    pyproject = _SNAPCRAFT.parents[1] / "pyproject.toml"
+    project = tomllib.loads(pyproject.read_text(encoding="utf-8"))["project"]
+    floors: dict[str, Version] = {}
+    for group in [project["dependencies"], *project["optional-dependencies"].values()]:
+        for req in map(Requirement, group):
+            floor = _floor(req)
+            if floor is not None:
+                name = canonicalize_name(req.name)
+                floors[name] = max(floor, floors.get(name, floor))
+
+    listed = re.findall(
+        r"^\s*- ([A-Za-z0-9][\w.-]*(?:\[[\w,-]+\])?>=[\w.]+)\s*$",
+        _SNAPCRAFT.read_text(encoding="utf-8"),
+        re.MULTILINE,
+    )
+    assert listed, "found no versioned python-packages in snapcraft.yaml"
+    stale = [
+        f"{line} (pyproject.toml: >={floors[name]})"
+        for line in listed
+        if (name := canonicalize_name(Requirement(line).name)) in floors
+        and _floor(Requirement(line)) < floors[name]
+    ]
+    assert not stale, f"snap floors are behind pyproject.toml: {stale}"
