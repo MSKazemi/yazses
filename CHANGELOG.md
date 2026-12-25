@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the Cocktail Filter could cut off the end of a sentence
+
+- With `[cocktail] enabled`, the recording was judged in `window_ms` pieces and the last, shorter piece was judged on its own, even when it was a few milliseconds long. That is too little to recognise a voice, so your own last word could be dropped. A short last piece is now judged on the final `window_ms` of the recording.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
