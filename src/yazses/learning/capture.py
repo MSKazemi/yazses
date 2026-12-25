@@ -286,11 +286,18 @@ def open_store(
     return CorpusStore(data_dir, cipher, redact_patterns)
 
 
-def read_events(data_dir: Path, participants_dir: str = "") -> list[EventRecord]:
-    """Every event of an existing corpus, else ``[]``. Never creates one."""
-    with corpus_lock(data_dir) as held:
+def read_events(
+    data_dir: Path, participants_dir: str = "", wait: float | None = None
+) -> list[EventRecord] | None:
+    """Every event of an existing corpus, else ``[]``. Never creates one.
+
+    ``None`` when the lock stayed busy, so a caller does not take that for "no events".
+    """
+    with corpus_lock(data_dir, wait) as held:
+        if not held:
+            return None
         # Opening a store would recreate a destroyed corpus.
-        if not held or not (data_dir / "corpus.db").exists():
+        if not (data_dir / "corpus.db").exists():
             return []
         store = open_store(data_dir, participants_dir=participants_dir)
         try:
