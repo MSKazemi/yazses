@@ -2286,6 +2286,11 @@ class Daemon:
                 max_defer_s=cfg.audio.level_stream_in_use_max_s,
             )
 
+        # Say at start when password fields cannot be recognised, whichever detector
+        # the settings below build.
+        if cfg.fieldaware.enabled:
+            self._check_fieldaware()
+
         # "No text target" guard: build the detector (AT-SPI focus tracker when available,
         # else best-effort xdotool). Dormant when [injection] target_guard == "off".
         if cfg.injection.target_guard != "off":
@@ -3872,9 +3877,27 @@ class Daemon:
                 return TargetDetector(atspi=tracker)
         except Exception:
             log.debug("field-role detector init failed", exc_info=True)
-        log.warning("[fieldaware] is inactive: the focused field cannot be read without "
-                    "AT-SPI, so password fields are NOT refused.")
+        self._warn_fieldaware_inert("the focused field cannot be read without AT-SPI")
         return None
+
+    def _check_fieldaware(self) -> None:
+        """Warn when `[fieldaware]` is on but no field role can be read on this machine."""
+        try:
+            from yazses.inject.target import field_role_blocker
+
+            reason = field_role_blocker()
+        except Exception:
+            log.debug("field-role check failed", exc_info=True)
+            return
+        if reason:
+            self._warn_fieldaware_inert(reason)
+
+    def _warn_fieldaware_inert(self, reason: str) -> None:
+        """Log once, with no desktop notification, that passwords are not refused."""
+        if getattr(self, "_fieldaware_warned", False):
+            return
+        self._fieldaware_warned = True
+        log.warning("[fieldaware] is inactive: %s, so password fields are NOT refused.", reason)
 
     def _field_detector(self) -> TargetDetector | None:
         """Whichever detector can report the focused field's role, or None."""
@@ -6804,12 +6827,20 @@ class Daemon:
                             # Part is on screen: no undo record may count the whole.
                             self._forget_typed_text()
                             event["injected"] = False
+                            undelivered_chunks = self._untyped_staged(
+                                undelivered_chunks, text, event
+                            )
                             return
                     else:
                         injector.inject(text)
                 except Exception:
                     inject_maybe_partial = (
                         use_streaming or int(event.get("srpace_chunks_typed", 0)) > 0
+                    )
+                    if int(event.get("srpace_chunks_typed", 0)) > 0:
+                        self._forget_typed_text()  # as for a refusal part-way
+                    undelivered_chunks = self._untyped_staged(
+                        undelivered_chunks, text, event
                     )
                     # The words did NOT reach the window (`event["injected"]` stays
                     # False): say why on the record the outcome gauge reads.
@@ -6862,7 +6893,11 @@ class Daemon:
                 # so "scratch that" still removes one burst.
                 self._staged.requeue(undelivered_chunks)
                 event["injected"] = False  # before the corpus and edit watcher read it
-                self._notify_staged("Not committed; the text is still staged.")
+                self._notify_staged(
+                    "Partly committed; only the untyped rest is still staged."
+                    if event.get("staged_trimmed")
+                    else "Not committed; the text is still staged."
+                )
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
             # return value through each early return. The per-burst result was always
@@ -7858,7 +7893,8 @@ class Daemon:
         if result.suggestion:
             event["checkdigit_suggestion"] = result.suggestion
         log.warning("Check digit: holding a number that fails %s.", result.scheme)
-        self._notify_cmdsafety(describe(result))
+        # The message can quote the dictated number ("did you mean ...?").
+        self._notify_cmdsafety(describe(result), quotes_user=True)
         return None
 
     def _reask_gate(self, text: str, words: list[Word], event: dict) -> str | None:
@@ -7889,7 +7925,8 @@ class Daemon:
             try:
                 from yazses.system.notify import notify
 
-                notify("YazSes \u2014 re-ask", verdict.prompt)
+                # The prompt quotes the words in doubt: screen only, never the log.
+                notify("YazSes \u2014 re-ask", verdict.prompt, log_body=False)
             except Exception:  # pragma: no cover - notification is never load-bearing
                 log.debug("Re-ask notification failed", exc_info=True)
         return verdict.text
@@ -8070,13 +8107,17 @@ class Daemon:
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Predictive completion notification failed", exc_info=True)
 
-    def _notify_cmdsafety(self, message: str) -> None:
-        """Say what the gate did. Best-effort; never raises into dictation."""
-        log.info("Command safety: %s", message)
+    def _notify_cmdsafety(self, message: str, *, quotes_user: bool = False) -> None:
+        """Say what the gate did. Best-effort; never raises into dictation.
+
+        ``quotes_user`` keeps a message that repeats dictated text out of the log.
+        """
+        if not quotes_user:
+            log.info("Command safety: %s", message)
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes — command safety", message)
+            notify("YazSes — command safety", message, log_body=not quotes_user)
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Command-safety notification failed", exc_info=True)
 
@@ -8534,8 +8575,10 @@ class Daemon:
             return text
         if changes:
             event["vocab_corrections"] = [(c.heard, c.corrected) for c in changes]
-            log.info("Vocabulary correction: %s",
-                     ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
+            # INFO: the count. DEBUG: the words, which are dictated text.
+            log.info("Vocabulary correction: %d word(s) changed.", len(changes))
+            log.debug("Vocabulary correction: %s",
+                      ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
         return fixed
 
     def _vocabulary_terms(self) -> list:
@@ -9198,6 +9241,34 @@ class Daemon:
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
         return True
 
+    def _untyped_staged(self, chunks: list[str], text: str, event: dict) -> list[str]:
+        """What to put back after a paced commit of *chunks* (typed as *text*) stopped.
+
+        The clauses already on screen are dropped, so a recommit does not repeat them.
+        """
+        typed = int(event.get("srpace_chunks_typed", 0))
+        if not chunks or typed <= 0:
+            return chunks
+        from yazses.srpace.schedule import chunk_clauses
+        from yazses.staged.buffer import untyped_chunks
+
+        clauses = chunk_clauses(text)
+        done = " ".join(clauses[:typed])
+        # Chosen for the notice: a failed proofreading replacement types clauses too,
+        # but takes them back and requeues everything.
+        event["staged_trimmed"] = True
+        # The recommit continues what is on screen, so it gets the separating space.
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = done[-1:]
+        if event.get("suggestmode"):
+            done = done.replace("{++", "", 1)
+        rest = untyped_chunks(chunks, done)
+        if rest is None:
+            # Something between staging and typing reworded the text: keep what
+            # was not typed as it would have been.
+            rest = [" ".join(clauses[typed:]).removesuffix("++}")]
+        return rest
+
     def _role_to_judge(self, role: str) -> str:
         """The role focused now if it refuses dictation, else *role*.
 
@@ -9399,11 +9470,14 @@ class Daemon:
             log.debug("Echo playback failed", exc_info=True)
 
     def _notify_spoken(self, message: str) -> None:
-        """Best-effort desktop notification for a spoken capability."""
+        """Best-effort desktop notification for a spoken capability.
+
+        Shown, not logged: it can quote a dictated bookmark name or an on-screen label.
+        """
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes", message)
+            notify("YazSes", message, log_body=False)
         except Exception:
             log.debug("Spoken notification failed", exc_info=True)
 

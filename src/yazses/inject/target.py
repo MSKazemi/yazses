@@ -12,12 +12,16 @@ unit-tests without pyatspi, X11, or a running desktop.
 """
 from __future__ import annotations
 
+import contextlib
+import importlib
 import logging
 import os
+import re
 import shutil
 import subprocess
+import sys
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 
 from yazses.fieldaware.profile import profile_for_role
 
@@ -74,6 +78,107 @@ def is_editable_role(role_name: str, editable: bool) -> bool:
     if editable:
         return True
     return (role_name or "").strip().lower() in _EDITABLE_ROLES
+
+
+def _x11_a11y_address(display_name: str) -> str | None:
+    """The ``AT_SPI_BUS`` property of the X root window; "" if unset, None if unreadable."""
+    try:
+        from Xlib import X
+        from Xlib import display as xdisplay
+
+        # libatspi drops the screen suffix, so it reads the first screen's root.
+        connection = xdisplay.Display(re.sub(r"\.\d+$", "", display_name))
+        try:
+            root = connection.screen(0).root
+            prop = root.get_full_property(
+                connection.intern_atom("AT_SPI_BUS"), X.AnyPropertyType
+            )
+        finally:
+            connection.close()
+        if prop is None:
+            return ""
+        value = prop.value
+        return value.decode(errors="replace") if isinstance(value, bytes) else str(value)
+    except Exception:
+        return None
+
+
+def _session_a11y_address() -> str | None:
+    """Ask ``org.a11y.Bus`` on the session bus; "" if it does not answer, None if untestable.
+
+    A private connection, closed afterwards. ``Gio.bus_get_sync`` hands out a shared one
+    with exit-on-close set and keeps it open, so the session bus going away would send
+    the daemon SIGTERM.
+    """
+    try:
+        # By name: PyGObject is a system package with no stubs.
+        repository = importlib.import_module("gi.repository")
+        Gio, GLib = repository.Gio, repository.GLib
+    except Exception:
+        return None
+    try:
+        flags = Gio.DBusConnectionFlags
+        bus = Gio.DBusConnection.new_for_address_sync(
+            Gio.dbus_address_get_for_bus_sync(Gio.BusType.SESSION, None),
+            flags.AUTHENTICATION_CLIENT | flags.MESSAGE_BUS_CONNECTION,
+            None, None,
+        )
+        try:
+            bus.set_exit_on_close(False)
+            reply = bus.call_sync(
+                "org.a11y.Bus", "/org/a11y/bus", "org.a11y.Bus", "GetAddress",
+                None, GLib.VariantType("(s)"), Gio.DBusCallFlags.NONE, 2000, None,
+            )
+        finally:
+            with contextlib.suppress(Exception):
+                bus.close_sync(None)
+        return str(reply.unpack()[0])
+    except Exception:
+        return ""
+
+
+def atspi_bus_reachable(environ: Mapping[str, str] | None = None) -> bool | None:
+    """Whether an AT-SPI accessibility bus is advertised here; None if untestable.
+
+    pyatspi imports, and its listener thread starts, with no bus at all, so
+    ``available()`` alone cannot tell. This looks where libatspi looks, in its order:
+    ``AT_SPI_BUS_ADDRESS``, the X root window (X11 sessions only), the session bus.
+    """
+    env = os.environ if environ is None else environ
+    if env.get("AT_SPI_BUS_ADDRESS"):
+        return True
+    x11: str | None = ""
+    if env.get("DISPLAY") and env.get("WAYLAND_DISPLAY") is None:
+        x11 = _x11_a11y_address(env.get("AT_SPI_DISPLAY") or env["DISPLAY"])
+        if x11:
+            return True
+    address = _session_a11y_address()
+    if address:
+        return True
+    # An unreadable X property might have held the address: unknown, not absent.
+    return None if address is None or x11 is None else False
+
+
+def field_role_blocker() -> str | None:
+    """Why the focused field's role cannot be read here, or None when it can.
+
+    Field-Aware Dictation recognises a password field by its role alone, so any reason
+    returned here means password fields are not refused.
+    """
+    try:
+        available = AtspiFocusTracker.available()
+    except Exception:
+        available = False
+    if not available:
+        if sys.platform.startswith(("win", "darwin", "cygwin")):
+            return "field roles are read through AT-SPI, which this OS does not have"
+        return (
+            "the AT-SPI Python bindings (pyatspi) are not installed "
+            "(apt install python3-pyatspi gir1.2-atspi-2.0)"
+        )
+    if atspi_bus_reachable() is False:
+        return "no AT-SPI accessibility bus answers in this session (is at-spi2-core running?)"
+    return None
 
 
 class AtspiFocusTracker:
