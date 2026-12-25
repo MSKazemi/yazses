@@ -14,7 +14,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Snippet triggers in a non-Latin script never matched.
 - `diagram` merged non-Latin node names into one Mermaid node, broke Mermaid on a node named "end", and did not escape quotes in DOT.
 - `yazses shellpipe` lower-cased the grep pattern.
-- Spoken lists, tables and rows split "1,000" in two.
+- Spoken lists, tables and rows split "1,000" in two; `yazses table` now quotes a cell that holds the separator.
 - `yazses cite` added "et al." to a single author with a multi-word surname.
 - Grammar repair turned "plan A is" into "plan An is".
 - The FAQ page's structured data removed underscores from names such as `max_record_seconds` and kept the content of fenced code blocks.

@@ -9,7 +9,7 @@ import re
 
 _ROW_MARK = re.compile(r"^\s*(?:row|entry|record)\s*[:\-]?\s*", re.IGNORECASE)
 # Not at the comma in "1,000"; ", and London" is one separator.
-_CELL_SPLIT = re.compile(r"\s*(?:;|(?!(?<=\d),\d{3}(?!\d)),)(?:\s*and\s+)?\s*|\s+and\s+")
+_CELL_SPLIT = re.compile(r"\s*(?:;|(?!(?<=\d),(?:\d{2},)*\d{3}(?!\d)),)(?:\s*and\s+)?\s*|\s+and\s+")
 _ROW_SPLIT = re.compile(r"\bnext\s+row\b|\n", re.IGNORECASE)
 
 
@@ -19,13 +19,20 @@ def parse_row(text: str):
     return [c.strip() for c in _CELL_SPLIT.split(body) if c.strip()]
 
 
+def _quote(cell: str, sep: str) -> str:
+    """CSV-quote a cell that holds the separator, so "1,000" stays one column. Pure."""
+    if sep and sep in cell:
+        return '"' + cell.replace('"', '""') + '"'
+    return cell
+
+
 def rows_to_delimited(text: str, sep: str = ","):
     """Split multi-row spoken text into delimited lines (one per row). Pure."""
     lines = []
     for chunk in _ROW_SPLIT.split(text or ""):
         cells = parse_row(chunk)
         if cells:
-            lines.append(sep.join(cells))
+            lines.append(sep.join(_quote(c, sep) for c in cells))
     return lines
 
 

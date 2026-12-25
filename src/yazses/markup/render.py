@@ -16,7 +16,7 @@ _TABLE = re.compile(r"^table\s+columns?\s+(.+)$", re.IGNORECASE)
 
 def _split_items(blob: str) -> tuple:
     # The comma in "1,000" is a thousands separator, not an item separator.
-    parts = re.split(r"\s*(?:;|(?!(?<=\d),\d{3}(?!\d)),)\s*", blob.strip())
+    parts = re.split(r"\s*(?:;|(?!(?<=\d),(?:\d{2},)*\d{3}(?!\d)),)\s*", blob.strip())
     # keep only parts with real content (drops a stray separator like a bare ":")
     return tuple(p.strip() for p in parts if any(ch.isalnum() for ch in p))
 

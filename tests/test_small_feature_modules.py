@@ -13,7 +13,7 @@ from yazses.shellpipe.build import render_pipeline
 from yazses.snippets.expand import expand_snippet
 from yazses.spelling.nato import spell_parse
 from yazses.spokenregex.build import nl_to_regex
-from yazses.tablecsv.entry import parse_row
+from yazses.tablecsv.entry import parse_row, rows_to_delimited
 
 
 def test_reflow_markers_are_whole_words():
@@ -74,3 +74,20 @@ def test_faq_plain_text_keeps_underscores_and_drops_fences():
     plain = runpy.run_path(str(hook))["_to_plain_text"]
     assert plain("Set `max_record_seconds` in _audio_.") == "Set max_record_seconds in audio."
     assert plain("Run:\n\n```sh\nyazses start\n```\n\n**Done**.") == "Run: Done."
+
+
+def test_reflow_hyphenated_words_and_plural_action_markers():
+    assert reflow("Like-minded people agree") == "- Like-minded people agree"
+    assert reflow("Action items: send the report") == "- [ ] send the report"
+    assert reflow("Here are my todos") == "- [ ] Here are my todos"
+
+
+def test_snippet_triggers_differing_only_in_vowel_signs():
+    entries = {"की": "one", "का": "two"}
+    assert expand_snippet("की", entries) == "one"
+    assert expand_snippet("का", entries) == "two"
+
+
+def test_thousands_cell_is_quoted_and_indian_grouping_kept():
+    assert rows_to_delimited("Ada, 1,000") == ['Ada,"1,000"']
+    assert parse_row("Ada, 1,00,000") == ["Ada", "1,00,000"]
