@@ -602,6 +602,10 @@ def _keycode_for_name(name: str) -> int:
         "home": "KEY_HOME",
         "end": "KEY_END",
         "space": "KEY_SPACE",
+        # The command tables spell these with an underscore; evdev does not.
+        "page_up": "KEY_PAGEUP",
+        "page_down": "KEY_PAGEDOWN",
+        "del": "KEY_DELETE",
     }
     key_name = aliases.get(name.lower(), name.upper())
     if not key_name.startswith("KEY_"):
