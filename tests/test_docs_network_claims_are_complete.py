@@ -53,7 +53,8 @@ def test_the_first_run_claim_is_scoped_to_the_default_configuration(page: str) -
 
 
 def test_the_page_says_optional_features_fetch_their_own_models(page: str) -> None:
-    assert "downloads that model once, when you enable it" in page
+    assert "needs that model downloaded once" in page
+    assert "the download happens on first use or when you run the command" in " ".join(page.split())
     assert "none of them sends anything" in page, (
         "the correction must keep the strong half of the claim -- these are downloads, "
         "not uploads -- or it reads as an admission that something is being sent"

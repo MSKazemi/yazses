@@ -10,7 +10,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from yazses.damaged_file import read_text, set_aside_if_unreadable
+from yazses.damaged_file import read_utf8_text, set_aside_if_unreadable
 from yazses.system.configedit import replace_text_atomic
 
 
@@ -24,7 +24,7 @@ def load_state(path) -> dict:
     if not p.exists():
         return {"count": 0, "goal": 0}
     try:
-        return _parse(read_text(p))
+        return _parse(read_utf8_text(p))
     except (ValueError, OSError, TypeError, AttributeError, OverflowError, RecursionError):
         # AttributeError: valid JSON that is not an object has no `.get`. The docstring
         # promises zeros for anything unreadable, and a string where a table belongs is

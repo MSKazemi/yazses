@@ -16,7 +16,7 @@ from yazses.meeting import store
 def test_a_folder_with_nothing_recorded_is_removed(tmp_path, audio):
     d = tmp_path / "m1"
     d.mkdir()
-    (d / ".lock").write_text("1")
+    (d / ".lock").write_text("1", encoding="utf-8")
     if audio is not None:
         (d / "audio.wav").write_bytes(audio)
 
@@ -31,7 +31,7 @@ def test_a_folder_with_nothing_recorded_is_removed(tmp_path, audio):
 def test_a_folder_holding_anything_is_kept_whole(tmp_path, name, data):
     d = tmp_path / "m1"
     d.mkdir()
-    (d / ".lock").write_text("1")
+    (d / ".lock").write_text("1", encoding="utf-8")
     (d / name).write_bytes(data)
 
     assert store.discard_empty_meeting(d) is False

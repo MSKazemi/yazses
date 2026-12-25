@@ -33,7 +33,7 @@ def test_resolving_the_real_paths_is_allowed():
 
 def test_a_real_file_cannot_be_written():
     for effect in (
-        lambda: _probe().write_text("x"),
+        lambda: _probe().write_text("x", encoding="utf-8"),
         lambda: _probe().parent.mkdir(),
         lambda: sqlite3.connect(_probe()),
     ):
@@ -125,7 +125,7 @@ def test_times_databases_copies_and_datagrams_are_judged(tmp_path):
     app = tmp_path / "home" / "app"
     app.mkdir(parents=True)
     file = app / "file"
-    file.write_text("")
+    file.write_text("", encoding="utf-8")
     for event, args in (
         ("os.utime", (str(file), None, None, -1)),
         ("sqlite3.connect", (file.as_uri() + "?mode=rw",)),
@@ -141,7 +141,7 @@ def test_times_databases_copies_and_datagrams_are_judged(tmp_path):
 
 def test_queries_and_stubs_are_allowed(tmp_path):
     stub = tmp_path / "notify-send"
-    stub.write_text("")
+    stub.write_text("", encoding="utf-8")
     assert GUARD.program(None, [str(stub), "title"]) is None
     assert GUARD.program(None, ["systemctl", "--user", "is-active", "yazses"]) is None
     assert GUARD.program(None, ["notify-send", "--help"]) is None

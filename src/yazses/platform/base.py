@@ -471,7 +471,7 @@ class ClipboardWriter(Protocol):
     writing it unmarked. A failure raises, and its message never carries the text.
     """
 
-    def write_text(self, text: str) -> None:
+    def set_text(self, text: str) -> None:
         ...
 
 
