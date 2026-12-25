@@ -378,7 +378,10 @@ def _str_tuple(value: Any, name: str) -> tuple[str, ...]:
 def _positive(value: Any, name: str, *, allow_zero: bool = False) -> float:
     if isinstance(value, bool) or not isinstance(value, (int, float)):
         raise ValueError(f"{name} must be a number")
-    number = float(value)
+    try:
+        number = float(value)
+    except OverflowError:  # a JSON integer too large for a float
+        raise ValueError(f"{name} must be a finite positive number") from None
     if not math.isfinite(number) or number < 0 or (number == 0 and not allow_zero):
         raise ValueError(f"{name} must be a finite positive number")
     return number

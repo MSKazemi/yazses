@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — small biosignal and eye-evaluation input errors
+
+- `yazses biosignal record` refuses a `--truth-out` that names the same file as `--out`; the truth file used to replace the recording.
+- A CSV or `.npz` recording whose `t0` is not a finite number is refused.
+- A calibration profile holding an integer too large for a float is ignored like any other bad profile instead of crashing.
+- The biosignal evaluation counts only the signal its blocks hold, so a gap in the source no longer lowers the per-hour rates.
+- The eye-evaluation task validator lists a `task_id` or `records` entry of the wrong type as a problem instead of crashing.
+
 ### Fixed — a flat EMG stretch could make the returning signal read as a squeeze
 
 - The EMG onset detector learned its baseline from a flat or disconnected input too. With a low calibrated contraction, the ordinary noise that came back could then count as a squeeze, last until the 20 s hold limit and leave the switch stuck. Samples below the quietest accepted floor are no longer learned.

@@ -1032,7 +1032,7 @@ def validate_task(doc: Any) -> list[str]:
     if "records" in doc:
         if not isinstance(records, list) or not records:
             problems.append("records: expected a non-empty list of field names.")
-        elif len(set(records)) != len(records):
+        elif len({repr(r) for r in records}) != len(records):
             problems.append(f"records: duplicate field name in {records}.")
 
     privacy = doc.get("privacy")
@@ -1090,7 +1090,7 @@ def validate_task(doc: Any) -> list[str]:
                 f"{counted}. The denominator of every rate comes from this number."
             )
 
-    if task_id in _TASK_CHECKS:
+    if isinstance(task_id, str) and task_id in _TASK_CHECKS:
         problems += _TASK_CHECKS[task_id](doc)
     return problems
 

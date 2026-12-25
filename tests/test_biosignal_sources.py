@@ -1597,3 +1597,11 @@ def test_npz_member_without_npy_suffix_is_a_value_error(tmp_path: Path):
     path.write_bytes(zbuf.getvalue())
     with pytest.raises(ValueError):
         FileReplaySource(path)
+
+
+@pytest.mark.parametrize("t0", ["nan", "inf"])
+def test_csv_with_a_non_finite_t0_is_refused(tmp_path, t0):
+    path = tmp_path / "bad.csv"
+    path.write_text(f"# fs=250\n# t0={t0}\nFp1:eeg\n1.0\n", encoding="utf-8")
+    with pytest.raises(ValueError, match="t0"):
+        FileReplaySource(path)
