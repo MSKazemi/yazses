@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Linux hotkey with two keyboards, and a hotkey callback that raises
+
+- With the hotkey held on two keyboards, releasing it on one ended the recording while the other still held it. The hold now ends when no connected keyboard holds the key; a keyboard unplugged while holding it counts as released.
+- An error while starting or ending a recording stopped the hotkey listener until YazSes was restarted. The error is now logged and the listener keeps running.
+
 ### Fixed — X11 hotkey could start a recording from another key, or be refused without saying so
 
 - With the X11 grab backend, a key press queued right behind the hotkey's release was taken as a new hotkey press, so a recording could start with the hotkey up and stay open until the hotkey was used again.
