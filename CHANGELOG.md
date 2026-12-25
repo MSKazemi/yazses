@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — APT publish commits did not say what they published
+
+- `scripts/update-apt-repo.sh` named an undefined variable in its commit message. Publishing still worked, but each commit read `apt: publish yazses` with no version and the job log showed `DEB_FILE: unbound variable`. The message now names the published package, version and architecture.
+
 ### Fixed — the release asset check passed an artifact that had no checksum
 
 - `scripts/verify-release-assets.py` only compared timestamps and, with `--deep`, hashed the files `SHA256SUMS.txt` names, so an installer with no line in that file passed. Both modes now fail and name it. The default mode now downloads `SHA256SUMS.txt`.
