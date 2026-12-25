@@ -63,7 +63,9 @@ _NOUN_USE = (
     r"(?:(?:\s*,\s*|\s+(?:and|or)\s+)(?:the\s+)?(?:" + _ALT + r"))*"
     r"[\s-]+(?:keys?|buttons?)\b|['\u2019]s\b"
 )
-_PATTERN = re.compile(r"\b(" + _ALT + r")\b(?!" + _NOUN_USE + r")", re.IGNORECASE)
+# Atomic: once the longest phrase matches, a noun use must not fall back to a shorter one
+# inside it ("thumbs up emoji button" is not "thumbs up" followed by " emoji button").
+_PATTERN = re.compile(r"\b(?>(" + _ALT + r")\b)(?!" + _NOUN_USE + r")", re.IGNORECASE)
 
 
 def apply_symbols(text: str) -> str:

@@ -5156,6 +5156,9 @@ class Daemon:
         action = str(request.params.get("action", "status"))
         if runtime is None:
             return {"ok": False, "reason": "Gesture Chords is not available in this daemon"}
+        if action == "pause":
+            # Now the user's own pause as well: `handsfree resume` must not lift it.
+            self._handsfree_paused_gesture = False
         try:
             return runtime.command(action, dict(request.params))
         except Exception as exc:
