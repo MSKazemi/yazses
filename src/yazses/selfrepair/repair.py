@@ -90,5 +90,5 @@ def apply_self_repair(text: str) -> str:
             continue
         out = out[: m.start()] + new + out[m.end():]
     # Unreachable in practice: each pass removes one reparandum+editing-term, so the text
-    # strictly shrinks and converges in far fewer than 16 passes for any real utterance.
+    # strictly shrinks and converges in far fewer than 64 passes for any real utterance.
     return out  # pragma: no cover

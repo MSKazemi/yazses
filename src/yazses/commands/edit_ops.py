@@ -9,7 +9,11 @@ daemon decides *when* to apply these (command-key gated) and how to realise the 
 from __future__ import annotations
 
 import re
+import unicodedata
+from collections.abc import Iterator
 from dataclasses import dataclass
+
+from yazses.postprocess.cjk import is_cjk_punct, is_unspaced_letter
 
 # Where one sentence ends and the next begins. A closing quote or bracket belongs to the
 # sentence it closes, Chinese and Japanese marks need no space after them, and a dictated
@@ -22,6 +26,19 @@ _SENTENCE_SPLIT = re.compile(
 )
 _LAST_WORD = re.compile(r"(\w+)(\W*)$")
 _WORD = re.compile(r"\S+")
+
+# Thai, Lao, Myanmar and Khmer are written without spaces between words too. The CJK
+# module does not list them: its spacing rules are not theirs.
+_SEA_LETTERS = (
+    (0x0E01, 0x0E3A), (0x0E40, 0x0E4E), (0x0E81, 0x0EDF),
+    (0x1000, 0x103F), (0x1050, 0x109F), (0x1780, 0x17D3),
+)
+#: Vowels stored before (Thai, Lao) or after their consonant that must not be left
+#: behind, or removed, on their own.
+_LEADING_VOWELS = frozenset(map(chr, (*range(0x0E40, 0x0E45), *range(0x0EC0, 0x0EC5))))
+_TRAILING_VOWELS = frozenset("\u0e30\u0e32\u0e33\u0e45\u0eb0\u0eb2\u0eb3")
+#: Khmer coeng and Myanmar virama: the next consonant is stacked under this one.
+_STACKERS = frozenset("\u17d2\u1039")
 
 _NUMBER_WORDS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
@@ -66,17 +83,97 @@ def delete_last_sentence(text: str) -> EditResult:
     return EditResult(stripped[:boundaries[-1].end()].rstrip(), True)
 
 
+def _is_unspaced(ch: str) -> bool:
+    if is_unspaced_letter(ch):
+        return True
+    # Digits and punctuation of the South-East Asian blocks are not letters.
+    cp = ord(ch)
+    return any(lo <= cp <= hi for lo, hi in _SEA_LETTERS) and unicodedata.category(ch)[0] in "LM"
+
+
+def _extends(prev: str, ch: str) -> bool:
+    """True when *ch* belongs to the same on-screen character as *prev* before it."""
+    cp = ord(ch)
+    if unicodedata.category(ch)[0] == "M" or ch in _TRAILING_VOWELS:
+        return True
+    # Joiners, half-width kana voicing marks, emoji skin tones and tag characters.
+    if cp in (0x200C, 0x200D, 0xFF9E, 0xFF9F) or 0x1F3FB <= cp <= 0x1F3FF or 0xE0020 <= cp <= 0xE007F:
+        return True
+    return prev == "\u200d" or prev in _STACKERS or prev in _LEADING_VOWELS
+
+
+def _clusters(token: str) -> list[tuple[int, str]]:
+    """``(start, cluster)`` pairs: enough of grapheme clustering to never cut one."""
+    starts: list[int] = []
+    flags = 0  # regional indicators in a row; they pair up into one flag
+    for i, ch in enumerate(token):
+        regional = 0x1F1E6 <= ord(ch) <= 0x1F1FF
+        joins = i > 0 and (_extends(token[i - 1], ch) or (regional and flags % 2 == 1))
+        flags = flags + 1 if regional else 0
+        if not joins:
+            starts.append(i)
+    return [(a, token[a:b]) for a, b in zip(starts, [*starts[1:], len(token)])]
+
+
+def _word_starts(token: str) -> Iterator[int]:
+    """Where each "word" of a space-free token starts, last word first.
+
+    A token holding no unspaced-script letter is one word. Otherwise there is no
+    dictionary to find the words with, so one character (cluster) of the unspaced script
+    counts as a word: deleting too little is repaired by saying it again, deleting the
+    whole sentence is not. A Latin word or number inside the run counts as one word, and
+    punctuation goes with the word before it.
+    """
+    if not any(map(_is_unspaced, token)):
+        yield 0
+        return
+    clusters = _clusters(token)
+    i = len(clusters) - 1
+    while i >= 0:
+        while i >= 0 and _is_punct(clusters[i][1][0]):
+            i -= 1
+        if i < 0:
+            return
+        if _in_latin_run(clusters[i][1][0]):
+            while i > 0:
+                prev = clusters[i - 1][1][0]
+                if _in_latin_run(prev):
+                    i -= 1
+                # "3.5", "don't", "example.com": a mark between two letters or digits.
+                elif (i > 1 and _is_punct(prev) and not is_cjk_punct(prev)
+                        and _in_latin_run(clusters[i - 2][1][0])):
+                    i -= 2
+                else:
+                    break
+        yield clusters[i][0]
+        i -= 1
+
+
+def _is_punct(ch: str) -> bool:
+    return unicodedata.category(ch)[0] == "P"
+
+
+def _in_latin_run(ch: str) -> bool:
+    """A letter or digit of a script that does put spaces between words."""
+    return unicodedata.category(ch)[0] in "LN" and not _is_unspaced(ch)
+
+
 def delete_last_words(text: str, n: int = 1) -> EditResult:
+    """Remove the last *n* words; see :func:`_word_starts` for Chinese, Thai and co."""
     if n <= 0:
         return EditResult(text, False)
-    words = list(_WORD.finditer(text))
-    if not words:
+    tokens = list(_WORD.finditer(text))
+    if not tokens:
         return EditResult(text, False)
-    if n >= len(words):
-        return EditResult("", True)
+    starts = (t.start() + s for t in reversed(tokens) for s in _word_starts(t.group()))
+    cut = 0
+    for count, start in enumerate(starts, 1):
+        if count == n:
+            cut = start
+            break
     # Slice the original rather than " ".join the kept words, which rewrote every line
     # break the user dictated before the deleted words into a space.
-    return EditResult(text[:words[-n].start()].rstrip(), True)
+    return EditResult(text[:cut].rstrip(), True)
 
 
 def _recase_last_word(text: str, fn) -> EditResult:

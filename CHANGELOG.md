@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "delete the last word" removed a whole Chinese, Japanese or Thai dictation
+
+- Spoken Edit counted a word as text between spaces, so in a script written without spaces the whole run went. Such a run (Chinese, Japanese, Thai, Lao, Myanmar, Khmer) is now deleted one character per "word", keeping combining marks and emoji sequences whole; a Latin word or number inside it is still one word. There is no dictionary segmentation, so say "delete the last three words" to remove three characters. Command Mode's "delete last word" is unchanged: it sends ctrl+BackSpace (Option+Delete on a Mac) once per word, and the application you are typing in decides what a word is.
+
+### Fixed — voice punctuation slowed down on long runs of spaces
+
+- With `[commands] voice_punctuation` on, the time taken grew with the square of the length of a run of spaces. Output is unchanged.
+
 ### Fixed — "delete the last sentence" could delete everything
 
 - A closing quote or bracket after the full stop (`He said "go." Then left`), Chinese and Japanese punctuation, the danda and the Urdu full stop, and a dictated line break are now sentence boundaries. Before, the whole dictation was removed.
@@ -45,7 +53,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — voice timer set the wrong duration
 
-- "set a timer for twenty five minutes" set 5 minutes, and "one and a half hours" set 30 minutes. Compound numbers, "and a half" or "and a quarter", thousands separators and the number words eleven to ninety are now read. A duration with "hundred" or "thousand" in words is refused rather than cut to its last part.
+- "set a timer for twenty five minutes" set 5 minutes, and "one and a half hours" set 30 minutes. Compound numbers, "and a half" or "and a quarter", thousands separators and the number words eleven to ninety are now read. A duration with "hundred" or "thousand" in words, or with "and three quarters", is refused rather than cut to its last part.
 
 ### Fixed — spoken unit conversion typed wrong numbers
 

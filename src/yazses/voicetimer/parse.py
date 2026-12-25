@@ -49,6 +49,8 @@ _THREE_QUARTERS = re.compile(
     r"(?<!and )(?<!and-)\bthree[\s-]+(?:quarters(?=\s+of\s+an\s+hour\b)|quarters?(?=-hour\b))",
     re.IGNORECASE,
 )
+# "one and three quarters of an hour" is not read either: it set 1 hour.
+_AND_THREE_QUARTERS = re.compile(r"\band[\s-]+three[\s-]+quarters?\b", re.IGNORECASE)
 
 
 def _quantity(token: str) -> float:
@@ -64,7 +66,7 @@ def parse_duration(text: str):
     Handles "25 minutes", "2 hours 30 minutes", "an hour", "half an hour".
     """
     spoken = _THOUSANDS.sub("", text or "")
-    if _TOO_BIG.search(spoken):
+    if _TOO_BIG.search(spoken) or _AND_THREE_QUARTERS.search(spoken):
         return None
     spoken = _THREE_QUARTERS.sub("0.75", spoken)
     spoken = _COMPOUND.sub(
