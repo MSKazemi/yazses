@@ -39,6 +39,9 @@ _WORD_IN_LANGUAGE = {
     "er": frozenset({"de", "nl", "da", "no", "nn", "sv"}),
 }
 
+_MARKED_ONLY_PHRASES = frozenset({"you know", "i mean", "okay so"})
+_PAUSE_MARKS = ",.;:!?…—，、；：。！？"
+
 # Words that, directly before a phrase filler with no comma between, make it part of
 # the sentence: "do you know him", "what i mean", "is it okay so far".
 _PHRASE_IN_USE_AFTER = {
@@ -65,12 +68,27 @@ _PHRASE_IN_USE_BEFORE = {
 }
 
 
+def _marked_before(before: str) -> bool:
+    """True at the start of the text, or after a punctuation mark. Pure."""
+    head = before.rstrip()
+    return not head or head[-1] in _PAUSE_MARKS
+
+
+def _marked_after(after: str) -> bool:
+    """True at the end of the text, or before a punctuation mark. Pure."""
+    tail = after.lstrip()
+    return not tail or tail[0] in _PAUSE_MARKS
+
+
 def _phrase_is_in_use(phrase: str, before: str, after: str) -> bool:
     """True when a neighbouring word binds ``phrase``, so it is not a filler. Pure.
 
     A comma before the phrase stays on the last word of ``before``, so that word no
     longer governs it. A comma after the phrase likewise ends it.
     """
+    # Proposal: a phrase of ordinary words is a filler only when set off on both sides.
+    if phrase in _MARKED_ONLY_PHRASES and not (_marked_before(before) and _marked_after(after)):
+        return True
     following = re.match(r"\s+(\w+)", after)
     if before.strip() and following and following.group(1).lower() in _PHRASE_IN_USE_BEFORE.get(
             phrase, ()):
@@ -112,8 +130,10 @@ def filter_transcript(
                if code not in _WORD_IN_LANGUAGE.get(w.lower(), ())]
     text = _remove_fillers(text, fillers)
 
-    # Rule B — 2-gram consecutive dedup
-    text = _dedup_2grams(text)
+    # Rule B — 2-gram consecutive dedup. Proposal: only with the opt-in repetition
+    # collapse (dysfluency-friendly mode); "New York New York" is otherwise kept.
+    if config.collapse_repetitions:
+        text = _dedup_2grams(text)
 
     # Rule B.5 — sub-word repetition & prolongation collapse (opt-in; ADR-015)
     text = _collapse_dysfluencies(text, config)
@@ -640,6 +660,9 @@ def _trigger_positions(lower: str, trigger: str, *, require_boundary: bool = Tru
         after = idx + len(trigger)
         after_ok = after >= len(lower) or not (lower[after].isalnum() or lower[after] == "'")
         if not (before_ok and after_ok) or _trigger_is_negated(lower, idx):
+            continue
+        # Proposal: no rollback unless the speaker's pause shows as punctuation.
+        if not _marked_before(lower[:idx]):
             continue
         if require_boundary and not _has_text_to_roll_back(lower, idx, after):
             continue
