@@ -15,7 +15,7 @@ import sqlite3
 import time
 import uuid
 import wave
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -28,6 +28,7 @@ from yazses.system.private_files import (
     write_private_bytes,
     write_private_text,
 )
+from yazses.system.single_instance import SingleInstanceLock, locks_unsupported
 
 log = logging.getLogger(__name__)
 
@@ -230,6 +231,43 @@ _DB_FILES = ("corpus.db", "corpus.db-journal", "corpus.db-wal", "corpus.db-shm")
 #: Utterances `yazses tune` copied out of the corpus, in plain text.
 FEW_SHOTS_FILE = "few_shots.toml"
 _FORGET_MARKER = "corpus.forgotten"
+#: Held while the database is opened or destroyed. Never deleted: removing a lock file
+#: lets two processes each lock a different file of the same name.
+_LOCK_FILE = "corpus.lock"
+_LOCK_WAIT_S = 30.0
+_LOCK_RETRY_S = 0.05
+
+
+@contextlib.contextmanager
+def corpus_lock(data_dir: Path) -> Iterator[bool]:
+    """Keep the daemon and `corpus destroy` from working on the database at once.
+
+    Without it, an open that started just before a destroy creates the database again
+    just after it. Yields ``False`` when someone else still holds the lock after
+    ``_LOCK_WAIT_S``. Where no lock can be taken at all (no data folder, a filesystem
+    without locks, an unopenable lock file) it yields ``True``.
+    """
+    path = data_dir / _LOCK_FILE
+    if not data_dir.is_dir() or path.is_symlink():  # never write a PID through a link
+        yield True
+        return
+    lock = SingleInstanceLock(path)
+    deadline = time.monotonic() + _LOCK_WAIT_S
+    held = True
+    try:
+        while not lock.acquire():
+            if locks_unsupported(lock.error):
+                break
+            if time.monotonic() >= deadline:
+                held = False
+                break
+            time.sleep(_LOCK_RETRY_S)
+    except OSError:
+        log.debug("Cannot open %s; continuing without the lock", path, exc_info=True)
+    try:
+        yield held
+    finally:
+        lock.release()
 
 
 def has_corpus(data_dir: Path) -> bool:
@@ -247,15 +285,18 @@ def destroy_files(data_dir: Path) -> None:
     # Marked before and after: a daemon writing while this runs then sees the token
     # differ and takes its event back out (`CorpusWriter._run`).
     mark_forgotten(data_dir)
-    clips = data_dir / "clips"
-    for clip in clips.glob("*.wav.enc"):
-        clip.unlink(missing_ok=True)
-    # A symlinked clips/ keeps the link: it is the user's, and rmdir() refuses it.
-    if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
-        clips.rmdir()
-    for name in (*_DB_FILES, FEW_SHOTS_FILE):
-        _unlink_when_free(data_dir / name)
-    mark_forgotten(data_dir)
+    # A lock that never comes free does not stop the delete.
+    with corpus_lock(data_dir):
+        clips = data_dir / "clips"
+        for clip in clips.glob("*.wav.enc"):
+            clip.unlink(missing_ok=True)
+        # A symlinked clips/ keeps the link: it is the user's, and rmdir() refuses it.
+        if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
+            clips.rmdir()
+        for name in (*_DB_FILES, FEW_SHOTS_FILE):
+            _unlink_when_free(data_dir / name)
+        # Inside the lock, so whatever was queued meanwhile is seen as older.
+        mark_forgotten(data_dir)
 
 
 def _unlink_when_free(path: Path, attempts: int = 20) -> None:

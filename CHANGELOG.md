@@ -538,6 +538,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed
 
+- `yazses corpus destroy` run while the daemon was starting up or writing could leave a
+  new, empty `corpus.db` behind, or a recorded clip. Both now take a lock
+  (`corpus.lock` in the data folder), so the destroy happens before or after.
 - Windows: uninstalling now closes the tray first. It used to restart the daemon the
   uninstaller had just stopped, leaving both running. The sign-in entry written by
   `yazses start` is removed too.

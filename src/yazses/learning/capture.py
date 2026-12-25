@@ -34,6 +34,8 @@ from yazses.learning.crypto import (
 from yazses.learning.store import (
     PRUNE_EVERY_EVENTS,
     CorpusStore,
+    EventRecord,
+    corpus_lock,
     damage_advice,
     forget_token,
 )
@@ -114,29 +116,37 @@ class CorpusWriter:
         writing it would bring the deleted words back.
         """
         with self._lock:
-            if new_since is not None and new_since != self._forget_token():
-                yield None
-                return
             if self._reopen is None:
-                yield self._store
+                stale = new_since is not None and new_since != self._forget_token()
+                yield None if stale else self._store
                 return
             assert self._data_dir is not None
-            if not (self._data_dir / "corpus.db").exists() and not (
-                new_since is not None and self.still_enabled()
-            ):
-                yield None
-                return
-            # Opened now, so the key is the one on disk now.
-            try:
-                store = self._reopen()
-            except MissingKeyError as exc:
-                log.warning("Nothing is being written to the corpus: %s", exc)
-                yield None
-                return
-            try:
-                yield store
-            finally:
-                store.close()
+            # Checked and opened under the cross-process lock, so a `destroy` in another
+            # process cannot land in between and have the database created again.
+            with corpus_lock(self._data_dir) as held:
+                if not held:
+                    log.warning("The corpus is in use by another process; skipped")
+                    yield None
+                    return
+                if new_since is not None and new_since != self._forget_token():
+                    yield None
+                    return
+                if not (self._data_dir / "corpus.db").exists() and not (
+                    new_since is not None and self.still_enabled()
+                ):
+                    yield None
+                    return
+                # Opened now, so the key is the one on disk now.
+                try:
+                    store = self._reopen()
+                except MissingKeyError as exc:
+                    log.warning("Nothing is being written to the corpus: %s", exc)
+                    yield None
+                    return
+                try:
+                    yield store
+                finally:
+                    store.close()
 
     # ---- consumer side (background thread) --------------------------------
 
@@ -274,6 +284,19 @@ def open_store(
         key = load_or_create_key(data_dir, participants_dir)
     cipher = Cipher(key)
     return CorpusStore(data_dir, cipher, redact_patterns)
+
+
+def read_events(data_dir: Path, participants_dir: str = "") -> list[EventRecord]:
+    """Every event of an existing corpus, else ``[]``. Never creates one."""
+    with corpus_lock(data_dir) as held:
+        # Opening a store would recreate a destroyed corpus.
+        if not held or not (data_dir / "corpus.db").exists():
+            return []
+        store = open_store(data_dir, participants_dir=participants_dir)
+        try:
+            return store.events()
+        finally:
+            store.close()
 
 
 def build_writer(

@@ -9020,16 +9020,12 @@ class Daemon:
         if not wanted or not (self._platform.paths.data_dir / "corpus.db").exists():
             return self._personal_bias  # opening a store would recreate a destroyed one
         try:
-            from yazses.learning.capture import open_store
+            from yazses.learning.capture import read_events
             from yazses.personalize.prompt_builder import mine_personal
-            store = open_store(
-                self._platform.paths.data_dir,
-                participants_dir=self._config.meeting.participants_dir,
+            events = read_events(
+                self._platform.paths.data_dir, self._config.meeting.participants_dir
             )
-            try:
-                texts = [e.final_text for e in store.events() if e.final_text]
-            finally:
-                store.close()
+            texts = [e.final_text for e in events if e.final_text]
             self._personal_bias = mine_personal(
                 texts[-500:], max_terms=pc.max_prompt_terms
             )
@@ -9071,16 +9067,11 @@ class Daemon:
             return self._correction_table_cache  # do not recreate a destroyed corpus
         try:
             from yazses.corrdict.table import build_table
-            from yazses.learning.capture import open_store
+            from yazses.learning.capture import read_events
 
-            store = open_store(
-                self._platform.paths.data_dir,
-                participants_dir=self._config.meeting.participants_dir,
-            )
-            try:
-                events = store.events()[-500:]
-            finally:
-                store.close()
+            events = read_events(
+                self._platform.paths.data_dir, self._config.meeting.participants_dir
+            )[-500:]
             self._correction_table_cache = build_table(
                 events, min_support=self._config.corrdict.min_support
             )
@@ -10658,19 +10649,12 @@ class Daemon:
             return {"ok": False, "reason": "learning corpus disabled — turn it on with `yazses features enable learning`"}
         query = str(request.params.get("query", "")).strip()
         try:
-            from yazses.learning.capture import open_store
+            from yazses.learning.capture import read_events
             from yazses.recall.query import rank_events
-            if not (self._platform.paths.data_dir / "corpus.db").exists():
-                # Opening a store would recreate a destroyed corpus.
-                return {"ok": True, "query": query, "hits": []}
-            store = open_store(
-                self._platform.paths.data_dir,
-                participants_dir=self._config.meeting.participants_dir,
+            events = read_events(
+                self._platform.paths.data_dir, self._config.meeting.participants_dir
             )
-            try:
-                records = [(e.final_text, e.ts) for e in store.events() if e.final_text]
-            finally:
-                store.close()
+            records = [(e.final_text, e.ts) for e in events if e.final_text]
             hits = rank_events(records, query, limit=self._config.recall.max_hits)
             return {
                 "ok": True, "query": query,
