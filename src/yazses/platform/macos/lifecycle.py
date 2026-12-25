@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import signal
 import subprocess
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -16,6 +17,11 @@ _LABEL = "com.yazses.daemon"
 
 #: The lock the daemon holds for its whole life (``core/daemon.py``), under ``data_dir``.
 _LOCK_NAME = "daemon.lock"
+
+#: How long to wait for a booted-out agent to disappear: 30 s, longer than launchd's
+#: documented default ``ExitTimeOut`` of 20 s before it kills the job.
+_UNLOAD_POLLS = 150
+_UNLOAD_POLL_S = 0.2
 
 
 def command_is_yazses(command: str) -> bool:
@@ -126,24 +132,67 @@ class MacosLifecycle:
             stdout=log_dir / "stdout.log",
             stderr=log_dir / "stderr.log",
         )
-        self._plist_path.write_text(plist, encoding="utf-8")
         uid = os.getuid()
+        # launchd keeps the definition it bootstrapped and refuses a second bootstrap,
+        # so a changed plist takes effect now only after a bootout. An unchanged one is
+        # left alone: bootout would stop a daemon that launchd is running.
+        if self._is_loaded():
+            try:
+                previous = self._plist_path.read_text(encoding="utf-8", errors="replace")
+            except FileNotFoundError:
+                previous = None
+            if previous == plist:
+                return
+            # Before the write: if the old job stays, the old file stays with it, and
+            # the next attempt still sees a difference.
+            self._unload(uid)
+        self._plist_path.write_text(plist, encoding="utf-8")
         result = subprocess.run(
             ["launchctl", "bootstrap", f"gui/{uid}", str(self._plist_path)],
             check=False,
             capture_output=True,
             text=True,
         )
-        # bootstrap also fails when the agent is already loaded, so ask launchd before
-        # calling it a failure. Callers report the exception; a silent return here made
-        # `yazses autostart enable` claim success for an agent launchd had refused.
-        if result.returncode != 0 and not self.is_autostart_installed():
-            detail = (result.stderr or result.stdout or "").strip().splitlines()
+        # A non-zero bootstrap can also mean something else loaded the agent meanwhile,
+        # so ask launchd before calling it a failure. Callers report the exception; a
+        # silent return here made `yazses autostart enable` claim success for an agent
+        # launchd had refused.
+        if result.returncode != 0 and not self._is_loaded():
             raise RuntimeError(
-                "launchctl bootstrap failed: "
-                f"{detail[-1] if detail else f'exit status {result.returncode}'} "
+                f"launchctl bootstrap failed: {_reason(result)} "
                 f"(the login item was written to {self._plist_path} but is not loaded)"
             )
+
+    def _unload(self, uid: int) -> None:
+        """Boot the agent out and wait until launchd no longer lists it.
+
+        The exit status of ``bootout`` is not used to decide: the job can still be
+        stopping when the command returns, so only ``print`` says it is gone.
+        """
+        result = subprocess.run(
+            ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"],
+            check=False,
+            capture_output=True,
+            text=True,
+        )
+        for _ in range(_UNLOAD_POLLS):
+            if not self._is_loaded():
+                return
+            time.sleep(_UNLOAD_POLL_S)
+        reason = f": {_reason(result)}" if result.returncode != 0 else ""
+        raise RuntimeError(
+            f"launchctl bootout did not unload the running login item{reason} "
+            f"({self._plist_path} was not changed)"
+        )
+
+    def _is_loaded(self) -> bool:
+        result = subprocess.run(
+            ["launchctl", "print", f"gui/{os.getuid()}/{_LABEL}"],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        return result.returncode == 0
 
     def uninstall_autostart(self) -> None:
         uid = os.getuid()
@@ -154,16 +203,13 @@ class MacosLifecycle:
         self._plist_path.unlink(missing_ok=True)
 
     def is_autostart_installed(self) -> bool:
-        if not self._plist_path.exists():
-            return False
-        uid = os.getuid()
-        result = subprocess.run(
-            ["launchctl", "print", f"gui/{uid}/{_LABEL}"],
-            capture_output=True,
-            text=True,
-            check=False,
-        )
-        return result.returncode == 0
+        return self._plist_path.exists() and self._is_loaded()
+
+
+def _reason(result: subprocess.CompletedProcess[str]) -> str:
+    """The last line ``launchctl`` printed, else its exit status."""
+    lines = (result.stderr or result.stdout or "").strip().splitlines()
+    return lines[-1] if lines else f"exit status {result.returncode}"
 
 
 def render_launch_agent(argv: list[str], *, stdout: Path, stderr: Path) -> str:
