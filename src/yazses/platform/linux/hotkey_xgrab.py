@@ -126,10 +126,25 @@ class X11GrabHotkey:
         except RuntimeError:
             d.close()
             raise
-        root.grab_key(keycode, X.AnyModifier, True, X.GrabModeAsync, X.GrabModeAsync)
+        # A refused grab (BadAccess: another program holds this key with some modifier)
+        # arrives asynchronously and fails for every modifier at once; python-xlib
+        # would only print it, leaving a hotkey that does nothing.
+        refused: list[object] = []
+        root.grab_key(
+            keycode, X.AnyModifier, True, X.GrabModeAsync, X.GrabModeAsync,
+            lambda error, _request: refused.append(error),
+        )
         root.change_attributes(event_mask=X.KeyPressMask | X.KeyReleaseMask)
-        d.flush()
-        log.info("X11GrabHotkey: listening on key=%s keycode=%d", self._key_sym_str, keycode)
+        d.sync()
+        if refused:
+            log.error(
+                "X11 refused to grab %s, so the hotkey will not work: another program "
+                "already uses it, alone or with a modifier. Choose another with "
+                "`yazses hotkey set`, then `yazses restart`.",
+                self._key_id,
+            )
+        else:
+            log.info("X11GrabHotkey: listening on key=%s keycode=%d", self._key_sym_str, keycode)
 
         try:
             while not self._stop_event.is_set():
@@ -144,9 +159,9 @@ class X11GrabHotkey:
                             next_ev = d.next_event()
                             if next_ev.type == X.KeyPress and next_ev.detail == keycode:
                                 continue  # auto-repeat, skip
+                            # Anything else queued behind the release (another key
+                            # pressed next) is not the hotkey and must not start a hold.
                             self._handle_release()
-                            if next_ev.type == X.KeyPress:
-                                self._handle_press()
                         else:
                             self._handle_release()
                 else:

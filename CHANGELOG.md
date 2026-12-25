@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — X11 hotkey could start a recording from another key, or be refused without saying so
+
+- With the X11 grab backend, a key press queued right behind the hotkey's release was taken as a new hotkey press, so a recording could start with the hotkey up and stay open until the hotkey was used again.
+- If another program already held the key (for example a window-manager shortcut on `space` with a modifier), X refused the grab, YazSes logged that it was listening, and the hotkey did nothing. It now logs an error that names the fix.
+
 ### Fixed — macOS hotkey could leave the recording open, and `space` needed key auto-repeat
 
 - Hold start and end ran on the keyboard tap's thread, so a long transcription kept the tap from reading events. If macOS disabled the tap, a key release could be lost and the microphone stayed open. The two now run on a separate thread, and after the tap is disabled the key state is read back so a hold whose key is up is ended.
