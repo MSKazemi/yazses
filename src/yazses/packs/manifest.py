@@ -48,6 +48,7 @@ __all__ = [
     "Record",
     "RecordEntry",
     "expected_asset_name",
+    "is_pack_name",
     "is_safe_relpath",
     "parse_index",
     "parse_manifest",
@@ -237,6 +238,11 @@ def _python(data: dict[str, Any], what: str) -> PythonTag:
         version=_str(raw, "version", f"{what} python block", _VERSION_RE),
         abi=_str(raw, "abi", f"{what} python block", tag_re),
     )
+
+
+def is_pack_name(name: str) -> bool:
+    """True when ``name`` is a valid pack name, so it is one plain path component."""
+    return _NAME_RE.fullmatch(name) is not None
 
 
 def is_safe_relpath(path: str, *, max_len: int = 140) -> bool:

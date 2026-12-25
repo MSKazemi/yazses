@@ -209,6 +209,25 @@ def test_a_reinstall_replaces_the_tree_and_restores_it_on_failure(tmp_path) -> N
     assert marker.read_text(encoding="utf-8") != "old"
 
 
+def test_a_failed_complete_marker_puts_the_previous_tree_back(tmp_path) -> None:
+    w = World(tmp_path)
+    assert w.run().ok
+    tree = w.layout.pack_dir("b-" + "a" * 12, "parakeet")
+    marker = tree / "site" / "fakepkg_parakeet" / "core.py"
+    marker.write_text("old", encoding="utf-8")
+
+    def fail_marker(src, dst):
+        if dst.name == COMPLETE:
+            raise OSError("disk full")
+        import os
+        os.replace(src, dst)
+
+    assert not w.run(replace=fail_marker).ok
+    assert marker.read_text(encoding="utf-8") == "old"
+    assert (tree / COMPLETE).is_file()
+    assert w.leftovers() == []
+
+
 def test_a_too_large_pack_is_refused_before_anything(tmp_path) -> None:
     from dataclasses import replace as dc_replace
 
@@ -357,3 +376,19 @@ def test_cancel_during_the_download_deletes_the_part_file(tmp_path) -> None:
                    cancel=lambda: True if (tmp_path / "dl").exists() else False)
     assert list((tmp_path / "dl").iterdir()) == []
     del w
+
+
+@pytest.mark.parametrize("name", ["..", ".", "../b", "ABSOLUTE"])
+def test_remove_only_deletes_a_pack_directory(tmp_path, name) -> None:
+    from types import SimpleNamespace
+
+    from yazses.packs.manage import remove
+
+    layout = PackLayout.under(tmp_path / "data")
+    (layout.pack_dir("b-x", "parakeet")).mkdir(parents=True)
+    outside = tmp_path / "keep"
+    outside.mkdir()
+    ctx = SimpleNamespace(layout=layout, component="b-x", doc=empty_state())
+    assert remove(ctx, str(outside) if name == "ABSOLUTE" else name) == []
+    assert outside.is_dir()
+    assert layout.pack_dir("b-x", "parakeet").is_dir()

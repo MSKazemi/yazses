@@ -10,6 +10,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With `[verbatim]` on (part of the first-run recommended set), a sentence containing "normal mode", "format mode", "raw mode", "stop formatting" or another mode phrase switched mode and typed nothing. A phrase now switches mode only when it is the whole utterance; punctuation and a leading "okay" or "please" are ignored. Everything else is typed.
 
+### Fixed — two add-on pack failure paths
+
+- A pack reinstall that failed while writing its completion marker left the previous tree moved aside and reported that nothing had changed. The previous tree is now put back.
+- `yazses packs remove` now ignores a name that is not a pack name, so `..` or a path can no longer point the delete outside the add-on's own folder.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

@@ -358,7 +358,8 @@ def _attempt(
     staging: Path | None = None
     aside: Path | None = None
     target: Path | None = None
-    placed = False
+    moved = False  # this attempt put a tree at ``target``
+    placed = False  # ... and that tree has its COMPLETE marker
 
     def say(message: str, fraction: float | None = None) -> None:
         if progress is not None:
@@ -447,10 +448,11 @@ def _attempt(
             replace(target, aside)
         replace(staging, target)
         staging = None
-        placed = True
+        moved = True
         tmp = target / (COMPLETE + ".tmp")
         tmp.write_text(f"sha256 {entry.sha256}\n", encoding="utf-8")
         replace(tmp, target / COMPLETE)
+        placed = True
 
         step = "record"
         now = clock()
@@ -479,6 +481,8 @@ def _attempt(
     finally:
         _rmtree(staging)
         _clean_downloads(layout, entry)
+        if not placed and moved:
+            _rmtree(target)  # without COMPLETE it would never mount
         if not placed and aside is not None and target is not None:
             try:
                 replace(aside, target)  # put the previous tree back

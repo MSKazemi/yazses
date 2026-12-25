@@ -25,7 +25,13 @@ from yazses.packs.install import (
     tree_hash,
     tree_stat,
 )
-from yazses.packs.manifest import IndexEntry, ManifestError, PackIndex, parse_record
+from yazses.packs.manifest import (
+    IndexEntry,
+    ManifestError,
+    PackIndex,
+    is_pack_name,
+    parse_record,
+)
 from yazses.packs.state import (
     PackStatus,
     TreeFact,
@@ -207,7 +213,9 @@ def remove(ctx: PackContext, name: str | None) -> list[str]:
                 pass
         return removed
     comp = ctx.component
-    if comp is None:
+    # ``name`` is typed by the user: anything that is not a pack name could point the
+    # delete somewhere else ("..", or an absolute path, which replaces the whole prefix).
+    if comp is None or not is_pack_name(name):
         return removed
     path = ctx.layout.pack_dir(comp, name)
     if path.is_dir():
