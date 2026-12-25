@@ -115,12 +115,61 @@ def format_duration(seconds: int) -> str:
     return " ".join(parts) if parts else "0 seconds"
 
 
+# A timer command has to *open* the utterance. A match anywhere made "change 5 minute
+# break to 10 minute break" set a timer, and this runs before spoken editing.
+_LEAD = (  # politeness and fillers before the command
+    r"^[\W_]*(?:(?:hey|ok|okay|so|um|uh|and|now|then|also|please|kindly|yazses|computer"
+    r"|(?:can|could|would|will)\s+you|i(?:'d|’d|\s+would)\s+like\s+you\s+to)\b[\s,.!:;-]*)*"
+)
+_WORD = r"[\w'’.-]+[\s,:]+"
+_ARTICLE = r"(?:a|an|another)"
+_DETERMINER = r"(?:the|my|our|your|this|that|all|a|an)"
+_AMOUNT = rf"(?:(?:{_QUANTITY}|{_TENS}|{_UNIT}|quarters|hundred|thousand|and|of)(?![a-z])[\s,-]*)"
+_KEYWORD = r"(?:timer|alarm|break)\b"
+# "replace timer 5 minutes with ...": not a word that names a kind of timer
+_EDIT_VERB = (
+    r"(?:change|replace|delete|remove|erase|undo|redo|insert|type|write|select|copy|cut|paste"
+    r"|move|rename|fix|correct|edit|update|rewrite|append|scratch)\b"
+)
+_SET_COMMAND = re.compile(
+    _LEAD
+    + "(?:"
+    # "remind me in an hour", "in 10 minutes remind me to stretch"
+    + rf"(?:(?:in|after)\s+)?(?:{_AMOUNT}+(?:from\s+now[\s,]+)?)?remind(?:er)?\b"
+    # "set a timer for ...", "let's take a 5 minute break"
+    + r"|(?:(?:i|we)\s+(?:need|want)|i(?:'d|’d|\s+would)\s+like|let(?:'s|’s|\s+us)\s+(?:take|have|set|start)"
+    + r"|set|start|begin|create|run|give\s+me|take|have)\b[\s,]+"
+    + rf"(?:(?:me|us|up)\s+)*(?:{_WORD}){{0,8}}?{_KEYWORD}"
+    # "make" and "add" also open edits ("make the 5 minute break ..."), so they need "a"
+    + rf"|(?:make|add|put)\s+(?:(?:me|us|in|on)\s+)*{_ARTICLE}\s+(?:{_WORD}){{0,6}}?{_KEYWORD}"
+    # "timer 5min", "break in 20 minutes", "pomodoro timer for 25 minutes"
+    + rf"|(?:{_ARTICLE}\s+)?(?:(?!{_DETERMINER}\b|{_EDIT_VERB})[a-z'-]+\s+){{0,2}}?{_KEYWORD}"
+    + rf"(?=\W*$|[\s,:.-]+(?:(?:for|in|of|after)\b|please\b|\d|{_AMOUNT}))"
+    # "a half-hour timer", "25 minute pomodoro timer please"
+    + rf"|(?:(?:{_ARTICLE}|new|quick|short)\s+)*{_AMOUNT}+(?:[a-z']+[\s-]+){{0,2}}?{_KEYWORD}"
+    + r"(?=\W*$|[\s,.!-]+(?:please|for|to|from\s+now|starting|now|thanks|thank\s+you)\b)"
+    + ")",
+    re.IGNORECASE,
+)
+_CANCEL_COMMAND = re.compile(
+    _LEAD
+    + "(?:"
+    # "cancel the timer", "stop my 5 minute timer"
+    + rf"(?:cancel|stop|clear|turn\s+off|switch\s+off)\s+(?:{_DETERMINER}\s+)*"
+    + rf"(?:(?!{_DETERMINER}\b)[\w'-]+[\s-]+){{0,4}}?timer\b"
+    # "timer off", "turn the timer off", "the timer, stop"
+    + rf"|(?:(?:turn|switch)\s+)?(?:{_DETERMINER}\s+)?(?:(?!{_EDIT_VERB})[\w'-]+\s+){{0,2}}?timer[\s,]+(?:cancel|stop|off)\b"
+    + ")",
+    re.IGNORECASE,
+)
+
+
 def parse_timer_command(text: str):
     """Parse a spoken timer command → ``("set", seconds)`` / ``("cancel", None)``, or None. Pure."""
-    t = (text or "").lower()
-    if re.search(r"\b(cancel|stop|clear)\b.*\btimer\b", t) or re.search(r"\btimer\b.*\b(cancel|stop|off)\b", t):
+    t = _THOUSANDS.sub("", (text or "").lower())
+    if _CANCEL_COMMAND.search(t):
         return ("cancel", None)
-    if re.search(r"\b(timer|remind me|remind|break|alarm)\b", t):
+    if _SET_COMMAND.search(t):
         secs = parse_duration(t)
         if secs:
             return ("set", secs)

@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — "change 5 minute break to 10 minute break" set a timer
+
+- With `[voicetimer]` on, a timer command now has to open the utterance ("set a timer for …", "remind me in …", "cancel the timer", "a half-hour break"; "please" and "can you" are fine). Spoken edits and sentences that only mention a timer, alarm or break reach the handlers they were meant for.
+
 ### Fixed — "one and three quarter hour timer" set 15 minutes
 
 - The voice timer now reads "N and a half", "N and a quarter" and "N and three quarters" the same way for hours, minutes and seconds, including hyphenated forms. A fraction it cannot place ("an hour and a third", "1 1/2 hours") sets no timer instead of a wrong one.
