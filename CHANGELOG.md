@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — Field-Aware Dictation was silently inert when it could not read the field
 
 - With `[fieldaware]` on, password fields are recognised through AT-SPI only. With the pyatspi bindings missing (and the target guard on), with no accessibility bus, or on macOS and Windows, nothing said that password fields were not refused. The daemon now logs this once at start (no desktop notification), `yazses doctor` has a "Field-Aware Dictation" row, `yazses features enable fieldaware` warns, and the "Text-target guard" row no longer reports "AT-SPI precise" with no bus.
+- The bus check uses its own session-bus connection and closes it, so a session bus that goes away no longer takes the daemon down with SIGTERM. On X11 it also reads the root window's `AT_SPI_BUS` property, as libatspi does, to avoid a false warning.
 
 ### Fixed — recommitting a partly typed staged commit repeated the typed text
 
