@@ -23,6 +23,7 @@ import threading
 from collections.abc import Callable, Iterator
 from typing import Any, TextIO
 
+from yazses.ipc.protocol import _is_valid_id
 from yazses.mcp.protocol import ToolSpec, handle, public_line
 
 log = logging.getLogger(__name__)
@@ -387,7 +388,8 @@ def _answer_batch(
             replies.append(_invalid_request("Request must be an object."))
         elif member.get("method") == "initialize" and member.get("id") is not None:
             # 2025-03-26 "Lifecycle": initialize MUST NOT be part of a batch.
-            replies.append(_invalid_request("initialize cannot be batched.", member["id"]))
+            rid = member["id"] if _is_valid_id(member["id"]) else None
+            replies.append(_invalid_request("initialize cannot be batched.", rid))
         else:
             reply = _answer(member, tools, inbox)
             if reply is not None:
