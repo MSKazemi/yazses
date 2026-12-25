@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses cite` dropped surname particles
+
+- `--style apa` and `plain` printed "Berg (2020)" for "van der Berg, Jan". The whole family name is now printed, in both the "Family, Given" and "Given Family" forms.
+
 ### Fixed — small spoken-feature commands changed or dropped words
 
 - `yazses reflow` cut a marker out of the middle of a word ("Likewise" became "wise", "Errors" became "rors") and made "I want to download it" an action item.
