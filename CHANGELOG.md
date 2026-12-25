@@ -1174,7 +1174,6 @@ With `release_when_idle = true` the face switch releases its own camera after `i
 
 Tested with a fake serial port, generated signals and hand-written result files only, not on a headset.
 
-
 ### Docs — biosignal: setting up with only a ThinkGear headset ([#889](https://github.com/MSKazemi/yazses/issues/889))
 
 - The biosignal switch how-to now says what a `thinkgear:` source can drive: no muscle squeeze (the shipped `emg = true` cannot make one fire, and `field-test` does not cue it), no microphone hold, and therefore only weak evidence from a "no stuck microphone" result under the default double-blink `undo` mapping. No default changed.
@@ -1270,7 +1269,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 - The macOS validation report warns that a `log_level = "DEBUG"` daemon log holds dictated text, so it must not be posted publicly.
 - The ThinkGear report template drops three limitations the code has removed (the 8-cue cap, the `uv_scale` absence, the calibrate contact guard) and points at the public Poisson function.
 - `huggingface/README.md` states that the offline page check is a text scan that does not see run-time-built addresses.
-
 
 ### Changed — the `install-pipx.sh` service unit passes `DISPLAY` and `XAUTHORITY`
 
@@ -1452,7 +1450,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 
 - `yazses findreplace` split at the first "with", "to", "for" or "by", so "replace thank you for coming with goodbye" looked for "thank you". It now prefers the verb's own separator, and "substitute butter for margarine" puts butter in place of margarine.
 - `yazses screenplay` turned every "quote" into an opening quotation mark. It now does so only for a "quote ... unquote" pair.
-
 - Echo playback treated "plastic" as "last" and "thatched" as "that": "last", "first" and "that" now match whole words only, outside quotes.
 
 ### Fixed — "change 5 minute break to 10 minute break" set a timer
