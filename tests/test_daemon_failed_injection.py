@@ -241,3 +241,15 @@ def test_a_streaming_decode_failure_does_not_claim_nothing_was_typed(mocker, san
     d._stream_injector = mocker.MagicMock()
     d._on_hold_end()
     assert "may not have been fully typed" in toasts.call_args.args[1]
+
+
+def test_a_take_lost_in_a_late_text_stage_is_announced(mocker, sandbox_paths):
+    toasts = mocker.patch("yazses.system.notify.notify")
+    mocker.patch("yazses.gec.guard.fix_articles", side_effect=ValueError("bad filter"))
+    injector = _WorkingInjector()
+    d = _daemon(injector)
+    d._config.gec.enabled = True
+    for _ in range(2):
+        d._on_hold_end()
+    assert toasts.call_count == 2
+    assert "was not typed" in toasts.call_args.args[1]

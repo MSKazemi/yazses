@@ -5365,6 +5365,9 @@ class Daemon:
         # on screen (a paced burst that typed its first clauses, or a streaming commit).
         # Only the wording of the "not typed" notice depends on it.
         inject_maybe_partial = False
+        # Dictation that is being shaped and has not reached the window yet.
+        # `event["injected"]` is already True by then, so it cannot say this.
+        unsent_dictation = False
         # Staged bursts a spoken commit took out of the buffer that have not reached
         # the window (or the clipboard) yet. The `finally` puts them back.
         undelivered_chunks: list[str] = []
@@ -6197,6 +6200,7 @@ class Daemon:
             with self._lock:
                 app_class = self._state.app_class
 
+            unsent_dictation = is_dictation
             from yazses.postprocess.profiles import resolve_profile
             profile = resolve_profile(app_class, self._config.profiles)
 
@@ -6639,6 +6643,7 @@ class Daemon:
                     event["injected"] = False
                     event.setdefault("discard_reason", "inject_failed")
                     raise
+                unsent_dictation = False
                 undelivered_chunks = []
                 self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
@@ -6666,6 +6671,8 @@ class Daemon:
             # user must not miss.
             # A take that died before delivery (decode, or a text stage) lost its words
             # just as a failed injection did.
+            if unsent_dictation:
+                event["injected"] = False  # neither the corpus nor the edit watcher
             if event.get("discard_reason") == "inject_failed" or (
                 clip is not None
                 and not command_mode
