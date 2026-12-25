@@ -14,6 +14,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.
 
+### Fixed — implicit gaze calibration counted every X11 click twice
+
+- The click observer selects raw button events from all XInput devices, so each press arrived once from the mouse and once from the master pointer, and `[gaze_refine]` recorded two samples per click. The second copy is now dropped.
+
+### Fixed — one failed camera read after a suspend could release the shared camera for good
+
+- Where the monotonic clock counts time asleep (Windows), a single failed read after wake-up looked like more than 5 s without a frame, and the camera stayed released until `yazses camera on`. A camera that had been delivering is now released only after at least three failed reads in a row, and one pause between two of them counts as 2.5 s at most.
+
 ### Fixed — `handsfree pause` did not stop an `[emg]` device
 
 - After `yazses handsfree pause` (or the spoken stop phrase), a muscle squeeze could still start a recording, with the global stop on or off. A pause now ends a held squeeze at once, transcribing what was captured, and ignores further squeezes until `yazses handsfree resume`; the device's later release does nothing. A pause from a chord or face switch does the same with the global stop on. With the global stop off, pause and resume now answer for an `[emg]`-only setup ("EMG switch") instead of "nothing hands-free is running". An EMG release with nothing held no longer ends a recording started from the keyboard. No config key, IPC method or flag changed.

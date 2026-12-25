@@ -28,9 +28,11 @@ import ast
 import dataclasses
 import select
 import socket
+import struct
 import sys
 import threading
 import time
+import types
 from pathlib import Path
 from typing import Any
 
@@ -770,3 +772,53 @@ def test_python_xlib_is_imported_only_inside_a_function() -> None:
             names = [node.module or ""]
         if any(name.split(".")[0] == "Xlib" for name in names):
             assert node in nested, "python-xlib is imported at module scope"
+
+
+# --------------------------------------------------------------------------- #
+# The master pointer repeats every slave press
+# --------------------------------------------------------------------------- #
+
+
+def _raw(device: int, when: int, button: int, *, source: int = 9, parsed: bool = True) -> Any:
+    if parsed:
+        data: Any = types.SimpleNamespace(
+            deviceid=device, time=when, detail=button, sourceid=source
+        )
+    else:
+        data = struct.pack("=HIIHHI4x", device, when, button, source, 0, 0)
+    return types.SimpleNamespace(
+        type=_FakeX.GenericEvent,
+        extension=_FakeDisplay.XI_OPCODE,
+        evtype=_FakeXInput.RawButtonPress,
+        data=data,
+    )
+
+
+@pytest.mark.parametrize("parsed", [True, False])
+def test_a_press_reported_by_slave_and_master_is_one_click(parsed: bool) -> None:
+    display = _FakeDisplay()
+    connection = _connection(display)
+    try:
+        for when in (100, 200):
+            display.push(_raw(9, when, 1, parsed=parsed))
+            display.push(_raw(2, when, 1, parsed=parsed))
+        read = [connection.next_button(0.0) for _ in range(4)]
+    finally:
+        connection.close()
+
+    assert read == [1, None, 1, None]
+
+
+def test_presses_from_one_device_are_never_merged() -> None:
+    """A grabbed master sends nothing, so the slave's presses arrive alone."""
+    display = _FakeDisplay()
+    connection = _connection(display)
+    try:
+        display.push(_raw(9, 100, 1))
+        display.push(_raw(9, 100, 1))
+        display.push(_raw(10, 100, 1, source=10))
+        read = [connection.next_button(0.0) for _ in range(3)]
+    finally:
+        connection.close()
+
+    assert read == [1, 1, 1]
