@@ -22,7 +22,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   ("USA Today") as spoken; symbol-by-voice leaves a name before "key" or "button" ("the
   right arrow key") or with a possessive.
 - The default filler filter no longer deletes words that carry the sentence: "do you know
-  him", "what i mean", "is it okay so far", all-caps "ER" / "AH", and, when `[stt] language`
+  him", "before you know it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language`
   is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
 
 ### Fixed — default text clean-up dropped repeated number words
