@@ -53,11 +53,12 @@ class SttConfig:
     # Moonshine models are English-only too. Ignored on the translate path
     # (ADR-v2-014), which auto-detects the source by design.
     language: str = "en"
-    # Where CTranslate2 runs the decode: "cpu" (default) | "cuda" | "auto". YazSes is
+    # Where the speech model runs: "cpu" (default) | "cuda" | "auto". YazSes is
     # a CPU-first project — every published benchmark, latency target and model
     # recommendation on this page assumes int8 on CPU — so "cuda" is supported but
-    # unmeasured, and needs a CTranslate2 built against your CUDA runtime. Ignored by
-    # engines that do not decode through CTranslate2 (Parakeet, Moonshine).
+    # unmeasured, and needs a CTranslate2 built against your CUDA runtime. Parakeet
+    # runs on ONNX Runtime instead: "cpu" keeps it on the CPU, and "cuda" or "auto"
+    # let it use the GPU providers of the installed onnxruntime. Ignored by Moonshine.
     device: str = "cpu"
     # Decode precision. "int8" (default) is the CPU-first choice and what everything
     # here is measured at; "int8_float32", "float32" and (on GPU) "float16" also

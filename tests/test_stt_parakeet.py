@@ -16,6 +16,15 @@ import pytest
 
 from yazses.config import SttConfig
 
+_CPU = ["CPUExecutionProvider"]
+_GPU_BUILD = ["CUDAExecutionProvider", "AzureExecutionProvider", "CPUExecutionProvider"]
+
+
+def _install_fake_onnxruntime(monkeypatch, available):
+    fake = types.ModuleType("onnxruntime")
+    fake.get_available_providers = lambda: list(available)
+    monkeypatch.setitem(sys.modules, "onnxruntime", fake)
+
 
 class _FakeAdapter:
     def __init__(self, text: str = " hello world ") -> None:
@@ -64,7 +73,32 @@ def test_default_model_and_int8_quantization(monkeypatch):
 
     _eng, _adapter, loads = _engine(monkeypatch)
     # SttConfig.model defaults to a Whisper name (base.en) — never handed to onnx-asr.
-    assert loads == [(DEFAULT_MODEL, {"quantization": "int8"})]
+    assert loads == [(DEFAULT_MODEL, {"quantization": "int8", "providers": _CPU})]
+
+
+@pytest.mark.parametrize("device", ["cpu", "CPU", "", "gpu-typo"])
+def test_a_gpu_build_of_onnxruntime_stays_on_the_cpu_unless_asked(monkeypatch, device):
+    _install_fake_onnxruntime(monkeypatch, _GPU_BUILD)
+    cfg = SttConfig(engine="parakeet", device=device)
+    _eng, _adapter, loads = _engine(monkeypatch, config=cfg, int8_fails=True)
+    assert [kwargs["providers"] for _name, kwargs in loads] == [_CPU, _CPU]
+
+
+@pytest.mark.parametrize("device", ["cuda", "auto", " CUDA "])
+def test_a_configured_gpu_is_offered_to_onnx_asr(monkeypatch, device):
+    _install_fake_onnxruntime(monkeypatch, _GPU_BUILD)
+    cfg = SttConfig(engine="parakeet", device=device)
+    _eng, _adapter, loads = _engine(monkeypatch, config=cfg)
+    assert loads[0][1]["providers"] == ["CUDAExecutionProvider", "CPUExecutionProvider"]
+
+
+def test_cuda_without_a_gpu_provider_says_so(monkeypatch, caplog):
+    _install_fake_onnxruntime(monkeypatch, ["AzureExecutionProvider", *_CPU])
+    cfg = SttConfig(engine="parakeet", device="cuda")
+    with caplog.at_level(logging.WARNING, logger="yazses.stt.parakeet"):
+        _eng, _adapter, loads = _engine(monkeypatch, config=cfg)
+    assert loads[0][1]["providers"] == _CPU
+    assert "no GPU provider" in caplog.text
 
 
 def test_parakeet_model_name_in_config_is_honoured(monkeypatch):
@@ -77,8 +111,8 @@ def test_quantization_failure_falls_back_to_default_precision(monkeypatch, caplo
     with caplog.at_level(logging.WARNING, logger="yazses.stt.parakeet"):
         _eng, _adapter, loads = _engine(monkeypatch, int8_fails=True)
     # First attempt with int8, then a plain load — the engine still comes up.
-    assert loads[0][1] == {"quantization": "int8"}
-    assert loads[1][1] == {}
+    assert loads[0][1] == {"quantization": "int8", "providers": _CPU}
+    assert loads[1][1] == {"providers": _CPU}
 
 
 def test_an_uncached_model_is_not_accused_of_lacking_int8_weights(monkeypatch, caplog):
@@ -121,7 +155,7 @@ def test_an_uncached_model_is_not_accused_of_lacking_int8_weights(monkeypatch, c
         ParakeetEngine(SttConfig(engine="parakeet"))
 
     assert offline_attempts, "the cache was never tried first"
-    assert loads[-1][1] == {"quantization": "int8"}, (
+    assert loads[-1][1] == {"quantization": "int8", "providers": _CPU}, (
         "the online retry must still get the preferred precision"
     )
     assert not [r for r in caplog.records if "int8 weights unavailable" in r.message], (
@@ -141,7 +175,7 @@ def _install_revision_aware_onnx_asr(monkeypatch, *, cached):
     downloads: list[str | None] = []
     fake = types.ModuleType("onnx_asr")
 
-    def load_model(name, *, quantization=None, revision=None):
+    def load_model(name, *, quantization=None, revision=None, providers=None):
         loads.append(revision)
         if revision not in cached:
             if offline_requested():
@@ -203,7 +237,7 @@ def test_an_old_onnx_asr_still_loads_and_says_it_cannot_pin(monkeypatch, caplog)
     fake = types.ModuleType("onnx_asr")
     loads: list[str] = []
 
-    def load_model(name, path=None, *, quantization=None):  # the 0.12 shape
+    def load_model(name, path=None, *, quantization=None, providers=None):  # 0.12
         loads.append(name)
         return _FakeAdapter()
 

@@ -76,6 +76,7 @@ class ParakeetEngine:
         # asks for them, full precision otherwise.
         compute_type = (getattr(config, "compute_type", "") or "").lower()
         self._quantization = "int8" if "int8" in compute_type else None
+        self._device = (getattr(config, "device", "") or "cpu").strip().lower()
         self._warned_translate = False
         # Parakeet TDT 0.6B v2 is English-only, so `[stt] language` has nothing to
         # act on here. Say so rather than letting a user who set language = "de"
@@ -180,12 +181,18 @@ class ParakeetEngine:
             )
             pinned = None
 
+        # Always named: left out, onnx-asr before 0.13 takes every provider the
+        # installed onnxruntime has (a GPU despite `device = "cpu"`), and 0.13 takes
+        # ONNX Runtime's CPU default (the CPU despite `device = "cuda"`).
+        providers = _providers_for(self._device)
+
         def _open_at(revision: dict[str, str]):
             """Preferred precision if the checkpoint publishes it, else default."""
             if self._quantization:
                 try:
                     return onnx_asr.load_model(
-                        self._model_name, quantization=self._quantization, **revision
+                        self._model_name, quantization=self._quantization,
+                        providers=providers, **revision
                     )
                 except Exception as exc:
                     # Not every checkpoint publishes quantized weights; precision is
@@ -193,7 +200,9 @@ class ParakeetEngine:
                     reason = exc
                 else:
                     reason = None
-            model = onnx_asr.load_model(self._model_name, **revision)
+            model = onnx_asr.load_model(
+                self._model_name, providers=providers, **revision
+            )
             if self._quantization and reason is not None:
                 # Warned only once the default-precision load has *succeeded*. The
                 # whole of `_open` runs twice when the model is not yet cached (once
@@ -274,6 +283,30 @@ def _to_native_rate(audio: np.ndarray, sample_rate: int) -> np.ndarray:
     n_out = max(1, int(round(audio.size * _NATIVE_SAMPLE_RATE / float(sample_rate))))
     positions = np.linspace(0.0, audio.size - 1, num=n_out)
     return np.interp(positions, np.arange(audio.size), audio).astype(np.float32)
+
+
+def _providers_for(device: str) -> list[str]:
+    """The ONNX Runtime execution providers for a `[stt] device` value.
+
+    Only "cuda" and "auto" leave the CPU. Both take whatever accelerators the installed
+    onnxruntime build offers (CUDA, DirectML, ...), except the Azure provider, which
+    exists to call a remote endpoint.
+    """
+    if device not in ("cuda", "auto"):
+        return ["CPUExecutionProvider"]
+    import onnxruntime  # lazy: comes with onnx-asr
+
+    providers = [
+        p for p in onnxruntime.get_available_providers()
+        if p != "AzureExecutionProvider"
+    ]
+    if device == "cuda" and providers == ["CPUExecutionProvider"]:
+        log.warning(
+            "[stt] device = \"cuda\" but the installed onnxruntime has no GPU "
+            "provider, so Parakeet runs on the CPU. Fix: install a GPU build of "
+            "onnxruntime, or set [stt] device = \"cpu\"."
+        )
+    return providers
 
 
 def _accepts_revision(load_model) -> bool:

@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Parakeet runs where `[stt] device` says
+
+- `[stt] engine = "parakeet"` did not pass `[stt] device` to onnx-asr. With onnx-asr 0.12 and a CUDA or DirectML build of ONNX Runtime installed, `device = "cpu"` (the default) still ran on the GPU. With onnx-asr 0.13, `device = "cuda"` ran on the CPU.
+- `device = "cpu"` now keeps Parakeet on the CPU. `"cuda"` and `"auto"` use the GPU providers of the installed ONNX Runtime. If you relied on a GPU without setting `device`, set `[stt] device = "cuda"`.
+
 ### Fixed — new Parakeet downloads are pinned to one upstream revision
 
 - `[stt] engine = "parakeet"` downloaded the newest files of the Hugging Face repository `istupakov/parakeet-tdt-0.6b-v2-onnx`. From 2026-12-16 upstream replaced the INT8 weights several times, so two installs could run different weights under one model name. A new download of the v2 checkpoint now takes revision `5ac8d5d6b28c87dea37b33896e08e89bf2d352cb`, the last one before that change.
