@@ -243,7 +243,7 @@ class _WindowController:
         self.did.append("start")
         return {"ok": True}
 
-    def restart(self) -> bool:
+    def restart(self, report=None) -> bool:
         self.did.append("restart")
         return True
 

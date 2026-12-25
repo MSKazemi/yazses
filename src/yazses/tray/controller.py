@@ -54,9 +54,12 @@ class TrayController:
 
     def _spawn(self, argv: list[str], **options: object) -> None:
         """Start a detached child and remember it so it can be reaped later."""
-        handle = self._launch(argv, **options)
+        self._keep(self._launch(argv, **options))
+
+    def _keep(self, handle: object) -> object:
         if hasattr(handle, "poll"):
             self._children.append(handle)
+        return handle
 
     def reap(self) -> int:
         """Collect finished children. Returns how many were reaped. Never raises.
@@ -123,19 +126,25 @@ class TrayController:
 
         return start_daemon(self._spawn, self._running)
 
-    def restart(self) -> bool:
+    def restart(self, report: Callable[[str, str], object] | None = None) -> bool:
         """Restart the daemon via the CLI (handles systemd / detached cleanly).
 
         Returns whether the launch was handed off, so the caller can tell the user
-        rather than reporting a restart that never began.
+        rather than reporting a restart that never began. A restart that begins and then
+        fails is passed to *report* as ``(title, body)``, from a worker thread.
         """
         try:
             from yazses.system.service_escape import detached_argv
+            from yazses.tray.fix import launch_restart
             from yazses.tray.launch import settings_command
 
             # The tray lives inside the daemon's unit, and a restart stops that unit: left
             # there, the restart is killed between its stop and its start.
-            self._spawn(detached_argv(settings_command("restart")))
+            launch_restart(
+                lambda argv, **options: self._keep(self._launch(argv, **options)),
+                detached_argv(settings_command("restart")),
+                report,
+            )
             return True
         except Exception:
             log.exception("tray restart failed")

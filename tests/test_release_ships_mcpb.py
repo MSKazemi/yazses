@@ -9,7 +9,7 @@ a gap in any one of them is silent: the release still goes green.
 * `release.yml`, job `release-linux`: builds it from the **tagged** checkout, refusing a
   tag that is not `v<pyproject version>`, attests it, attaches the bundle *and* its own
   provenance file.
-* `checksums.yml`: downloads it, hashes it, and proves `SHA256SUMS.txt` is newer.
+* `checksums.yml`: downloads it and hashes it.
 * `scripts/verify-release-assets.py` and `scripts/verify-provenance.py`: the audits
   `release-complete.yml` and a maintainer run against a published release.
 
@@ -289,15 +289,6 @@ def test_checksums_hashes_the_bundle(bundle_name: str) -> None:
     globs = line.split("(", 1)[1].rsplit(")", 1)[0].split()
     assert any(fnmatch.fnmatchcase(bundle_name, g) for g in globs), (bundle_name, globs)
     assert not any(fnmatch.fnmatchcase("SHA256SUMS.txt", g) for g in globs)
-
-
-def test_checksums_proves_the_bundle_predates_the_sums_file(bundle_name: str) -> None:
-    run = _checksums_step("Prove SHA256SUMS.txt describes")
-    m = re.search(r'test\("((?:[^"\\]|\\.)*)"\)', run)
-    assert m, "the prove step no longer selects artifacts with jq test(...)"
-    regex = json.loads(f'"{m.group(1)}"')
-    assert re.search(regex, bundle_name), (bundle_name, regex)
-    assert not re.search(regex, "SHA256SUMS.txt")
 
 
 def test_verify_release_assets_checks_the_bundle(bundle_name: str) -> None:

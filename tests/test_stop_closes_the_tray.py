@@ -149,6 +149,20 @@ def test_stop_still_stops_when_the_note_cannot_be_written(platform, monkeypatch)
     assert "quit the tray" in r.output
 
 
+def test_a_refused_stop_is_an_error_message_not_a_traceback(platform, monkeypatch, tmp_path):
+    p, _ = platform
+
+    def refuse(_pid):
+        raise OSError("could not terminate daemon 4242, which is still running")
+
+    monkeypatch.setattr(p.lifecycle, "stop_daemon", refuse)
+    r = CliRunner().invoke(cli.app, ["stop"])
+    assert r.exit_code == 1, r.output
+    assert "still running" in r.output
+    assert "YazSes stopped" not in r.output
+    assert not (tmp_path / FILENAME).exists()
+
+
 def test_start_forgets_an_earlier_stop(platform, tmp_path):
     p, _ = platform
     request_stop(tmp_path)

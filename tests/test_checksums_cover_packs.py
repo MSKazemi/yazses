@@ -3,8 +3,9 @@
 The installed app cross-checks a pack against the release's SHA256SUMS.txt (ADR-028
 §3.2), so a pack the checksum job does not hash is a pack nobody can install -- and
 nothing would turn red. ADR-028 §7 names the hand-written lists that must learn the new
-asset kinds: checksums.yml's download patterns, its file glob and its "prove" regex, and
-`scripts/verify-release-assets.py`'s ARTIFACT_SUFFIXES.
+asset kinds: checksums.yml's download patterns and its file glob, and
+`scripts/verify-release-assets.py`'s ARTIFACT_SUFFIXES, which checksums.yml's "prove"
+step runs.
 
 The expected names are DERIVED from `scripts/build-packs.py`, never written here, so a
 renamed asset fails this test instead of silently leaving the lists behind.
@@ -14,7 +15,6 @@ from __future__ import annotations
 
 import fnmatch
 import importlib.util
-import json
 import re
 import sys
 from pathlib import Path
@@ -76,19 +76,6 @@ def test_the_hashed_glob_cannot_pick_up_the_checksum_file_itself():
     line = next(ln for ln in run.splitlines() if ln.strip().startswith("files=("))
     globs = line.split("(", 1)[1].rsplit(")", 1)[0].split()
     assert not any(fnmatch.fnmatchcase("SHA256SUMS.txt", g) for g in globs)
-
-
-def test_the_prove_regex_matches_every_pack_asset(names):
-    run = _step("Prove SHA256SUMS.txt describes")
-    m = re.search(r'test\("((?:[^"\\]|\\.)*)"\)', run)
-    assert m, "the prove step no longer selects artifacts with jq test(...)"
-    # The YAML block keeps the jq string literally; json-decode it the way jq would.
-    regex = json.loads(f'"{m.group(1)}"')
-    for n in names:
-        assert re.search(regex, n), (n, regex)
-    for existing in ("YazSes-2.44.0-windows-x64.exe", "yazses_2.44.0_amd64.deb"):
-        assert re.search(regex, existing)
-    assert not re.search(regex, "SHA256SUMS.txt")
 
 
 def test_verify_release_assets_checks_every_pack_asset(names):

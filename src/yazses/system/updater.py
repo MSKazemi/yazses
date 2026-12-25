@@ -556,7 +556,9 @@ def installed_version(
         proc = runner(
             [package, "--version"], capture_output=True, text=True, timeout=timeout
         )
-        out = f"{proc.stdout or ''} {proc.stderr or ''}".strip()
+        # Never the two joined: a warning on stderr would supply the "version", which
+        # differs from the old one and reports a no-op upgrade as a success.
+        out = (proc.stdout or "").strip() or (proc.stderr or "").strip()
         if proc.returncode == 0 and out:
             # `yazses --version` prints "yazses X.Y.Z"; take the last token.
             return out.split()[-1]
@@ -591,7 +593,9 @@ def pinned_install_hint(method: str, command: list[str] | None) -> str:
         "uv": (
             "An install pinned to an exact version will not upgrade itself. Reinstall it "
             "unpinned, keeping your extras:\n"
-            "    uv tool install 'yazses[desktop]@latest'"
+            "    uv tool install 'yazses[desktop]@latest'\n"
+            "That reinstall drops packages added by `yazses features enable`; run it again "
+            "for each optional feature you use."
         ),
         "pipx": (
             "pipx upgrades from the source it recorded when you installed. If that was a "

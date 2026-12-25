@@ -35,7 +35,7 @@ from __future__ import annotations
 import pytest
 
 from yazses.config import load_config
-from yazses.system.miclevel import _section_span, update_threshold_in_config
+from yazses.system.miclevel import update_threshold_in_config
 
 NEW = 0.0012
 
@@ -98,18 +98,10 @@ def test_neighbouring_settings_survive(tmp_path) -> None:
     assert "# keep me" in path.read_text(encoding="utf-8")
 
 
-def test_the_section_span_stops_at_the_next_header() -> None:
-    """The mechanism, so an edit can never reach a neighbouring section."""
-    text = "[accessibility]\na = 1\n[audio]\nb = 2\n"
-    start, end = _section_span(text, "accessibility")
-    body = text[start:end]
-    assert "a = 1" in body
-    assert "b = 2" not in body
-    assert "[audio]" not in body
-
-
-def test_a_missing_section_reports_nothing_found() -> None:
-    assert _section_span("[stt]\nmodel = \"x\"\n", "accessibility") == (None, None)
+def test_a_commented_header_is_not_duplicated(tmp_path) -> None:
+    path = _write(tmp_path, "[accessibility]  # mine\nvad_threshold = 0.09\n")
+    update_threshold_in_config(path, NEW)
+    assert load_config(path).accessibility.vad_threshold == NEW
 
 
 def test_the_key_name_is_unique_today(tmp_path) -> None:

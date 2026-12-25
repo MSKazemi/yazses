@@ -12,7 +12,10 @@ from __future__ import annotations
 
 import logging
 import subprocess
+import tempfile
+import threading
 from collections.abc import Callable
+from typing import IO
 
 log = logging.getLogger(__name__)
 
@@ -79,10 +82,83 @@ def start_daemon(
         return {"ok": False, "reason": f"Could not start YazSes: {exc}"}
 
 
-def restart_daemon(launcher: Callable[..., object] | None = None) -> dict:
-    """Hand off ``yazses restart``. Never raises."""
+#: How `yazses restart` begins the messages that say why it failed (cli.py). Its stderr
+#: can open with unrelated prerequisite warnings, which must not push the reason out of a
+#: balloon that only holds a few lines.
+_FAILURE_OPENINGS = (
+    "A meeting is still being written up",
+    "YazSes could not restart",
+    "YazSes did not start",
+    "YazSes failed to start",
+)
+_REASON_LIMIT = 400
+
+
+def restart_failure(code: int, errors: str) -> tuple[str, str]:
+    """The ``(title, body)`` for a ``yazses restart`` that exited *code*. Pure."""
+    lines = [line.strip() for line in errors.splitlines() if line.strip()]
+    starts = [i for i, line in enumerate(lines) if line.startswith(_FAILURE_OPENINGS)]
+    # Unrecognised output (a traceback, say) says what went wrong on its last lines.
+    reason = "\n".join(lines[starts[-1]:] if starts else lines[-3:])[:_REASON_LIMIT]
+    if not reason:
+        reason = f"Exit code {code}. Run `yazses restart` in a terminal to see why."
+    return "YazSes", f"YazSes did not restart.\n{reason}"
+
+
+def _watch_restart(
+    process: subprocess.Popen, errors: IO[bytes], report: Callable[[str, str], object]
+) -> None:
+    """Wait for the restart and report a non-zero exit. Never raises."""
     try:
-        (launcher or _launch)(command(RESTART))
+        with errors:
+            code = process.wait()  # also reaps it
+            if code == 0:
+                return
+            size = errors.seek(0, 2)
+            errors.seek(max(0, size - 16384))
+            title, body = restart_failure(code, errors.read().decode("utf-8", "replace"))
+        log.warning("`yazses restart` from the tray exited %s: %s", code, body)
+        report(title, body)
+    except Exception:
+        log.warning("tray could not report how the restart went", exc_info=True)
+
+
+def launch_restart(
+    launcher: Callable[..., object],
+    argv: list[str],
+    report: Callable[[str, str], object] | None = None,
+) -> None:
+    """Start the restart; with *report*, say so later if it fails. Never waits.
+
+    *report* is called from a worker thread. Stderr goes to a temporary file, not a
+    pipe: nothing has to drain it, and the restart can still write to it if this tray is
+    closed part way through. Raises what *launcher* raises.
+    """
+    if report is None:
+        launcher(argv)
+        return
+    errors = tempfile.TemporaryFile()
+    try:
+        process = launcher(argv, stderr=errors)
+    except BaseException:
+        errors.close()
+        raise
+    if not hasattr(process, "wait"):
+        errors.close()
+        return
+    threading.Thread(
+        target=_watch_restart, args=(process, errors, report),
+        name="tray-restart", daemon=True,
+    ).start()
+
+
+def restart_daemon(
+    launcher: Callable[..., object] | None = None,
+    report: Callable[[str, str], object] | None = None,
+) -> dict:
+    """Hand off ``yazses restart``; *report* hears of a failed one. Never raises."""
+    try:
+        launch_restart(launcher or _launch, command(RESTART), report)
         return {"ok": True}
     except Exception as exc:
         log.warning("tray could not restart the daemon", exc_info=True)
@@ -127,12 +203,17 @@ def run_fix_action(
     client=None,
     launcher: Callable[..., object] | None = None,
     running: Callable[[], bool] | None = None,
+    report: Callable[[str, str], object] | None = None,
 ) -> tuple[str, str]:
-    """Do *action* and return the ``(title, body)`` to show. Never raises."""
+    """Do *action* and return the ``(title, body)`` to show. Never raises.
+
+    *report* receives a second ``(title, body)``, later and from a worker thread, if a
+    restart that was handed off then fails.
+    """
     if action == START:
         result = start_daemon(launcher, running)
     elif action == RESTART:
-        result = restart_daemon(launcher)
+        result = restart_daemon(launcher, report)
     elif action == RECALIBRATE:
         result = call_recalibrate(client)
     else:  # pragma: no cover - caller bug
