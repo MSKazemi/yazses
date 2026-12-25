@@ -514,7 +514,12 @@ class _Inbox:
 
     def __iter__(self) -> Iterator[_Frame]:
         while True:
-            item = self._queue.get()
+            try:
+                # Timed, not a bare get(): before Python 3.14 an untimed wait on
+                # Windows is not interrupted by Ctrl-C.
+                item = self._queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
             if item is None:
                 return
             if isinstance(item, BaseException):
