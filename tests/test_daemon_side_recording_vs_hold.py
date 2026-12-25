@@ -78,3 +78,35 @@ def test_no_side_take_opens_over_a_hold(mocker, sandbox_paths):
     assert d._ask_human_listener(30.0) == ""
     assert d._record_respeak() == ""
     assert d._recorder.open and d._recorder.stops == 0
+
+
+def test_no_side_take_opens_between_release_and_stop(mocker, sandbox_paths):
+    d = _daemon(mocker)
+    d._injector = mocker.MagicMock()
+    d._on_hold_start(0)
+    taken = []
+
+    def _before_stop():
+        # Runs after the release was accepted and before `recorder.stop()`.
+        taken.append(d._start_side_recording())
+
+    proofback = mocker.MagicMock()
+    proofback.take_armed.side_effect = _before_stop
+    d._proofback = proofback
+    d._on_hold_end()
+    assert taken == [None]
+    assert d._hold_closing is False
+
+
+def test_no_side_take_opens_while_a_capped_clip_is_being_collected(mocker, sandbox_paths):
+    d = _daemon(mocker)
+    d._injector = mocker.MagicMock()
+    # What `_end_capped_hold` leaves for a keyboard hold: resting state, clip kept.
+    d._capped_clip = True
+    taken = []
+    mocker.patch.object(
+        d, "_join_cap_thread", side_effect=lambda: taken.append(d._start_side_recording())
+    )
+    d._on_hold_end()
+    assert taken and set(taken) == {None}
+    assert d._hold_closing is False

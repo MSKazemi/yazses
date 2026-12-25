@@ -615,6 +615,9 @@ class Daemon:
     #: borrowing take in progress; a hold that starts clears it and owns the microphone.
     _side_take: object | None = None
     _side_lock = threading.Lock()
+    #: A release has taken the hold but `recorder.stop()` has not handed its clip over
+    #: yet, and the state no longer reads RECORDING. Guarded by `_lock`.
+    _hold_closing: bool = False
     #: Per thread: set (by `_keyless_hold`) while a face switch or biosignal hold calls the
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
@@ -4811,6 +4814,7 @@ class Daemon:
                 busy = (
                     self._state.state == TrayState.RECORDING
                     or self._capped_clip
+                    or self._hold_closing
                     or self._side_take is not None
                 )
             if busy:
@@ -4909,6 +4913,7 @@ class Daemon:
             # its release never reached us: that release must not swallow this one.
             self._hold_capped = False
             dropped, self._capped_clip = self._capped_clip, False
+            self._hold_closing = False  # this hold reads RECORDING instead
             self._capped_command_mode = False
         # After the state reads RECORDING, so no new side take can open in between:
         # this hold now owns the recorder, and a running side take must not stop it.
@@ -5225,6 +5230,8 @@ class Daemon:
             else:
                 with self._lock:
                     capped_clip, self._capped_clip = self._capped_clip, False
+                    if capped_clip:
+                        self._hold_closing = True  # the kept clip is still in the recorder
                 if capped_clip:
                     self._join_cap_thread()  # it may still be closing the stream
                     self._command_mode = self._capped_command_mode
@@ -5252,6 +5259,7 @@ class Daemon:
                     self._hold_capped = False
                 elif not capped_clip and self._capped_clip:
                     capped_clip, self._capped_clip = True, False
+                    self._hold_closing = True
                     self._command_mode = self._capped_command_mode
                     self._capped_command_mode = False
         if late_switch:
@@ -5303,6 +5311,8 @@ class Daemon:
             self._stream_engine.request_stop()
 
         if self._recorder is None or self._engine is None or self._injector is None:
+            with self._lock:
+                self._hold_closing = False
             self._await_hotkey_release()
             return
         if not in_burst and not getattr(self._recorder, "has_clip", True):
@@ -5320,6 +5330,9 @@ class Daemon:
             self._state.state = (
                 TrayState.LOADING if self._stt_reload_pending() else TrayState.TRANSCRIBING
             )
+            # Until `recorder.stop()` below, a side take would restart the recorder
+            # and discard this clip.
+            self._hold_closing = True
 
         stream_injector = self._stream_injector
         self._stream_injector = None
@@ -5347,7 +5360,11 @@ class Daemon:
         undelivered_chunks: list[str] = []
 
         try:
-            audio = self._recorder.stop()
+            try:
+                audio = self._recorder.stop()
+            finally:
+                with self._lock:
+                    self._hold_closing = False
 
             # Modifier hotkeys start recording on key-down, so voice onset is
             # already in `audio`. (The old code pushed this recording into the
