@@ -14,8 +14,8 @@ _IPV4 = re.compile(r"\b(?:\d{1,3}\.){3}\d{1,3}\b")
 _PHONE = re.compile(r"\b(?:\+?\d[\s-]?){9,14}\d\b")
 # Common secret-key shapes: OpenAI sk-, AWS AKIA, GitHub ghp_/gho_, generic long hex.
 _KEY = re.compile(r"\b(?:sk-[A-Za-z0-9]{16,}|AKIA[0-9A-Z]{12,}|gh[po]_[A-Za-z0-9]{16,})\b")
-# Candidate card: 13-19 digits allowing single spaces/dashes between groups.
-_CARD_CAND = re.compile(r"\b(?:\d[ -]?){13,19}\b")
+# A run of digit groups joined by single spaces/dashes; cards are looked for inside it.
+_DIGIT_RUN = re.compile(r"\b\d(?:[ -]?\d)*\b")
 
 
 @dataclass(frozen=True)
@@ -40,6 +40,37 @@ def _luhn(digits: str) -> bool:
     return total % 10 == 0
 
 
+def _card_spans(run: str) -> list:
+    """``(start, end)`` spans of ``run`` that hold a card number. Pure.
+
+    A card dictated with its expiry or CVV is one longer digit run, so looking only at
+    the whole run let the number through. Every window of whole groups is checked, and
+    overlapping hits are merged so no part of a matching number is left behind.
+    """
+    groups = list(re.finditer(r"\d+", run))
+    if _luhn("".join(g.group() for g in groups)) and sum(len(g.group()) for g in groups) <= 19:
+        return [(0, len(run))]
+    spans: list = []
+    for i, first in enumerate(groups):
+        if len(first.group()) < 4:      # no card layout starts with a shorter group
+            continue
+        digits = ""
+        end = None
+        for g in groups[i:]:
+            digits += g.group()
+            if len(digits) > 19:
+                break
+            if _luhn(digits):
+                end = g.end()
+        if end is None:
+            continue
+        if spans and first.start() < spans[-1][1]:
+            spans[-1] = (spans[-1][0], max(spans[-1][1], end))
+        else:
+            spans.append((first.start(), end))
+    return spans
+
+
 def redact(text: str, mode: str = "mask") -> RedactionResult:
     """Detect structured secrets and mask them (or just report them). Pure.
 
@@ -58,14 +89,14 @@ def redact(text: str, mode: str = "mask") -> RedactionResult:
 
     # Cards first (validate Luhn on the digits only).
     def card_repl(m):
-        digits = re.sub(r"\D", "", m.group(0))
-        if _luhn(digits):
+        run = m.group(0)
+        for start, end in reversed(_card_spans(run)):
             if "CARD" not in found:
                 found.append("CARD")
-            return "[CARD]"
-        return m.group(0)
+            run = f"{run[:start]}[CARD]{run[end:]}"
+        return run
 
-    out = _CARD_CAND.sub(card_repl, out)
+    out = _DIGIT_RUN.sub(card_repl, out)
     out = sub(_KEY, "KEY", out)
     out = sub(_SSN, "SSN", out)
     out = sub(_EMAIL, "EMAIL", out)
