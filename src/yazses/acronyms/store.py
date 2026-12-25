@@ -11,6 +11,8 @@ import json
 import re
 from pathlib import Path
 
+from yazses.damaged_file import read_text, set_aside_if_unreadable
+
 
 def glossary_path(config_dir) -> Path:
     return Path(config_dir) / "acronyms.json"
@@ -27,15 +29,22 @@ def load_glossary(path) -> dict:
     if not p.exists():
         return {}
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
+        return _parse(read_text(p))
+    except (ValueError, OSError, RecursionError):
         return {}
-    return {str(k): str(v) for k, v in data.items()} if isinstance(data, dict) else {}
+
+
+def _parse(text: str) -> dict:
+    data = json.loads(text)
+    if not isinstance(data, dict):
+        raise ValueError("not a JSON object")
+    return {str(k): str(v) for k, v in data.items()}
 
 
 def _write(path, glossary: dict) -> None:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
+    set_aside_if_unreadable(p, _parse)
     p.write_text(
         json.dumps(dict(sorted(glossary.items())), ensure_ascii=False, indent=2) + "\n",
         encoding="utf-8",

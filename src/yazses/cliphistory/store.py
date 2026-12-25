@@ -12,7 +12,8 @@ import json
 from pathlib import Path
 
 from yazses.cliphistory.history import ClipboardRing
-from yazses.system.private_files import private_dir, write_private_text
+from yazses.damaged_file import read_text, set_aside_if_unreadable
+from yazses.system.private_files import private_dir, replace_private_text
 
 DEFAULT_CAPACITY = 20
 
@@ -27,17 +28,24 @@ def load_items(path) -> list[str]:
     if not p.exists():
         return []
     try:
-        data = json.loads(p.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
+        return _parse(read_text(p))
+    except (ValueError, OSError, RecursionError):
         return []
-    return [str(x) for x in data] if isinstance(data, list) else []
+
+
+def _parse(text: str) -> list[str]:
+    data = json.loads(text)
+    if not isinstance(data, list):
+        raise ValueError("not a JSON list")
+    return [str(x) for x in data]
 
 
 def _save(path, items: list[str]) -> None:
     p = Path(path)
     # What the user copied, in plain text: owner-only (0700 dir / 0600 file) on POSIX.
     private_dir(p.parent)
-    write_private_text(p, json.dumps(items, ensure_ascii=False, indent=2) + "\n")
+    set_aside_if_unreadable(p, _parse)
+    replace_private_text(p, json.dumps(items, ensure_ascii=False, indent=2) + "\n")
 
 
 def add_item(path, text: str, capacity: int = DEFAULT_CAPACITY) -> list[str]:

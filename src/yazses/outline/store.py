@@ -11,8 +11,9 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
+from yazses.damaged_file import read_text, set_aside_if_unreadable
 from yazses.outline.tree import OutlineItem, new_outline
-from yazses.system.private_files import private_dir, write_private_text
+from yazses.system.private_files import private_dir, replace_private_text
 
 
 def outline_path(config_dir) -> Path:
@@ -44,13 +45,21 @@ def load_outline(path) -> dict:
     if not p.exists():
         return new_outline()
     try:
-        return _from_json(json.loads(p.read_text(encoding="utf-8")))
-    except (ValueError, OSError, TypeError, KeyError):
+        return _parse(read_text(p))
+    except (ValueError, OSError, TypeError, KeyError, AttributeError, OverflowError,
+            RecursionError):
         return new_outline()
+
+
+def _parse(text: str) -> dict:
+    return _from_json(json.loads(text))
 
 
 def save_outline(path, state: dict) -> None:
     p = Path(path)
     # The user's own words in plain text: owner-only (0700 dir / 0600 file) on POSIX.
     private_dir(p.parent)
-    write_private_text(p, json.dumps(_to_json(state), ensure_ascii=False, indent=2) + "\n")
+    # An empty outline is `outline clear`: the user asked for the content to go.
+    if state.get("items"):
+        set_aside_if_unreadable(p, _parse)
+    replace_private_text(p, json.dumps(_to_json(state), ensure_ascii=False, indent=2) + "\n")

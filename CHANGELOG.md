@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a damaged or BOM-prefixed data file was emptied by the next write
+
+- The acronym glossary, clipboard history, outline, review deck and word goal load a file they cannot read as empty, so the next write replaced its whole content. A UTF-8 byte-order mark, which several Windows editors add, was enough. The mark is now accepted, and an unreadable file is first copied to `<name>.damaged` beside it. Delete that copy if you do not need it.
+- Clipboard history, outline and review deck are now replaced atomically, so a full disk leaves the old file.
+
 ### Fixed — a damaged scratch-notes file could not be read or cleared
 
 - One line of `scratch.jsonl` that was valid JSON but not a note, or one invalid byte, made listing and clearing the notes fail, so they stayed on disk. Damaged lines are now skipped and clearing removes the file.
