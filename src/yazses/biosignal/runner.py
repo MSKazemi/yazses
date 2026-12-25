@@ -338,6 +338,8 @@ class BiosignalRunner:
             self._next_save = self._clock() + self._autosave_s
             while not self._stop.is_set():
                 if not self.step():
+                    if self._source_lost(source):
+                        break
                     self._stop.wait(self._poll_s)
                 self._maybe_autosave()
         except EOFError:
@@ -561,6 +563,12 @@ class BiosignalRunner:
         try:
             source = self._source_factory()
             source.start()
+            # A device source does not raise for a missing or busy device: it records
+            # why in ``last_error`` and reports ``available = False``.
+            if getattr(source, "available", True) is False:
+                self._note_unavailable(source, "the source is not available")
+                self._close(source)
+                return None
             log.info("Biosignal source streaming (fs=%s Hz, %d channels).",
                      getattr(source, "fs", "?"), len(getattr(source, "channels", ())))
             return source
@@ -576,6 +584,20 @@ class BiosignalRunner:
             log.warning("Biosignal source unavailable (%s); continuing without it.", exc)
             self._close(source)       # a half-started device must not stay claimed
         return None
+
+    def _source_lost(self, source: BlockSource) -> bool:
+        """True when a source that had started says it will deliver nothing more."""
+        if getattr(source, "available", True) is not False:
+            return False
+        self._note_unavailable(source, "the source went away")
+        return True
+
+    def _note_unavailable(self, source: BlockSource, fallback: str) -> None:
+        """Put the source's own reason in ``status()`` and the log."""
+        reason = str(getattr(source, "last_error", "") or fallback)
+        with self._lock:
+            self._last_error = reason
+        log.warning("Biosignal runner stopped: %s. Dictation continues without it.", reason)
 
     @staticmethod
     def _close(source: BlockSource | None) -> None:

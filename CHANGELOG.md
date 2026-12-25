@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — an unplugged or missing biosignal device was reported as running
+
+- A biosignal source that could not open its device (busy, unplugged, missing optional package), or lost it mid-stream, records the reason and reports itself unavailable without raising. The runner did not read that: it logged "Biosignal source streaming", stayed `running` with an empty `last_error` for the rest of the daemon's life, and never said the switches were dead. It now stops, releases any held squeeze and puts the source's reason in `last_error` and the log. No config, IPC or CLI change.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
