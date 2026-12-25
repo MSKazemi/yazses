@@ -201,7 +201,8 @@ def _injection_readiness(
                         f"not running (no socket at {sock}) — run `yazses setup`"))
             if gnome_like:
                 out.append(("Injection", "FAIL",
-                            "GNOME/KDE Wayland needs ydotool+ydotoold (wtype is blocked) — run `yazses setup`"))
+                            "GNOME/KDE Wayland needs ydotool+ydotoold (wtype is blocked) — run `yazses setup` "
+                            "(Debian 13: ydotool is only in trixie-backports)"))
             elif shutil.which("wtype"):
                 out.append(("Injection", "OK", "wtype — ydotoold off but fine on wlroots compositors"))
             else:
@@ -209,7 +210,8 @@ def _injection_readiness(
         elif shutil.which("wtype"):
             if gnome_like:
                 out.append(("Injection", "FAIL",
-                            "wtype does not work on GNOME/KDE Wayland — run `yazses setup` (installs ydotool+ydotoold)"))
+                            "wtype does not work on GNOME/KDE Wayland — run `yazses setup` for ydotool+ydotoold "
+                            "(Debian 13: ydotool is only in trixie-backports)"))
             else:
                 out.append(("Injection", "OK", "wtype (wlroots)"))
         else:

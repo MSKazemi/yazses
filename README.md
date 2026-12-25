@@ -232,10 +232,11 @@ checklist of the steps only you can do (the re-login, voice calibration with
   `wl-clipboard` on Wayland.
 - **The `input` group**, which is required to read the hold-to-talk hotkey from the kernel.
 - **`ydotoold`**, the virtual-input daemon. On **GNOME and KDE Wayland** it is the *only* way
-  to inject keystrokes (`wtype` is blocked there), so `setup` installs and enables it.
+  to inject keystrokes (`wtype` is blocked there), so `setup` installs and enables it. Debian 13
+  has it only in [backports](docs/install-linux.md#debian-13-ydotool-from-backports), which you enable first.
 
 By hand: `sudo apt install libportaudio2 xdotool ydotool wtype xclip wl-clipboard pipx && sudo usermod -aG input "$USER"`,
-then enable `ydotoold` (see [install-linux](docs/install-linux.md)). Check the result at any
+then enable `ydotoold` (see [install-linux](docs/install-linux.md), also for the package names on your release). Check the result at any
 time with `yazses doctor`; you want `[OK] Keyboard capture`, `[OK] Microphone` and
 `[OK] Injection`.
 
