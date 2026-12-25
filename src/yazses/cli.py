@@ -9834,7 +9834,8 @@ def transcribe(
         min_speakers=min_speakers or ri.min_speakers,
         output_format=fmt,
         model=model or ri.model,
-        language=language or ri.language,
+        # `is None`, not `or`: `--language ""` is the documented way to auto-detect.
+        language=ri.language if language is None else language,
     )
 
     # `--min-speakers` is read only by recimport/pyannote_backend.py, which ships

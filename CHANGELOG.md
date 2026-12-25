@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses transcribe --language ""` did not auto-detect
+
+- The empty value was treated as "not given", so the configured `[recimport] language` (default `en`) was used and other languages were decoded as that one. It now auto-detects, as the flag's help says.
+
 ### Fixed — `meeting list` and `meeting summary` ignored a later relabel or notes run
 
 - `yazses meeting relabel` re-rendered the transcript but left `meeting.json` and `summary.md` as they were, so merged or renamed speakers still showed under their old names and count. `yazses meeting notes` wrote `notes.md` but the meeting still read as having no notes. Both now update the meeting's record.
