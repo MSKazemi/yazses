@@ -2203,14 +2203,16 @@ class SettingsWindow:
         not the microphone, they fail for their own reasons, and folding their
         errors into a report about audio devices would misdescribe both.
 
-        **The model and the language are judged as a pair, and both are passed
-        explicitly.** Widening the model and moving off English in one Apply is the
+        **The model and the language are judged as a pair.** A half that moved in
+        this window is passed explicitly; an untouched one is read back from the
+        config, which the CLI or an editor may have changed since the window
+        opened. Widening the model and moving off English in one Apply is the
         single most likely thing a non-English user does here. Validating each
         against whatever is *stored* would refuse it: the language would be checked
         against the English-only model it is in the middle of replacing. Relying on
         the model's write landing first and being read back would work, but only by
-        accident of ordering and a synchronous writer — so each setter is told the
-        counterpart the user actually chose.
+        accident of ordering and a synchronous writer — so each setter is told a
+        counterpart the user changed.
 
         A refused value is deliberately left showing in its box rather than being
         restored: the user's intent is still on screen next to the error that
@@ -2224,6 +2226,11 @@ class SettingsWindow:
         chosen_language = self._language_box.currentData() if self._language_box else ""
         if chosen_language is None:
             chosen_language = ""
+        # None tells a setter to read that half from the config as it is now.
+        new_model = chosen_model if chosen_model != self._model_baseline else None
+        new_language = (
+            chosen_language if chosen_language != self._language_baseline else None
+        )
 
         # How to read each widget. A combo box answers with its text or its hidden
         # data, a line edit and a spin box with neither — so the reader travels with
@@ -2244,14 +2251,14 @@ class SettingsWindow:
             (
                 "_model_box",
                 "_model_baseline",
-                lambda value: self._controller.set_stt_model(value, language=chosen_language),
+                lambda value: self._controller.set_stt_model(value, language=new_language),
                 "model",
                 _text,
             ),
             (
                 "_language_box",
                 "_language_baseline",
-                lambda value: self._controller.set_language(value, model=chosen_model),
+                lambda value: self._controller.set_language(value, model=new_model),
                 "language",
                 _data,
             ),
