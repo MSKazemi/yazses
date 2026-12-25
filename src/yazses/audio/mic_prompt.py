@@ -41,6 +41,8 @@ ANSWERS: dict[str, tuple[str, ...]] = {
         "re calibrate",
         "recalibrate the mic",
         "recalibrate the microphone",
+        "re calibrate the mic",
+        "re calibrate the microphone",
         "calibrate the mic",
         "calibrate the microphone",
     ),
