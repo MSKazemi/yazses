@@ -6,6 +6,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- A dictation lost because decoding or a text filter failed is now announced every time,\n  and the notice says the text was not typed. Before, it did not say so, and a repeat\n  within five minutes showed nothing.\n
 ### Fixed — staged mode (review before commit)
 
 - **`yazses staged commit` applies the same guards as a spoken commit.** It now checks the focused window, honours Field-Aware Dictation and Suggestion-Mode, and can be undone with "scratch that". A refused commit keeps the text staged.

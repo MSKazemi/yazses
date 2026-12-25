@@ -5698,6 +5698,7 @@ class Daemon:
                     if not (command_mode or self._config.staged.enabled
                             or self._config.cmdsafety.enabled):
                         stream_injector = None
+                        inject_maybe_partial = True  # they stay on screen
                     raise
             else:
                 # Adaptive Latency Governor (ADR-v2-073): on a loaded machine this
@@ -6663,7 +6664,14 @@ class Daemon:
             # per-fault silence exists for faults that repeat *without* costing
             # anything; here the second and third lost sentence are exactly what the
             # user must not miss.
-            if event.get("discard_reason") == "inject_failed":
+            # A take that died before delivery (decode, or a text stage) lost its words
+            # just as a failed injection did.
+            if event.get("discard_reason") == "inject_failed" or (
+                clip is not None
+                and not command_mode
+                and not event.get("discard_reason")
+                and not event.get("injected")
+            ):
                 self._report_failure(
                     exc, INJECT, lost_text=True, text_maybe_partial=inject_maybe_partial
                 )
