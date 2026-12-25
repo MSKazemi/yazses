@@ -339,8 +339,12 @@ Equally important, and deliberate:
 - **A wrong hotkey, a missing permission, an unconnected snap interface.** These
   need a decision or a password. `yazses doctor` names them; nothing guesses.
 - **A dead injection backend.** If `ydotool`/`xdotool` is absent, dictation is
-  copied to the clipboard and you are told — it is not silently dropped, and no
-  package is installed behind your back.
+  copied to the clipboard (unless `[injection] fallback_to_clipboard` is off) and
+  you are told — it is not silently dropped, and no package is installed behind
+  your back.
+- **Typing that failed part-way.** Words that may not have arrived are copied to
+  the clipboard, not pasted, so nothing is typed twice. Check what reached the
+  application before you paste.
 - **Dictation with no text target.** Words go to the clipboard, the tray turns
   yellow. Typing them into whatever happens to have focus would be worse than
   not typing them.

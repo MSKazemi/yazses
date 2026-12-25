@@ -1772,7 +1772,7 @@ Stop, re-arm and inspect every camera-driven hands-free input at once (the same 
 | Command | What it does |
 |---|---|
 | `yazses handsfree status` | State (active, paused or faulted), health of the camera, pointer, calibration and face switch, and what to do next. States, flags and ages only. |
-| `yazses handsfree pause` | Stop all hands-free input. With `[handsfree_safety]` off there is no shared pause, so it stops each input that is running on its own (the Head-Pointer, the face switch, gaze and the microphone inputs; not gesture chords) and names each one. It releases the face switch's and gaze's camera without switching the camera off: `yazses camera on` does not undo it. A paused gaze chooses no window, so dictation goes to the focused one and "close this" can still act on it unless `[gaze] refuse_destructive_fallback` is on. |
+| `yazses handsfree pause` | Stop all hands-free input. With `[handsfree_safety]` off there is no shared pause, so it stops each input that is running on its own (the Head-Pointer, the face switch, gaze and the microphone inputs, the `[emg]` switch and gesture chords) and names each one. It releases the face switch's and gaze's camera without switching the camera off: `yazses camera on` does not undo it. A paused gaze chooses no window, so dictation goes to the focused one and "close this" can still act on it unless `[gaze] refuse_destructive_fallback` is on. |
 | `yazses handsfree resume` | Explicit re-arm after a pause or a fault. Refused, with the reason, while a source is stale or faulted. With `[handsfree_safety]` on and no input source registered (a Voice Mouse Grid or microphone-only setup), it lifts the pause. When sources exist and none can re-arm, the pause stays in force: the reply says so, names the refused sources and the inputs still paused, and exits with status 1. It never reopens a camera you switched off with `yazses camera off`. |
 | `yazses handsfree enable` | Turn the hands-free preset on: writes only `[handsfree] enabled = true`; the per-feature settings are filled in when the config loads. Needs `--force` (it turns on experimental camera features); refused, naming the key, if your config weakens the safety floor. Installs missing packages first unless you pass `--no-install`. |
 | `yazses handsfree explain` | Print the exact per-feature settings the preset sets, and which are yours, without applying anything. Works whether or not the preset is on. |
@@ -1836,7 +1836,7 @@ Control Gesture Chords while they run (`yazses features enable gesture`, then bi
 |---|---|
 | `yazses gesture status` | Whether chords are running, how many are bound, which tokens are being watched, and any `[gesture.chords]` line that was refused and why. Never prints an angle or a score. |
 | `yazses gesture pause` | Stop chords from acting. The `pause_pointer` chord still works, because stopping is never gated. |
-| `yazses gesture resume` | Let chords act again, and re-arm the hands-free gate for them if `[handsfree_safety]` is on. It never lifts a `yazses handsfree pause`: that holds for every other input until `yazses handsfree resume`, and the command says so when it does. Nothing from before the pause is replayed. |
+| `yazses gesture resume` | Let chords act again, and re-arm the hands-free gate for them if `[handsfree_safety]` is on. It never lifts a `yazses handsfree pause`: that holds for every other input until `yazses handsfree resume`, and the command says so when it does. With `[handsfree_safety]` off there is no shared pause: this command lifts the pause that `yazses handsfree pause` put on the chords, and only on the chords. Nothing from before the pause is replayed. |
 
 ```bash
 yazses gesture status    # are chords running, what is bound, and what was ignored
@@ -2222,6 +2222,10 @@ a selection rewrite, `yazses inject` or "focus the browser". A "scratch that" sa
 next does nothing. YazSes cannot see your own mouse clicks or typing, so do not
 rely on it after those.
 
+If an erase fails part-way (a timeout, or the typing tool died), YazSes drops the
+ledger and the undo timeline and tells you to delete the rest by hand. It does not
+send the same backspaces again, which could delete your own text.
+
 ### Voice Undo / Redo timeline
 
 Off by default (`[timeline] enabled = true`). Where **Mid-Thought Undo** removes
@@ -2440,7 +2444,7 @@ Inspect or clear the local learning corpus.
 | Command | Description |
 |---|---|
 | `yazses corpus status` | Show corpus location, event/discard/flag counts, size, and date range. |
-| `yazses corpus forget --minutes N` / `-m N` | Delete events captured in the last `N` minutes (e.g. after dictating something private). |
+| `yazses corpus forget --minutes N` / `-m N` | Delete events captured in the last `N` minutes (e.g. after dictating something private), with their audio clips, and `few_shots.toml` if it was written in that time. |
 | `yazses corpus destroy --i-mean-it` | Irreversibly delete the corpus database (`corpus.db`), its audio clips (`clips/`) and `few_shots.toml`. Leaves `corpus.key` and the rest of the data directory. `--i-mean-it` is required. |
 
 ```bash

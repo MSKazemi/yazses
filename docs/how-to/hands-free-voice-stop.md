@@ -59,9 +59,9 @@ Nothing else counts. Dictating a sentence that merely contains the words types t
 
 ## What happens when it fires
 
-- Every hands-free input stops: the pointer, the gesture chords and the face switch. With the
-  global stop (`[handsfree_safety] enabled`) off, only the Head-Pointer can be paused, and the
-  notification says so rather than letting you believe more was stopped.
+- Every hands-free input stops: the pointer, the gesture chords and the face switch. It does
+  what `yazses handsfree pause` does, with the global stop (`[handsfree_safety] enabled`) on or
+  off, and the notification names what was stopped.
 - The words are **not typed** into the focused application.
 - You get a notification (and the stop tone if earcons are on) saying what was paused and how
   to resume. If nothing could be paused, the notification says that instead.
