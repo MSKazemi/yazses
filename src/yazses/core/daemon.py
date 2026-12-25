@@ -241,13 +241,22 @@ def _handsfree_paused_inputs(switch) -> tuple[str, ...]:
 
 
 def _handsfree_paused_switches(daemon) -> tuple[str, ...]:
-    """The `[emg]` switch, when `handsfree pause` holds it with the global stop off."""
-    held = (
+    """The `[emg]` switch and Gesture Chords, when `handsfree pause` holds them with the
+    global stop off."""
+    if getattr(daemon, "_handsfree_safety", None) is not None:
+        return ()
+    held: tuple[str, ...] = ()
+    if (
         getattr(daemon, "_handsfree_switches_paused", False)
-        and getattr(daemon, "_handsfree_safety", None) is None
         and getattr(daemon, "_emg_hold", None) is not None
-    )
-    return ("EMG switch",) if held else ()
+    ):
+        held = ("EMG switch",)
+    if getattr(daemon, "_handsfree_paused_gesture", False):
+        runner = getattr(getattr(daemon, "_gesture", None), "runner", None)
+        # `yazses gesture resume` lifts it on its own; then it is not held any more.
+        if runner is not None and runner.engine.paused:
+            held += ("Gesture Chords",)
+    return held
 
 
 def _handsfree_camera_note(switch) -> str:
@@ -801,6 +810,9 @@ class Daemon:
     #: `handsfree pause` with the global stop off: `[emg]` squeezes are refused.
     #: With the gate on, its own `user_paused` is the answer and this is not read.
     _handsfree_switches_paused: bool = False
+    #: Gesture Chords were paused by that same gate-off `handsfree pause`, so its resume
+    #: lifts it. A `gesture pause` of the user's own is never lifted by it.
+    _handsfree_paused_gesture: bool = False
     #: Hesitation-hold (ADR-v2-101): the filled-pause judge of a latched turn, or None.
     _hesitation: HesitationMonitor | None = None
     #: `[stt] idle_unload_s` (ADR-029): the engine wrapper that may release the model, or
@@ -12224,6 +12236,15 @@ class Daemon:
                     held = camera.withhold(_HANDSFREE_CAMERA_INPUTS)
                     scope.extend(_HANDSFREE_CAMERA_INPUTS[name] for name in held)
                 if gate is None:
+                    chords = getattr(self, "_gesture", None)
+                    runner = getattr(chords, "runner", None)
+                    if chords is not None and runner is not None:
+                        # No gate for the chord engine to ask: pause it itself.
+                        if not runner.engine.paused:
+                            chords.command("pause")
+                            self._handsfree_paused_gesture = True
+                        if getattr(self, "_handsfree_paused_gesture", False):
+                            scope.append("Gesture Chords")
                     self._handsfree_switches_paused = True
                     if getattr(self, "_emg_hold", None) is not None:
                         scope.append("EMG switch")
@@ -12243,6 +12264,11 @@ class Daemon:
             self._handsfree_switches_paused = False
             if gate is None and getattr(self, "_emg_hold", None) is not None:
                 scope.append("EMG switch")
+            if getattr(self, "_handsfree_paused_gesture", False):
+                self._handsfree_paused_gesture = False
+                if (chords := getattr(self, "_gesture", None)) is not None:
+                    chords.command("resume")
+                    scope.append("Gesture Chords")
             if runtime is not None:
                 result = runtime.command("resume")
                 if result.get("ok"):

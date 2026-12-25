@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
+
+- With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
+
 ### Fixed — privacy statement did not list `launch-agent-disabled.plist`
 
 - On macOS, `yazses autostart disable` keeps a copy of the removed login item in the data directory. The privacy statement now lists that file.
