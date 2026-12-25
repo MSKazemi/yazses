@@ -15,6 +15,7 @@ is fully unit-testable without a live editor. Currently wired to Neovim via a
 from __future__ import annotations
 
 import logging
+import re
 import threading
 from typing import Callable
 
@@ -72,7 +73,9 @@ class EditWatcher:
         if not current:
             return
         current = current.strip()
-        if current == injected:
+        # The reader returns the whole line. If the dictation is still in it, the user
+        # edited around it, and the rest of the line is not a correction of it.
+        if re.search(rf"(?<!\w){re.escape(injected)}(?!\w)", current):
             return  # unchanged — nothing to learn
         dist = _char_distance(injected, current)
         if 0.0 < dist <= _MAX_CORRECTION_DISTANCE:

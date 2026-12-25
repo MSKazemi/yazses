@@ -25,7 +25,12 @@ _MODEL_DISTANCE_TRIGGER = 0.15   # mean word-error vs bigger model to suggest up
 _VOCAB_MIN_OCCURRENCES = 2       # term must be missed in >= this many events
 _FILLER_MIN_OCCURRENCES = 2
 _SMALL_MODELS = ("tiny.en", "tiny", "base.en", "base")
-_WORD_RE = re.compile(r"[a-zA-Z][a-zA-Z'-]*")
+# Letters of any script. The ASCII-only class this replaces cut "Müller" into "m" and
+# "ller", which `tune` then offered as vocabulary. The extra ranges are vowel signs and
+# other combining marks, plus ZWNJ: `\w` excludes them, so they would split a word.
+_LETTER = r"[^\W\d_]"
+_MARKS = "\u0300-\u036f\u0591-\u05c7\u064b-\u065f\u0670\u0900-\u0963\u0981-\u09fe\u200c"
+_WORD_RE = re.compile(rf"{_LETTER}(?:{_LETTER}|[{_MARKS}'-])*")
 
 
 @dataclass
@@ -87,7 +92,7 @@ class Proposal:
 # --------------------------------------------------------------------------
 
 def _tokens(text: str) -> list[str]:
-    return _WORD_RE.findall(text.lower())
+    return _WORD_RE.findall(text.lower().replace("\u2019", "'"))
 
 
 def word_distance(a: str, b: str) -> float:
@@ -250,7 +255,15 @@ def _augment_with_inferred_corrections(
             out.append(e)
             continue
         correction = e.correction_text
-        if not correction and i + 1 < len(events):
+        # Only a near-repeat is a corrected version of this utterance. A follow-up that
+        # merely opens with "scratch that" can say something else entirely, and every
+        # word missing from it would read as one the user deleted: a filler candidate.
+        if (
+            not correction
+            and i + 1 < len(events)
+            and _char_distance(_event_text(e), _event_text(events[i + 1]))
+            <= _REDICTATION_MAX_CHAR_DISTANCE
+        ):
             correction = _event_text(events[i + 1])
         out.append(replace(e, edit_signal=sig, correction_text=correction))
     return out
@@ -414,7 +427,12 @@ def _propose_vad(events: list[EventRecord], config: Config) -> Proposal | None:
 
 
 def _propose_model(events: list[EventRecord], config: Config) -> Proposal | None:
-    scored = [e.retx_distance for e in events if e.retx_distance is not None]
+    # A clip discarded with no transcript (silence, a tap) has nothing to compare: any
+    # words the larger model hears in it score 1.0 and argue for an upgrade on noise.
+    scored = [
+        e.retx_distance for e in events
+        if e.retx_distance is not None and not (e.discard_reason and not e.raw_text)
+    ]
     if len(scored) < 3:
         return None
     mean_dist = sum(scored) / len(scored)
@@ -525,13 +543,16 @@ def _propose_vocabulary(events: list[EventRecord], config: Config) -> Proposal |
     # produced — i.e. terms it consistently fails to hear. A model re-transcription is
     # deliberately not accepted here; see _corrected_text.
     missed: Counter[str] = Counter()
+    spellings: dict[str, Counter[str]] = {}
     existing = _primed_terms(config)
     for e in events:
         better = _corrected_text(e)
         if not better:
             continue
         raw_tokens = set(_tokens(e.raw_text))
-        for tok in _tokens(better):
+        # Count lowercased, but keep how the user wrote it: the prompt is a spelling hint.
+        for word in _WORD_RE.findall(better.replace("\u2019", "'")):
+            tok = word.lower()
             if (
                 tok not in raw_tokens
                 and tok not in existing
@@ -539,7 +560,9 @@ def _propose_vocabulary(events: list[EventRecord], config: Config) -> Proposal |
                 and _worth_priming(tok)
             ):
                 missed[tok] += 1
-    terms = [w for w, n in missed.most_common() if n >= _VOCAB_MIN_OCCURRENCES]
+                spellings.setdefault(tok, Counter())[word] += 1
+    kept = [w for w, n in missed.most_common() if n >= _VOCAB_MIN_OCCURRENCES]
+    terms = [spellings[w].most_common(1)[0][0] for w in kept]
     if not terms:
         return None
     combined = " ".join(filter(None, [config.stt.initial_prompt, " ".join(terms)]))
@@ -551,7 +574,7 @@ def _propose_vocabulary(events: list[EventRecord], config: Config) -> Proposal |
             f"{', '.join(terms)}. Priming them via initial_prompt helps Whisper "
             "spell them right."
         ),
-        evidence=sum(missed[t] for t in terms),
+        evidence=sum(missed[w] for w in kept),
         section="stt",
         key="initial_prompt",
         value=combined,
@@ -578,7 +601,10 @@ def _could_be_a_filler(word: str) -> bool:
     from yazses.stt.filters.disfluency import PLAUSIBLE_FILLERS
 
     low = word.lower()
-    return low not in _VOCAB_STOPWORDS or low in PLAUSIBLE_FILLERS
+    if low in PLAUSIBLE_FILLERS:
+        return True
+    # The stopword list is English, so it cannot vouch for a word in another script.
+    return low.isascii() and low not in _VOCAB_STOPWORDS
 
 
 def _propose_disfluency(events: list[EventRecord], config: Config) -> Proposal | None:
@@ -619,6 +645,10 @@ def _propose_disfluency(events: list[EventRecord], config: Config) -> Proposal |
 def _propose_few_shots(events: list[EventRecord], config: Config) -> Proposal | None:
     # False-positive commands: a command fired but the user flagged it wrong.
     # Teach the SLM these utterances are plain dictation.
+    # Only the Tier 2 router reads them: without one, do not copy dictated text into a
+    # plain file that nothing uses.
+    if not config.commands.slm_model_path.strip():
+        return None
     examples: list[str] = []
     for e in events:
         if e.wrong_flag and e.intent_type and e.intent_type != "dictate" and e.raw_text:
@@ -684,9 +714,22 @@ def apply_proposal(proposal: Proposal, config_path: Path, few_shots_path: Path) 
             "# YazSes SLM few-shot examples (auto-proposed by `yazses tune`).\n"
             "# One example per line, in the SLM router's classification format.\n"
         )
-        block = "\n".join(proposal.examples)
-        write_private_text(few_shots_path, existing.rstrip("\n") + "\n" + block + "\n")
-        return f"appended {len(proposal.examples)} few-shot example(s) to {few_shots_path}"
+        # The same events are proposed again by the next run; do not append them twice.
+        seen = {ln.strip() for ln in existing.splitlines()}
+        new = []
+        for example in proposal.examples:
+            line = " ".join(example.splitlines()).strip()
+            if line not in seen:
+                seen.add(line)
+                new.append(line)
+        if new:
+            write_private_text(
+                few_shots_path, existing.rstrip("\n") + "\n" + "\n".join(new) + "\n"
+            )
+        return (
+            f"appended {len(new)} few-shot example(s) to {few_shots_path} (plain text; "
+            "only the Tier 2 router, [commands] slm_model_path, reads it)"
+        )
     assert proposal.section and proposal.key is not None
     return set_toml_key(config_path, proposal.section, proposal.key, proposal.value)
 

@@ -11,6 +11,7 @@ import json
 from pathlib import Path
 
 from yazses.damaged_file import read_text, set_aside_if_unreadable
+from yazses.system.configedit import replace_text_atomic
 
 
 def wordgoal_path(config_dir) -> Path:
@@ -42,5 +43,5 @@ def save_state(path, *, count: int, goal: int) -> dict:
     p = Path(path)
     p.parent.mkdir(parents=True, exist_ok=True)
     set_aside_if_unreadable(p, _parse)
-    p.write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
+    replace_text_atomic(p, json.dumps(state, indent=2) + "\n")
     return state
