@@ -14,16 +14,18 @@ stack, no torch, no NeMo) is imported lazily in ``__init__`` only. Importing
 this module is free; construction without the package raises
 ``ModuleNotFoundError``, which ``stt.factory.build_engine`` turns into an
 honest warning + faster-whisper fallback. The model (~600 MB int8) is
-downloaded from Hugging Face by onnx-asr itself on first load and cached.
+downloaded from Hugging Face by onnx-asr itself on first load and cached. The v2 and
+v3 downloads are pinned each to one revision (:data:`PINNED_REVISIONS`).
 
-onnx-asr API coded against (verified on 0.11, current on PyPI 0.12):
-``onnx_asr.load_model(name, quantization=...)`` returns an adapter whose
+onnx-asr API coded against (``revision=`` needs 0.13):
+``onnx_asr.load_model(name, quantization=..., revision=...)`` returns an adapter whose
 ``recognize(waveform_float32, sample_rate=16000)`` returns the transcript
 (plain ``str`` for the default text adapter). :meth:`_extract_text` stays
 defensive about richer result shapes (objects with ``.text``, batch lists).
 """
 from __future__ import annotations
 
+import inspect
 import logging
 from typing import TYPE_CHECKING
 
@@ -37,6 +39,19 @@ log = logging.getLogger(__name__)
 
 # The flagship English checkpoint; also what the docs/leaderboard numbers refer to.
 DEFAULT_MODEL = "nemo-parakeet-tdt-0.6b-v2"
+# The Hub revisions downloaded for the v2 and v3 checkpoints, so that upstream pushes
+# do not change the weights a new install gets. Each is the last commit of
+# istupakov/parakeet-tdt-0.6b-v{2,3}-onnx before 2026-12-16, when a series that
+# replaced the INT8 files began (2c73eb97 for v2, 42ca65b7 for v3). Keys are the two
+# names `[stt] model` may use for a repository; any other checkpoint is loaded unpinned.
+_V2_REVISION = "5ac8d5d6b28c87dea37b33896e08e89bf2d352cb"
+_V3_REVISION = "676e7dfc730a954fba4463b3c03611ab513fa273"
+PINNED_REVISIONS = {
+    DEFAULT_MODEL: _V2_REVISION,
+    "istupakov/parakeet-tdt-0.6b-v2-onnx": _V2_REVISION,
+    "nemo-parakeet-tdt-0.6b-v3": _V3_REVISION,
+    "istupakov/parakeet-tdt-0.6b-v3-onnx": _V3_REVISION,
+}
 # Parakeet consumes 16 kHz mono float32 — the daemon's native capture format.
 _NATIVE_SAMPLE_RATE = 16000
 
@@ -64,6 +79,7 @@ class ParakeetEngine:
         # asks for them, full precision otherwise.
         compute_type = (getattr(config, "compute_type", "") or "").lower()
         self._quantization = "int8" if "int8" in compute_type else None
+        self._device = (getattr(config, "device", "") or "cpu").strip().lower()
         self._warned_translate = False
         # Parakeet TDT 0.6B v2 is English-only, so `[stt] language` has nothing to
         # act on here. Say so rather than letting a user who set language = "de"
@@ -155,14 +171,32 @@ class ParakeetEngine:
         # — that is expected here rather than a missing dependency.
         import onnx_asr  # type: ignore[import-not-found]
 
-        from yazses.system.hfcache import load_cache_first
+        from yazses.system.hfcache import load_cache_first, offline_requested
+        from yazses.system.model_pins import FORMER_REVISIONS
 
-        def _open():
+        pinned = PINNED_REVISIONS.get(self._model_name)
+        if pinned and not _accepts_revision(onnx_asr.load_model):
+            # An onnx-asr older than 0.13 that was installed before the floor moved.
+            log.warning(
+                "The installed onnx-asr cannot pin a model revision, so a new download "
+                "of '%s' takes the newest upstream files. Fix: upgrade onnx-asr to "
+                "0.13 or later.",
+                self._model_name,
+            )
+            pinned = None
+
+        # Always named: left out, onnx-asr before 0.13 takes every provider the
+        # installed onnxruntime has (a GPU despite `device = "cpu"`), and 0.13 takes
+        # ONNX Runtime's CPU default (the CPU despite `device = "cuda"`).
+        providers = _providers_for(self._device)
+
+        def _open_at(revision: dict[str, str]):
             """Preferred precision if the checkpoint publishes it, else default."""
             if self._quantization:
                 try:
                     return onnx_asr.load_model(
-                        self._model_name, quantization=self._quantization
+                        self._model_name, quantization=self._quantization,
+                        providers=providers, **revision
                     )
                 except Exception as exc:
                     # Not every checkpoint publishes quantized weights; precision is
@@ -170,7 +204,9 @@ class ParakeetEngine:
                     reason = exc
                 else:
                     reason = None
-            model = onnx_asr.load_model(self._model_name)
+            model = onnx_asr.load_model(
+                self._model_name, providers=providers, **revision
+            )
             if self._quantization and reason is not None:
                 # Warned only once the default-precision load has *succeeded*. The
                 # whole of `_open` runs twice when the model is not yet cached (once
@@ -184,6 +220,27 @@ class ParakeetEngine:
                     self._quantization, self._model_name, reason,
                 )
             return model
+
+        def _open():
+            """The pinned revision; from the cache only, else whatever it already holds.
+
+            "Already holds" is a former pin, newest first, then the default branch. A
+            snapshot missing a file fails to load, so the next one is tried.
+            """
+            if not pinned:
+                return _open_at({})
+            if not offline_requested():
+                # The one pass that may download: the pinned revision and nothing else.
+                return _open_at({"revision": pinned})
+            # Cache only (`load_cache_first`'s first pass, or the user's own offline
+            # setting). A model downloaded before the pin is stored under the branch
+            # it came from, not under this commit, and must keep loading as it is.
+            for commit in (pinned, *FORMER_REVISIONS.get(_repo_of(self._model_name), ())):
+                try:
+                    return _open_at({"revision": commit})
+                except Exception as exc:
+                    log.debug("Parakeet revision %s is not usable from the cache: %s", commit, exc)
+            return _open_at({})
 
         # Cache-first, because `onnx_asr.load_model` exposes no offline switch and the
         # checkpoint is ~600 MB: once it is on disk, loading it must not depend on the
@@ -236,3 +293,42 @@ def _to_native_rate(audio: np.ndarray, sample_rate: int) -> np.ndarray:
     n_out = max(1, int(round(audio.size * _NATIVE_SAMPLE_RATE / float(sample_rate))))
     positions = np.linspace(0.0, audio.size - 1, num=n_out)
     return np.interp(positions, np.arange(audio.size), audio).astype(np.float32)
+
+
+def _providers_for(device: str) -> list[str]:
+    """The ONNX Runtime execution providers for a `[stt] device` value.
+
+    Only "cuda" and "auto" leave the CPU. Both take whatever accelerators the installed
+    onnxruntime build offers (CUDA, DirectML, ...), except the Azure provider, which
+    exists to call a remote endpoint.
+    """
+    if device not in ("cuda", "auto"):
+        return ["CPUExecutionProvider"]
+    import onnxruntime  # lazy: comes with onnx-asr
+
+    providers = [
+        p for p in onnxruntime.get_available_providers()
+        if p != "AzureExecutionProvider"
+    ]
+    if device == "cuda" and providers == ["CPUExecutionProvider"]:
+        log.warning(
+            "[stt] device = \"cuda\" but the installed onnxruntime has no GPU "
+            "provider, so Parakeet runs on the CPU. Fix: install a GPU build of "
+            "onnxruntime, or set [stt] device = \"cpu\"."
+        )
+    return providers
+
+
+def _repo_of(model_name: str) -> str:
+    """The Hub repository behind a pinned `[stt] model` name."""
+    if "/" in model_name:
+        return model_name
+    return f"istupakov/{model_name.removeprefix('nemo-')}-onnx"
+
+
+def _accepts_revision(load_model) -> bool:
+    """Whether this onnx-asr's ``load_model`` names a ``revision`` parameter (0.13+)."""
+    try:
+        return "revision" in inspect.signature(load_model).parameters
+    except (TypeError, ValueError):
+        return False

@@ -13,7 +13,6 @@ from __future__ import annotations
 
 import hashlib
 import logging
-import os
 import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -21,6 +20,8 @@ from pathlib import Path
 from typing import Any
 
 import platformdirs
+
+from yazses.system.partfile import part_file
 
 log = logging.getLogger(__name__)
 
@@ -54,8 +55,9 @@ REGISTRY: dict[str, ModelInfo] = {
         filename="qwen2.5-0.5b-instruct-q4_k_m.gguf",
         url=(
             "https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF"
-            "/resolve/main/qwen2.5-0.5b-instruct-q4_k_m.gguf"
+            "/resolve/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf"
         ),
+        sha256="74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
         size_mb=397,
         description="Qwen2.5 0.5B — fast intent classifier, recommended for Tier 2 routing",
     ),
@@ -64,8 +66,9 @@ REGISTRY: dict[str, ModelInfo] = {
         filename="Phi-3-mini-4k-instruct-q4.gguf",
         url=(
             "https://huggingface.co/microsoft/Phi-3-mini-4k-instruct-gguf"
-            "/resolve/main/Phi-3-mini-4k-instruct-q4.gguf"
+            "/resolve/a64113399c2f6b8ad3e11c394733a2ddadaa7f33/Phi-3-mini-4k-instruct-q4.gguf"
         ),
+        sha256="8a83c7fb9049a9b2e92266fa7ad04933bb53aa1e85136b7b30f1b8000ff2edef",
         size_mb=2200,
         description="Phi-3 mini — higher accuracy, ~300 ms per query",
     ),
@@ -112,7 +115,7 @@ def download_model(
 
     Skips the download if a plausibly complete file already exists. Raises
     ValueError for unknown model IDs and re-raises network errors. The bytes go
-    to ``<name>.part`` and are renamed into place only after the length (and the
+    to a private ``.part`` file and are renamed into place only after the length (and the
     SHA-256, when the registry has one) checks out; on any failure the ``.part``
     file is removed and no final file exists.
     """
@@ -134,8 +137,7 @@ def download_model(
         print(f"Downloading {info.id} ({info.size_mb} MB)…")
 
     opener = _opener or urllib.request.urlopen
-    part = dest.with_name(dest.name + ".part")
-    try:
+    with part_file(dest) as part:
         digest = hashlib.sha256()
         got = 0
         with opener(info.url, timeout=TIMEOUT_S) as resp, open(part, "wb") as out:
@@ -161,11 +163,6 @@ def download_model(
             )
         if info.sha256 and digest.hexdigest() != info.sha256.lower():
             raise OSError(f"checksum mismatch for {info.id}")
-        os.replace(part, dest)
-    except BaseException:
-        part.unlink(missing_ok=True)
-        dest.unlink(missing_ok=True)
-        raise
 
     if show_progress:
         print(f"\r  [{'#' * 50}] 100%")
