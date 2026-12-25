@@ -25,7 +25,8 @@ def _why(target: Path, dirs: tuple[Path, Path], *inputs: Path) -> str | None:
 @pytest.mark.parametrize(
     "name",
     ["config/config.toml", "config/vocabulary.txt", "data/corpus.db", "data/corpus.key",
-     "data/voiceprint.enc", "data/meetings/m1/meeting.json", "data/Corpus.DB"],
+     "data/voiceprint.enc", "data/meetings/m1/meeting.json", "data/Corpus.DB",
+     "config/srscap.json"],
 )
 def test_own_files_are_refused(tmp_path, dirs, name):
     assert _why(tmp_path / name, dirs) is not None

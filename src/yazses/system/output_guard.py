@@ -22,8 +22,8 @@ _STORE_NAMES = frozenset({
     "facegesture_levels.json", "few_shots.toml", "gaze_calibration.json",
     "gaze_calibration.previous.json", "live.jsonl", "live-transcript.md", "macros.toml",
     "meeting.json", "outline.json", "portal_remote_desktop_token", "scratch.jsonl",
-    "shown_notices.json", "style-rules.toml", "transcript.json", "transcript.md",
-    "transcript.txt", "vocabulary.txt", "voiceprint.enc", "wordgoal.json",
+    "shown_notices.json", "srscap.json", "style-rules.toml", "transcript.json",
+    "transcript.md", "transcript.txt","vocabulary.txt", "voiceprint.enc", "wordgoal.json",
 })
 
 #: Data-directory folders whose every existing file belongs to YazSes. ``meetings`` is not
@@ -63,7 +63,9 @@ def refusal(
         real.name.lower() in _STORE_NAMES
         and (_inside(real, config_dir) or _inside(real, data_dir))
     ) or (
-        real.is_file() and any(_inside(real, data_dir / name) for name in _STORE_DIRS)
+        # os.path, not Path.is_file: that raises on an unsearchable folder before 3.14,
+        # and the caller's own write reports that as a message.
+        os.path.isfile(real) and any(_inside(real, data_dir / name) for name in _STORE_DIRS)
     )
     if own:
         return f"Refusing to write over {target}: YazSes keeps its settings or data there."
