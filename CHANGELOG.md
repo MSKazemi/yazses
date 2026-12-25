@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — enabling a feature could replace a from-source `uv tool` install with the PyPI release
 
-- On a `uv tool` install made from a local folder, a wheel, a URL or git, `yazses features enable` (and the update command that keeps enabled features) re-issued `uv tool install yazses` by name only, which fetched the published release over the installed source. The source recorded in `uv-receipt.toml`, including an editable install, is now kept.
+- On a `uv tool` install made from a local folder, a wheel, a URL or git, `yazses features enable` (and the update command that keeps enabled features) re-issued `uv tool install yazses` by name only, which fetched the published release over the installed source. The source recorded in `uv-receipt.toml`, including an editable install, is now kept. The update notification and the Settings update text now quote that command so it can be pasted.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
