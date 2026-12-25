@@ -252,9 +252,9 @@ def test_a_gesture_held_across_a_pause_and_resume_must_be_relaxed_and_made_again
         rig.frame(REST)
     for _ in range(MIN_HOLD):
         rig.frame(HOLD)
-    # Relaxing delivers one more release (closing a closed microphone is harmless, and the
-    # mapper never drops a hold's release), then a gesture made anew presses again.
-    assert rig.events == ["start", "end", "end", "start"]
+    # The pause already closed this hold, so relaxing delivers no second release (it could end
+    # a dictation the keyboard started since); a gesture made anew presses again.
+    assert rig.events == ["start", "end", "start"]
 
 
 def test_a_gesture_begun_during_a_pause_needs_its_full_count_after_resume(rig):

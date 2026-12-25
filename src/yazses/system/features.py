@@ -1995,10 +1995,10 @@ def enable_caveat(slug: str, cfg) -> str | None:
     Returns advice to print, or ``None``. Never refuses; the user may have a
     reason, and the honest move is to hand them the number, not the veto.
     """
+    from yazses.config import handsfree_preset
+
     slug = (slug or "").strip().lower()
-    if slug == "gaze" or (
-        slug == PRESET_SLUG and getattr(getattr(cfg, "handsfree", None), "gaze", False)
-    ):
+    if slug == "gaze" or (slug == PRESET_SLUG and handsfree_preset(cfg).gaze):
         advice = _gaze_session_caveat(preset=slug == PRESET_SLUG)
         if advice:
             return advice

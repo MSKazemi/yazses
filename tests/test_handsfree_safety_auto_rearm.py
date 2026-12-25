@@ -117,8 +117,7 @@ def test_only_hold_bindings_may_rearm_on_face_return():
 
 def test_look_away_look_back_then_dictate_through_the_real_backend():
     """The live failure, end to end: dictate, look at the keyboard for a second, look back,
-    close the eyes again. Before the amendment the second closure was refused and only its
-    release arrived; now it starts a second dictation. Scores are a synthetic fixture."""
+    close the eyes again. Before the amendment the second closure was refused; now it starts a second dictation. Scores are a synthetic fixture."""
     from yazses.config import FacegestureConfig
     from yazses.facegesture.backend import FaceGestureBackend
     from yazses.perception import FaceSignal, PerceptionSample
@@ -162,5 +161,5 @@ def test_look_away_look_back_then_dictate_through_the_real_backend():
             backend._shared_step()
         return events
 
-    assert run(opt_in=False) == ["start", "end", "end"], "the old behaviour this replaces"
+    assert run(opt_in=False) == ["start", "end"], "the old behaviour this replaces"
     assert run(opt_in=True) == ["start", "end", "start", "end"]
