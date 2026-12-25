@@ -458,10 +458,11 @@ class ClipboardWriter(Protocol):
     writing it unmarked. A failure raises, and its message never carries the text.
     """
 
-    def write_text(self, text: str) -> None:
+    def put_text(self, text: str) -> None:
         ...
 
 
+@runtime_checkable
 class UrlOpener(Protocol):
     """Hands a custom-scheme URL to the program the OS registered for that scheme.
 

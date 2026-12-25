@@ -17,7 +17,7 @@ class _Writer:
         self.written: list[str] = []
         self.error = error
 
-    def write_text(self, text: str) -> None:
+    def put_text(self, text: str) -> None:
         if self.error:
             raise self.error
         self.written.append(text)
@@ -65,7 +65,7 @@ def test_windows_writer_marks_the_text_and_sends_no_keys(monkeypatch):
         win, "_write_unicode_text",
         lambda user32, kernel32, text, marks=None: calls.append((text, marks)),
     )
-    win.WindowsClipboardWriter().write_text("a\nb")
+    win.WindowsClipboardWriter().put_text("a\nb")
     assert calls == [("a\r\nb", win._DICTATION_MARKS)]
 
 
@@ -100,7 +100,7 @@ def _appkit(monkeypatch, board: _Pasteboard) -> None:
 def test_macos_writer_conceals_the_text_and_keeps_it_on_this_mac(monkeypatch):
     board = _Pasteboard()
     _appkit(monkeypatch, board)
-    MacosClipboardWriter().write_text("hi")
+    MacosClipboardWriter().put_text("hi")
     assert board.options == 1
     assert board.data == {
         "org.nspasteboard.ConcealedType": "",
@@ -112,5 +112,5 @@ def test_macos_writer_does_not_write_unmarked_text(monkeypatch):
     board = _Pasteboard(refuse="org.nspasteboard.ConcealedType")
     _appkit(monkeypatch, board)
     with pytest.raises(OSError):
-        MacosClipboardWriter().write_text("hi")
+        MacosClipboardWriter().put_text("hi")
     assert board.data == {}

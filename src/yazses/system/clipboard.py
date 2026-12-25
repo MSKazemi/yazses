@@ -87,7 +87,7 @@ def set_clipboard(
     writer = get_clipboard_writer() if candidates is None else None
     if writer is not None:
         try:
-            writer.write_text(text)
+            writer.put_text(text)
             return True
         except Exception as exc:
             log.debug("native clipboard write failed: %s", exc)

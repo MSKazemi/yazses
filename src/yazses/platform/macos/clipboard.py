@@ -18,7 +18,7 @@ _CONCEALED_TYPE = "org.nspasteboard.ConcealedType"
 class MacosClipboardWriter:
     """:class:`~yazses.platform.base.ClipboardWriter` for macOS."""
 
-    def write_text(self, text: str) -> None:
+    def put_text(self, text: str) -> None:
         from AppKit import (  # type: ignore[import-not-found]
             NSPasteboard,
             NSPasteboardContentsCurrentHostOnly,
