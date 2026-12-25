@@ -185,7 +185,7 @@ def test_a_long_non_latin_take_reaches_the_agent():
 
 
 def test_the_proxy_says_so_when_the_agent_hangs_up_without_answering(caplog):
-    from yazses.remote.local_proxy import RemoteInjectorProxy
+    from yazses.remote.local_proxy import RemoteInjectionError, RemoteInjectorProxy
 
     async def _hang_up(reader, writer):
         await reader.readline()
@@ -195,7 +195,8 @@ def test_the_proxy_says_so_when_the_agent_hangs_up_without_answering(caplog):
         server = await asyncio.start_server(_hang_up, "127.0.0.1", 0)
         port = server.sockets[0].getsockname()[1]
         async with server:
-            await RemoteInjectorProxy(port=port)._send_rpc("inject", {"text": "hi"})
+            with pytest.raises(RemoteInjectionError):
+                await RemoteInjectorProxy(port=port)._send_rpc("inject", {"text": "hi"})
 
     asyncio.run(_run())
     assert "without answering" in caplog.text

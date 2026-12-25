@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a failed remote injection was treated as typed
+
+- When the tunnel was down, or `yazses-agent` did not answer or reported an error, `yazses` only logged a warning: the take counted as typed, no notice was shown, and "scratch that" and undo recorded it. These are now injection failures, with a notice that says whether the text was not typed or may not have been fully typed. A request is never sent twice, and after an uncertain one the "scratch that" and undo history is dropped. A command that fails in remote mode no longer falls back to typing its own words.
+- The wait for the agent's answer now grows with the length of the request, and the agent's error message is no longer logged, because it can quote the dictated text. The wire protocol is unchanged.
+
 ### Fixed — remote mode dropped a very long take without saying so
 
 - `yazses-agent` refused any request over 64 KiB, about 11,000 characters of a non-Latin script, and the dictating machine logged nothing. The limit is now 1 MiB, and `yazses` warns when the agent closes a connection without answering. Upgrade the remote host to get the higher limit.

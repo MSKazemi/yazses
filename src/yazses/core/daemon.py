@@ -6545,10 +6545,17 @@ class Daemon:
                         self._inject_paced(text, injector, event)
                     else:
                         injector.inject(text)
-                except Exception:
+                except Exception as exc:
+                    remote_maybe_typed = getattr(exc, "maybe_typed", False)
                     inject_maybe_partial = (
-                        use_streaming or int(event.get("srpace_chunks_typed", 0)) > 0
+                        use_streaming
+                        or int(event.get("srpace_chunks_typed", 0)) > 0
+                        or remote_maybe_typed
                     )
+                    # A remote call that may have typed leaves the screen unknown, and
+                    # "scratch that" or undo would count from the wrong place.
+                    if remote_maybe_typed:
+                        self._forget_typed_text()
                     # `event["injected"]` was set to True before dispatch, as the intent
                     # to type. The call just failed, so the words did NOT reach the
                     # window: say so on the record the corpus and the outcome gauge read,
