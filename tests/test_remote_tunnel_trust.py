@@ -27,7 +27,7 @@ from yazses.ipc.protocol import Request
 from yazses.remote import forwarder as forwarder_mod
 from yazses.remote.agent import _handle_client, _run_server
 from yazses.remote.forwarder import READY_MESSAGE, RemoteForwarder, host_problem
-from yazses.remote.local_proxy import RemoteInjectorProxy
+from yazses.remote.local_proxy import RemoteInjectionError, RemoteInjectorProxy
 
 _READY = ("INFO " + READY_MESSAGE % 9875 + "\n").encode()
 
@@ -242,7 +242,8 @@ def test_the_proxy_and_agent_agree_on_the_token():
     injector = MagicMock()
     port, stop = _serve(lambda r, w: _handle_client(r, w, injector, "secret"))
     try:
-        RemoteInjectorProxy(port=port, token="other").inject("no")
+        with pytest.raises(RemoteInjectionError):
+            RemoteInjectorProxy(port=port, token="other").inject("no")
         assert injector.method_calls == []
         RemoteInjectorProxy(port=port, token="secret").inject("yes")
         injector.inject.assert_called_once_with("yes")
@@ -260,9 +261,13 @@ def test_nothing_is_sent_once_the_tunnel_is_down():
     port, stop = _serve(_whoever_took_the_port)
     try:
         proxy = RemoteInjectorProxy(port=port, token="secret", is_alive=lambda: False)
-        proxy.inject("words")
-        proxy.inject_key_sequence(["ctrl+s"])
-        proxy.inject_backspaces(1)
+        for call, arg in (
+            (proxy.inject, "words"),
+            (proxy.inject_key_sequence, ["ctrl+s"]),
+            (proxy.inject_backspaces, 1),
+        ):
+            with pytest.raises(RemoteInjectionError):
+                call(arg)
         assert connections == []
     finally:
         stop()

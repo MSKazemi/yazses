@@ -7215,6 +7215,7 @@ class Daemon:
                         use_streaming
                         or int(event.get("srpace_chunks_typed", 0)) > 0
                         or bool(getattr(failure, "maybe_partial", False))
+                        or getattr(failure, "maybe_typed", False)
                     )
                     if int(event.get("srpace_chunks_typed", 0)) > 0:
                         self._forget_typed_text()  # as for a refusal part-way
@@ -12175,6 +12176,7 @@ class Daemon:
                     port=self._config.remote.agent_port,
                     token=fwd.token,
                     is_alive=fwd.is_connected,
+                    on_uncertain=self._forget_typed_text,
                 )
                 with self._lock:
                     wanted = generation == self._remote_generation

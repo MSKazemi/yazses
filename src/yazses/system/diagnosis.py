@@ -95,6 +95,17 @@ _DOCS = "https://mskazemi.com/yazses"
 # sometimes only in one of them (`PortAudioError` carries a numeric message).
 _RULES: tuple[tuple[str, tuple[str, ...], str, str, str, str | None], ...] = (
     (
+        # `remote/local_proxy.RemoteInjectionError`. First, so that no word in its
+        # message can select advice about the local machine.
+        "remote-not-typed",
+        ("remoteinjectionerror",),
+        "YazSes could not type on the remote machine",
+        "The remote session did not confirm the keystrokes.",
+        "Look at the remote screen before dictating it again. If the connection is "
+        "down, run `yazses remote --stop` and connect again.",
+        None,
+    ),
+    (
         # "Try once more" is the generic decode advice, and for this failure it is advice
         # that cannot work: the next attempt allocates the same model and fails the same
         # way. The fix is a smaller model, which is a setting the project already exposes

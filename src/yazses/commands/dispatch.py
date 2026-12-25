@@ -8,6 +8,7 @@ from typing import cast
 from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.commands.macros import MacroContext, expand
 from yazses.platform.base import PRIMARY_MODIFIER_CMD, PRIMARY_MODIFIER_CTRL, InjectorBackend
+from yazses.remote.local_proxy import RemoteInjectionError
 
 log = logging.getLogger(__name__)
 
@@ -240,6 +241,10 @@ def dispatch(intent: CommandIntent, injector: InjectorBackend, notify_fn=None,
         # 500 words" as text is not what was asked for either.
         log.info("Command %r refused (no binding in the focused editor's profile, or a "
                  "count above %d); nothing was sent.", intent.action, MAX_REPEAT)
+    except RemoteInjectionError:
+        # No raw-text fallback: the call may have reached the remote screen already, and
+        # the daemon has to hear that it failed.
+        raise
     except Exception as exc:
         log.error("dispatch failed for action %r: %s", intent.action, exc)
         # Fall back to raw text injection on error, unless part of the command already
