@@ -4504,11 +4504,11 @@ class Daemon:
 
     def _morse_inject(self, text: str) -> None:
         """Type decoded Morse through the normal injector. Runs on the Morse worker thread."""
+        if self._fieldaware_refuses({}, self._current_field_role()):
+            return
         # INFO: metadata only; DEBUG: the characters (ADR-011, as for dictation).
         log.info("Vocal Morse: typing %d char(s).", len(text))
         log.debug("Vocal Morse typing: %r", text)
-        if self._fieldaware_refuses({}, self._current_field_role()):
-            return
         self._forget_typed_text()
         self._active_injector().inject(text)
 
