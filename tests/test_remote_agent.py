@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import socket
 from unittest.mock import MagicMock
 
 import pytest
@@ -200,3 +201,45 @@ def test_the_proxy_says_so_when_the_agent_hangs_up_without_answering(caplog):
 
     asyncio.run(_run())
     assert "without answering" in caplog.text
+
+
+def test_idle_connections_are_capped_and_a_new_client_is_still_served(monkeypatch):
+    """Beyond the cap the oldest silent connection is dropped, not the newest."""
+    from yazses.remote import agent
+
+    monkeypatch.setattr(agent, "_MAX_WAITING_CONNECTIONS", 4)
+    injector = make_mock_injector()
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    async def _connect():
+        for _ in range(100):
+            try:
+                return await asyncio.open_connection("127.0.0.1", port)
+            except OSError:
+                await asyncio.sleep(0.02)
+        raise AssertionError("the agent never started listening")
+
+    async def _run():
+        server = asyncio.create_task(agent._run_server(port, injector))
+        idle = []
+        try:
+            for _ in range(6):
+                idle.append(await _connect())
+            # Half a request on a dropped connection must never be acted on.
+            for reader, _writer in idle[:2]:
+                assert await asyncio.wait_for(reader.read(), timeout=5) == b""
+
+            reader, writer = await _connect()
+            idle.append((reader, writer))
+            writer.write(b'{"method": "inject", "params": {"text": "hi"}, "id": 1}\n')
+            answer = await asyncio.wait_for(reader.readline(), timeout=5)
+            assert json.loads(answer)["result"] == {"ok": True}
+        finally:
+            for _reader, writer in idle:
+                writer.close()
+            server.cancel()
+
+    asyncio.run(_run())
+    injector.inject.assert_called_once_with("hi")
