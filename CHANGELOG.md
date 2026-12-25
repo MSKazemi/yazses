@@ -120,7 +120,7 @@ enormous outline `level` no longer end in a traceback.
 ### Fixed — other text stages could remove a spoken "new line" or "tab key"
 
 - With the disfluency filter and `voice_punctuation` both on, "new line new line" or "tab key tab key" was taken for a
-  stutter and typed only one. With semantic line breaks on, a spoken "tab key" was turned into a space. Both are kept.
+  stutter and typed only one. With semantic line breaks on, a spoken "tab key" was turned into a space. Both are kept. The Android port of the filter has the same pairs, not compiled or tested.
 
 ### Fixed — a switch could discard a dictation stopped at the recording cap
 
