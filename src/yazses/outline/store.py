@@ -30,9 +30,17 @@ def _to_json(state: dict) -> dict:
     }
 
 
+_MAX_LEVEL = 64
+
+
 def _from_json(data: dict) -> dict:
     items = [
-        OutlineItem(str(d.get("text", "")), int(d.get("level", 0)), bool(d.get("collapsed", False)))
+        OutlineItem(
+            str(d.get("text", "")),
+            # Rendering indents by level: an absurd one exhausts memory.
+            min(max(int(d.get("level", 0)), 0), _MAX_LEVEL),
+            bool(d.get("collapsed", False)),
+        )
         for d in data.get("items", [])
         if isinstance(d, dict)
     ]

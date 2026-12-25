@@ -42,6 +42,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A request whose `id` was a deeply nested array could end the MCP session, and `1e400` or `NaN` was written back as invalid JSON. An `id` that is not a string, a finite number or null is now refused with `-32600` and a null id.
 
+### Fixed — a damaged or hand-edited state file could raise instead of reading as default
+
+A deeply nested `meeting.json`, `quality.json` or face gesture calibration file, a calibration
+level too large to be a number, a bad `reps`, `interval` or `ease` in `srscap.json`, and an
+enormous outline `level` no longer end in a traceback.
+
 ### Fixed — `handsfree pause` left Gesture Chords acting with the global stop off
 
 - With `[handsfree_safety]` off, `yazses handsfree pause` now pauses Gesture Chords too, so a bound gesture no longer runs its command or clicks while hands-free input is paused. `handsfree resume` lifts it; a `yazses gesture pause` of your own stays.
