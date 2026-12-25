@@ -85,6 +85,21 @@ def test_accented_surname(name):
     assert resolve_citation("müller", entries).key == "m"
 
 
+@pytest.mark.parametrize(
+    ("written", "printed", "spoken"),
+    [
+        (r"S{\o}rensen, Ann", "Sørensen", "sorensen"),
+        (r"{\L}ukasz, Jan", "Łukasz", "lukasz"),
+        (r"Wei{\ss}, Ann", "Weiß", "weiss"),
+        (r"Jan van~der~Berg", "van der Berg", "berg"),
+    ],
+)
+def test_latex_letters_and_ties(written, printed, spoken):
+    entries = parse_bibtex("@article{k, author = {%s}, year = 2015}" % written)
+    assert format_citation(entries[0], "apa") == f"{printed} (2015)"
+    assert resolve_citation(spoken, entries).key == "k"
+
+
 def test_braced_organisation_is_one_author():
     entries = parse_bibtex('@book{w, author = {{Food and Agriculture Organization}}, year = "2020"}')
     assert format_citation(entries[0], "apa") == "Food and Agriculture Organization (2020)"

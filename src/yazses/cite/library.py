@@ -26,6 +26,15 @@ _ACCENT = re.compile(
     r"""\\(?:(['`^"~=.])\s*|([cvuHrk])(?:\s+|(?=\{)))\{?\\?([A-Za-z])\}?"""
 )
 
+# LaTeX commands that are a letter of their own: S{\o}rensen, Wei{\ss}.
+_LETTERS = {
+    "o": "ø", "O": "Ø", "l": "ł", "L": "Ł", "ss": "ß", "ae": "æ", "AE": "Æ",
+    "oe": "œ", "OE": "Œ", "aa": "å", "AA": "Å", "i": "i", "j": "j",
+}
+_LETTER = re.compile(r"\\(ss|ae|AE|oe|OE|aa|AA|[oOlLij])(?![A-Za-z])(?:\{\}|\s+)?")
+# Letters that do not decompose, mapped to what is likely to be dictated.
+_ASCII = str.maketrans({"ø": "o", "ł": "l", "æ": "ae", "œ": "oe"})
+
 
 @dataclass(frozen=True)
 class Entry:
@@ -97,6 +106,8 @@ def _fields(body: str) -> dict:
 def _plain(value: str) -> str:
     """A field value without LaTeX markup: accents applied, braces removed."""
     value = _ACCENT.sub(lambda m: m.group(3) + _ACCENTS[m.group(1) or m.group(2)], value)
+    value = _LETTER.sub(lambda m: _LETTERS[m.group(1)], value)
+    value = re.sub(r"(?<!\\)~", " ", value)  # a tie is a space: van~der~Berg
     value = re.sub(r"\\([&%$#_])", r"\1", value).replace("{", "").replace("}", "")
     return unicodedata.normalize("NFC", " ".join(value.split()))
 
@@ -176,7 +187,7 @@ def decode_bibtex(raw: bytes) -> str:
 def _fold(text: str) -> str:
     """Caseless and accent-free, so a dictated "muller" finds "Müller"."""
     decomposed = unicodedata.normalize("NFKD", text.casefold())
-    return "".join(c for c in decomposed if not unicodedata.combining(c))
+    return "".join(c for c in decomposed if not unicodedata.combining(c)).translate(_ASCII)
 
 
 def _surnames(authors: str):

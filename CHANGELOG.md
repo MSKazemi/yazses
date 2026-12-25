@@ -10,7 +10,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - An entry closed on its last field line (`year={2017}}`), or written on one line, was merged with the entry after it, so a match printed the wrong `\\cite{}` key or found nothing.
 - A bare value (`year = 2015`) was ignored, and a value with inner braces (`M{\\"u}ller`) was cut at the first one.
-- LaTeX accents are now read as letters, and a surname matches with or without its accent. A braced name such as `{World Health Organization}` is printed whole.
+- LaTeX accents are now read as letters, and a surname matches with or without its accent. Letter commands (`\o`, `\ss`, `\l`) and `~` ties are read too. A braced name such as `{World Health Organization}` is printed whole.
 
 ### Fixed — one damaged `meeting.json` stopped `yazses meeting list`
 
