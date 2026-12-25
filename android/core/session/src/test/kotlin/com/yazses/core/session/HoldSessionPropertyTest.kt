@@ -340,7 +340,7 @@ class HoldSessionPropertyTest {
 
     private companion object {
         const val SEED = 20_261_030
-        const val SEQUENCES = 3_000
+        const val SEQUENCES = 9_000
         const val STEPS = 80
         const val TRACE_TAIL = 25
         const val MIN_COVERAGE = 50
