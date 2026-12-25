@@ -234,6 +234,31 @@ def has_corpus(data_dir: Path) -> bool:
     return any((data_dir / "clips").glob("*.wav.enc"))
 
 
+def _forget_few_shots(data_dir: Path, cutoff: float) -> bool:
+    """Delete the few-shot file if it was written at or after ``cutoff``."""
+    # An example copied from an event in the window was written after it, so the
+    # file is at least that new. It has no per-line times: the whole file goes.
+    few_shots = data_dir / FEW_SHOTS_FILE
+    if few_shots.exists() and few_shots.stat().st_mtime >= cutoff:
+        few_shots.unlink(missing_ok=True)
+        return True
+    return False
+
+
+def forget_without_database(data_dir: Path, minutes: float) -> int:
+    """`forget` when corpus.db is gone: delete the clips and few-shot file of the window.
+
+    Opens nothing and creates no database. Returns the number of files removed.
+    """
+    cutoff = time.time() - minutes * 60.0
+    removed = 0
+    for clip in (data_dir / "clips").glob("*.wav.enc"):
+        if clip.stat().st_mtime >= cutoff:
+            clip.unlink(missing_ok=True)
+            removed += 1
+    return removed + _forget_few_shots(data_dir, cutoff)
+
+
 def destroy_files(data_dir: Path) -> None:
     """Delete the database, audio clips and few-shot file without opening any of them.
 
@@ -492,11 +517,7 @@ class CorpusStore:
         cutoff = time.time() - minutes * 60.0
         removed = self._delete_where("ts >= ?", (cutoff,))
         self._delete_orphan_clips(lambda mtime: mtime >= cutoff)
-        # An example copied from an event in the window was written after it, so the
-        # file is at least that new. It has no per-line times: the whole file goes.
-        few_shots = self._dir / FEW_SHOTS_FILE
-        if few_shots.exists() and few_shots.stat().st_mtime >= cutoff:
-            few_shots.unlink(missing_ok=True)
+        _forget_few_shots(self._dir, cutoff)
         if removed:
             # Also reclaim what earlier deletes left behind: this is the one command
             # whose whole promise is that the thing is gone "now".

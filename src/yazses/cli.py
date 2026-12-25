@@ -10128,8 +10128,22 @@ def corpus_forget(
     from yazses.learning.capture import open_store
 
     platform = get_platform()
-    if not (platform.paths.data_dir / "corpus.db").exists():
-        typer.echo("No corpus to forget from.")
+    data_dir = platform.paths.data_dir
+    if not (data_dir / "corpus.db").exists():
+        from yazses.learning.store import forget_without_database, has_corpus
+
+        if not has_corpus(data_dir):
+            typer.echo("No corpus to forget from.")
+            return
+        n = forget_without_database(data_dir, minutes)
+        typer.echo(
+            f"No corpus database. Removed {n} leftover file(s) from the last "
+            f"{minutes:g} minute(s)."
+        )
+        if has_corpus(data_dir):
+            typer.echo(
+                "Other corpus files remain. `yazses corpus destroy --i-mean-it` deletes them."
+            )
         return
     with _explaining_a_damaged_corpus():
         store = open_store(platform.paths.data_dir)
