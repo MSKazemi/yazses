@@ -41,12 +41,12 @@ from __future__ import annotations
 
 import ctypes
 import logging
-import queue
 import threading
 import time
 from collections.abc import Callable
 from ctypes import wintypes
 
+from yazses.hotkeys.callback_worker import CallbackWorker
 from yazses.platform.windows.injector import INJECTED_TAG
 
 log = logging.getLogger(__name__)
@@ -166,53 +166,6 @@ def _load_kernel32():
     return kernel32
 
 
-class _CallbackWorker:
-    """Runs the hold callbacks in order, on one thread that is not the hook's.
-
-    Started on first use rather than in ``run()``, so the press/hold state
-    machine behaves the same whether or not a hook is installed. ``close()``
-    lets queued work finish — a release already seen still gets its
-    transcription — and a later ``submit`` starts a fresh thread with a fresh
-    queue, so nothing from before a restart leaks into it.
-    """
-
-    def __init__(self, name: str) -> None:
-        self._name = name
-        self._lock = threading.Lock()
-        self._queue: queue.SimpleQueue | None = None
-        self._thread: threading.Thread | None = None
-
-    def submit(self, fn: Callable[..., None], *args) -> None:
-        with self._lock:
-            work = self._queue
-            if work is None:
-                work = self._queue = queue.SimpleQueue()
-                self._thread = threading.Thread(
-                    target=self._loop, args=(work,), name=self._name, daemon=True
-                )
-                self._thread.start()
-            work.put((fn, args))
-
-    def close(self) -> None:
-        with self._lock:
-            if self._queue is not None:
-                self._queue.put(None)
-            self._thread = None
-            self._queue = None
-
-    @staticmethod
-    def _loop(work: queue.SimpleQueue) -> None:
-        while True:
-            item = work.get()
-            if item is None:
-                return
-            fn, args = item
-            try:
-                fn(*args)
-            except Exception:
-                log.exception("Hotkey callback raised")
-
-
 class WindowsHotkey:
     """HotkeyBackend implementation for Windows."""
 
@@ -236,8 +189,11 @@ class WindowsHotkey:
         self._leaked_count = 0
         self._recording = False
         self._timer: threading.Timer | None = None
+        # Identifies the press a Timer belongs to: `cancel` cannot stop a callback
+        # that is already running, and a stale one must not start the next press early.
+        self._press_gen = 0
         self._state_lock = threading.Lock()
-        self._callbacks = _CallbackWorker(f"yazses-hotkey-{self._key_id}")
+        self._callbacks = CallbackWorker(f"yazses-hotkey-{self._key_id}")
 
         self._user32 = None
         self._hook_handle: int | None = None
@@ -337,6 +293,7 @@ class WindowsHotkey:
                     self._leaked_count += 1
                 return
             self._press_time = time.monotonic()
+            self._press_gen += 1
             self._leaked_count = 1 if self._produces_char else 0
 
             if not self._produces_char:
@@ -356,7 +313,9 @@ class WindowsHotkey:
                 # timer rather than waiting for the next repeat event: typematic
                 # delay is a user setting (250 ms–1 s), which would otherwise
                 # silently redefine hold_threshold_ms per machine.
-                timer = threading.Timer(self._threshold_ms / 1000.0, self._fire_hold_start)
+                timer = threading.Timer(
+                    self._threshold_ms / 1000.0, self._fire_hold_start, args=(self._press_gen,)
+                )
                 timer.daemon = True
                 self._timer = timer
                 on_start = None
@@ -373,21 +332,25 @@ class WindowsHotkey:
             self._recording = False
             self._press_time = None
             self._leaked_count = 0
-        if was_recording:
-            self._callbacks.submit(self._on_hold_end)
+            # Queued under the lock, as the start is, so the queue order matches the
+            # order of the state changes. `submit` never blocks on a callback.
+            if was_recording:
+                self._callbacks.submit(self._on_hold_end)
 
-    def _fire_hold_start(self) -> None:
+    def _fire_hold_start(self, press_gen: int | None = None) -> None:
         """Timer callback: the key has now been held for the full threshold.
 
         Queued like every other callback rather than run on the timer thread,
         so a release that lands while it is starting cannot overtake it.
         """
         with self._state_lock:
+            if press_gen is not None and press_gen != self._press_gen:
+                return  # a stale Timer: its press was already released
             if self._press_time is None or self._recording:
                 return  # released before the threshold, or already recording
             self._recording = True
             leaked = self._leaked_count if self._produces_char else 0
-        self._callbacks.submit(self._on_hold_start, leaked)
+            self._callbacks.submit(self._on_hold_start, leaked)
 
     def _cancel_timer(self) -> None:
         with self._state_lock:

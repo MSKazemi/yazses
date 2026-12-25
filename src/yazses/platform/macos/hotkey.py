@@ -5,6 +5,16 @@ reaches the focused application — same model as Linux's monitor-mode evdev.
 For non-character modifier keys (Right Option, Right Ctrl) the leaked-character
 backspace workaround is unnecessary and is suppressed at this layer.
 
+**The daemon's callbacks never run on the tap thread.** ``on_hold_end``
+transcribes, which takes seconds, and macOS can disable a tap whose callback
+does not return (``kCGEventTapDisabledByTimeout``); events that happen while it
+is disabled are not delivered. The callbacks are queued to one worker thread.
+When a disabled notice arrives anyway, the tap is re-enabled and the key state
+is read back, so a release lost in between still ends the hold.
+
+**The ``space`` threshold is driven by a timer, not by auto-repeat**, which the
+user can turn off (System Settings -> Keyboard -> Key repeat).
+
 Threading: ``run()`` is intended to be called on the daemon's main thread; it
 installs a runloop source and runs the thread's run loop, which blocks. Other
 threads can call ``stop()`` to break out via ``CFRunLoopStop``. A ``stop()`` that
@@ -15,10 +25,9 @@ from __future__ import annotations
 
 import logging
 import threading
-import time
 from collections.abc import Callable
 
-from yazses.hotkeys.hold_detector import HoldDetector
+from yazses.hotkeys.callback_worker import CallbackWorker
 
 log = logging.getLogger(__name__)
 
@@ -56,6 +65,22 @@ _KEY_MAP: dict[str, tuple[str, int]] = {
 
 
 _CHARACTER_KEYS: frozenset[str] = frozenset({"space"})
+
+# Virtual key code (HIToolbox/Events.h) of each modifier, by its flag bit: what
+# CGEventSourceKeyState takes when a modifier's state has to be read back.
+_MODIFIER_KEYCODES: dict[int, int] = {
+    NX_DEVICERCMDKEYMASK: 0x36,
+    NX_DEVICELCMDKEYMASK: 0x37,
+    NX_DEVICELSHIFTKEYMASK: 0x38,
+    NX_DEVICELALTKEYMASK: 0x3A,
+    NX_DEVICELCTLKEYMASK: 0x3B,
+    NX_DEVICERSHIFTKEYMASK: 0x3C,
+    NX_DEVICERALTKEYMASK: 0x3D,
+    NX_DEVICERCTLKEYMASK: 0x3E,
+}
+
+#: How long ``run()`` waits on the way out for a queued transcription to finish.
+_CALLBACK_DRAIN_S = 30.0
 
 
 def resolve_key_id(key_id: str, default: str = "right_option") -> tuple[str, str, int]:
@@ -187,10 +212,18 @@ class MacosHotkey:
         self._key_id, self._kind, self._value = resolve_key_id(key_id)
         self._produces_char = self._key_id in _CHARACTER_KEYS
 
-        self._detector = HoldDetector(threshold_ms=threshold_ms)
+        self._threshold_ms = threshold_ms
         self._on_hold_start = on_hold_start
         self._on_hold_end = on_hold_end
         self._recording = False
+
+        # Press/hold state, shared by the tap thread and the threshold timer.
+        self._pressed = False
+        self._leaked_count = 0
+        self._timer: threading.Timer | None = None
+        self._press_gen = 0  # a stale Timer must not start the next press early
+        self._state_lock = threading.Lock()
+        self._callbacks = CallbackWorker(f"yazses-hotkey-{self._key_id}")
 
         # Tracks the previous flagsChanged mask so we can derive press/release
         # for modifier keys.
@@ -280,6 +313,8 @@ class MacosHotkey:
 
     def stop(self) -> None:
         self._stop_event.set()
+        with self._state_lock:
+            self._cancel_timer_locked()
         if self._runloop is not None:
             try:
                 from Quartz import CFRunLoopStop  # type: ignore[import-not-found]
@@ -309,6 +344,7 @@ class MacosHotkey:
             if event_type in (kCGEventTapDisabledByTimeout, kCGEventTapDisabledByUserInput):
                 if self._tap is not None:
                     CGEventTapEnable(self._tap, True)
+                self._resync()
                 return event
         except ImportError:
             pass
@@ -349,34 +385,85 @@ class MacosHotkey:
             elif event_type == kCGEventKeyUp:
                 self._release()
 
+    def _resync(self) -> None:
+        """End a press whose release happened while the tap was disabled."""
+        with self._state_lock:
+            if not self._pressed:
+                return
+        if self._key_is_down():
+            return
+        log.warning("The keyboard tap was disabled and the hotkey is now up; ending the hold.")
+        if self._kind == "modifier":
+            # Left set, this bit would make the next press look like no change.
+            self._prev_flags &= ~self._value
+        self._release()
+
+    def _key_is_down(self) -> bool:
+        """Whether the hotkey is down now. Unreadable counts as up: close the mic."""
+        try:
+            from Quartz import (  # type: ignore[import-not-found]
+                CGEventSourceKeyState,
+                kCGEventSourceStateCombinedSessionState,
+            )
+
+            keycode = self._value if self._kind == "key" else _MODIFIER_KEYCODES[self._value]
+            return bool(CGEventSourceKeyState(kCGEventSourceStateCombinedSessionState, keycode))
+        except Exception:
+            log.exception("Could not read the hotkey state")
+            return False
+
     def _press(self) -> None:
-        t = time.monotonic()
-        self._detector.on_press(t)
-        if self._recording:
-            return
-        if not self._produces_char:
-            # A modifier types nothing, so there is no tap to tell from a hold: start on
-            # key-down, as the evdev and Windows backends do. Waiting for the threshold
-            # here could not work: flagsChanged has no auto-repeat, so `check()` only ever
-            # ran at the instant of the press, where no threshold above 0 has elapsed.
-            # In toggle mode (#869) starting on key-down is also what lets a quick tap
-            # count.
+        """Handle a key-down. Repeats while held must not re-arm the timer."""
+        with self._state_lock:
+            if self._pressed:
+                if self._produces_char:
+                    self._leaked_count += 1  # each repeat types one more character
+                return
+            self._pressed = True
+            self._press_gen += 1
+            self._leaked_count = 1 if self._produces_char else 0
+            if not self._produces_char:
+                # A modifier types nothing, so there is no tap to tell from a hold:
+                # start on key-down, as the evdev and Windows backends do. In toggle
+                # mode (#869) this is also what lets a quick tap count.
+                self._recording = True
+                self._callbacks.submit(self._on_hold_start, 0)
+                return
+            self._timer = threading.Timer(
+                self._threshold_ms / 1000.0, self._fire_hold_start, args=(self._press_gen,)
+            )
+            self._timer.daemon = True
+            self._timer.start()
+
+    def _fire_hold_start(self, press_gen: int) -> None:
+        """Timer callback: the key has now been held for the full threshold."""
+        with self._state_lock:
+            if press_gen != self._press_gen or not self._pressed or self._recording:
+                return
             self._recording = True
-            self._on_hold_start(0)
-            return
-        if self._detector.check(t):
-            self._recording = True
-            leaked = self._detector.leaked_count if self._produces_char else 0
-            self._on_hold_start(leaked)
+            self._callbacks.submit(self._on_hold_start, self._leaked_count)
 
     def _release(self) -> None:
-        was_recording = self._recording
-        self._recording = False
-        self._detector.reset()
-        if was_recording:
-            self._on_hold_end()
+        with self._state_lock:
+            self._cancel_timer_locked()
+            was_recording = self._recording
+            self._recording = False
+            self._pressed = False
+            self._leaked_count = 0
+            # Queued under the lock, as the start is, so queue order is state order.
+            if was_recording:
+                self._callbacks.submit(self._on_hold_end)
+
+    def _cancel_timer_locked(self) -> None:
+        if self._timer is not None:
+            self._timer.cancel()
+            self._timer = None
 
     def _teardown(self) -> None:
+        with self._state_lock:
+            self._cancel_timer_locked()
+        # A release already seen still gets its transcription before run() returns.
+        self._callbacks.close(join_timeout=_CALLBACK_DRAIN_S)
         try:
             from Quartz import (  # type: ignore[import-not-found]
                 CFRunLoopRemoveSource,
