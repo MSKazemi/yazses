@@ -19,6 +19,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `yazses start` on a running daemon, and `yazses autostart disable` where systemd runs
   it, now refuse while a meeting is still being written up, as `stop` and `restart` do.
 
+### Fixed — other text stages could remove a spoken "new line" or "tab key"
+
+- With the disfluency filter and `voice_punctuation` both on, "new line new line" or "tab key tab key" was taken for a
+  stutter and typed only one. With semantic line breaks on, a spoken "tab key" was turned into a space. Both are kept.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.

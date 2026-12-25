@@ -392,6 +392,21 @@ def _is_spoken_digit(token: str) -> bool:
     )
 
 
+#: Pairs that `[commands] voice_punctuation` turns into a line break or a tab. Saying one
+#: twice asks for two of them, so it is not a stutter. Order is ignored because "new line
+#: new line" also repeats as "line new line new".
+_FORMATTING_PAIRS = (
+    frozenset({"new", "line"}),
+    frozenset({"new", "paragraph"}),
+    frozenset({"tab", "key"}),
+)
+
+
+def _is_formatting_pair(first: str, second: str) -> bool:
+    pair = {first.strip(_TRAILING_PUNCTUATION).lower(), second.strip(_TRAILING_PUNCTUATION).lower()}
+    return pair in _FORMATTING_PAIRS
+
+
 def _dedup_2grams(text: str) -> str:
     """Remove second occurrence of consecutive identical 2-grams.
 
@@ -412,6 +427,7 @@ def _dedup_2grams(text: str) -> str:
                 and tokens[i + 1] == tokens[i + 3]
                 and not _is_spoken_digit(tokens[i])
                 and not _is_spoken_digit(tokens[i + 1])
+                and not _is_formatting_pair(tokens[i], tokens[i + 1])
             ):
                 result.append(tokens[i])
                 result.append(tokens[i + 1])

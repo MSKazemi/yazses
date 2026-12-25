@@ -11,7 +11,7 @@ _CLAUSE_WORDS = (
     "and", "but", "or", "so", "yet", "nor", "for", "because", "which", "while",
     "although", "though", "since", "whereas", "however", "therefore",
 )
-_COORD = re.compile(rf",\s+(?=(?:{'|'.join(_CLAUSE_WORDS)})\b)", re.IGNORECASE)
+_COORD = re.compile(rf", +(?=(?:{'|'.join(_CLAUSE_WORDS)})\b)", re.IGNORECASE)
 
 
 def _soft_wrap(line: str, max_len: int):
@@ -30,16 +30,17 @@ def semantic_breaks(text: str, max_len=None) -> str:
     """Insert newlines after sentence/clause boundaries; optionally soft-wrap long lines. Pure."""
     # Line breaks already in the text (a spoken "new line" / "new paragraph") are the
     # user's own and survive; each line is broken on its own.
-    lines = (text or "").strip(" \t").split("\n")
+    lines = (text or "").strip(" ").split("\n")
     return "\n".join(_break_line(line, max_len) for line in lines)
 
 
 def _break_line(line: str, max_len) -> str:
-    s = re.sub(r"\s+", " ", line.strip())
+    # Tabs are content (a spoken "tab key"), so only other whitespace is collapsed.
+    s = re.sub(r"[^\S\t]+", " ", line.strip(" \r"))
     if not s:
         return ""
-    s = re.sub(r"([.!?\u061f])\s+", r"\1\n", s)      # after sentence terminators
-    s = re.sub(r"([;:\u061b])\s+", r"\1\n", s)  # after semicolons/colons (and the Arabic ؛)
+    s = re.sub(r"([.!?\u061f]) +", r"\1\n", s)      # after sentence terminators
+    s = re.sub(r"([;:\u061b]) +", r"\1\n", s)  # after semicolons/colons (and the Arabic ؛)
     s = _COORD.sub(",\n", s)                    # before a comma-led clause word
     if max_len:
         lines = []
