@@ -38,11 +38,11 @@ The evidence does suggest where to look. In order of priority for measurement, a
 
 | Statement | Source |
 |---|---|
-| Claude Code `/voice` has hold and tap modes, streams audio to Anthropic (not local), needs a Claude.ai sign-in, does not work in SSH or cloud sessions, inserts without sending unless `autoSubmit` is set, and adds the project and branch name as recognition hints | [Claude Code voice dictation](https://code.claude.com/docs/en/voice-dictation) |
+| Claude Code `/voice` has hold and tap modes, streams audio to Anthropic (not local), needs a Claude.ai sign-in, does not work in SSH or cloud sessions, in hold mode inserts without sending unless `autoSubmit` is set, in tap mode submits a transcript of three words or more on the second tap, and adds the project and branch name as recognition hints | [Claude Code voice dictation](https://code.claude.com/docs/en/voice-dictation) |
 | VS Code dictates into chat with an on-device model on desktop, does not submit, and has a terminal mode that drops ordinary punctuation and converts symbol names | [VS Code voice support](https://code.visualstudio.com/docs/configure/accessibility/voice) |
 | Aider records with `/voice` and takes the transcription as a typed chat message | [Aider voice-to-code](https://aider.chat/docs/usage/voice.html) |
 | The Codex app added dictation cleanup and a dictionary for names, file paths and code symbols | [ChatGPT and Codex changelog](https://learn.chatgpt.com/docs/changelog) |
-| Cursor's prompting page offers microphone dictation into the agent input (on 2026-12-25 `cursor.com/docs/agent/prompting` redirected to this host) | [Prompting agents](https://docs.grok.com/build/agents-window/agent/prompting) |
+| On 2026-12-25 `cursor.com/docs/agent/prompting` redirected to a Grok Build page that offers microphone dictation into the chat input; the page does not name Cursor | [Prompting agents](https://docs.grok.com/build/agents-window/agent/prompting) |
 | Wispr Flow reads variable names visible in supported editors and can tag files by voice; in a terminal it pastes `@filename` as text | [Wispr help centre](https://docs.wisprflow.ai/articles/6434410694-use-flow-with-cursor-vs-code-and-other-ides) |
 | "4x faster" for developers | [Wispr marketing](https://wisprflow.ai/developers); no method on the page, **not used as evidence** |
 
