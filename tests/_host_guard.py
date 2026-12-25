@@ -208,6 +208,10 @@ class HostGuard:
             self.refusals.append(message)
         raise error(message)
 
+    @staticmethod
+    def _exists(path: object) -> bool:
+        return isinstance(path, (str, bytes, os.PathLike)) and os.path.lexists(path)
+
     def _files(self, *paths: object) -> None:
         for path in paths:
             if (target := self.protected(path)) is not None:
@@ -216,9 +220,13 @@ class HostGuard:
     def _hook(self, event: str, args: tuple) -> None:
         if not self.enabled:
             return
+        # A call that cannot change anything (removing what is not there, `mkdir` of
+        # what is) is let through for the OS to answer: tidy-up code does both.
         if event == "open":
-            if isinstance(args[2], int) and args[2] & _WRITE_FLAGS:
-                self._files(args[0])
+            flags = args[2]
+            if isinstance(flags, int) and flags & _WRITE_FLAGS:
+                if flags & os.O_CREAT or self._exists(args[0]):
+                    self._files(args[0])
         elif event in ("os.remove", "os.rmdir", "os.mkdir", "os.chmod", "shutil.rmtree"):
             path, dir_fd = args[0], args[-1]
             # A name relative to an open directory cannot be placed; the walk that
@@ -226,9 +234,11 @@ class HostGuard:
             if dir_fd in (None, -1) or (
                 isinstance(path, (str, bytes, os.PathLike)) and os.path.isabs(path)
             ):
-                self._files(path)
+                if self._exists(path) != (event == "os.mkdir"):
+                    self._files(path)
         elif event in ("os.rename", "shutil.move"):
-            self._files(*args[:2])
+            if self._exists(args[0]):
+                self._files(*args[:2])
         elif event in ("os.link", "os.symlink"):
             self._files(args[1])
         elif event in ("os.truncate", "sqlite3.connect"):

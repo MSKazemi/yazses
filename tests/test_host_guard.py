@@ -31,16 +31,21 @@ def test_resolving_the_real_paths_is_allowed():
     assert get_paths().ipc_socket
 
 
-def test_a_real_file_cannot_be_written_or_removed():
+def test_a_real_file_cannot_be_written():
     for effect in (
         lambda: _probe().write_text("x"),
-        lambda: os.unlink(_probe()),
-        lambda: os.replace(_probe(), _probe()),
+        lambda: _probe().parent.mkdir(),
         lambda: sqlite3.connect(_probe()),
     ):
         with pytest.raises(PermissionError, match=REFUSED):
             effect()
     GUARD.drain()
+
+
+def test_removing_what_is_not_there_is_left_to_the_os():
+    with pytest.raises(FileNotFoundError):
+        os.unlink(_probe())
+    _probe().unlink(missing_ok=True)
 
 
 def test_a_temporary_file_is_not_judged(tmp_path):
