@@ -49,7 +49,7 @@ def recovery_refusal(meeting_dir: str | Path, meta: dict, *, force: bool = False
     retry = force or meta.get("quality_suspect") or meta.get("diarization_failed")
     if meta.get("status") == "done" and not retry:
         return (
-            f"Meeting {meta.get('id', d.name)} already finished — its transcript is in "
+            f"Meeting {d.name} already finished — its transcript is in "
             f"{d}. Nothing to recover. (Re-run it anyway with --force; the current "
             f"transcript is archived, never overwritten.)"
         )
@@ -61,7 +61,7 @@ def recovery_refusal(meeting_dir: str | Path, meta: dict, *, force: bool = False
 
     if not store.has_recording(wav):
         return (
-            f"No recording kept for {meta.get('id', d.name)} — {wav} is missing or empty. "
+            f"No recording kept for {d.name} — {wav} is missing or empty. "
             "If a live transcript was written it is in live.jsonl; there is nothing to "
             "re-transcribe."
         )
@@ -102,10 +102,10 @@ def recover_meeting(
 
     d = Path(meeting_dir)
     prior_meta = store.read_meta(d)
-    meeting_id_early = prior_meta.get("id") or d.name
+    meeting_id = d.name  # not the recorded id, which goes stale when a folder is renamed
     # The live transcript is rendered before any decoding, so it exists whether or not
     # this run succeeds.
-    store.write_live_transcript(d, meeting_id_early)
+    store.write_live_transcript(d, meeting_id)
     live_words = store.live_word_count(d)
 
     audio = read_wav_mono_f32(d / AUDIO)
@@ -136,7 +136,6 @@ def recover_meeting(
         getattr(res.transcript, "no_speech", False),
     )
     suspect = getattr(res.transcript, "attribution_suspect", "")
-    meeting_id = meeting_id_early
     meta = {
         "id": meeting_id,
         "duration_s": round(len(audio) / float(sample_rate or 16000), 1),
