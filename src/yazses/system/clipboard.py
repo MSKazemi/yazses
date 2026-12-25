@@ -3,6 +3,12 @@
 When you dictate with no editable field focused, YazSes copies the transcript here instead
 of typing it into the wrong place, so your words are never lost. Wayland → ``wl-copy``;
 X11 → ``xclip`` then ``xsel``. Best-effort and injectable (never raises into the daemon).
+
+What is written here was spoken or selected, so it is marked sensitive where the tool
+can do that: ``wl-copy --sensitive`` (wl-clipboard 2.3.0 and later) offers
+``x-kde-passwordManagerHint`` beside the text, which KDE's clipboard history honours.
+``xclip``, ``xsel`` and older ``wl-copy`` cannot offer a second target with its own
+data, so their writes are unmarked and a clipboard manager may keep them.
 """
 from __future__ import annotations
 
@@ -12,6 +18,7 @@ import shutil
 import subprocess
 from collections.abc import Callable
 
+from yazses.inject.payload import hide_payload
 from yazses.system.wayland_env import wayland_run_kwargs
 
 log = logging.getLogger(__name__)
@@ -30,6 +37,33 @@ def _candidates() -> list[list[str]]:
     if not cmds and os.environ.get("WAYLAND_DISPLAY") and shutil.which("wl-copy"):
         cmds.append(["wl-copy", "--"])
     return cmds
+
+
+def run_wl_copy(
+    text: str,
+    *,
+    runner: Callable[..., subprocess.CompletedProcess],
+    **kwargs,
+) -> None:
+    """``wl-copy`` *text*, marked sensitive when this ``wl-copy`` can. Raises on failure.
+
+    A ``wl-copy`` older than 2.3.0 rejects ``--sensitive`` and exits before copying,
+    so the plain command is then run instead. Its usage text is discarded.
+    """
+    try:
+        runner(
+            ["wl-copy", "--sensitive", "--", text],
+            check=True,
+            **{**kwargs, "stderr": subprocess.DEVNULL},
+        )
+        return
+    except subprocess.CalledProcessError:
+        log.debug("wl-copy did not accept --sensitive; copying unmarked")
+    except subprocess.TimeoutExpired:
+        with hide_payload():
+            raise
+    with hide_payload():
+        runner(["wl-copy", "--", text], check=True, **kwargs)
 
 
 def set_clipboard(
@@ -53,7 +87,7 @@ def set_clipboard(
     for cmd in cmds:
         try:
             if cmd and cmd[0] == "wl-copy":
-                runner([*cmd, text], check=True, timeout=5, **quiet, **wayland_run_kwargs())
+                run_wl_copy(text, runner=runner, timeout=5, **quiet, **wayland_run_kwargs())
             else:
                 runner(cmd, input=text.encode(), check=True, timeout=5, **quiet)
             return True
