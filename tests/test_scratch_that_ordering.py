@@ -55,7 +55,7 @@ class _Injector:
 
     def inject_key_sequence(self, keys):
         if self.fail_key_sequence:
-            raise RuntimeError("injector hiccup")
+            raise FileNotFoundError("no typing tool: nothing was sent")
         self.key_sequences.append(list(keys))
 
 
