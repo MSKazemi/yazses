@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — hands-free inputs heard a spoken question and its answer
+
+- While an agent's `ask_human` question was read out and answered, or a Punch-In re-speak was recorded, the Vocal Joystick, Mouth-Sound Switch and Vocal Morse kept listening: the answer could move the pointer, make a selection or type characters. All three now stand down for the whole exchange, as they do for dictation.
+- Pausing and resuming hands-free input in quick succession could leave Vocal Morse with its microphone open and nothing reading it.
+
 ### Fixed — half an answer was used after the microphone dropped out
 
 - If the input device was unplugged or switched while an `ask_human` answer or a Punch-In re-speak was being recorded, the truncated audio was still transcribed: an agent could get the first half of an answer, and a correction could be applied from the first half of a phrase. Such a take is now discarded and announced by a notification and the error sound, as a dictation already is.
