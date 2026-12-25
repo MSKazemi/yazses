@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — the release asset check passed an artifact that had no checksum
+
+- `scripts/verify-release-assets.py` only compared timestamps and, with `--deep`, hashed the files `SHA256SUMS.txt` names, so an installer with no line in that file passed. Both modes now fail and name it. The default mode now downloads `SHA256SUMS.txt`.
+
 ### Fixed — the `.deb`'s bundled `install.sh` removed a working YazSes and then failed
 
 - The `.deb` shipped `scripts/install-local.sh`, a source-checkout installer, as `/usr/share/yazses/install.sh`. Run from there it disabled the user service, uninstalled the uv tool and then failed to build from `/usr/share`. The script now changes nothing outside a YazSes checkout, and the `.deb` no longer ships it.
