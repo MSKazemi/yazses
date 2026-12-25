@@ -55,3 +55,13 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "voicetimer" in slugs and "focusprofile" in slugs
     assert Config().voicetimer.enabled is False and Config().focusprofile.enabled is False
+
+
+def test_parse_duration_reads_compound_numbers_and_halves():
+    assert parse_duration("twenty five minutes") == 25 * 60
+    assert parse_duration("twenty-five minutes") == 25 * 60
+    assert parse_duration("one and a half hours") == 5400
+    assert parse_duration("an hour and a half") == 5400
+    assert parse_duration("ninety minutes") == 90 * 60
+    assert parse_duration("1,000 seconds") == 1000
+    assert parse_duration("a hundred and twenty minutes") is None

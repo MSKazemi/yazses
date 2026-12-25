@@ -15,12 +15,29 @@ _UNIT_SECONDS = {
 _NUM_WORDS = {
     "a": 1, "an": 1, "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
     "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10, "fifteen": 15,
-    "twenty": 20, "thirty": 30, "forty": 40, "forty-five": 45, "sixty": 60,
-    "half": 0.5, "quarter": 0.25,
+    "eleven": 11, "twelve": 12, "thirteen": 13, "fourteen": 14, "sixteen": 16,
+    "seventeen": 17, "eighteen": 18, "nineteen": 19,
+    "twenty": 20, "thirty": 30, "forty": 40, "fifty": 50, "sixty": 60,
+    "seventy": 70, "eighty": 80, "ninety": 90, "half": 0.5, "quarter": 0.25,
 }
-_QUANTITY = r"\d+(?:\.\d+)?|a|an|one|two|three|four|five|six|seven|eight|nine|ten|fifteen|twenty|thirty|forty|forty-five|sixty|half|quarter"
-_TERM = re.compile(rf"({_QUANTITY})\s+(?:of\s+)?(?:an?\s+)?(seconds?|secs?|minutes?|mins?|hours?|hrs?)",
-                   re.IGNORECASE)
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_ONES = "one|two|three|four|five|six|seven|eight|nine"
+# "twenty five" / "forty-five" is one number. Reading only its last word set a 5 minute
+# timer for a 25 minute request.
+_COMPOUND = re.compile(rf"\b({_TENS})[\s-]+({_ONES})\b", re.IGNORECASE)
+_THOUSANDS = re.compile(r"(?<=\d),(?=\d{3}\b)")
+_QUANTITY = r"\d+(?:\.\d+)?|" + "|".join(sorted(_NUM_WORDS, key=len, reverse=True))
+_UNIT = r"(?:seconds?|secs?|minutes?|mins?|hours?|hrs?)"
+_TERM = re.compile(
+    rf"\b({_QUANTITY})"
+    r"(?:\s+and\s+(?:a\s+)?(half|quarter))?"  # "one and a half hours"
+    rf"\s+(?:of\s+)?(?:an?\s+)?({_UNIT})\b"
+    # "an hour and a half", but not "an hour and a half minute"
+    rf"(?:\s+and\s+a\s+(half|quarter)\b(?!\s+(?:of\s+)?(?:an?\s+)?{_UNIT}))?",
+    re.IGNORECASE,
+)
+# "a hundred and twenty minutes" is not read; refusing beats a 20 minute timer.
+_TOO_BIG = re.compile(rf"\b(?:hundred|thousand)\b[\w\s-]*?\b{_UNIT}\b", re.IGNORECASE)
 
 
 def _quantity(token: str) -> float:
@@ -35,10 +52,20 @@ def parse_duration(text: str):
 
     Handles "25 minutes", "2 hours 30 minutes", "an hour", "half an hour".
     """
+    spoken = _THOUSANDS.sub("", text or "")
+    if _TOO_BIG.search(spoken):
+        return None
+    spoken = _COMPOUND.sub(
+        lambda m: str(_NUM_WORDS[m.group(1).lower()] + _NUM_WORDS[m.group(2).lower()]), spoken
+    )
     total = 0.0
     found = False
-    for m in _TERM.finditer(text or ""):
-        total += _quantity(m.group(1)) * _UNIT_SECONDS[m.group(2).lower()]
+    for m in _TERM.finditer(spoken):
+        quantity = _quantity(m.group(1))
+        for fraction in (m.group(2), m.group(4)):
+            if fraction:
+                quantity += _NUM_WORDS[fraction.lower()]
+        total += quantity * _UNIT_SECONDS[m.group(3).lower()]
         found = True
     return int(round(total)) if found else None
 

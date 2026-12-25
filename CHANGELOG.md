@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — voice timer set the wrong duration
+
+- "set a timer for twenty five minutes" set 5 minutes, and "one and a half hours" set 30 minutes. Compound numbers, "and a half" or "and a quarter", thousands separators and the number words eleven to ninety are now read. A duration with "hundred" or "thousand" in words is refused rather than cut to its last part.
+
 ### Fixed — spoken unit conversion typed wrong numbers
 
 - With `[convert]` on, "1,500 meters to kilometers" was typed as "1,0.5 kilometers", "-40 celsius to fahrenheit" as "-104 fahrenheit", and "twenty five miles to km" as "twenty 8.05 km". Thousands separators and a minus sign are now read; a number that can only be partly read ("twenty five", "minus 10", "three point five") is left as spoken. Small results no longer round to 0 and large ones no longer use exponent notation.
