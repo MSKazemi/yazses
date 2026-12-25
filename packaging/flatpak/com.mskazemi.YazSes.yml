@@ -14,7 +14,7 @@
 #
 # The python3-* module list is generated, not hand-written — regenerate it by running
 # the Flatpak workflow with 'regenerate' checked and committing the artifact it uploads.
-# It uses req2flatpak, pinned to Python 3.11 / x86_64-manylinux2014 to match this runtime.
+# It uses req2flatpak, pinned to Python 3.11 / x86_64-manylinux_2_28 to match this runtime.
 # flatpak-pip-generator cannot be used: it reads platform tags by running
 # `from packaging import tags` inside org.kde.Sdk, whose Python has no `packaging` module.
 
