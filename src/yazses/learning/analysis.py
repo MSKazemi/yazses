@@ -16,7 +16,7 @@ from typing import Callable
 
 from yazses.config import Config
 from yazses.learning.store import CorpusStore, EventRecord
-from yazses.system.private_files import private_dir, write_private_text
+from yazses.system.private_files import private_dir, replace_private_text
 
 log = logging.getLogger(__name__)
 
@@ -685,7 +685,7 @@ def apply_proposal(proposal: Proposal, config_path: Path, few_shots_path: Path) 
             "# One example per line, in the SLM router's classification format.\n"
         )
         block = "\n".join(proposal.examples)
-        write_private_text(few_shots_path, existing.rstrip("\n") + "\n" + block + "\n")
+        replace_private_text(few_shots_path, existing.rstrip("\n") + "\n" + block + "\n")
         return f"appended {len(proposal.examples)} few-shot example(s) to {few_shots_path}"
     assert proposal.section and proposal.key is not None
     return set_toml_key(config_path, proposal.section, proposal.key, proposal.value)
