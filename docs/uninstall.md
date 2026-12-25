@@ -83,7 +83,7 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\yazses"
 
 ## 4. Remove the speech models
 
-The models are the big item — hundreds of MB each, several GB for the largest — and
+The models are the big item — from under 100 MB to several GB each — and
 they live in the shared Hugging Face cache, so they survive uninstalling the program.
 
 ```sh
