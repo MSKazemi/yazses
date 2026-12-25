@@ -25,6 +25,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - "Send to" no longer hands over a dictation burst that was scratched, undone or replaced
   since it was typed.
 
+### Fixed
+
+- "Scratch that", the hummed undo and the voice "undo" no longer send the same BackSpaces
+  again after an erase that failed part-way (a timeout, a typing tool that died). Repeating
+  the command could delete your own text. YazSes now drops its undo history and tells you to
+  delete the rest by hand. "Scratch that" and "undo" also keep each other's history current,
+  so using one after the other cannot erase the same burst twice.
+
 ### Fixed — privacy: `corpus forget` did nothing when `corpus.db` was gone
 
 - With `corpus.db` removed by hand, `yazses corpus forget` said there was no corpus and left `few_shots.toml` (plain text) and audio clips on disk. It now deletes the ones written in the requested window, and says when older files remain.

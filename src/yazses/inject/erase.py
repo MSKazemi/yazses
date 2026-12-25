@@ -20,6 +20,7 @@ a zero-width mark together with its base.
 from __future__ import annotations
 
 import unicodedata
+from typing import Any
 
 # Scripts whose letter-plus-marks GTK deletes at once, by Unicode character name.
 _WHOLE_CLUSTER_SCRIPTS = (
@@ -30,6 +31,30 @@ _PICTOGRAPHS_BELOW_EMOJI_PLANE = frozenset(
     (0xA9, 0xAE, 0x203C, 0x2049, 0x2122, 0x2139, 0x3030, 0x303D, 0x3297, 0x3299)
 )
 _ZWJ = "\u200d"
+
+
+class PartialEraseError(RuntimeError):
+    """An erase failed after some of its BackSpaces may already have been sent.
+
+    How much is still on screen is unknown, so the same count must never be sent again.
+    """
+
+
+def send_backspaces(injector: Any, count: int) -> None:
+    """Press BackSpace *count* times for an undo.
+
+    Raises :class:`PartialEraseError` when the presses failed in a way that may have
+    sent some of them (a timeout, a tool that died). ``FileNotFoundError`` and
+    ``PermissionError`` pass through: the tool never started, so nothing was deleted.
+    """
+    try:
+        sent = injector.inject_key_sequence(["BackSpace"] * count)
+    except (FileNotFoundError, PermissionError):
+        raise
+    except Exception as exc:
+        raise PartialEraseError("the backspaces may have been sent in part") from exc
+    if sent is False:
+        raise PartialEraseError("the injector reported that the backspaces failed")
 
 
 def _is_flag_letter(cp: int) -> bool:

@@ -288,6 +288,10 @@ def test_on_a_stop_phrase_spelled_like_a_hum_stays_the_stop_word(monkeypatch, ca
 # check must leave each hook exactly where it would be with the section off.
 
 
+def _no_tool(*_a, **_k):
+    raise FileNotFoundError("no typing tool: nothing was sent")
+
+
 def _raise(*_a, **_k):
     raise RuntimeError("contour broke")
 
@@ -324,7 +328,7 @@ def test_on_a_handler_that_raises_falls_through_to_598_and_keeps_the_ledger(
     """`undo`'s injection fails mid-command: the burst is treated as before, nothing is lost."""
     d = _daemon(monkeypatch, _burst(_rise_fall()), no_speech=True)
     d._ledger.record("hello")
-    monkeypatch.setattr(d._injector, "inject_key_sequence", _raise)
+    monkeypatch.setattr(d._injector, "inject_key_sequence", _no_tool)
     with caplog.at_level(logging.INFO, logger="yazses.core.daemon"):
         d._on_hold_end()
     assert "No speech in a" in caplog.text

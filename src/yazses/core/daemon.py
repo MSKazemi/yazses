@@ -89,7 +89,7 @@ from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.core.inflight import InFlight
-from yazses.inject.erase import backspace_count
+from yazses.inject.erase import PartialEraseError, backspace_count, send_backspaces
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
@@ -3623,8 +3623,15 @@ class Daemon:
             def undo() -> str:
                 if not self._config.revise.enabled:
                     return "not applied: [revise] is off"
-                return scratch_last_burst(self._ledger, self._active_injector(),
-                                          target_ok=self._state.target_ok)
+                last = self._ledger.last_text()
+                try:
+                    outcome = scratch_last_burst(self._ledger, self._active_injector(),
+                                                 target_ok=self._state.target_ok)
+                except PartialEraseError as exc:
+                    return self._erase_uncertain(exc)
+                if self._state.target_ok is not False and self._timeline is not None:
+                    self._timeline.replace_last(last, "")
+                return outcome
 
             def said(outcome) -> str:
                 return f"{outcome.result} ({outcome.reason})" if outcome.reason else outcome.result
@@ -6830,13 +6837,27 @@ class Daemon:
                         if op.insert and self._fieldaware_refuses(event):
                             break  # before the backspaces: no half-applied step
                         if op.backspaces:
-                            injector.inject_key_sequence(["BackSpace"] * op.backspaces)
+                            try:
+                                send_backspaces(injector, op.backspaces)
+                            except PartialEraseError as exc:
+                                self._erase_uncertain(exc)
+                                event["discard_reason"] = "erase_failed"
+                                break
                         if op.insert:
                             injector.inject(op.insert)
+                        # "scratch that" counts from the ledger, so it follows.
                         if action == "undo":
+                            newest = self._timeline.newest()
                             self._timeline.undo(scope)
+                            if self._ledger.last_text() == newest:
+                                remaining = newest[:len(newest) - self._timeline.undone_length()]
+                                if remaining:
+                                    self._ledger.replace_last(remaining)
+                                else:
+                                    self._ledger.scratch_last()
                         else:
                             self._timeline.redo()
+                            self._ledger.record(op.insert)
                         applied += 1
                     if applied:
                         # The last burst is no longer what is on screen.
@@ -6883,9 +6904,16 @@ class Daemon:
                 last = self._ledger.last_text()
                 n = len(last)
                 if n > 0:
-                    injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
+                    try:
+                        send_backspaces(injector, backspace_count(last))
+                    except PartialEraseError as exc:
+                        self._erase_uncertain(exc)
+                        event["discard_reason"] = "erase_failed"
+                        return
                     self._ledger.scratch_last()
                     self._sendto_last_burst = ""  # retracted: not for "send to"
+                    if self._timeline is not None:
+                        self._timeline.replace_last(last, "")
                 event["intent_type"] = "revise"
                 event["revise_chars"] = n
                 log.info("Mid-thought undo: scratched %d chars.", n)
@@ -11467,6 +11495,27 @@ class Daemon:
             log.warning("%s: typing the erased words back failed (%s).", label,
                         type(steps.restore_error).__name__)
             log.debug("%s: restore failure", label, exc_info=steps.restore_error)
+
+    def _erase_uncertain(self, error: PartialEraseError) -> str:
+        """An undo's backspaces failed part-way: drop the history and say so.
+
+        Some of the text may be gone already, so sending the same count again would
+        delete what the user had before it.
+        """
+        self._forget_typed_text()
+        self._sendto_last_burst = ""  # partly retracted: not for "send to"
+        cause = error.__cause__ or error
+        log.warning("Undo: the erase failed and may be partial (%s); history dropped.",
+                    type(cause).__name__)
+        log.debug("Undo: erase failure", exc_info=cause)
+        self._report_failure(cause, where="inject")
+        self._notify_mic(
+            "⌨ Undo stopped part-way",
+            "Some of the text may still be there. Delete the rest by hand; YazSes "
+            "will not erase it again.",
+            actions=False,
+        )
+        return "failed part-way: the undo history was dropped"
 
     def _rewrite_undo_records(self, original: str, record: str) -> None:
         """Make the newest undo records for the burst *original* say *record*.
