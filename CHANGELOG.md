@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a second overlay, and a stale model or language check in Settings
 
-- A daemon that crashed or was killed left its voice-activity overlay running, and the next one started another on top of it. Only one overlay now runs at a time.
+- A daemon that crashed or was killed left its voice-activity overlay running, and the next one started another on top of it. Only one overlay now runs at a time: the newest one takes over, so a left-over overlay does not keep old settings.
 - If the model or spoken language was changed outside an open Settings window (CLI or editor), changing the other one there was checked against the old value and could save an English-only model with another language. The window now checks against the config as it is.
 
 ### Fixed — Settings: closing during an update or install, and a stalled daemon
