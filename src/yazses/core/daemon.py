@@ -853,6 +853,8 @@ class Daemon:
         self._personal_bias: list[str] | None = None
         # Self-Learning Correction Dictionary (ADR-v2-079); see `_correction_table`.
         self._correction_table_cache: dict[str, str] | None = None
+        # `corpus forget`/`destroy` run in another process; see `_drop_forgotten_caches`.
+        self._corpus_generation: str | None = None
         # Echo own-audio replay (ADR-v2-119): the most recent burst's decoded audio,
         # its sample rate and its word timings. None until a burst is captured with
         # `[echo] enabled`; see `_on_hold_end` and `_echo_play`.
@@ -2399,7 +2401,12 @@ class Daemon:
         if cfg.learning.enabled:
             from yazses.learning.capture import build_writer
 
-            self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning)
+            self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning,
+                                        cfg.meeting.participants_dir)
+        if self._corpus is not None:
+            # The file, not `cfg`: learning may be turned off without a restart.
+            config_file = self._platform.paths.config_file
+            self._corpus.still_enabled = lambda: load_config(config_file).learning.enabled
 
         # Code-switch routing (ADR-v2-008) is designed but NOT wired. The router in
         # `polyglot/router.py` decides from per-span language IDs, and no decode path
@@ -2482,11 +2489,18 @@ class Daemon:
 
     def _load_voiceprint_vector(self):
         """Load the enrolled speaker embedding vector, or None if not enrolled."""
+        if not self._voiceprint_path().exists():
+            return None
         try:
-            from yazses.learning.crypto import Cipher, load_or_create_key
+            from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
             from yazses.voiceprint.store import load_voiceprint
 
-            cipher = Cipher(load_or_create_key(self._platform.paths.data_dir))
+            try:
+                key = load_or_create_key(self._platform.paths.data_dir)
+            except MissingKeyError as exc:
+                log.warning("The voiceprint cannot be read: %s", exc)
+                return None
+            cipher = Cipher(key)
             emb = load_voiceprint(self._voiceprint_path(), cipher)
             return emb.vector if emb is not None else None
         except Exception as exc:
@@ -2498,10 +2512,17 @@ class Daemon:
         if self._embedder is None:
             return {}
         try:
-            from yazses.learning.crypto import Cipher, load_or_create_key
+            from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
             from yazses.meeting.participants import load_participants
 
-            cipher = Cipher(load_or_create_key(self._platform.paths.data_dir))
+            try:
+                key = load_or_create_key(
+                    self._platform.paths.data_dir, self._config.meeting.participants_dir
+                )
+            except MissingKeyError as exc:
+                log.warning("Enrolled participants cannot be read: %s", exc)
+                return {}
+            cipher = Cipher(key)
             return load_participants(self._config.meeting, cipher)
         except Exception as exc:
             log.debug("Participant load failed: %s", exc)
@@ -3771,12 +3792,14 @@ class Daemon:
 
             # Few-shot lines mined by `yazses tune` from the local corpus. Best
             # effort: a missing or malformed file must not cost the user Tier 2.
-            examples: list[str] = []
-            try:
-                examples = load_few_shots(self._platform.paths.data_dir / "few_shots.toml")
-            except Exception:
-                log.debug("few_shots.toml unreadable; continuing without", exc_info=True)
+            def _examples() -> list[str]:
+                try:
+                    return load_few_shots(self._platform.paths.data_dir / "few_shots.toml")
+                except Exception:
+                    log.debug("few_shots.toml unreadable; continuing without", exc_info=True)
+                    return []
 
+            examples = _examples()
             router = SLMRouter(
                 path,
                 threshold=cfg.commands.slm_confidence_threshold,
@@ -3790,6 +3813,8 @@ class Daemon:
                 log.info("Tier 2 SLM router configured (%s) but inactive — the "
                          "model file or llama-cpp-python is missing.", path)
                 return None
+            # Read again per inference, so a deleted file stops being used at once.
+            router.examples_loader = _examples
             log.info("Tier 2 SLM intent router active (%s, %d tuned examples).",
                      path, len(examples))
             return router
@@ -8376,6 +8401,16 @@ class Daemon:
                 log.debug("Endpoint pre-warm failed: %s", exc)
         return fired
 
+    def _drop_forgotten_caches(self) -> None:
+        """Forget what was mined from the corpus once events have been deleted."""
+        from yazses.learning.store import forget_generation
+
+        generation = forget_generation(self._platform.paths.data_dir)
+        if generation != self._corpus_generation:
+            self._corpus_generation = generation
+            self._personal_bias = None
+            self._correction_table_cache = None
+
     def _personal_bias_terms(self) -> list[str]:
         """Corpus-mined biasing terms (Personal Adapter P1, ADR-v2-009).
 
@@ -8385,16 +8420,22 @@ class Daemon:
         corpus (ADR-012) exists with content. Fully guarded and bounded (last 500
         events) — never breaks or slows dictation beyond the one-time mine.
         """
+        pc = self._config.personalize
+        wanted = pc.enabled and pc.bias_from_corpus and self._config.learning.enabled
+        if wanted:
+            self._drop_forgotten_caches()
         if self._personal_bias is not None:
             return self._personal_bias
         self._personal_bias = []  # cache "computed" even if we bail/error
-        pc = self._config.personalize
-        if not (pc.enabled and pc.bias_from_corpus and self._config.learning.enabled):
-            return self._personal_bias
+        if not wanted or not (self._platform.paths.data_dir / "corpus.db").exists():
+            return self._personal_bias  # opening a store would recreate a destroyed one
         try:
             from yazses.learning.capture import open_store
             from yazses.personalize.prompt_builder import mine_personal
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 texts = [e.final_text for e in store.events() if e.final_text]
             finally:
@@ -8424,6 +8465,8 @@ class Daemon:
         nothing until the user also opts into capture (ADR-011/012). The daemon
         says so once through `_warn_feature_inert` instead of staying silent.
         """
+        if self._config.learning.enabled:
+            self._drop_forgotten_caches()
         if self._correction_table_cache is not None:
             return self._correction_table_cache
         self._correction_table_cache = {}
@@ -8434,11 +8477,16 @@ class Daemon:
                 "is false, so there are no corrections to mine",
             )
             return self._correction_table_cache
+        if not (self._platform.paths.data_dir / "corpus.db").exists():
+            return self._correction_table_cache  # do not recreate a destroyed corpus
         try:
             from yazses.corrdict.table import build_table
             from yazses.learning.capture import open_store
 
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 events = store.events()[-500:]
             finally:
@@ -9943,7 +9991,13 @@ class Daemon:
         try:
             from yazses.learning.capture import open_store
             from yazses.recall.query import rank_events
-            store = open_store(self._platform.paths.data_dir)
+            if not (self._platform.paths.data_dir / "corpus.db").exists():
+                # Opening a store would recreate a destroyed corpus.
+                return {"ok": True, "query": query, "hits": []}
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 records = [(e.final_text, e.ts) for e in store.events() if e.final_text]
             finally:

@@ -1340,7 +1340,8 @@ def meeting_enroll(
             err=True,
         )
         raise typer.Exit(1)
-    cipher = Cipher(load_or_create_key(paths.data_dir))
+    with _explaining_a_damaged_corpus():
+        cipher = Cipher(load_or_create_key(paths.data_dir, cfg.meeting.participants_dir))
     # Replacing an enrollment is allowed -- better audio gives a better voiceprint -- but
     # it destroys biometric data the user deliberately enrolled, and a second person with
     # the same name is indistinguishable from a re-enrollment from in here. Say which
@@ -6725,13 +6726,18 @@ def enroll_voice() -> None:
         )
         raise typer.Exit(1)
 
+    # Before recording: with the key missing there is nowhere to save the result.
+    with _explaining_a_damaged_corpus():
+        cipher = Cipher(
+            load_or_create_key(platform.paths.data_dir, cfg.meeting.participants_dir)
+        )
+
     secs = cfg.voiceprint.enroll_seconds
     typer.echo(f"Recording {secs:.0f}s — speak normally now...")
     try:
         emb = do_enroll(record, embedder, seconds=secs, sample_rate=cfg.audio.sample_rate)
     except Exception as exc:  # noqa: BLE001 — recording or the embedding model
         raise _microphone_failed("Could not record a voiceprint", exc) from None
-    cipher = Cipher(load_or_create_key(platform.paths.data_dir))
     save_voiceprint(emb, platform.paths.data_dir / "voiceprint.enc", cipher)
     typer.echo("Voiceprint saved (encrypted). Restart the daemon to use it:")
     typer.echo("  yazses restart")
@@ -8694,6 +8700,7 @@ def coach(
     Nothing leaves the machine.
     """
     from yazses.coach.analytics import aggregate_stats
+    from yazses.config import load_config
     from yazses.learning.capture import open_store
 
     platform = get_platform()
@@ -8701,8 +8708,9 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
+    cfg = load_config(platform.paths.config_file)
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir)
+        store = open_store(data_dir, participants_dir=cfg.meeting.participants_dir)
         try:
             events = store.events()
         finally:
@@ -9718,7 +9726,12 @@ def tune(
     cfg = load_config(platform.paths.config_file)
     # The patterns matter here specifically: --retranscribe writes `retx_text`, a fresh
     # transcription of the same audio the user added them to scrub.
-    store = open_store(data_dir, tuple(cfg.learning.redact_patterns))
+    with _explaining_a_damaged_corpus():
+        store = open_store(
+            data_dir,
+            tuple(cfg.learning.redact_patterns),
+            cfg.meeting.participants_dir,
+        )
 
     transcribe_fn = None
     if retranscribe:
@@ -10166,14 +10179,21 @@ def _load_voiceprints(cfg, paths):
     without one.
     """
     try:
-        from yazses.learning.crypto import Cipher, load_or_create_key
+        from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
         from yazses.voiceprint.factory import build_embedder
         from yazses.voiceprint.store import load_voiceprint
 
         embedder = build_embedder(cfg.voiceprint)
         if embedder is None:
             return None, None
-        cipher = Cipher(load_or_create_key(paths.data_dir))
+        if not (paths.data_dir / "voiceprint.enc").exists():
+            return embedder, None
+        try:
+            key = load_or_create_key(paths.data_dir)
+        except MissingKeyError as exc:
+            typer.echo(f"Your voiceprint is not used: {exc}", err=True)
+            return embedder, None
+        cipher = Cipher(key)
         emb = load_voiceprint(paths.data_dir / "voiceprint.enc", cipher)
         if emb is None:
             return embedder, None
@@ -10220,7 +10240,7 @@ def corpus_status() -> None:
         typer.echo("No corpus yet (learning capture is off or unused).")
         return
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir)
+        store = open_store(data_dir, without_text=True)
         try:
             s = store.stats()
         finally:
@@ -10261,7 +10281,7 @@ def corpus_forget(
         typer.echo("No corpus to forget from.")
         return
     with _explaining_a_damaged_corpus():
-        store = open_store(platform.paths.data_dir)
+        store = open_store(platform.paths.data_dir, without_text=True)
         try:
             n = store.forget(minutes)
         finally:
@@ -10278,10 +10298,11 @@ def corpus_destroy(
 ) -> None:
     """Irreversibly delete the corpus database (corpus.db) and its audio clips (clips/).
 
-    Files are unlinked, not overwritten. Nothing else is touched: the key (corpus.key,
-    which also protects your voiceprints), meeting transcripts, scratch notes, approved
-    few-shots and the other files in the data directory all stay. Works on a damaged
-    corpus. Does nothing when there is neither a database nor a clip.
+    Also deletes few_shots.toml, the utterances `yazses tune` copied from the corpus.
+    Files are unlinked, not overwritten. The key (corpus.key, which also protects your
+    voiceprints), meeting transcripts, scratch notes and settings stay, including words
+    `yazses tune --apply` wrote to config.toml. Works on a damaged corpus. Does nothing
+    when there is no database, clip or few-shot file.
     """
     from yazses.learning.store import destroy_files, has_corpus
 
@@ -10292,7 +10313,15 @@ def corpus_destroy(
     if not has_corpus(platform.paths.data_dir):
         typer.echo("No corpus to destroy.")
         return
-    destroy_files(platform.paths.data_dir)
+    try:
+        destroy_files(platform.paths.data_dir)
+    except PermissionError as exc:
+        typer.echo(
+            f"Could not delete {exc.filename}: it is in use or not writable. "
+            "Run `yazses stop`, then this command again.",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
     typer.echo("Learning corpus destroyed.")
 
 

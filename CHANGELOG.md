@@ -141,6 +141,27 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
 - An HTTP redirect from the cleanup endpoint was followed, so a local server could make
   YazSes contact another host and type its answer. Redirects are now refused.
+### Fixed — a missing `corpus.key` was replaced with a new one
+
+- Starting the daemon or opening the corpus, or a voiceprint command, made a new `corpus.key` when the old one was missing, leaving the earlier dictations and voiceprints unreadable and putting a new key where a backup had to go. A key is now made only when nothing is encrypted yet. Otherwise the daemon and CLI say what is still there and what to do; dictation is unaffected, and `yazses corpus status` and `forget` still work.
+- `yazses corpus destroy` waits briefly for the daemon to close the database (Windows refuses to delete an open file) and reports a file it cannot delete without a traceback.
+
+### Fixed — captures were lost after `corpus destroy` until a restart
+
+- The running daemon kept writing to the database `yazses corpus destroy` had deleted, so later dictations were silently lost. Its corpus writer now opens the database and key for each operation. The next capture starts a new corpus if `[learning] enabled` is still on in the config file, a dictation still queued when you ran `forget` or `destroy` is not written, and no open handle is left to stop Windows deleting the files. An entry written while `forget` or `destroy` runs is removed again, a missing `corpus.key` is not replaced under an existing corpus, and Spoken Recall no longer creates an empty corpus after `destroy`.
+
+### Fixed — forgotten dictations lived on in data derived from them
+
+- `yazses corpus forget` and `destroy` now take effect in a running daemon: the mined correction table and personal bias terms are dropped at their next use instead of at the next restart.
+- `few_shots.toml`, which holds dictated utterances in plain text, is deleted by `destroy`, and by `forget` when it was written in the forgotten time range. The Tier 2 router reads it again at each use. `yazses tune` no longer proposes writing it when no router model (`[commands] slm_model_path`) is configured.
+- The `yazses tune` vocabulary proposal keeps the casing you typed instead of lowercasing every term.
+
+### Fixed — learned corrections could damage later dictation
+
+- The correction dictionary applied its entries one after another, so two opposite ones ("affect" and "effect") turned both words into one. It now makes a single pass, leaves "can't" alone for an entry about "can", and no longer learns punctuation or one- and two-letter words.
+- `yazses tune` no longer treats a "scratch that" follow-up as the corrected version of the line before it (its missing words could be proposed as fillers), counts silent clips towards a model upgrade, splits accented words into fragments, or appends the same few-shot example twice.
+- `yazses mark-wrong` no longer files the correction against a silent tap made after the dictation. Editor capture no longer records the rest of the editor line as a correction.
+- `yazses coach` counts words in non-Latin and accented text.
 
 ### Fixed — config writers did not all protect the file the same way
 
