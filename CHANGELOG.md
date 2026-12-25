@@ -958,9 +958,6 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — a test run could open the developer's own learning corpus
 
 - More test files reached the developer's real directories or devices: daemons that created or read files in the real data directory, `quickstart` tests that queried a running daemon's socket, and doctor tests that opened `/dev/input` devices. They now use sandboxed paths and an empty device list. Tests only.
-
-### Fixed — a test run could open the developer's own learning corpus
-
 - One test fixture (the dormant-features daemon) used the platform's real user directories. With `[learning]` enabled it opened the real corpus, where the writer thread applies the default retention limits on start. The fixture now uses sandboxed paths, and a test checks that. Tests only; the application is unchanged.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
@@ -1213,7 +1210,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 
 - With `[staged]` on, a held dictation confirmed with the command key, a face switch or a hum was typed at once. It now goes into the staged buffer, as a spoken `confirm` on the dictation key does.
 - With `[suggestmode]` on, the same confirms typed it without the suggestion markup. It is wrapped now, and "scratch that" can remove it.
-- With `[checkdigit]` and `[cmdsafety]` both on, saying `confirm` on the dictation key held the failing number again. It is delivered now.
 
 ### Fixed — with `[checkdigit]` on alone, saying "confirm" typed the word
 
@@ -1352,37 +1348,23 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 ### Fixed — clipboard recall ordinals, and Prosody Ink pauses after a removed word
 
 - `yazses cliphistory recall` now applies an ordinal within a filter ("second to last link" and "oldest link" returned the newest link), counts "second oldest" from the oldest end, and reads "last but one" and "next to last" as the second newest entry instead of the newest. A filtered ordinal with no such entry now reports no match.
-
-### Fixed — clipboard recall ordinals, and Prosody Ink pauses after a removed word
-
 - Prosody Ink matched word timings to the typed text by position, so after a spoken "new line", a removed filler or a rewritten number, a paragraph break, period or bold could land on a later word. Timings are now matched by the word itself.
 
 ### Fixed — Prosody Ink removed line breaks; "second to last" copy gave the newest one
 
 - With `[prosody]` enabled, every line break made earlier in the pipeline ("new line", "new paragraph", spoken lists) was replaced by a space, and a burst that was only "new line" typed nothing. Line breaks are now kept, as are the tabs made by "tab key".
-
-### Fixed — Prosody Ink removed line breaks; "second to last" copy gave the newest one
-
 - `yazses cliphistory` answered "second to last", "third last" or "second most recent" with the newest entry, because "last" and "most recent" were matched first. A time such as "a second ago" does not count as an ordinal.
 
 ### Fixed
 
 - Field-Aware Dictation no longer drops the decimal point or minus sign in a number field
   ("3.5" was typed as 35, "-5" as 5).
-
-### Fixed
-
 - The check-digit guard no longer holds a dictated IPv4 address such as 192.168.100.200.
 
 ### Fixed — find/replace, screenplay quotes and Echo playback matched words inside what you said
 
 - `yazses findreplace` split at the first "with", "to", "for" or "by", so "replace thank you for coming with goodbye" looked for "thank you". It now prefers the verb's own separator, and "substitute butter for margarine" puts butter in place of margarine.
-
-### Fixed — find/replace, screenplay quotes and Echo playback matched words inside what you said
-
 - `yazses screenplay` turned every "quote" into an opening quotation mark. It now does so only for a "quote ... unquote" pair.
-
-### Fixed — find/replace, screenplay quotes and Echo playback matched words inside what you said
 
 - Echo playback treated "plastic" as "last" and "thatched" as "that": "last", "first" and "that" now match whole words only, outside quotes.
 
@@ -1401,9 +1383,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 ### Fixed — Linux autostart could point systemd at a Python without YazSes
 
 - From a virtual environment (whose `python` is a symlink), the generated `yazses.service` followed the link to the system interpreter: the `yazses-daemon` beside the venv was missed, so the unit ran another install's script from `PATH`, or `/usr/bin/python3 -m yazses.main`, which fails at login. The venv's own script and interpreter are used now.
-
-### Fixed — Linux autostart could point systemd at a Python without YazSes
-
 - A path containing spaces or `%` is now quoted and escaped in `ExecStart`, and `doctor` and the service health check read such a path whole.
 
 ### Fixed — macOS could report a running daemon as not running
@@ -1425,7 +1404,6 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 ### Fixed — a Turkish dotted capital I broke spoken self-corrections
 
 - "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
-
 - `yazses features` called safety keys you had not set "your own" when it explained a refused hands-free preset. It now names only the keys your file sets.
 
 ### Fixed — a command-key sentence containing a layout word acted on the window
