@@ -1,11 +1,11 @@
 ---
 title: Privacy Statement
-description: What YazSes does and does not do with your voice, camera, text, and data. Offline by design — nothing you say leaves your machine unless you turn on one of two opt-in features, and every network connection is listed with its trigger.
+description: What YazSes does and does not do with your voice, camera, text, and data. Offline by design — nothing you say leaves your machine unless you turn on one of two opt-in features or connect another program to it, and every network connection is listed with its trigger.
 ---
 
 # YazSes Privacy Statement
 
-**Last updated: 2026-10-22**
+**Last updated: 2026-12-25**
 
 YazSes is designed from the ground up to keep your voice and text on your device.
 **By default, no audio, transcripts, editor context, or usage data ever leave your
@@ -15,18 +15,32 @@ until you turn them on: `yazses remote <host>` (the final typed text, to a host 
 and dictation cleanup through Ollama (held to this machine unless you explicitly allow
 otherwise). The other connections YazSes can make, such as model downloads, packages for
 features you enable, updates you ask for and the optional bug-report form, are listed in
-[What leaves your device](#what-leaves-your-device).
+[What leaves your device](#what-leaves-your-device). Separately, a program you connect to
+YazSes receives the text you have it ask for or send it; see
+[Other programs you connect](#other-programs-you-connect).
 
 ## Audio
 
-Audio is captured from your microphone **only while you hold the hold-to-talk key**
-(or squeeze a connected EMG device, or, with the opt-in Face-Gesture Switch, hold the
-facial gesture you chose), and for the length of a meeting you started yourself (see
-[Meeting Mode](#meeting-mode-opt-in-off-by-default)). With the opt-in Hands-Free Auto-Stop,
-one tap starts a recording that stops itself when you fall silent. It is held in a short
-in-memory buffer, fed directly to the on-device transcription model, and then discarded.
-Nothing is recorded while none of those is active. Outside Meeting Mode, audio is never
-written to disk, never logged, and never transmitted anywhere — unless you explicitly opt
+For ordinary dictation, audio is captured from your microphone **only while you hold the
+hold-to-talk key** (or latch it in toggle mode, squeeze a connected EMG device, or, with the
+opt-in Face-Gesture Switch, hold the facial gesture you chose), and for the length of a meeting
+you started yourself (see [Meeting Mode](#meeting-mode-opt-in-off-by-default)). With the opt-in
+Hands-Free Auto-Stop, one tap starts a recording that stops itself when you fall silent.
+
+Some other things open the microphone without that key, and each is something you turned on or
+ran yourself:
+
+- Vocal Morse (while it listens for its entry hum or is in Morse mode), the Mouth-Sound Switch
+  and the Vocal Joystick (while armed) keep the microphone **open** so that they can hear your
+  sounds. `yazses handsfree pause` closes it.
+- `ask_human` (see [Other programs you connect](#other-programs-you-connect)) records your
+  answer after speaking a connected agent's question aloud.
+- Punch-In records a re-spoken phrase.
+- `yazses enroll`, `yazses verify`, `yazses mic-level`, `yazses doctor --mic`, the microphone
+  step of `yazses setup` and the *Re-calibrate* button record when you use them.
+
+Audio is processed in memory on your device and then discarded. Outside Meeting Mode, audio is
+never written to disk, never logged, and never transmitted anywhere — unless you explicitly opt
 in to the learning corpus (below) with audio capture enabled.
 
 ## Transcription (speech-to-text)
@@ -305,6 +319,20 @@ llm_allow_remote_endpoint = true    # off by default; `yazses doctor` warns whil
 Two edits, not one, and never the default. Audio is never involved in any case — only the
 already-transcribed text, and only when you have turned cleanup on.
 
+## Other programs you connect
+
+`yazses mcp-server` does nothing until an MCP client on your machine (an AI assistant or
+editor that you configured) starts it. It talks to that client over pipes and opens no network
+connection. It does hand text to the client: the transcript of a file the client asks it to
+`transcribe`, and, only if you set `[mcp] ask_human = true`, your spoken answer to a question
+it asked.
+
+"Send to" (`[sendto]`, off by default) hands text you dictated to an AI app installed on your
+machine, which shows it in a new message for you to send.
+
+**What these programs do with your text is outside YazSes.** A program backed by a cloud model
+will normally send it to that provider. Connect only one whose handling of it you accept.
+
 ## Remote mode (`yazses remote <host>`)
 
 Remote mode lets you dictate into an application on another machine you control.
@@ -329,8 +357,10 @@ In the default configuration, **nothing leaves your device**.
 Two features can change that, and both are off until you turn them on and neither ever
 moves audio: `yazses remote <host>` forwards the **final text** to a host you name, and
 dictation cleanup can POST **transcribed text** to an Ollama endpoint — which YazSes holds
-to loopback unless you also set `llm_allow_remote_endpoint = true`. There is no third path,
-and the table above is what the test suite and the `--network none` check below verify.
+to loopback unless you also set `llm_allow_remote_endpoint = true`. YazSes transmits what you
+said by no third path of its own, and the table above is what the test suite and the
+`--network none` check below verify. A program you connect yourself is separate: see
+[Other programs you connect](#other-programs-you-connect).
 
 ### Do not take our word for it — check
 

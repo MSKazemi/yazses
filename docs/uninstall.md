@@ -82,23 +82,35 @@ Remove-Item -Recurse -Force "$env:LOCALAPPDATA\yazses"
 
 ## 4. Remove the speech models
 
-The models are the big item — up to 464 MB each — and they live in the shared Hugging
-Face cache, so they survive uninstalling the program.
+The models are the big item — hundreds of MB each, several GB for the largest — and
+they live in the shared Hugging Face cache, so they survive uninstalling the program.
 
 ```sh
 rm -rf ~/.cache/huggingface/hub/models--Systran--faster-whisper-*
+rm -rf ~/.cache/huggingface/hub/models--Systran--faster-distil-whisper-*
+rm -rf ~/.cache/huggingface/hub/models--distil-whisper--distil-large-v3.5-ct2
+rm -rf ~/.cache/huggingface/hub/models--mobiuslabsgmbh--faster-whisper-large-v3-turbo
+```
+
+Add these if you ever used the Parakeet or Moonshine engines:
+
+```sh
+rm -rf ~/.cache/huggingface/hub/models--istupakov--parakeet-tdt-*
+rm -rf ~/.cache/huggingface/hub/models--UsefulSensors--moonshine
 ```
 
 Add these too if you ever used speaker labelling or voiceprints:
 
 ```sh
 rm -rf ~/.cache/huggingface/hub/models--speechbrain--spkrec-ecapa-voxceleb
+rm -rf ~/.cache/huggingface/hub/models--pyannote--*
 ```
 
 !!! note
     That cache is shared with any other tool you have that uses Hugging Face models.
-    The glob above is limited to the Whisper models YazSes downloads, so it will not
-    take anything else with it.
+    The commands above name the models YazSes can download, but another tool may use the
+    same model, so check `ls ~/.cache/huggingface/hub/` first. On Windows the cache is
+    `%USERPROFILE%\.cache\huggingface\hub\`.
 
 ## 5. Undo the system changes (Linux)
 

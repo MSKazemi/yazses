@@ -466,10 +466,12 @@ considerably smaller than YazSes.
 Being open source, local, cross-platform and free **no longer sets YazSes apart**: Handy and
 OpenWhispr are all four. The real differences are narrower:
 
-1. **No cloud path at all**, enforced by a test rather than asserted: the
-   [egress inventory](design/adr/adr-019-egress-inventory-and-escalation.md) fails the build
-   if a module grows a new outbound primitive. OpenWhispr and VoiceInk offer optional cloud
-   models.
+1. **No cloud speech service**, and only two features of YazSes can transmit what you said,
+   both off by default: remote mode, to a host you name, and dictation cleanup through Ollama,
+   held to your own machine unless you also allow a remote endpoint. A test enforces the
+   [egress inventory](design/adr/adr-019-egress-inventory-and-escalation.md): it fails the
+   build if a module grows a new outbound primitive. OpenWhispr and VoiceInk offer optional
+   cloud models.
 2. **Voice commands as well as dictation**, with a documented grammar, on all three desktops.
    Handy has no commands; FluidVoice's Command Mode is macOS-only.
 3. **Linux as a first-class target**, not a port: X11 and Wayland injection, evdev
