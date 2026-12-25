@@ -480,12 +480,25 @@ class LlmCleaner:
             url, data=json.dumps(payload).encode(), headers={"Content-Type": "application/json"}
         )
         timeout_s = max(0.1, self._config.llm_timeout_ms / 1000.0)
+
+        class _NoRedirect(urllib.request.HTTPRedirectHandler):
+            def redirect_request(self, *args: Any, **kwargs: Any) -> None:
+                return None
+
+        # A redirect would let a loopback server send the request to another host,
+        # whose answer would then be typed. No redirect can carry a POST body anyway.
+        handlers: list[Any] = [_NoRedirect()]
+        # urllib sends even localhost through `http_proxy` (or the system proxy)
+        # unless told otherwise, which would carry the text off this machine.
+        if is_loopback_endpoint(self._config.llm_endpoint):
+            handlers.append(urllib.request.ProxyHandler({}))
+        opener = urllib.request.build_opener(*handlers)
         try:
             # S310: the scheme/host is not arbitrary — `_complete` gates this call on
             # `endpoint_is_permitted`, so we are here only for a loopback endpoint or an
             # explicit `llm_allow_remote_endpoint = true`. This comment used to read
             # "localhost only" as a statement of intent; it is now enforced.
-            with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310
+            with opener.open(req, timeout=timeout_s) as resp:  # noqa: S310
                 body = json.loads(resp.read().decode())
         except (urllib.error.URLError, TimeoutError, OSError, json.JSONDecodeError) as exc:
             logger.debug("LLM cleanup endpoint %s unavailable (%s)", path, exc)
