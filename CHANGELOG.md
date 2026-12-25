@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed \u2014 "version twenty one" was typed as "v20 one"
+
+- With `[itn]` on, compound numbers in a spoken version are now read whole ("v21", "v2.35"). A version followed by "hundred" or "thousand" is left as spoken rather than read in part.
+
 ### Fixed \u2014 Smart-Paste put the full stop inside the link
 
 - In Markdown and rich-text apps, "see https://x.com." became `see <https://x.com.>`. Trailing punctuation, quotes and unpaired closing brackets now stay outside the `<\u2026>`.

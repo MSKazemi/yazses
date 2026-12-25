@@ -39,6 +39,18 @@ def test_version_single_component():
     assert normalize_entities("release version five") == "release v5"
 
 
+def test_version_compound_number_words():
+    assert normalize_entities("version twenty one") == "v21"
+    assert normalize_entities("version Twenty-One is out") == "v21 is out"
+    assert normalize_entities("version two point thirty five") == "v2.35"
+    assert normalize_entities("version twenty point one") == "v20.1"
+
+
+def test_version_with_hundred_or_thousand_is_left_as_spoken():
+    for text in ("version two hundred", "version one point five thousand"):
+        assert normalize_entities(text) == text
+
+
 def test_version_control_left_alone():
     # "version control" is not a version number
     assert normalize_entities("use version control please") == "use version control please"
