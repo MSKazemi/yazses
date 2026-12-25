@@ -3802,6 +3802,11 @@ staged_app = typer.Typer(
 app.add_typer(staged_app, rich_help_panel=_DICTATION)
 
 
+#: How long `yazses staged commit` waits (seconds). The daemon answers once the text is
+#: typed, and keystroke typing of a long buffer takes far longer than the default 2 s.
+_STAGED_COMMIT_WAIT_S = 60.0
+
+
 def _staged_call(action: str) -> dict | None:
     """Talk to the daemon's staged buffer, or explain why we cannot."""
     platform = get_platform()
@@ -3810,7 +3815,8 @@ def _staged_call(action: str) -> dict | None:
         return None
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
-        return client.call("staged", action=action)
+        wait_s = _STAGED_COMMIT_WAIT_S if action == "commit" else None
+        return client.call("staged", wait_s=wait_s, action=action)
     except IpcTimeoutError:
         raise  # slow, not starting: it may already have typed or dropped the buffer
     except IpcUnreachableError:

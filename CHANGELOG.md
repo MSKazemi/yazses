@@ -14,6 +14,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **With `[timeline]` on, "undo the last word" no longer backspaces committed text while staged text is pending.** A burst-sized undo edits the buffer; a smaller one, or "redo", does nothing and says so.
 - **"new paragraph" said on its own is no longer lost in staged mode.** With `voice_punctuation` on it separates the bursts around it; a break at the very start or end is still left out, so a commit never ends by pressing Enter.
 - **`yazses staged status` shows everything pending**, not only the last 240 characters.
+- **`yazses staged commit` waits up to a minute for a long buffer to be typed**, instead of reporting after 2 s that the daemon did not answer.
 
 ### Fixed — turning streaming off during a hold typed the text twice
 
