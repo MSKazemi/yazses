@@ -14,7 +14,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — local LLM cleanup of dictation could add a Return
 
-- A cleanup result with more lines than the dictated text is now discarded and the original is typed, because a typed newline is Return and can submit in a terminal or chat box. This includes paragraph breaks added under the built-in prompt. An app-profile prompt, or an edited `llm_system_prompt`, that asks for lines (a list, one item per line, paragraphs) may still add them.
+- Line breaks the cleanup model adds are now typed as spaces, because a typed newline is Return and can submit in a terminal or chat box. The rest of the cleanup, such as punctuation and capitals, is kept, as are the line breaks the dictated text already had. This includes the paragraph breaks the built-in prompt asks for. An app-profile prompt, or an edited `llm_system_prompt`, that asks for lines (a list, one item per line, paragraphs) may still add them; a negated request such as "no line breaks" does not count.
 
 ### Fixed — `ask_human` listened after a question that was never spoken
 

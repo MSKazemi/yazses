@@ -421,11 +421,37 @@ _TONE_INSTRUCTIONS: dict[str, str] = {
 #: A user-written cleanup prompt that asks for output made of lines: "format as a
 #: bulleted markdown list", "one item per line". Never applied to the built-in prompt,
 #: whose "paragraph breaks" wording is not the user asking for Return to be pressed.
+#: Match through `_prompt_wants_lines`, which drops negated requests first.
 _PROMPT_WANTS_LINES = re.compile(
     r"\b(?:list|lists|checklist|bullet|bullets|bulleted|steps|lines|per\s+line|"
     r"new\s+line|line\s+breaks?|paragraphs|poem|haiku|limerick)\b",
     re.I,
 )
+
+#: "no line breaks", "do not add new lines", "never use bullets or lists": the same
+#: words, refused. Only the listed filler words may sit between the negation and the
+#: keyword, so "do not change words, format as a list" still asks for a list.
+_PROMPT_REFUSES_LINES = re.compile(
+    r"\b(?:no|not|never|without|avoid|don['\u2019]?t)\s+"
+    r"(?:(?:add|adding|use|using|insert|inserting|include|including|create|make|produce|"
+    r"output|put|introduce|format|break|split|it|them|this|the|text|into|as|in|a|an|any|"
+    r"new|extra|additional|more|markdown|bulleted|numbered|one|each|item|items)\s+){0,5}?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r"(?:\s+points?)?"
+    # "... lists, steps or line breaks": commas only continue a series that ends in
+    # or/nor/and, so "no paragraphs, bulleted list" still asks for the list.
+    + r"(?:(?:\s*,\s*(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")*\s*,?\s*\b(?:or|nor|and)\s+(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")?",
+    re.I,
+)
+
+
+def _prompt_wants_lines(prompt: str) -> bool:
+    """True if a user-written cleanup prompt asks for output made of lines. Pure."""
+    return _PROMPT_WANTS_LINES.search(_PROMPT_REFUSES_LINES.sub(" ", prompt)) is not None
 
 
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
@@ -8371,9 +8397,10 @@ class Daemon:
         """Apply optional LLM cleanup to dictation text; record it in *event*.
 
         Returns *text* unchanged when cleanup is dormant or its guards reject the
-        reformatted output. A result with more lines than *text* is also rejected,
-        because a typed newline is Return and can submit in a terminal or chat box;
-        only a user-written prompt that asks for lines may add them. Never raises — :meth:`LlmCleaner.cleanup` swallows
+        reformatted output. When the result has more lines than *text*, the added
+        breaks are joined into spaces, because a typed newline is Return and can
+        submit in a terminal or chat box; only a user-written prompt that asks for
+        lines may add them. Never raises — :meth:`LlmCleaner.cleanup` swallows
         backend errors internally.
         """
         if self._cleaner is None:
@@ -8392,7 +8419,7 @@ class Daemon:
             custom_prompt = f"{base_prompt} {instruction}" if instruction else tone
 
         cleaned = self._cleaner.cleanup(text, custom_prompt)
-        if len(cleaned.splitlines()) > len(text.splitlines()):
+        if len(cleaned.splitlines()) > len(text.strip().splitlines()):
             # Only what the user wrote themselves counts: a complete custom prompt
             # from an app profile, or an edited `llm_system_prompt`.
             if custom_prompt is not None and custom_prompt == tone:
@@ -8401,9 +8428,9 @@ class Daemon:
                 user_prompt = self._config.filters.disfluency.llm_system_prompt
                 if user_prompt == DisfluencyConfig().llm_system_prompt:
                     user_prompt = ""
-            if not _PROMPT_WANTS_LINES.search(user_prompt):
-                log.info("LLM cleanup added line breaks; keeping the original text.")
-                return text
+            if not _prompt_wants_lines(user_prompt):
+                log.info("LLM cleanup added line breaks; joining them into spaces.")
+                cleaned = join_added_lines(text, cleaned)
         if cleaned != text:
             event["llm_cleaned_text"] = cleaned
             event["final_text"] = cleaned

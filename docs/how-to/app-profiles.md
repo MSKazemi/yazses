@@ -54,7 +54,7 @@ You can also supply your own custom LLM prompt directly in the configuration.
 When you stop holding the dictation key, YazSes resolves the window you are focused on and checks for a match.
 If `[filters.disfluency] llm_enabled = true` is set, YazSes will then run the rewrite pass using the specific tone you have configured. If `verbatim` is chosen, no tone is added and the formatting passes that follow are skipped; the LLM pass itself, when enabled, still runs with its base prompt. Unknown apps get the standard cleaning pass if enabled.
 
-A cleanup result with more lines than you dictated is discarded, because a typed newline is Return and can submit in a terminal or chat box. A custom prompt that asks for lines (a list, one item per line, paragraphs), like the one above, may add them.
+Line breaks that the cleanup model adds are turned into spaces, because a typed newline is Return and can submit in a terminal or chat box. The rest of the cleanup is kept, and so are the line breaks your dictated text already had. This also applies to the paragraph breaks the built-in prompt asks for. A custom prompt (or an edited `llm_system_prompt`) that asks for lines (a list, one item per line, paragraphs), like the one above, may add them. One that refuses them ("no line breaks") does not.
 
 ---
 

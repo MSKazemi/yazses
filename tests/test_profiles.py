@@ -80,10 +80,23 @@ def test_verbatim_and_default_send_no_custom_prompt():
 @pytest.mark.parametrize(
     ("tone", "base", "said", "model", "typed"),
     [
-        # The model added a line: keep what was said.
-        ("", None, "run it now", "Run it\nnow.", "run it now"),
-        ("casual", None, "run it now", "Run it\nnow.", "run it now"),
-        ("", "BASE RULES.", "run it now", "Run it\nnow.", "run it now"),
+        # The model added a line: join it, keep the rest of the cleanup.
+        ("", None, "run it now", "Run it\nnow.", "Run it now."),
+        ("casual", None, "run it now", "Run it\r\n\r\nnow.", "Run it now."),
+        ("", "BASE RULES.", "run it now", "Run it\u2028now.", "Run it now."),
+        ("", None, "run it now", "Run it\rnow.", "Run it now."),
+        ("", None, "run it now\n\n", "Run it\nnow.", "Run it now.\n\n"),
+        # The source's own break stays, the added one goes.
+        ("", None, "one two\nthree four", "One\ntwo.\nThree\u2029four.",
+         "One two.\nThree four."),
+        # A prompt that refuses lines does not ask for them.
+        ("Tidy this. No line breaks.", None, "milk eggs", "Milk\neggs", "Milk eggs"),
+        ("", "Do not add new lines or bullet points.", "milk eggs", "Milk\neggs",
+         "Milk eggs"),
+        ("Fix it. No paragraphs, lists, or line breaks.", None, "milk eggs", "Milk\neggs",
+         "Milk eggs"),
+        ("Don't change words, format as a list.", None, "milk eggs", "- milk\n- eggs",
+         "- milk\n- eggs"),
         # Lines that were already there (spoken "new line") may stay.
         ("", None, "one\ntwo", "One\nTwo.", "One\nTwo."),
         # The user's own prompt asked for lines.
