@@ -1140,3 +1140,12 @@ def test_with_the_overlay_the_daemon_builds_no_announcer(monkeypatch):
         assert daemon._mouthswitch_payload()["announce"] == ""
     finally:
         daemon._mouthswitch.stop()
+
+
+def test_a_pop_still_being_handled_at_stop_does_not_relight_the_scan():
+    """The worker may be inside a chunk while `handsfree pause` closes the switch."""
+    runner = _runner()[0]
+    runner.start()
+    runner.stop()
+    runner._handle(types.SimpleNamespace(action="toggle"), 0.0, 0.0)
+    assert runner.view()["scanning"] is False

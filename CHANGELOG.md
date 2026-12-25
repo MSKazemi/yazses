@@ -6,6 +6,16 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `handsfree pause` did not stop an `[emg]` device
+
+- After `yazses handsfree pause` (or the spoken stop phrase), a muscle squeeze could still start a recording, with the global stop on or off. A pause now ends a held squeeze at once, transcribing what was captured, and ignores further squeezes until `yazses handsfree resume`; the device's later release does nothing. A pause from a chord or face switch does the same with the global stop on. With the global stop off, pause and resume now answer for an `[emg]`-only setup ("EMG switch") instead of "nothing hands-free is running". An EMG release with nothing held no longer ends a recording started from the keyboard. No config key, IPC method or flag changed.
+- An EMG hold that reaches `[audio] max_record_seconds` is now transcribed and typed at once, as for a face switch, instead of waiting for a key release (#1020).
+
+### Fixed — pausing hands-free input could leave a mouth scan lit or stop a freshly resumed microphone
+
+- Closing the Mouth-Sound Switch while it was handling a sound could start the scan again with the microphone closed.
+- A pause and a resume arriving together could end the new worker of the Mouth-Sound Switch or Vocal Joystick, leaving the microphone open with nothing reading it.
+
 ### Fixed — a recording stayed open when an EMG device was lost mid-hold
 
 - If an `[emg]` device was unplugged, or its Bluetooth link dropped, between `HOLD_START` and `HOLD_END`, the recording stayed open until `[audio] max_record_seconds` (or indefinitely with it set to 0). Losing the device now ends the hold, and what was captured is transcribed as on a release. A dropped Bluetooth link is now also noticed and logged.

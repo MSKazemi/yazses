@@ -39,6 +39,7 @@ if TYPE_CHECKING:
     from yazses.gaze.camera_binding import CameraBinding, CameraRef
     from yazses.gaze.refine_runtime import RefinementRuntime
     from yazses.gaze.targeter import GazeTargeter
+    from yazses.handsfree.switchhold import SwitchHold
     from yazses.hesitation.stream import HesitationMonitor
     from yazses.hotkeys.toggle import ToggleTurn
     from yazses.inject.replace import InjectionTally, ReplacementOutcome, ReplacementSteps, Wording
@@ -210,6 +211,16 @@ def _handsfree_paused_inputs(switch) -> tuple[str, ...]:
         _HANDSFREE_CAMERA_INPUTS[name] for name in switch.withheld
         if name in _HANDSFREE_CAMERA_INPUTS
     )
+
+
+def _handsfree_paused_switches(daemon) -> tuple[str, ...]:
+    """The `[emg]` switch, when `handsfree pause` holds it with the global stop off."""
+    held = (
+        getattr(daemon, "_handsfree_switches_paused", False)
+        and getattr(daemon, "_handsfree_safety", None) is None
+        and getattr(daemon, "_emg_hold", None) is not None
+    )
+    return ("EMG switch",) if held else ()
 
 
 def _handsfree_camera_note(switch) -> str:
@@ -633,6 +644,11 @@ class Daemon:
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
     _keyless_local = threading.local()
+    #: The `[emg]` devices' shared hold (handsfree/switchhold.py), or None: none configured.
+    _emg_hold: "SwitchHold | None" = None
+    #: `handsfree pause` with the global stop off: `[emg]` squeezes are refused.
+    #: With the gate on, its own `user_paused` is the answer and this is not read.
+    _handsfree_switches_paused: bool = False
     #: Hesitation-hold (ADR-v2-101): the filled-pause judge of a latched turn, or None.
     _hesitation: HesitationMonitor | None = None
     #: `[stt] idle_unload_s` (ADR-029): the engine wrapper that may release the model, or
@@ -2092,6 +2108,8 @@ class Daemon:
         # hands-free gate closes before any activation source below is stopped, so the face
         # switch's last frames before its loop exits cannot press into a closing daemon
         # (#417). `_shutdown` closes it again (idempotent) for the paths that never come here.
+        if (emg := getattr(self, "_emg_hold", None)) is not None:
+            emg.close()  # before the gate's shutdown, which reads as a pause
         safety = getattr(self, "_handsfree_safety", None)
         if safety is not None:
             try:
@@ -2566,16 +2584,23 @@ class Daemon:
             log.warning("[emg] mode = %r is not a mode; using 'command'. "
                         "Valid values: command | full_text.", mode)
             mode = "command"
+        from yazses.handsfree.switchhold import SwitchHold
+
+        hold = SwitchHold(
+            paused=self._switches_paused,
+            watch=lambda: self._handsfree_safety is not None,
+        )
         if mode == "command":
-            start, end = self._on_command_hold_start, self._on_command_hold_end
+            start, end = self._on_emg_command_hold_start, self._on_emg_command_hold_end
         else:
-            start, end = self._on_hold_start, self._on_hold_end
+            start, end = self._on_emg_hold_start, self._on_emg_hold_end
 
         if port:
             try:
                 from yazses.platform.emg.backend import EMGBackend
 
                 sources.append(EMGBackend(port, cfg.emg.baud_rate, start, end))
+                self._emg_hold = hold
                 log.info("EMG activation source enabled on %s (%s mode).", port, mode)
             except Exception:
                 log.warning("EMG activation source init failed; continuing without.",
@@ -2591,6 +2616,7 @@ class Daemon:
                 from yazses.platform.emg.ble_backend import BLEEMGBackend
 
                 sources.append(BLEEMGBackend(address, start, end))
+                self._emg_hold = hold
                 log.info("EMG BLE activation source enabled for %s (%s mode).",
                          address, mode)
             except Exception:
@@ -4852,6 +4878,34 @@ class Daemon:
     def _on_switch_command_hold_end(self) -> None:
         with self._keyless_hold():
             self._on_command_hold_end()
+
+    def _switches_paused(self) -> bool:
+        """Has `handsfree pause` stopped the `[emg]` switch (ADR-v2-148)?"""
+        if self._handsfree_safety is None:
+            return self._handsfree_switches_paused
+        return self._handsfree_paused()
+
+    def _on_emg_hold_start(self, leaked: int = 0) -> None:
+        """Hold-start from an `[emg]` device: refused while paused, and no key is down."""
+        self._emg_start(lambda: self._on_switch_hold_start(leaked), self._on_switch_hold_end)
+
+    def _on_emg_command_hold_start(self, leaked: int = 0) -> None:
+        self._emg_start(lambda: self._on_switch_command_hold_start(leaked),
+                        self._on_switch_command_hold_end)
+
+    def _emg_start(self, begin: Callable[[], None], end: Callable[[], None]) -> None:
+        hold = self._emg_hold
+        if hold is not None and not hold.start(begin, end):
+            log.info("EMG squeeze ignored: hands-free input is paused.")
+
+    def _on_emg_hold_end(self) -> None:
+        # A release with nothing held (refused, or already ended by a pause) does nothing,
+        # so it can never end a recording the keyboard started.
+        if self._emg_hold is not None:
+            self._emg_hold.release()
+
+    def _on_emg_command_hold_end(self) -> None:
+        self._on_emg_hold_end()
 
     def _on_command_hold_start(self, leaked: int) -> None:
         """Hold-start for the dedicated command key — arm force-command mode."""
@@ -10756,7 +10810,8 @@ class Daemon:
                 switch_actions=_switch_action_lines(self),
                 # What `handsfree pause` holds through the camera switch (gate off, #1017),
                 # so the panel can show it paused and offer Resume. Names only.
-                paused_inputs=_handsfree_paused_inputs(getattr(self, "_camera_switch", None)),
+                paused_inputs=_handsfree_paused_inputs(getattr(self, "_camera_switch", None))
+                + _handsfree_paused_switches(self),
             )
             return as_payload(facts)
         except Exception:  # pragma: no cover - defensive
@@ -10770,10 +10825,11 @@ class Daemon:
         voice/switch/tray path. Neither takes a pointer position: a user who cannot aim must
         be able to stop the pointer. Pause does the most it can in every configuration: with
         the global gate on it pauses every source; with it off it pauses each input that is
-        running on its own -- the Head-Pointer, the microphone inputs, and the face switch
-        and gaze (#1017), which it releases through the camera switch exactly as `camera off`
-        does but on their own account, so neither `camera on` nor this resume undoes the
-        other. The reply names the scope, so nobody believes an input stopped that did not.
+        running on its own -- the Head-Pointer, the microphone inputs, the `[emg]` switch, and
+        the face switch and gaze (#1017), which it releases through the camera switch exactly
+        as `camera off` does but on their own account, so neither `camera on` nor this resume
+        undoes the other. The reply names the scope, so nobody believes an input stopped that
+        did not.
 
         Resume never says "Resumed" while the gate's pause still holds (#1022): when the gate
         has sources and could arm none of them, the reply is not ok, names the refused
@@ -10814,6 +10870,13 @@ class Daemon:
                     # face switch ends any open hold as it lets go.
                     held = camera.withhold(_HANDSFREE_CAMERA_INPUTS)
                     scope.extend(_HANDSFREE_CAMERA_INPUTS[name] for name in held)
+                if gate is None:
+                    self._handsfree_switches_paused = True
+                    if getattr(self, "_emg_hold", None) is not None:
+                        scope.append("EMG switch")
+                # Last: ending a held squeeze transcribes its take on this thread.
+                if (emg := getattr(self, "_emg_hold", None)) is not None:
+                    emg.release()
                 if not scope:
                     return {
                         "ok": False,
@@ -10824,6 +10887,9 @@ class Daemon:
             # resume: clear the Head-Pointer's own fault and re-arm it first (that is what
             # tells the gate it may arm), then re-arm every other source the gate knows.
             ok = True
+            self._handsfree_switches_paused = False
+            if gate is None and getattr(self, "_emg_hold", None) is not None:
+                scope.append("EMG switch")
             if runtime is not None:
                 result = runtime.command("resume")
                 if result.get("ok"):
@@ -10870,6 +10936,12 @@ class Daemon:
                     held_back.append("Voice Mouse Grid")
                 else:
                     scope.append("Voice Mouse Grid")
+            if gate is not None and getattr(self, "_emg_hold", None) is not None:
+                # Reads the gate's pause on every squeeze, as the grid does.
+                if held:
+                    held_back.append("EMG switch")
+                else:
+                    scope.append("EMG switch")
             if (camera := getattr(self, "_camera_switch", None)) is not None and not held:
                 # Only what a gate-off pause withheld (#1017): with the gate on nothing is, and
                 # a held pause restores nothing. A camera the user switched off stays off, and

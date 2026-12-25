@@ -33,15 +33,15 @@ def test_port_builds_emg_backend_in_command_mode():
     backend = sources[0]
     assert isinstance(backend, EMGBackend)
     # A squeeze must arm force-command mode, exactly like the command key.
-    assert backend._on_hold_start == d._on_command_hold_start
-    assert backend._on_hold_end == d._on_command_hold_end
+    assert backend._on_hold_start == d._on_emg_command_hold_start
+    assert backend._on_hold_end == d._on_emg_command_hold_end
 
 
 def test_full_text_mode_drives_plain_hold_to_talk():
     d = _daemon(device_port="/dev/ttyUSB0", mode="full_text")
     backend = d._build_activation_sources(d._config)[0]
-    assert backend._on_hold_start == d._on_hold_start
-    assert backend._on_hold_end == d._on_hold_end
+    assert backend._on_hold_start == d._on_emg_hold_start
+    assert backend._on_hold_end == d._on_emg_hold_end
 
 
 def test_shutdown_stops_activation_sources():

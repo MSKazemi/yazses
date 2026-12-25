@@ -110,7 +110,7 @@ class _OpenMicInput:
 HANDLER_READS = frozenset({
     "_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch", "_morsevox",
     "_mousegrid", "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
-    "_biosignal_heartbeat", "_camera_switch",
+    "_biosignal_heartbeat", "_camera_switch", "_emg_hold", "_handsfree_switches_paused",
 })
 
 
@@ -124,7 +124,8 @@ def _daemon_for(cfg: Config) -> types.SimpleNamespace:
     daemon's real registration fills (:func:`_camera_daemon_for`): with the gate off the
     handler stops the face switch and gaze through it (#1017).
     """
-    d = types.SimpleNamespace(_config=cfg, _biosignal=None)
+    d = types.SimpleNamespace(_config=cfg, _biosignal=None, _handsfree_switches_paused=False)
+    d._emg_hold = object() if (cfg.emg.device_port or cfg.emg.ble_address) else None
     d._camera_switch = _camera_daemon_for(cfg)._camera_switch
     d._handsfree_safety = Daemon._build_handsfree_safety(d, cfg)
     d._headpointer = _LiveRuntime() if cfg.headpointer.enabled else None

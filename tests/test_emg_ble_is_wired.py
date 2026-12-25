@@ -38,6 +38,11 @@ class _Daemon:
     def _on_hold_end(self) -> None: ...
     def _on_command_hold_start(self, leaked: int) -> None: ...
     def _on_command_hold_end(self) -> None: ...
+    def _on_emg_hold_start(self, leaked: int) -> None: ...
+    def _on_emg_hold_end(self) -> None: ...
+    def _on_emg_command_hold_start(self, leaked: int) -> None: ...
+    def _on_emg_command_hold_end(self) -> None: ...
+    def _switches_paused(self) -> bool: ...
 
     # The seam grew a second, camera-driven source (#102) and the EMG factory now
     # starts from its list. Delegated to the real method rather than stubbed to [],
@@ -127,7 +132,7 @@ def test_both_transports_configured_builds_both(
 
 @pytest.mark.parametrize(
     "mode,expected_start",
-    [("command", "_on_command_hold_start"), ("full_text", "_on_hold_start")],
+    [("command", "_on_emg_command_hold_start"), ("full_text", "_on_emg_hold_start")],
 )
 def test_both_transports_share_one_mode_decision(
     monkeypatch: pytest.MonkeyPatch, mode: str, expected_start: str
@@ -218,7 +223,7 @@ def test_an_unrecognised_mode_does_not_silently_dictate(
     """
     _, built = _sources(monkeypatch, device_port="/dev/ttyUSB0", mode=typo)
     start = built[0][1][-2]
-    assert start.__name__ == "_on_command_hold_start", (
+    assert start.__name__ == "_on_emg_command_hold_start", (
         f"[emg] mode = {typo!r} bound {start.__name__}: an unusable value selected "
         "dictation rather than the documented default"
     )
@@ -230,8 +235,8 @@ def test_the_two_documented_modes_still_route_as_documented(
     """The regression risk of the guard above: don't collapse both modes into one."""
     _, cmd = _sources(monkeypatch, device_port="/dev/ttyUSB0", mode="command")
     _, txt = _sources(monkeypatch, device_port="/dev/ttyUSB0", mode="full_text")
-    assert cmd[0][1][-2].__name__ == "_on_command_hold_start"
-    assert txt[0][1][-2].__name__ == "_on_hold_start"
+    assert cmd[0][1][-2].__name__ == "_on_emg_command_hold_start"
+    assert txt[0][1][-2].__name__ == "_on_emg_hold_start"
 
 
 def test_configcheck_repairs_the_typo_before_the_daemon_ever_sees_it(tmp_path) -> None:
