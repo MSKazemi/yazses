@@ -390,6 +390,14 @@ is the one thing YazSes genuinely needs the network for once; see
 [#310](https://github.com/MSKazemi/yazses/issues/310) — it now explains itself
 instead of dying, and `yazses model download base.en` fetches it when you unblock.)
 
+## Limits to know on Windows
+
+- The spoken "rewrite" command is refused, because YazSes cannot read the selected text.
+- [Field-Aware Dictation](v2-features.md) cannot recognise password fields here, so do not
+  rely on it to keep dictation out of them.
+- When another program or the secure desktop blocks typed input, YazSes reports the
+  failure instead of counting the words as typed.
+
 ## Troubleshooting
 
 **"Nothing is ever typed, and the log names a `.dll`."** If dictation records but

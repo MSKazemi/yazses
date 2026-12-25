@@ -232,6 +232,23 @@ pick up your editor cursor position. Nothing in YazSes writes it, and the compan
 Code extension that was designed to write it has never been published — so in practice
 the file is absent. Removing the cache directory removes it.
 
+## The clipboard
+
+YazSes uses the clipboard when `[injection] backend = "clipboard"` is set, and as a
+fallback when it cannot type. On Linux, a spoken rewrite also copies the text it is about
+to replace there. On Windows these copies are marked to stay out of clipboard
+history and cloud sync. On macOS a copy made because typing failed stays on this Mac and is
+marked as concealed, which a clipboard manager may ignore. On Wayland they are marked as
+sensitive with wl-clipboard 2.3.0 or later, which KDE's clipboard history honours. X11 and
+older `wl-copy` cannot mark a copy, so a clipboard manager may keep it.
+
+## The encryption key is not replaced
+
+If `corpus.key` goes missing while encrypted data still exists, YazSes does not make a new
+one. It says what is still there and what to do. Dictation keeps working, and
+`yazses corpus status` and `forget` still run. Restore the key from your backup to read the
+old data again.
+
 ## Configuration file
 
 YazSes reads a TOML configuration file at startup:
@@ -290,7 +307,8 @@ you name. That is worth stating plainly rather than rounding down to "nothing
 leaves your machine", because it is an HTTP request and `llm_endpoint` is a string you can
 edit.
 
-**YazSes refuses to send it anywhere but this machine.** Before any request is made, the
+**YazSes refuses to send it anywhere but this machine.** A loopback request bypasses any
+HTTP proxy, and redirects are not followed. Before any request is made, the
 endpoint is checked to be a loopback address — `localhost`, anything in `127.0.0.0/8`, or
 `::1`. Point it at a LAN box, a VPS, or a hosted API and **cleanup switches itself off and
 logs why**, rather than quietly posting your dictation to it.

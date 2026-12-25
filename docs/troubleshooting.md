@@ -34,7 +34,9 @@ Two details worth knowing:
 - **The same problem is announced once every five minutes, not once per attempt.** A
   microphone that will not open fails on every burst, and repeat toasts would only teach
   you to dismiss them. The state is still in `yazses status` and the tray tooltip
-  throughout.
+  throughout. A lost dictation is the exception: every time the words you dictated are not
+  typed, the notification says *What you just said was not typed*, or *may not have been
+  fully typed* when part of it can already be on screen.
 - **When YazSes cannot work out what went wrong**, the notification carries a *Prepare a
   bug report* button. It assembles the same redacted bundle `yazses report` writes and
   opens GitHub's issue form with it **filled in** — you read it there, in your own
@@ -182,6 +184,36 @@ If you declined the dialog, dictation falls back to pasting via the clipboard, w
 no-op in terminals. Approve it, or run `yazses setup`, then `yazses restart`. Where nothing
 can press Ctrl+V (the snap on GNOME or KDE Wayland), the text stays on the clipboard and a
 notification asks you to paste it.
+
+## Typing stopped after I ended the sharing session (Wayland portal)
+
+If the desktop ends the Remote Desktop session, for example from its sharing indicator,
+YazSes notices at the next use and tells you. Text not yet sent goes to the clipboard
+fallback. It does not ask for permission again until you restart it:
+
+```sh
+yazses restart
+```
+
+## "Not opening the IPC socket" or "Not connecting to ..."
+
+On Linux and macOS, YazSes refuses its local socket when the socket's directory, or the one
+above it, belongs to another user (other than root), is another user's symlink, or is
+writable by everyone, because someone else could then receive what is sent to it. This
+mostly happens without `XDG_RUNTIME_DIR`, where the socket is under `/tmp/runtime-<uid>`.
+The message names the directory. Remove it, or set `XDG_RUNTIME_DIR` to a directory only
+you can use, then run `yazses restart`. In `/tmp` you cannot remove another user's
+directory, so set `XDG_RUNTIME_DIR` or ask an administrator. On Linux, "Not connecting"
+can also mean that the process listening on the socket belongs to another user.
+
+## Snap and BSD: the default hotkey on a German, French or other AltGr layout
+
+The snap on X11, and YazSes on a BSD, grab the hotkey through X11. Such a layout has no
+separate Right Alt key there, so with the default `right_alt` YazSes grabs the AltGr key
+instead, and AltGr characters cannot be typed while it is the hotkey. To keep them, choose
+another key with `yazses hotkey set`, then run `yazses restart`. A hotkey that the layout
+does not have at all is reported in the log with an error that names the fix. So is a key
+that X11 refuses to grab because another program already uses it, alone or with a modifier.
 
 ## `yazses start` says it started, but `yazses status` says "not running"
 
@@ -497,6 +529,15 @@ yazses hotkey set right_ctrl     # hold-to-talk key
 yazses audio use "<mic name>"    # input device
 yazses mic-level --set           # measure and write vad_threshold
 ```
+
+## A settings command says nothing was changed
+
+Commands that write `config.toml` (`features`, `audio use`, `hotkey`, `inject backend`,
+`camera`, `handsfree`) change nothing and exit with status 1 when the file cannot be read.
+YazSes is then using the defaults for every setting, so fix the file that the message names
+and run the command again. A read-only file, a full disk or an edit that would leave the
+file unreadable is also reported with status 1. `yazses handsfree disable` pauses
+hands-free input before it saves, so it stops the input even if the save fails.
 
 ## Dictation still works, but it behaves differently than it used to
 
