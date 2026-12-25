@@ -24,14 +24,23 @@ _EMAIL_RE = re.compile(
     re.IGNORECASE,
 )
 # A version: the leading word "version" anchors it, avoiding false positives on bare numbers.
-_VERSION_RE = re.compile(r"\bversion\s+(\w+(?:\s+point\s+\w+)*)\b", re.IGNORECASE)
+_TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
+_UNITS = "one|two|three|four|five|six|seven|eight|nine"
+# One version component: a compound ("twenty one", "twenty-one") or a single word.
+_PART = rf"(?:(?:{_TENS})(?:\s+|-)(?:{_UNITS})\b|\w+)"
+_VERSION_RE = re.compile(rf"\bversion\s+({_PART}(?:\s+point\s+{_PART})*)\b", re.IGNORECASE)
+_MAGNITUDE_RE = re.compile(r"[\s-]+(?:hundred|thousand)\b", re.IGNORECASE)
+_COMPOUND_RE = re.compile(rf"({_TENS})(?:\s+|-)({_UNITS})", re.IGNORECASE)
 _DOT_RE = re.compile(r"\s+dot\s+", re.IGNORECASE)
 _POINT_RE = re.compile(r"\s+point\s+", re.IGNORECASE)
 
 
 def _num_token(tok: str):
-    """A single number token (digits or a number word) → digit string, or None. Pure."""
+    """One number (digits, a number word or a compound) → digit string, or None. Pure."""
     t = tok.lower()
+    compound = _COMPOUND_RE.fullmatch(t)
+    if compound:
+        return str(_NUM[compound.group(1)] + _NUM[compound.group(2)])
     if t.isdigit():
         return t
     if t in _NUM:
@@ -98,6 +107,8 @@ def _versions(text: str) -> str:
         nums = [_num_token(p) for p in parts]
         if not nums or any(n is None for n in nums):
             return m.group(0)  # not a version number — leave "version control" etc. untouched
+        if _MAGNITUDE_RE.match(m.string, m.end()):
+            return m.group(0)  # "two hundred" read only in part would be a wrong number
         return "v" + ".".join(nums)
 
     return _VERSION_RE.sub(repl, text)
