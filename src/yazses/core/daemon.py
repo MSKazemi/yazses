@@ -156,6 +156,12 @@ _TOGGLE_POLL_S = 0.1
 #: dictation is still being transcribed or typed, or the microphone belongs to enrollment.
 #: READBACK and MEETING are absent on purpose: a press there starts dictation (and barges
 #: in on read-back) exactly as a hold-to-talk press does.
+#: States that belong to a burst, a meeting or enrolment in progress. A remote session
+#: coming up must not overwrite them.
+_REMOTE_KEEPS_STATES = frozenset(
+    {TrayState.RECORDING, TrayState.TRANSCRIBING, TrayState.INJECTING,
+     TrayState.MEETING, TrayState.ENROLLING}
+)
 _TOGGLE_BUSY_STATES = frozenset(
     {TrayState.TRANSCRIBING, TrayState.INJECTING, TrayState.LOADING, TrayState.ENROLLING}
 )
@@ -10933,9 +10939,10 @@ class Daemon:
                     "run `yazses remote --stop` first",
                 }
             self._remote_generation = generation = getattr(self, "_remote_generation", 0) + 1
-            # Not compare-and-set (unlike `_handle_remote_stop` and the failure path
-            # below): this still overwrites whatever state the daemon is in.
-            self._state.state = TrayState.REMOTE_SETUP
+            # A recording's watchers (toggle, auto-stop, the cap) read any other state
+            # as "ended elsewhere" and would leave its microphone open.
+            if self._state.state not in _REMOTE_KEEPS_STATES:
+                self._state.state = TrayState.REMOTE_SETUP
 
         def _connect() -> None:
             try:
@@ -10954,7 +10961,9 @@ class Daemon:
                     if wanted:
                         self._remote_forwarder = fwd
                         self._remote_injector = proxy
-                        self._state.state = TrayState.REMOTE_ACTIVE
+                        # The session routes text whatever the state reads.
+                        if self._state.state not in _REMOTE_KEEPS_STATES:
+                            self._state.state = TrayState.REMOTE_ACTIVE
                 if not wanted:
                     fwd.disconnect()
                     log.info("Remote session to %s was cancelled before it came up", host)

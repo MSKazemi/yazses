@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses remote` during a recording could leave the microphone open
+
+- Starting a remote session, or the tunnel coming up, overwrote the "recording" state. A toggle or hands-free recording then stopped watching for its end and `max_record_seconds` no longer applied, so the microphone stayed open and the next press discarded what had been said. A recording, transcription or meeting in progress now keeps its state.
+
 ### Fixed — `ask_human` and Punch-In could take a dictation's microphone
 
 - Both record with the same recorder as hold-to-talk. Holding the hotkey while one of them was listening let it stop that recording: the microphone closed mid-sentence, nothing was typed, and what you said went to the asking agent (or was applied as a correction). A hold now takes the microphone over and the question or correction gets no answer; neither starts listening while a hold is in progress.
