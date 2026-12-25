@@ -6,9 +6,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Fixed — the `l2cs` gaze backend could open a camera another feature already owned
+### Fixed — gaze could open a camera another feature already owned
 
-- With `[gaze] backend = "l2cs"`, gaze opened its own capture even when the Head-Pointer, Gesture Chords or the face switch used the same camera index, giving one camera two owners (ADR-v2-145). L2CS needs raw frames, which the shared source does not hand out, so gaze now stays off such a camera: dictation goes to the focused window, and the daemon log and `yazses camera status` say why. No config key, IPC method or flag changed.
+- With its own capture, gaze (`[gaze] backend = "mediapipe"` or `"l2cs"`) opened the camera even when the Head-Pointer, Gesture Chords or the face switch used the same camera index, giving one camera two owners (ADR-v2-145). For `mediapipe` this happened when `[gaze] camera_index` differed from `[perception] camera_index` and `yazses camera use` then moved every feature to one camera, or with `[perception]` off and the face switch on the same camera. Gaze now stays off such a camera: dictation goes to the focused window, and the daemon log and `yazses camera status` say why. To use gaze and the face switch on one camera, enable `[perception]` with the same `camera_index` in `[gaze]`, `[perception]` and `[facegesture]`, and restart; the `l2cs` backend cannot share a camera. No config key, IPC method or flag changed.
 
 ### Fixed — the camera/gaze comparison split check ignored the device
 

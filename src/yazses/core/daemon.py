@@ -3957,7 +3957,8 @@ class Daemon:
                 log.warning("Gaze routing enabled but gaze deps unavailable; dormant.")
                 return None
             self._gaze_on_shared_source = choice.source is not None
-            # L2CS opens its own capture; it must not be a camera's second owner.
+            # A backend with its own capture must not be a camera's second owner. The
+            # shared-source backend has no capture and takes no check.
             owner_check = getattr(backend, "set_camera_owner_check", None)
             if owner_check is not None:
                 owner_check(self._gaze_camera_owner)
