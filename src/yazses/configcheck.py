@@ -154,6 +154,9 @@ def coerce_value(value, tp):
         if isinstance(value, str):
             return True, value, None
         if isinstance(value, (int, float)) and not isinstance(value, bool):
+            # `tomlio` reads an integer outside 64 bits as `inf`, which is not its text.
+            if not math.isfinite(value):
+                return False, None, "should be text, not an infinite or oversized number"
             return True, str(value), f'should be quoted text, e.g. "{value}"'
         return False, None, f"should be text, got {_name(value)}"
 
@@ -502,7 +505,8 @@ def build_section(cls, raw, section: str, problems: list[ConfigProblem]):
             continue
         tp = hints.get(key, str)
         inner, _ = _unwrap_optional(tp)
-        if dataclasses.is_dataclass(inner) and isinstance(value, dict):
+        # A sub-table that is not a table is reported and defaulted by the recursion too.
+        if dataclasses.is_dataclass(inner):
             kwargs[key] = build_section(inner, value, f"{section}.{key}", problems)
             continue
         ok, coerced, note = coerce_value(value, tp)

@@ -17,6 +17,17 @@ def _load(tmp_path, text):
     return load_config_checked(path)
 
 
+def test_a_sub_table_that_is_not_a_table_is_defaulted_and_reported(tmp_path):
+    loaded = _load(tmp_path, "[filters]\ndisfluency = 5\n")
+    assert loaded.config.filters.disfluency.llm_enabled is False
+    assert any("filters.disfluency" in str(p) for p in loaded.problems)
+
+
+def test_an_unrequested_preset_is_not_reported_as_refused(tmp_path):
+    loaded = _load(tmp_path, "[cmdsafety]\nenabled = false\n")
+    assert loaded.problems == []
+
+
 @pytest.mark.parametrize(
     "line",
     [

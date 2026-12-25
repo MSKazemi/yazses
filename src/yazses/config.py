@@ -2756,7 +2756,8 @@ def load_config_checked(path: Path | None = None) -> LoadedConfig:
     from yazses.handsfree.preset import resolve_raw
 
     data, preset = resolve_raw(data)
-    if preset.refusal:
+    # The refusal is computed whether or not the preset was asked for.
+    if preset.requested and preset.refusal:
         problems.append(ConfigProblem("handsfree", "enabled", f"preset not applied: {preset.refusal}", False))
 
     hints = typing.get_type_hints(Config)
