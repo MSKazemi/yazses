@@ -212,11 +212,20 @@ def test_the_daemon_builds_its_budget_up_front() -> None:
     assert isinstance(d._ask_human_budget, InterruptBudget)
 
 
-def test_a_failure_reply_does_not_carry_the_exception_text() -> None:
-    def broken(_t: float) -> str:
+@pytest.mark.parametrize(
+    ("failing", "reply"),
+    [("speaker", "could not be asked"), ("listener", "question was spoken")],
+)
+def test_a_failure_reply_does_not_carry_the_exception_text(failing: str, reply: str) -> None:
+    def broken(_arg: object) -> str:
         raise RuntimeError("/home/SENTINEL/device")
 
-    service = _service(listener=broken)
-    with pytest.raises(Refusal, match="could not be asked") as info:
+    speaker = _Speaker()
+    if failing == "speaker":
+        speaker.speak = broken  # type: ignore[method-assign]
+        service = _service(speaker=speaker)
+    else:
+        service = _service(speaker=speaker, listener=broken)
+    with pytest.raises(Refusal, match=reply) as info:
         service.ask("anyone?", caller="a", timeout_s=1)
     assert "SENTINEL" not in str(info.value)
