@@ -89,6 +89,16 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - `[temporal]` no longer loses a whole utterance on an offset past the calendar ("in 3000000 days"); the words are typed as said.
 - `[redaction]` now masks a card number dictated next to other digits (an expiry or a CVV), which could get through partly unmasked, and no longer swallows the space after a masked card. A card written in Persian or Arabic-Indic digits is now recognised too. So is a card read out digit by digit before a CVV or expiry, which the phone rule masked only in part, and one written with dots or commas between its groups.
 - `[autopair]` no longer appends a stray `'` after "'90s", "'em", "'cause" and similar.
+### Fixed
+
+- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+  people's speech cannot be returned to an agent. Only one spoken question or Punch-In
+  re-speak uses the microphone at a time; a second is told to try again, instead of being
+  spoken into the first one's recording.
+
+### Fixed — `ask_human` listened after a question that was never spoken
+
+- With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with the reason, records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
