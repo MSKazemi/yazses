@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `meeting relabel --rename` with an unknown speaker said nothing
+
+- A mistyped speaker id (`speaker_9`, `Speaker_0`) renamed nobody while the command reported a normal re-render. It now names the ids that matched nothing and lists the ones the meeting has, as `yazses transcribe` does.
+
 ### Fixed — `yazses transcribe --language ""` did not auto-detect
 
 - The empty value was treated as "not given", so the configured `[recimport] language` (default `en`) was used and other languages were decoded as that one. It now auto-detects, as the flag's help says.

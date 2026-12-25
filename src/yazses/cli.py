@@ -1026,6 +1026,17 @@ def meeting_relabel(
         except (OSError, ValueError, KeyError) as exc:
             typer.echo(f"Could not relabel {meeting_id}: {exc}", err=True)
             raise typer.Exit(1)
+        utterances = store.load_result_view(d).utterances
+    # As `yazses transcribe` does: a --rename naming nobody must not look like success.
+    from yazses.recimport.naming import unmatched_renames
+
+    if stray := unmatched_renames(utterances, renames):
+        present = sorted({u.speaker for u in utterances if u.speaker})
+        typer.echo(
+            f"Note: --rename {', '.join(stray)} matched no speaker in this meeting"
+            + (f"; it has {', '.join(present)}." if present else "; it is not diarized."),
+            err=True,
+        )
     typer.echo(f"Re-rendered {meeting_id}:")
     for name, path in written.items():
         typer.echo(f"  {name}: {path}")
