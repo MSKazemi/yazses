@@ -23,6 +23,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `yazses hotkey set`, `audio use`, the Settings window and the other one-key writers could produce a file that no longer parsed, after which every setting fell back to its default: a section header with a comment, indented or spaced (`[hotkey]  # mine`) was not found and a second one was appended, and replacing a value written over several lines left its remaining lines behind. Both are now edited in place, and an edit that would still break a working file is refused with the file unchanged.
 
+### Fixed — macOS: the click observer reported success when its tap never attached
+
+- If the listen-only tap could not be added to its run loop, `start()` still returned and logged the tap as enabled, so implicit gaze calibration looked active and received no clicks. It now raises the reason and releases the tap.
+
+### Fixed — Windows: a refused `stop` was reported as stopped
+
+- When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. The failure is now raised, naming the process.
+
+### Fixed — macOS: `restart` could signal an unrelated process after a crash
+
+- The macOS lifecycle read only `daemon.pid`, not the daemon's instance lock as Linux and Windows do. After a crash or power cut the file kept a PID that macOS could give to another program, and `yazses restart` sent that program SIGTERM. With the file missing, a running daemon was reported as not running. The lock now decides.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
