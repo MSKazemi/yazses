@@ -114,6 +114,8 @@ startup crash with the reason and exits non-zero. If one is already running it
 **restarts** it (killing any stray duplicates) rather than spawning a second — so
 you never double-type. Warns if a runtime prerequisite is missing (run
 `yazses setup`) or if an `input`-group re-login is still pending.
+While a meeting is still being written up, `start` does not restart a running daemon: it
+refuses and names `yazses restart --force`.
 
 Once the daemon is up, `start` also sets YazSes to **start at login** if that is not set
 up yet, and says so. Pass `--no-autostart` to skip it. After `yazses autostart disable`
@@ -684,6 +686,10 @@ yazses autostart enable    # install + enable the login service
 yazses autostart status    # will YazSes be running after the next reboot?
 yazses autostart disable   # stop launching it at login
 ```
+
+On Linux, `autostart disable` also stops the daemon if the service is running it. While a
+meeting is still being written up it therefore refuses: wait for the write-up, or run
+`yazses stop --force` first and lose the speaker labels and minutes.
 
 `yazses doctor` also reports this as a **Starts at login** check.
 
