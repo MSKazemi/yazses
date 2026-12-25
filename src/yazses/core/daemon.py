@@ -9530,7 +9530,7 @@ class Daemon:
             text = _redact_for_typing(text, self._config.redaction)
 
         # Same order as the dictation path: the gate sees the final text.
-        if self._config.cmdsafety.enabled:
+        if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
             gated = self._cmdsafety_gate(text, event)
             if gated is None:
                 if event.get("cmdsafety_action") == "held":
