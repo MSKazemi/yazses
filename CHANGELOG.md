@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — spoken "change X to Y" failed on backslashes and on names like C++
+
+- A replacement containing a backslash (`C:\Users`) raised an error or was turned into a line break, and a target ending in a symbol (`C++`) was never found. The replacement is now literal and both work.
+
 ### Fixed — voice punctuation rewrote words inside hyphenated compounds
 
 - With `[commands] voice_punctuation` on, "comma-separated list" was typed as ",-separated list", "period-correct" as ".-correct" and "newline-delimited" with a line break in the middle. A punctuation name joined to another word by a hyphen is now left as written.
