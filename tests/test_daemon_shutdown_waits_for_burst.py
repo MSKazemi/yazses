@@ -18,6 +18,9 @@ from yazses.core.daemon import Daemon
 from yazses.core.inflight import InFlight
 from yazses.platform import get_platform
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 
 def _burst(tracker: InFlight, release: threading.Event, done: list[str]) -> threading.Thread:
     """A thread that is 'transcribing' until `release` is set."""
