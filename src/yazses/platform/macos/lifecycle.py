@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import contextlib
+import logging
 import os
 import signal
 import subprocess
@@ -13,6 +14,8 @@ from xml.sax.saxutils import escape
 from yazses.platform.base import Paths
 from yazses.system.relaunch import Mode, command_for
 from yazses.system.single_instance import holder_pid
+
+log = logging.getLogger(__name__)
 
 _LABEL = "com.yazses.daemon"
 
@@ -140,17 +143,37 @@ class MacosLifecycle:
         # launchd keeps the definition it bootstrapped and refuses a second bootstrap,
         # so a changed plist takes effect now only after a bootout. An unchanged one is
         # left alone: bootout would stop a daemon that launchd is running.
-        if self._is_loaded():
-            previous = _read(self._plist_path)
-            if previous is None:  # disabled earlier in this login session
-                previous = _read(self._disabled_copy)
-            if previous == plist:
-                self._write_plist(plist)
+        loaded = self._is_loaded()
+        on_disk = _read(self._plist_path)
+        current = on_disk
+        if current is None:  # disabled earlier in this login session
+            current = _read(self._disabled_copy)
+        data = plist.encode("utf-8")
+        if loaded and current == data:
+            if on_disk is None:
+                _replace_file(self._plist_path, data)
+            self._drop_disabled_copy()
+            return
+        # Written before the bootout, which can end this process.
+        _replace_file(self._plist_path, data)
+        if loaded:
+            # launchd sets this to the job's label, and children inherit it. A bootout
+            # from inside the job kills the caller before it can bootstrap again.
+            if os.environ.get("XPC_SERVICE_NAME") == _LABEL:
+                self._drop_disabled_copy()
+                log.info("Login item changed; launchd will load it at the next login.")
                 return
-            # Before the write: if the old job stays, the old file stays with it, and
-            # the next attempt still sees a difference.
-            self._unload(uid)
-        self._write_plist(plist)
+            try:
+                self._unload(uid)
+            except RuntimeError:
+                # The old job stayed, so the old file (or its absence) stays with it
+                # and the next attempt still sees a difference.
+                if on_disk is None:
+                    self._plist_path.unlink(missing_ok=True)
+                else:
+                    _replace_file(self._plist_path, on_disk)
+                raise
+        self._drop_disabled_copy()
         result = subprocess.run(
             ["launchctl", "bootstrap", f"gui/{uid}", str(self._plist_path)],
             check=False,
@@ -167,9 +190,8 @@ class MacosLifecycle:
                 f"(the login item was written to {self._plist_path} but is not loaded)"
             )
 
-    def _write_plist(self, plist: str) -> None:
-        self._plist_path.write_text(plist, encoding="utf-8")
-        # The file speaks for itself again. A copy left behind would, once the file
+    def _drop_disabled_copy(self) -> None:
+        # The plist speaks for itself again. A copy left behind would, once the file
         # is deleted by hand, vouch for a job that was since reloaded with another.
         self._disabled_copy.unlink(missing_ok=True)
 
@@ -217,19 +239,27 @@ class MacosLifecycle:
             # copy it reloads, which is safe, so a failed write is not an error.
             with contextlib.suppress(OSError):
                 self._disabled_copy.parent.mkdir(parents=True, exist_ok=True)
-                self._disabled_copy.write_text(previous, encoding="utf-8")
+                self._disabled_copy.write_bytes(previous)
         self._plist_path.unlink(missing_ok=True)
 
     def is_autostart_installed(self) -> bool:
         return self._plist_path.exists() and self._is_loaded()
 
 
-def _read(path: Path) -> str | None:
-    """The text of *path*, or None when there is no such file."""
+def _read(path: Path) -> bytes | None:
+    """The contents of *path*, or None when there is no such file."""
     try:
-        return path.read_text(encoding="utf-8", errors="replace")
+        return path.read_bytes()
     except FileNotFoundError:
         return None
+
+
+def _replace_file(path: Path, data: bytes) -> None:
+    """Write *data* so that *path* is never left truncated."""
+    target = Path(os.path.realpath(path))  # keep a symlinked plist a symlink
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_bytes(data)
+    os.replace(temporary, target)
 
 
 def _reason(result: subprocess.CompletedProcess[str]) -> str:
