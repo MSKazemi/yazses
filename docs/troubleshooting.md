@@ -155,13 +155,15 @@ permission dialog, and only falls through to the portal when `ydotoold` is not r
 Two things have to be true for `ydotool` to work, and on a stock Ubuntu **neither is by
 default** — which is why most Wayland users land on the portal:
 
-1. the **`ydotoold` daemon** must be installed. On Debian/Ubuntu it is a *separate package*
-   from the `ydotool` client, so installing `ydotool` alone leaves the service pointing at
-   a binary that does not exist;
+1. the **`ydotoold` daemon** must be installed. Up to Debian 12 and Ubuntu 24.04 it is a
+   *separate package* from the `ydotool` client; Ubuntu 26.04 includes it in `ydotool`;
+   Debian 13 has `ydotool` only in
+   [trixie-backports](install-linux.md#debian-13-ydotool-from-backports), which you have to
+   enable yourself;
 2. `/dev/uinput` must be openable by your user. It ships `0600 root:root`, so belonging to
    the `input` group grants nothing without a udev rule.
 
-`yazses setup` now does both:
+`yazses setup` does both, where the package is available:
 
 ```sh
 yazses setup      # installs ydotoold + the /dev/uinput udev rule, joins `input`
