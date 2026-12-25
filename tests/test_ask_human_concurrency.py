@@ -217,6 +217,6 @@ def test_a_failure_reply_does_not_carry_the_exception_text() -> None:
         raise RuntimeError("/home/SENTINEL/device")
 
     service = _service(listener=broken)
-    with pytest.raises(Refusal, match="could not be asked") as info:
+    with pytest.raises(Refusal, match="was spoken, at least in part") as info:
         service.ask("anyone?", caller="a", timeout_s=1)
     assert "SENTINEL" not in str(info.value)
