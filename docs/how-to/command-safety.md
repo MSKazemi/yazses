@@ -45,6 +45,11 @@ said is typed as normal dictation. You never have to remember a magic word to es
 | `cancel` | The held command is discarded. Nothing is typed. |
 | anything else | The held command is discarded, and your words are typed normally. |
 
+A confirmed dictation is delivered the way it would have been without the hold: with
+staged mode on it goes into the staged buffer until you commit it, and with suggestion
+mode on it is typed as a suggestion. This is the same for the command key, a face switch
+or a hum.
+
 ## What it catches
 
 From `cmdsafety/classify.py`, first match wins:
