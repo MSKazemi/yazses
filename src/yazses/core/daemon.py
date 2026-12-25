@@ -3196,6 +3196,14 @@ class Daemon:
             and self._handle_no_target(text)
         ):
             return
+        if self._config.fieldaware.enabled:
+            # No hold preceded this: ask which field is focused now, not at the last one.
+            detector = self._target_detector
+            role = detector.get_field_role() if detector is not None else None
+            shaped = self._fieldaware_shape(text, {}, role)
+            if shaped is None:
+                return
+            text = shaped
         self._forget_typed_text()
         self._active_injector().inject(text)
 
@@ -7196,6 +7204,16 @@ class Daemon:
             self._state.app_class = ""
             self._state.field_role = ""
         detector = self._target_detector
+        if detector is not None:
+            # A cached read, so done here: the probe below can answer after a short
+            # burst is already decoded, and that burst must still be refused in a
+            # password box.
+            try:
+                role = detector.get_field_role()
+            except Exception:
+                role = ""
+            with self._lock:
+                self._state.field_role = role
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 
