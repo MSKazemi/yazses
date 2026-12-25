@@ -64,7 +64,7 @@ Start YazSes automatically at login, so it survives a reboot.
 
 ### `yazses autostart disable`
 
-Stop starting YazSes at login. The daemon keeps running until you stop it.
+Stop starting YazSes at login.
 
 ### `yazses autostart enable`
 

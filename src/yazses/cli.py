@@ -2086,6 +2086,10 @@ def start(
     _offer_dormant_install(platform)
     _clear_stop_request(platform)
     if platform.lifecycle.is_running():
+        # Starting a running daemon restarts it, so it asks what `restart` asks.
+        _refuse_while_finalizing(
+            platform, "Restarting", False, escape="run `yazses restart --force`"
+        )
         typer.echo("YazSes is already running — restarting it cleanly...")
         _restart_daemon(platform)
     else:
@@ -2181,7 +2185,9 @@ def _warn_meeting_ended() -> None:
     )
 
 
-def _refuse_while_finalizing(platform, action: str, force: bool) -> None:
+def _refuse_while_finalizing(
+    platform, action: str, force: bool, *, escape: str = "re-run with --force"
+) -> None:
     """Stop the caller when a meeting post-pass is running, unless --force."""
     if force or not _finalizing_meeting(platform):
         return
@@ -2189,7 +2195,7 @@ def _refuse_while_finalizing(platform, action: str, force: bool) -> None:
         f"A meeting is still being written up — diarization and the notes are running.\n"
         f"{action} now loses them: the live transcript survives, the speaker labels and "
         f"minutes do not.\n"
-        f"Wait for `yazses meeting status` to report it done, or re-run with --force.",
+        f"Wait for `yazses meeting status` to report it done, or {escape}.",
         err=True,
     )
     raise typer.Exit(1)
@@ -4640,11 +4646,19 @@ def autostart_enable() -> None:
     epilog=_examples("yazses autostart disable   stop launching YazSes at login"),
 )
 def autostart_disable() -> None:
-    """Stop starting YazSes at login. The daemon keeps running until you stop it.
+    """Stop starting YazSes at login.
+
+    Where systemd runs the daemon (Linux), this also stops it; elsewhere it keeps
+    running until you stop it.
 
     The choice is remembered, so a later `yazses start` does not turn it back on.
     """
     platform = get_platform()
+    if _systemd_managed():
+        # `systemctl --user disable --now` also stops the running daemon.
+        _refuse_while_finalizing(
+            platform, "Disabling autostart", False, escape="run `yazses stop --force` first"
+        )
     try:
         platform.lifecycle.uninstall_autostart()
     except Exception as exc:  # noqa: BLE001

@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — two commands could stop the daemon mid meeting write-up
+
+- `yazses start` on a running daemon, and `yazses autostart disable` where systemd runs
+  it, now refuse while a meeting is still being written up, as `stop` and `restart` do.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.
