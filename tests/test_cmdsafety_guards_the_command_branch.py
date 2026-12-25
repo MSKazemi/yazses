@@ -264,3 +264,18 @@ def test_nothing_changes_when_the_feature_is_off(mocker) -> None:
     # The call sits inside a `[cmdsafety] enabled` test rather than running always.
     window = source[max(0, guard - 300):guard]
     assert "self._config.cmdsafety.enabled" in window
+
+
+def test_confirm_in_command_mode_types_held_text(mocker) -> None:
+    """A held snippet or "spell ..." has no command intent; confirm must still type it."""
+    d = _daemon(mocker)
+    d._cmdsafety.hold("rm -rf build")
+    d._cmdsafety_intent = None
+    d._config.injection.target_guard = "off"
+    d._config.fieldaware.enabled = False
+    d._recheck_input_block = mocker.MagicMock()
+    d._forget_typed_text = mocker.MagicMock()
+    d._active_injector = mocker.MagicMock()
+
+    assert d._cmdsafety_answer("confirm", {}) is True
+    d._active_injector.return_value.inject.assert_called_once_with("rm -rf build")

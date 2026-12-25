@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import logging
 from collections.abc import Mapping, Sequence
+from typing import cast
 
 from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.commands.macros import MacroContext, expand
@@ -221,8 +222,9 @@ def dispatch(intent: CommandIntent, injector: InjectorBackend, notify_fn=None,
     `DEFAULT_KEYMAP` unchanged. A profile's ``keymap`` is already the platform's own
     (`commands/profiles.py` builds a Cmd registry on macOS), so it is not translated.
     """
+    sent = _Sent(injector)
     try:
-        _execute(intent, injector, macro_table, macro_context, keymap,
+        _execute(intent, cast(InjectorBackend, sent), macro_table, macro_context, keymap,
                  default_keymap(primary_modifier))
         if notify_fn and intent.intent != IntentType.DICTATE:
             notify_fn("command_dispatched", {
@@ -240,8 +242,26 @@ def dispatch(intent: CommandIntent, injector: InjectorBackend, notify_fn=None,
                  "count above %d); nothing was sent.", intent.action, MAX_REPEAT)
     except Exception as exc:
         log.error("dispatch failed for action %r: %s", intent.action, exc)
-        # Fall back to raw text injection on error
-        injector.inject(intent.raw_text)
+        # Fall back to raw text injection on error, unless part of the command already
+        # went out: the words would land in the middle of a macro or a command line.
+        if not sent.any:
+            injector.inject(intent.raw_text)
+
+
+class _Sent:
+    """An injector that remembers whether any call on it has succeeded."""
+
+    def __init__(self, injector: InjectorBackend) -> None:
+        self._injector = injector
+        self.any = False
+
+    def inject(self, text: str) -> None:
+        self._injector.inject(text)
+        self.any = True
+
+    def inject_key_sequence(self, keys: list[str]) -> None:
+        self._injector.inject_key_sequence(keys)
+        self.any = True
 
 
 #: Actions that type content (a name, a number, a shell command) as well as keys.
