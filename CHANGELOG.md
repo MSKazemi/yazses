@@ -157,7 +157,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — a second overlay, and a stale model or language check in Settings
 
-- A daemon that crashed or was killed left its voice-activity overlay running, and the next one started another on top of it. Only one overlay now runs at a time.
+- A daemon that crashed or was killed left its voice-activity overlay running, and the next one started another on top of it. Only one overlay now runs at a time: the newest one takes over, so a left-over overlay does not keep old settings.
 - If the model or spoken language was changed outside an open Settings window (CLI or editor), changing the other one there was checked against the old value and could save an English-only model with another language. The window now checks against the config as it is.
 
 ### Fixed — Settings: the two no-text-target controls could disagree after Apply
@@ -1312,6 +1312,22 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 ### Fixed — a Turkish dotted capital I broke spoken self-corrections
 
 - "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
+
+- `yazses features` called safety keys you had not set "your own" when it explained a refused hands-free preset. It now names only the keys your file sets.
+
+### Fixed — a command-key sentence containing a layout word acted on the window
+
+With `windowctl` enabled, any command-key utterance containing a layout word moved or closed
+the active window: "change minimize to reduce" minimised it instead of editing the text. A
+window command must now be the whole utterance (an optional "please" is allowed).
+
+### Fixed — a house-style variant starting or ending in punctuation never matched
+
+A `style-rules.toml` variant such as `c++` or `.net` was silently never applied.
+
+### Fixed — `yazses case` cut letters off text containing "İ"
+
+- A spoken style command read the text at shifted positions when "İ" came before it: "İİ make this snake case hello world" gave `ello_world`. The text is now kept whole.
 
 ## [2.53.0] - 2026-11-28
 

@@ -115,7 +115,9 @@ def split_style_command(text: str) -> tuple[str | None, str]:
     matching, so `make this snake case MyThing` still sees `MyThing`.
     """
     raw = text or ""
-    low = raw.lower()
+    # "İ" (U+0130) lowercases to two characters, which would shift every offset found
+    # in `low` against `raw`, so it is folded to a plain "i" first.
+    low = raw.replace("\u0130", "i").lower()
     lead = re.search(_LEAD_IN, low)
     start_at = lead.end() if lead else 0
 
