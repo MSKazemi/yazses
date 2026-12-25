@@ -590,6 +590,7 @@ def record_edit(meeting_dir: str | Path, changes: dict) -> None:
     if not meta:
         return
     meta.update(changes)
+    meta["id"] = d.name  # summary.md names it in `meeting recover <id>`
     try:
         write_meta(d, meta)
     except OSError:

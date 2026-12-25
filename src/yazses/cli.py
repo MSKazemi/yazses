@@ -1159,7 +1159,7 @@ def meeting_summary(
         pass  # a folder that cannot take a lock file is still worth describing
     try:
         # Read again: it may have changed between the listing and the lock.
-        meta = {**meta, **store.read_meta(d)}
+        meta = {**meta, **store.read_meta(d), "id": mid}  # the recorded id may be stale
         # `ensure_quality`, not `read_quality`: a meeting recorded before the quality check
         # existed has no verdict, and the meeting that motivated the check is one of them.
         # It is computed from the stored transcript here and written back, so asking about
