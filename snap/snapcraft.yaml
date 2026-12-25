@@ -223,7 +223,8 @@ parts:
       # here explicitly. A snap cannot pip-install at runtime (read-only squashfs
       # + PEP 668), so leaving it out would silently remove both features for the
       # life of the revision. Publishes manylinux wheels for x86_64 and aarch64.
-      - PySide6>=6.11.1
+      # Capped like the `desktop` extra in pyproject.toml, which says why.
+      - PySide6>=6.11.1,<6.12
       # Optional-feature libraries, bundled because a snap can NEVER install
       # them later: the payload is a read-only squashfs and the staged Debian
       # python ships a PEP 668 EXTERNALLY-MANAGED marker, so `yazses features
