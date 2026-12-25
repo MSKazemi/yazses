@@ -103,11 +103,14 @@ def test_the_recorder_sees_a_cached_import_and_ignores_other_callers(tripwire) -
 
 
 @pytest.fixture
-def started(monkeypatch: pytest.MonkeyPatch):
+def started(monkeypatch: pytest.MonkeyPatch, sandbox_paths):
     """`(build)`: a daemon after `__init__` and the real `_build_pipeline()`.
 
     The same stubs as `tests/test_perception_daemon_lifecycle.py::built`, for the same
     reasons: no speech model, no OS hotkey listener, no injector env vars left behind.
+
+    `sandbox_paths` because an enabled feature opens its files for real: `[learning]`
+    would otherwise open the developer's own corpus, and its writer thread prunes it.
     """
     import yazses.core.daemon as daemon_mod
     import yazses.inject.auto as inject_auto
@@ -133,6 +136,11 @@ def started(monkeypatch: pytest.MonkeyPatch):
     yield build
     for daemon in made:
         daemon._shutdown()
+
+
+def test_a_started_daemon_keeps_its_files_in_the_sandbox(started, sandbox_paths) -> None:
+    daemon = started(Config(), pipeline=False)
+    assert daemon._platform.paths.data_dir == sandbox_paths.data_dir
 
 
 def test_constructing_a_default_daemon_imports_no_disabled_feature(tripwire, started) -> None:
