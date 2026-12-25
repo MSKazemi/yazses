@@ -267,7 +267,7 @@ def test_linux_leaves_a_still_running_xdg_open_alone(monkeypatch) -> None:
             reapers[-1]["started"] = True
 
     monkeypatch.setattr(linux_fileopen.threading, "Thread", _Thread)
-    LinuxUrlOpener().open_url(URL)  # no exception: handed off
+    assert LinuxUrlOpener().open_url(URL) == "pending"  # may still fail
     assert proc.killed is False
     assert len(reapers) == 1 and reapers[0]["started"] is True
     assert reapers[0]["target"] == proc.wait
@@ -768,7 +768,7 @@ def test_an_unpredicted_request_handle_counts_as_accepted(jeepney, monkeypatch) 
     bus = _FakeBus(openuri="other-handle")
     _use_bus(monkeypatch, bus)
     spawned = _record_spawns(monkeypatch)
-    LinuxUrlOpener().open_url(URL)
+    assert LinuxUrlOpener().open_url(URL) == "pending"
     assert spawned == []
     assert bus.waits == []
     assert bus.closed == 1
@@ -781,7 +781,7 @@ def test_no_response_yet_is_a_hand_off_and_the_connection_is_kept(jeepney, monke
     _use_bus(monkeypatch, bus)
     spawned = _record_spawns(monkeypatch)
     threads = _record_threads(monkeypatch)
-    LinuxUrlOpener().open_url(URL)  # no exception: handed off
+    assert LinuxUrlOpener().open_url(URL) == "pending"
     assert spawned == []
     assert len(threads) == 1 and threads[0]["started"] is True and threads[0]["daemon"] is True
     assert bus.closed == 0, "the connection belongs to the waiting thread now"

@@ -156,6 +156,12 @@ _TOGGLE_POLL_S = 0.1
 #: dictation is still being transcribed or typed, or the microphone belongs to enrollment.
 #: READBACK and MEETING are absent on purpose: a press there starts dictation (and barges
 #: in on read-back) exactly as a hold-to-talk press does.
+#: States that belong to a burst, a meeting or enrolment in progress. A remote session
+#: coming up must not overwrite them.
+_REMOTE_KEEPS_STATES = frozenset(
+    {TrayState.RECORDING, TrayState.TRANSCRIBING, TrayState.INJECTING,
+     TrayState.MEETING, TrayState.ENROLLING}
+)
 _TOGGLE_BUSY_STATES = frozenset(
     {TrayState.TRANSCRIBING, TrayState.INJECTING, TrayState.LOADING, TrayState.ENROLLING}
 )
@@ -613,6 +619,13 @@ class Daemon:
     _capped_command_mode: bool = False
     #: The thread running `_end_capped_hold`, joined before the next burst starts.
     _cap_thread: threading.Thread | None = None
+    #: `ask_human` and Punch-In borrow the hold-to-talk recorder. The token names the
+    #: borrowing take in progress; a hold that starts clears it and owns the microphone.
+    _side_take: object | None = None
+    _side_lock = threading.Lock()
+    #: A release has taken the hold but `recorder.stop()` has not handed its clip over
+    #: yet, and the state no longer reads RECORDING. Guarded by `_lock`.
+    _hold_closing: bool = False
     #: Per thread: set (by `_keyless_hold`) while a face switch or biosignal hold calls the
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
@@ -781,6 +794,7 @@ class Daemon:
         # Staged dictation (#294): when on, a burst lands here for review instead
         # of typing straight into the focused app. Off by default.
         self._staged = StagedBuffer()
+        self._no_target_copied = False  # set by `_handle_no_target`
         # Send to (ADR-031): the last burst this daemon typed, kept only while
         # [sendto] is on, so "send to Claude" without staged mode has a text to hand
         # over. In memory, one burst, never logged. The opener is the injectable seam
@@ -1850,7 +1864,9 @@ class Daemon:
         takes to enter RECORDING, so a press cannot slip in between "idle" and the
         unload. `detach_if_idle` never blocks and refuses while any decode is counted in,
         so a decode outside the hold path (a meeting chunk, a spoken answer, a streaming
-        window) is never cut short either. The model is dropped after the lock is
+        window) is never cut short either. `ask_human` and Punch-In record while the
+        state stays IDLE, so a side take counts as use: otherwise a long one would lose
+        the model under the speaker and wait for a reload afterwards. The model is dropped after the lock is
         released: its native destructor is not instant, and a press must not wait on it.
         """
         engine = self._idle_unload_engine
@@ -1860,6 +1876,11 @@ class Daemon:
             if not self._state.ready or self._state.state not in (
                 TrayState.IDLE, TrayState.PAUSED,
             ):
+                return False
+            # Read without `_side_lock`, which is taken before `self._lock`, never
+            # after. A take that starts just after this read prefetches the model.
+            if self._side_take is not None:
+                engine.touch()
                 return False
             released = engine.detach_if_idle()
         if released is None:
@@ -4796,6 +4817,36 @@ class Daemon:
     def _is_keyless_hold(self) -> bool:
         return bool(getattr(self._keyless_local, "on", False))
 
+    def _start_side_recording(self) -> object | None:
+        """Open the shared recorder for a take that is not a hold (ask_human, Punch-In).
+
+        Returns a token for `_stop_side_recording`, or None when the recorder is taken:
+        a hold in progress, a capped clip waiting for its key-up, or another such take.
+        """
+        assert self._recorder is not None
+        with self._side_lock:
+            with self._lock:
+                busy = (
+                    self._state.state == TrayState.RECORDING
+                    or self._capped_clip
+                    or self._hold_closing
+                    or self._side_take is not None
+                )
+            if busy:
+                return None
+            self._recorder.start()
+            token = self._side_take = object()
+            return token
+
+    def _stop_side_recording(self, token: object) -> np.ndarray | None:
+        """Stop the take ``token`` opened; None if a hold has taken the recorder since."""
+        assert self._recorder is not None
+        with self._side_lock:
+            if self._side_take is not token:
+                return None  # the clip in the recorder is the user's dictation now
+            self._side_take = None
+            return self._recorder.stop()
+
     def _on_switch_hold_start(self, leaked: int = 0) -> None:
         """Hold-start from a face switch: no keyboard key is down."""
         with self._keyless_hold():
@@ -4877,7 +4928,12 @@ class Daemon:
             # its release never reached us: that release must not swallow this one.
             self._hold_capped = False
             dropped, self._capped_clip = self._capped_clip, False
+            self._hold_closing = False  # this hold reads RECORDING instead
             self._capped_command_mode = False
+        # After the state reads RECORDING, so no new side take can open in between:
+        # this hold now owns the recorder, and a running side take must not stop it.
+        with self._side_lock:
+            self._side_take = None
         if dropped:
             # The key-up of a capped keyboard hold never arrived. Its clip is not typed
             # now: the key that is down at this moment would turn the text into
@@ -5189,6 +5245,8 @@ class Daemon:
             else:
                 with self._lock:
                     capped_clip, self._capped_clip = self._capped_clip, False
+                    if capped_clip:
+                        self._hold_closing = True  # the kept clip is still in the recorder
                 if capped_clip:
                     self._join_cap_thread()  # it may still be closing the stream
                     self._command_mode = self._capped_command_mode
@@ -5216,6 +5274,7 @@ class Daemon:
                     self._hold_capped = False
                 elif not capped_clip and self._capped_clip:
                     capped_clip, self._capped_clip = True, False
+                    self._hold_closing = True
                     self._command_mode = self._capped_command_mode
                     self._capped_command_mode = False
         if late_switch:
@@ -5267,12 +5326,18 @@ class Daemon:
             self._stream_engine.request_stop()
 
         if self._recorder is None or self._engine is None or self._injector is None:
+            with self._lock:
+                self._hold_closing = False
             self._await_hotkey_release()
             return
-        if not in_burst and not getattr(self._recorder, "has_clip", True):
-            # The unpaired release: no burst, nothing captured. Not a silent clip either --
-            # counting it as one would feed the adaptive VAD a 0.0 and the silent streak a
-            # miss. (A recorder that cannot say whether it holds a clip is treated as before.)
+        if not in_burst and (
+            self._side_take is not None or not getattr(self._recorder, "has_clip", True)
+        ):
+            # The unpaired release: no burst, nothing captured -- or what the recorder
+            # holds is an `ask_human` / Punch-In take, which must not be typed. Not a
+            # silent clip either -- counting it as one would feed the adaptive VAD a 0.0
+            # and the silent streak a miss. (A recorder that cannot say whether it holds
+            # a clip is treated as before.)
             self._await_hotkey_release()
             return
         with self._lock:
@@ -5284,6 +5349,9 @@ class Daemon:
             self._state.state = (
                 TrayState.LOADING if self._stt_reload_pending() else TrayState.TRANSCRIBING
             )
+            # Until `recorder.stop()` below, a side take would restart the recorder
+            # and discard this clip.
+            self._hold_closing = True
 
         stream_injector = self._stream_injector
         self._stream_injector = None
@@ -5306,9 +5374,16 @@ class Daemon:
         # on screen (a paced burst that typed its first clauses, or a streaming commit).
         # Only the wording of the "not typed" notice depends on it.
         inject_maybe_partial = False
+        # Staged bursts a spoken commit took out of the buffer that have not reached
+        # the window (or the clipboard) yet. The `finally` puts them back.
+        undelivered_chunks: list[str] = []
 
         try:
-            audio = self._recorder.stop()
+            try:
+                audio = self._recorder.stop()
+            finally:
+                with self._lock:
+                    self._hold_closing = False
 
             # Modifier hotkeys start recording on key-down, so voice onset is
             # already in `audio`. (The old code pushed this recording into the
@@ -5540,11 +5615,10 @@ class Daemon:
                     log.debug("Whisper detection failed; treating as voiced.",
                               exc_info=True)
 
-            use_streaming = (
-                self._config.streaming.enabled
-                and self._stream_engine is not None
-                and stream_injector is not None
-            )
+            # The injector exists only if streaming was on when this hold began, and it
+            # is what put partials on screen. Not the live config flag: turned off over
+            # IPC mid-hold, that typed the whole text again after the partials.
+            use_streaming = self._stream_engine is not None and stream_injector is not None
 
             # Involuntary-vocalization excision (ADR-v2-102): silence an isolated cough /
             # sneeze / throat-clear in the burst so Whisper never turns it into a ghost word.
@@ -5623,7 +5697,17 @@ class Daemon:
             t_decode = time.monotonic()
             if use_streaming:
                 assert self._stream_engine is not None
-                text = self._stream_engine.commit()
+                try:
+                    text = self._stream_engine.commit()
+                except Exception:
+                    # A failed decode is not silence. In plain dictation the partials
+                    # already typed are the only text left of this take, so the error
+                    # handler below must not erase them. Staged, command and
+                    # command-safety bursts still take them back.
+                    if not (command_mode or self._config.staged.enabled
+                            or self._config.cmdsafety.enabled):
+                        stream_injector = None
+                    raise
             else:
                 # Adaptive Latency Governor (ADR-v2-073): on a loaded machine this
                 # is a smaller model at a narrower beam. `self._engine` whenever
@@ -6466,10 +6550,12 @@ class Daemon:
                 # buffer contents and falls through to the ordinary injection path
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
+                    chunks_before = list(self._staged.chunks)
                     staged_text = self._stage_or_commit(text, event)
                     if staged_text is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
+                    undelivered_chunks = chunks_before
                     text = staged_text
                     event["final_text"] = text
 
@@ -6484,6 +6570,8 @@ class Daemon:
                     and self._handle_no_target(text)
                 ):
                     event["discard_reason"] = "no_target"
+                    if self._no_target_copied:
+                        undelivered_chunks = []  # the clipboard has the text
                     if use_streaming and stream_injector is not None:
                         stream_injector.cancel()
                     return
@@ -6567,6 +6655,7 @@ class Daemon:
                     event["injected"] = False
                     event.setdefault("discard_reason", "inject_failed")
                     raise
+                undelivered_chunks = []
                 self._last_dictation_monotonic = time.monotonic()
                 self._last_dictation_tail = text[-1:]
                 if self._config.revise.enabled:
@@ -6618,6 +6707,11 @@ class Daemon:
             # waited for the overlapped hotkey release yet: wait here, so a hold-end
             # never leaves a ydotool running into the next hold.
             self._await_hotkey_release()
+            if undelivered_chunks:
+                # In front of anything staged since, with the burst boundaries intact,
+                # so "scratch that" still removes one burst.
+                self._staged.chunks[:0] = undelivered_chunks
+                self._notify_staged("Not committed; the text is still staged.")
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
             # return value through each early return. The per-burst result was always
@@ -7185,9 +7279,10 @@ class Daemon:
 
         The text is chosen by `sendto.targets.choose_text`: the staged buffer when
         staged mode is on — "send to Claude" is then a commit target beside typing it —
-        otherwise the last burst this daemon typed. The buffer is cleared only after
-        a successful hand-off; every refusal (too long, nothing staged, the client did
-        not open) leaves it exactly as it was.
+        otherwise the last burst this daemon typed. Only the bursts that were handed
+        over are cleared, and only after a confirmed hand-off: every refusal (too
+        long, nothing staged, the client did not open) and an unconfirmed one (the
+        desktop has not answered yet) keep them, as is anything staged meanwhile.
 
         Returns a dict with no text in it: target, label, character count, the reason
         on refusal and the user-facing message. `sendto.handoff` logs the target and
@@ -7195,16 +7290,19 @@ class Daemon:
         """
         from yazses.sendto.handoff import hand_off
         from yazses.sendto.targets import choose_text
+        from yazses.staged.buffer import join_chunks
 
+        # A copy: dictation can stage more while the desktop is still answering.
+        sent_chunks = list(self._staged.chunks)
         choice = choose_text(
             staged_enabled=self._config.staged.enabled,
-            staged_text=self._staged.text,
+            staged_text=join_chunks(sent_chunks),
             last_burst=self._sendto_last_burst,
         )
         result = hand_off(target, choice.text, opener=self._sendto_opener,
                           staged=choice.source == "staged")
-        if result.ok and choice.source == "staged":
-            self._staged.discard()
+        if result.ok and not result.pending and choice.source == "staged":
+            self._staged.discard_sent(sent_chunks)
         self._notify_sendto(result.message)
         return {**result.as_dict(), "source": choice.source}
 
@@ -7779,6 +7877,9 @@ class Daemon:
         ``warn`` → notify but let the caller type as usual. ``off`` never reaches here.
         """
         action = self._config.injection.target_guard
+        # Whether the suppressed text is safe on the clipboard; a staged commit keeps
+        # its buffer when it is not.
+        self._no_target_copied = False
         with self._lock:
             block = self._state.target_block
         if block == "elevated":
@@ -7787,6 +7888,7 @@ class Daemon:
             from yazses.system.clipboard import set_clipboard
 
             copied = set_clipboard(text)
+            self._no_target_copied = bool(copied)
             log.info("No text target -- transcript %s the clipboard.",
                      "copied to" if copied else "could NOT be copied to")
             body = (
@@ -7819,6 +7921,7 @@ class Daemon:
             from yazses.system.clipboard import set_clipboard
 
             copied = set_clipboard(text)
+            self._no_target_copied = bool(copied)
             log.info("Focused window is elevated -- transcript %s the clipboard.",
                      "copied to" if copied else "could NOT be copied to")
             body = (
@@ -8404,13 +8507,17 @@ class Daemon:
         """
         if self._recorder is None or self._engine is None:
             return ""
-        self._recorder.start()
-        self._prefetch_stt_engine()
-        window = max(0.0, self._config.punch_in.record_seconds)
-        if window:
-            time.sleep(window)
-        audio = self._recorder.stop()
-        if audio.size == 0:
+        token = self._start_side_recording()
+        if token is None:
+            return ""
+        try:
+            self._prefetch_stt_engine()
+            window = max(0.0, self._config.punch_in.record_seconds)
+            if window:
+                time.sleep(window)
+        finally:
+            audio = self._stop_side_recording(token)
+        if audio is None or audio.size == 0:
             return ""
         text = self._engine.transcribe(audio, self._config.audio.sample_rate)
         return clean_text(text)
@@ -10870,9 +10977,10 @@ class Daemon:
                     "run `yazses remote --stop` first",
                 }
             self._remote_generation = generation = getattr(self, "_remote_generation", 0) + 1
-            # Not compare-and-set (unlike `_handle_remote_stop` and the failure path
-            # below): this still overwrites whatever state the daemon is in.
-            self._state.state = TrayState.REMOTE_SETUP
+            # A recording's watchers (toggle, auto-stop, the cap) read any other state
+            # as "ended elsewhere" and would leave its microphone open.
+            if self._state.state not in _REMOTE_KEEPS_STATES:
+                self._state.state = TrayState.REMOTE_SETUP
 
         def _connect() -> None:
             try:
@@ -10891,7 +10999,9 @@ class Daemon:
                     if wanted:
                         self._remote_forwarder = fwd
                         self._remote_injector = proxy
-                        self._state.state = TrayState.REMOTE_ACTIVE
+                        # The session routes text whatever the state reads.
+                        if self._state.state not in _REMOTE_KEEPS_STATES:
+                            self._state.state = TrayState.REMOTE_ACTIVE
                 if not wanted:
                     fwd.disconnect()
                     log.info("Remote session to %s was cancelled before it came up", host)
@@ -11118,18 +11228,25 @@ class Daemon:
             no_speech_s=mcp.ask_human_no_speech_s,
         )
         outcome: str | None = None
-        recorder.start()
+        token = self._start_side_recording()
+        if token is None:
+            log.info("ask_human: a dictation is using the microphone; not listening.")
+            return ""
         try:
             self._prefetch_stt_engine()
-            while outcome is None:
+            while outcome is None and self._side_take is token:
                 time.sleep(_ASK_HUMAN_POLL_S)
                 with self._lock:
                     level = self._state.audio_level
                 outcome = judge.observe(time.monotonic(), level >= threshold)
         finally:
-            audio = recorder.stop()
-            with self._lock:
-                self._state.audio_level = 0.0  # the answer is over; the overlay calms down
+            audio = self._stop_side_recording(token)
+            if audio is not None:
+                with self._lock:
+                    self._state.audio_level = 0.0  # the answer is over; the overlay calms down
+        if audio is None:
+            log.info("ask_human: a dictation started while listening; no answer is taken.")
+            return ""
         log.info("ask_human: listening ended (%s) after %.1f s.", outcome,
                  time.monotonic() - started)
         if outcome == NO_SPEECH:

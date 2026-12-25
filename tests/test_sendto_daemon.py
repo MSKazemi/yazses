@@ -22,6 +22,7 @@ from yazses.config import Config, SendtoConfig, StagedConfig
 from yazses.core.daemon import Daemon
 from yazses.ipc.protocol import Request
 from yazses.platform import get_platform
+from yazses.platform.base import URL_OPEN_PENDING
 from yazses.sendto.targets import CLAUDE_MAX_CHARS
 
 
@@ -209,3 +210,48 @@ def test_a_default_daemon_keeps_no_burst(mocker):
     d = Daemon(config=Config(), platform=get_platform())
     assert d._config.sendto.enabled is False
     assert d._sendto_last_burst == ""
+
+
+# ---- text that must survive a hand-off ----------------------------------------------
+
+
+def test_a_burst_staged_during_the_hand_off_is_kept(mocker):
+    d = _daemon(mocker, staged=True)
+
+    def opener(url: str) -> bool:
+        d._staged.stage("said while waiting")
+        return True
+
+    d._sendto_opener = opener
+    d._staged.stage("hand this over")
+
+    assert d._send_to("claude")["ok"] is True
+    assert d._staged.chunks == ["said while waiting"]
+
+
+def test_an_undo_then_new_burst_during_the_hand_off_keeps_the_new_one(mocker):
+    d = _daemon(mocker, staged=True)
+
+    def opener(url: str) -> bool:
+        d._staged.undo()
+        d._staged.stage("replacement")
+        return True
+
+    d._sendto_opener = opener
+    d._staged.stage("first")
+    d._staged.stage("second")
+
+    d._send_to("claude")
+
+    assert d._staged.chunks == ["replacement"]
+
+
+def test_an_unconfirmed_hand_off_keeps_the_staged_buffer(mocker):
+    d = _daemon(mocker, staged=True, opener=_Opener(result=URL_OPEN_PENDING))
+    d._staged.stage("keep me")
+
+    out = d._send_to("claude")
+
+    assert out["ok"] is True and "pending" not in out
+    assert d._staged.text == "keep me"
+    assert "still in the staged buffer" in str(out["message"])
