@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import re
 
+from yazses.postprocess.mdescape import escape_inline, escape_line
+
 _NUM_WORDS = {
     "one": 1, "two": 2, "three": 3, "four": 4, "five": 5,
     "six": 6, "seven": 7, "eight": 8, "nine": 9, "ten": 10,
@@ -82,16 +84,27 @@ class SpeakerLabelMap:
 
 
 def render_attributed_markdown(turns, label_map: SpeakerLabelMap) -> str:
-    """Render ``(speaker_id, text)`` turns as ``**Name:** text`` lines, merging runs. Pure."""
-    lines: list[str] = []
-    prev = None
+    """Render ``(speaker_id, text)`` turns as ``**Name:** text`` lines, merging runs. Pure.
+
+    Names and text are escaped for Markdown; see :mod:`yazses.postprocess.mdescape`.
+    """
+    runs: list[tuple[str, list[str]]] = []
     for raw, text in turns:
         name = label_map.display(raw)
-        if name == prev:
-            lines[-1] = f"{lines[-1]} {text}".rstrip()
+        if runs and name == runs[-1][0]:
+            runs[-1][1].append(text)
         else:
-            if lines and "" in (name, prev):
-                lines.append("")  # unlabelled words must not share a speaker's paragraph
-            lines.append((f"**{name}:** {text}" if name else text).rstrip())
-            prev = name
+            runs.append((name, [text]))
+    lines: list[str] = []
+    prev = None
+    for name, texts in runs:
+        if lines and "" in (name, prev):
+            lines.append("")  # unlabelled words must not share a speaker's paragraph
+        said = " ".join(texts)
+        if name:
+            line = f"**{escape_inline(name)}:** {escape_inline(said)}"
+        else:
+            line = escape_line(said)
+        lines.append(line.rstrip())
+        prev = name
     return "\n".join(lines)
