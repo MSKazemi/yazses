@@ -86,7 +86,7 @@ def test_another_applications_late_deactivate_is_ignored():
 
 
 def test_focus_on_an_unreadable_element_is_unknown():
-    tracker = _tracker_on(_Accessible("password text"))
+    tracker = _tracker_on(_Accessible("entry"))
     tracker.on_focus_event(_event(object()), _EDITABLE)
     _assert_unknown(tracker)
 
@@ -114,3 +114,95 @@ def test_context_reads_with_the_sessions_own_tool(monkeypatch, reader, wayland, 
     monkeypatch.setattr(context_read, "_run", lambda cmd: calls.append(cmd[0]) or "")
     getattr(context_read, reader)()
     assert set(calls) == {tool}
+
+
+def _window(app="editor"):
+    window = _Accessible("frame", app=app)
+    window.parent = _Accessible("application", app=app)
+    return window
+
+
+def _in(window, role):
+    field = _Accessible(role)
+    field._app = window.getApplication()
+    field.parent = window
+    return field
+
+
+def _on_password():
+    window = _window()
+    return _tracker_on(_in(window, "password text")), window
+
+
+def test_returning_to_the_window_brings_its_password_field_back():
+    tracker, window = _on_password()
+    tracker.on_window_deactivate(_event(window))
+    _assert_unknown(tracker)
+    tracker.on_window_activate(_event(window))
+    assert tracker.get_role() == "password text"
+    assert tracker.get_app_class() == "editor"
+
+
+def test_a_password_field_survives_focus_out_and_in_with_no_new_focus_event():
+    tracker, window = _on_password()
+    tracker.on_focus_event(_event(tracker._source, gained=0), _EDITABLE)
+    tracker.on_focus_event(_event(object()), _EDITABLE)
+    assert tracker.get_role() == "password text"
+    tracker.on_window_deactivate(_event(window))
+    tracker.on_window_activate(_event(window))
+    assert tracker.get_role() == "password text"
+
+
+def test_the_password_is_not_carried_into_another_window():
+    tracker, window = _on_password()
+    other = _window(app="other")
+    tracker.on_window_activate(_event(other))  # no deactivate was sent
+    _assert_unknown(tracker)
+    tracker.on_window_activate(_event(window))
+    assert tracker.get_role() == "password text"
+
+
+def test_a_new_focus_in_the_window_replaces_the_remembered_password():
+    tracker, window = _on_password()
+    tracker.on_focus_event(_event(_in(window, "entry")), _EDITABLE)
+    tracker.on_window_deactivate(_event(window))
+    tracker.on_window_activate(_event(window))
+    _assert_unknown(tracker)
+
+
+def test_a_late_deactivate_of_a_sibling_window_is_ignored():
+    app_window, sibling = _window(), _window()
+    sibling._app = app_window.getApplication()
+    tracker = _tracker_on(_in(app_window, "password text"))
+    tracker.on_window_deactivate(_event(sibling))
+    assert tracker.get_role() == "password text"
+
+
+def test_a_command_key_burst_still_sees_the_password_field(mocker):
+    from tests.test_target_guard_daemon import _daemon
+
+    daemon = _daemon(mocker)
+    daemon._target_detector = SimpleNamespace(get_field_role=lambda: "password text")
+    daemon._command_mode = True
+    daemon._detect_target_async()
+    assert daemon._state.field_role == "password text"
+
+
+@pytest.mark.parametrize("role, typed", [("password text", False), ("entry", True)])
+def test_a_switch_confirmed_held_item_is_not_typed_into_a_password_field(mocker, role, typed):
+    from tests.test_target_guard_daemon import _daemon
+
+    daemon = _daemon(mocker)
+    daemon._config.fieldaware.enabled = True
+    daemon._state.field_role = ""  # left by the burst that was held
+    daemon._target_detector = mocker.MagicMock(**{"get_field_role.return_value": role})
+    daemon._input_block_probe = None
+    daemon._notify_cmdsafety = mocker.MagicMock()
+    daemon._notify_spoken = mocker.MagicMock()
+    mocker.patch.object(daemon, "_cmdsafety_dispatch_held", return_value=False)
+    injector = mocker.MagicMock()
+    mocker.patch.object(daemon, "_active_injector", return_value=injector)
+
+    daemon._switch_release_held("rm -rf build")
+
+    assert injector.inject.called is typed

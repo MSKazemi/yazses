@@ -81,6 +81,7 @@ from yazses.audio.speech_presence import (
 from yazses.audio.vad_calibrated import is_silent_calibrated
 from yazses.cmdsafety.classify import ConfirmGate
 from yazses.commands.dispatch import dispatch as cmd_dispatch
+from yazses.commands.dispatch import types_text
 from yazses.commands.grammar import CommandIntent, IntentType, classify
 from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
@@ -619,6 +620,28 @@ class _LoadAbandoned(Exception):
     """A stop arrived while the speech model was still loading."""
 
 
+class _FieldGuardedInjector:
+    """Fails every keystroke while *refused()*, so recovery falls back to the clipboard."""
+
+    def __init__(self, injector, refused: Callable[[], bool]) -> None:
+        self._injector = injector
+        self._refused = refused
+
+    def _check(self):
+        if self._refused():
+            raise RuntimeError("the focused field does not take dictation")
+        return self._injector
+
+    def inject(self, text: str):
+        return self._check().inject(text)
+
+    def inject_backspaces(self, count: int):
+        return self._check().inject_backspaces(count)
+
+    def inject_key_sequence(self, keys: list[str]):
+        return self._check().inject_key_sequence(keys)
+
+
 class Daemon:
     """The dictation daemon. Holds a hotkey listener and an IPC server."""
 
@@ -649,6 +672,11 @@ class Daemon:
     #: A detector built only for the profile lookup (when `[injection] target_guard`
     #: is "off" and the guard built none), so `_shutdown` can stop its AT-SPI thread.
     _profile_detector: TargetDetector | None = None
+    #: Reads the focused field's role for `[fieldaware]` while the text-target guard is
+    #: off. Apart from `_target_detector`, whose presence is what switches the guard on.
+    _role_detector: TargetDetector | None = None
+    #: Vocal Morse types a letter at a time: one refusal notice, not one per letter.
+    _morse_refused: bool = False
     #: Set once the "could not read the focused app" reason has been logged.
     _command_profile_blind_logged: bool = False
     #: Same reason: `_shutdown` and the IPC handler read these on paths that a partial
@@ -2415,6 +2443,11 @@ class Daemon:
                 max_defer_s=cfg.audio.level_stream_in_use_max_s,
             )
 
+        # Say at start when password fields cannot be recognised, whichever detector
+        # the settings below build.
+        if cfg.fieldaware.enabled:
+            self._check_fieldaware()
+
         # "No text target" guard: build the detector (AT-SPI focus tracker when available,
         # else best-effort xdotool). Dormant when [injection] target_guard == "off".
         if cfg.injection.target_guard != "off":
@@ -2436,6 +2469,8 @@ class Daemon:
                 " + elevated-window check" if block_probe is not None else "",
                 cfg.injection.target_guard,
             )
+        elif cfg.fieldaware.enabled:
+            self._role_detector = self._build_role_detector()
 
         key_id = cfg.hotkey.key
         if key_id == "auto":
@@ -3434,6 +3469,13 @@ class Daemon:
             and self._handle_no_target(text)
         ):
             return
+        if self._config.fieldaware.enabled:
+            # No hold preceded this: ask which field is focused now, not at the last one.
+            role = self._current_field_role() if self._field_detector() else None
+            shaped = self._fieldaware_shape(text, {}, role)
+            if shaped is None:
+                return
+            text = shaped
         self._forget_typed_text()
         self._active_injector().inject(text)
 
@@ -3986,6 +4028,49 @@ class Daemon:
             log.info("Editor command profiles on (pinned to %r).", registry.pinned)
         return registry
 
+    def _build_role_detector(self) -> TargetDetector | None:
+        """What `[fieldaware]` reads the field role from when the target guard is off.
+
+        None, with a warning, when there is no AT-SPI: only it reports a field's role.
+        """
+        try:
+            from yazses.inject.target import AtspiFocusTracker, TargetDetector
+
+            shared = self._profile_detector
+            if shared is not None and getattr(shared, "_atspi", None) is not None:
+                return shared  # one AT-SPI listener is enough
+            tracker = AtspiFocusTracker()
+            if tracker.available() and tracker.start():
+                return TargetDetector(atspi=tracker)
+        except Exception:
+            log.debug("field-role detector init failed", exc_info=True)
+        self._warn_fieldaware_inert("the focused field cannot be read without AT-SPI")
+        return None
+
+    def _check_fieldaware(self) -> None:
+        """Warn when `[fieldaware]` is on but no field role can be read on this machine."""
+        try:
+            from yazses.inject.target import field_role_blocker
+
+            reason = field_role_blocker()
+        except Exception:
+            log.debug("field-role check failed", exc_info=True)
+            return
+        if reason:
+            self._warn_fieldaware_inert(reason)
+
+    def _warn_fieldaware_inert(self, reason: str) -> None:
+        """Log once, with no desktop notification, that passwords are not refused."""
+        if getattr(self, "_fieldaware_warned", False):
+            return
+        self._fieldaware_warned = True
+        log.warning("[fieldaware] is inactive: %s, so password fields are NOT refused.", reason)
+
+    def _field_detector(self) -> TargetDetector | None:
+        """Whichever detector can report the focused field's role, or None."""
+        return (getattr(self, "_target_detector", None)
+                or getattr(self, "_role_detector", None))
+
     def _build_focused_app_source(self) -> Callable[[], str] | None:
         """A callable returning the focused application's identifier, or None.
 
@@ -4005,7 +4090,7 @@ class Daemon:
         provided = self._platform_focused_app_source()
         if provided is not None:
             return provided
-        detector = self._target_detector
+        detector = self._field_detector()
         if detector is None:
             try:
                 from yazses.inject.target import AtspiFocusTracker, TargetDetector
@@ -4715,6 +4800,11 @@ class Daemon:
 
     def _morse_inject(self, text: str) -> None:
         """Type decoded Morse through the normal injector. Runs on the Morse worker thread."""
+        if self._morse_refused and self._focused_field_refuses():
+            return
+        self._morse_refused = self._fieldaware_refuses({}, self._current_field_role())
+        if self._morse_refused:
+            return
         # INFO: metadata only; DEBUG: the characters (ADR-011, as for dictation).
         log.info("Vocal Morse: typing %d char(s).", len(text))
         log.debug("Vocal Morse typing: %r", text)
@@ -4730,6 +4820,7 @@ class Daemon:
     def _on_morse_mode(self, active: bool, reason: str) -> None:
         """Morse mode began or ended: say so by earcon and notification. Never raises."""
         log.info("Vocal Morse mode %s (%s).", "on" if active else "off", reason)
+        self._morse_refused = False
         if not active:
             with self._lock:
                 if self._state.state in _MORSE_QUIET_STATES:
@@ -4878,8 +4969,12 @@ class Daemon:
         from yazses.gesture.runtime import no_echo_injector
 
         # A failing command must not fall back to typing its own name (see no_echo_injector).
+        injector = self._fieldaware_guard(
+            intent, self._active_injector(), {}, self._current_field_role())
+        if injector is None:
+            return
         self._forget_typed_text(intent.action)
-        cmd_dispatch(intent, no_echo_injector(self._active_injector(), intent.raw_text),
+        cmd_dispatch(intent, no_echo_injector(injector, intent.raw_text),
                      keymap=self._command_keymap(),
                      primary_modifier=self._primary_modifier())
 
@@ -5302,7 +5397,8 @@ class Daemon:
                 padding = self._padding_buffer.get()
                 if padding.size > 0:
                     self._stream_engine.push(padding)
-            self._stream_injector = StreamingInjector(self._active_injector())
+            self._stream_injector = StreamingInjector(
+                self._active_injector(), may_erase=self._may_erase_partials)
             self._poll_stop = threading.Event()
             stop = self._poll_stop
             self._poll_thread = threading.Thread(
@@ -6476,6 +6572,8 @@ class Daemon:
                         )
                         if op is None:
                             break  # history exhausted — stop, don't keep pressing keys
+                        if op.insert and self._fieldaware_refuses(event):
+                            break  # before the backspaces: no half-applied step
                         if op.backspaces:
                             injector.inject_key_sequence(["BackSpace"] * op.backspaces)
                         if op.insert:
@@ -6851,8 +6949,11 @@ class Daemon:
                 # never cancel itself.)
                 if intent.action == "undo" and getattr(self, "_biosignal", None) is not None:
                     self._biosignal_note_cancelled()
+                guarded = self._fieldaware_guard(intent, injector, event)
+                if guarded is None:
+                    return
                 self._forget_typed_text(intent.action)
-                cmd_dispatch(intent, injector,
+                cmd_dispatch(intent, guarded,
                              macro_table=self._macro_table,
                              macro_context=self._build_macro_context(),
                              keymap=self._command_keymap(event),
@@ -7002,7 +7103,14 @@ class Daemon:
                         assert stream_injector is not None
                         stream_injector.commit(text)
                     elif self._config.srpace.enabled:
-                        self._inject_paced(text, injector, event)
+                        if self._inject_paced(text, injector, event) is False:
+                            # Part is on screen: no undo record may count the whole.
+                            self._forget_typed_text()
+                            event["injected"] = False
+                            undelivered_chunks = self._untyped_staged(
+                                undelivered_chunks, text, event
+                            )
+                            return
                     else:
                         injector.inject(text)
                 except Exception as failure:
@@ -7010,6 +7118,11 @@ class Daemon:
                         use_streaming
                         or int(event.get("srpace_chunks_typed", 0)) > 0
                         or bool(getattr(failure, "maybe_partial", False))
+                    )
+                    if int(event.get("srpace_chunks_typed", 0)) > 0:
+                        self._forget_typed_text()  # as for a refusal part-way
+                    undelivered_chunks = self._untyped_staged(
+                        undelivered_chunks, text, event
                     )
                     # The words did NOT reach the window (`event["injected"]` stays
                     # False): say why on the record the outcome gauge reads.
@@ -7062,7 +7175,11 @@ class Daemon:
                 # so "scratch that" still removes one burst.
                 self._staged.requeue(undelivered_chunks)
                 event["injected"] = False  # before the corpus and edit watcher read it
-                self._notify_staged("Not committed; the text is still staged.")
+                self._notify_staged(
+                    "Partly committed; only the untyped rest is still staged."
+                    if event.get("staged_trimmed")
+                    else "Not committed; the text is still staged."
+                )
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
             # return value through each early return. The per-burst result was always
@@ -7553,6 +7670,14 @@ class Daemon:
             self._state.app_class = ""
             self._state.field_role = ""
         detector = self._target_detector
+        reader = self._field_detector()
+        if reader is not None:
+            # A cached read, so done here: the probe below can answer after a short
+            # burst is already decoded, and that burst must still be refused in a
+            # password box.
+            role = self._current_field_role()
+            with self._lock:
+                self._state.field_role = role
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 
@@ -7647,6 +7772,8 @@ class Daemon:
             ok, block, role = None, None, None
             if detector is not None:
                 ok, block, role = self._probe_target(detector)
+            elif self._field_detector() is not None:
+                role = self._current_field_role()
             self._recheck_input_block()
             with self._lock:
                 target_ok = self._state.target_ok
@@ -7950,8 +8077,13 @@ class Daemon:
         intent, self._cmdsafety_intent = self._cmdsafety_intent, None
         if intent is None:
             return False
+        # A switch or hum confirms with no hold, so ask which field is focused now.
+        injector = self._fieldaware_guard(
+            intent, self._active_injector(), {}, self._current_field_role())
+        if injector is None:
+            return True
         self._forget_typed_text(intent.action)
-        cmd_dispatch(intent, self._active_injector(),
+        cmd_dispatch(intent, injector,
                      macro_table=self._macro_table,
                      macro_context=self._build_macro_context(),
                      keymap=self._command_keymap(),
@@ -8038,7 +8170,8 @@ class Daemon:
         if result.suggestion:
             event["checkdigit_suggestion"] = result.suggestion
         log.warning("Check digit: holding a number that fails %s.", result.scheme)
-        self._notify_cmdsafety(describe(result))
+        # The message can quote the dictated number ("did you mean ...?").
+        self._notify_cmdsafety(describe(result), quotes_user=True)
         return None
 
     def _reask_gate(self, text: str, words: list[Word], event: dict) -> str | None:
@@ -8069,7 +8202,8 @@ class Daemon:
             try:
                 from yazses.system.notify import notify
 
-                notify("YazSes \u2014 re-ask", verdict.prompt)
+                # The prompt quotes the words in doubt: screen only, never the log.
+                notify("YazSes \u2014 re-ask", verdict.prompt, log_body=False)
             except Exception:  # pragma: no cover - notification is never load-bearing
                 log.debug("Re-ask notification failed", exc_info=True)
         return verdict.text
@@ -8250,13 +8384,17 @@ class Daemon:
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Predictive completion notification failed", exc_info=True)
 
-    def _notify_cmdsafety(self, message: str) -> None:
-        """Say what the gate did. Best-effort; never raises into dictation."""
-        log.info("Command safety: %s", message)
+    def _notify_cmdsafety(self, message: str, *, quotes_user: bool = False) -> None:
+        """Say what the gate did. Best-effort; never raises into dictation.
+
+        ``quotes_user`` keeps a message that repeats dictated text out of the log.
+        """
+        if not quotes_user:
+            log.info("Command safety: %s", message)
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes — command safety", message)
+            notify("YazSes — command safety", message, log_body=not quotes_user)
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Command-safety notification failed", exc_info=True)
 
@@ -8492,11 +8630,19 @@ class Daemon:
         Nothing is typed live while Redaction Ink masks. A partial is a few words of a
         burst, so a secret split across two of them cannot be recognised, and taking
         it back afterwards is too late for a screen share or a terminal.
+
+        Nor into a field Field-Aware Dictation refuses: the refusal on release erases
+        the partials, but the password box has held them by then. Once such a field is
+        seen the burst types no more, even if focus moves on. An unknown role types,
+        as for dictation.
         """
         redaction = self._config.redaction
         type_live = not (redaction.enabled and redaction.mode == "mask")
         while not stop.is_set():
             partial = self._stream_engine.get_partial() if self._stream_engine else None
+            # Asked per partial, not only at hold start: focus can move mid-hold.
+            if type_live and partial and partial.text and self._field_refuses_partials():
+                type_live = False
             if (
                 type_live
                 and partial
@@ -8516,6 +8662,41 @@ class Daemon:
                 silence_s = self._stream_engine.prefix_stable_for_ms() / 1000.0
                 self._endpoint_prewarm_tick(self._stream_engine._last_emitted, silence_s)
             stop.wait(timeout=0.05)
+
+    def _field_refuses_partials(self) -> bool:
+        """Whether this burst's field, or the one focused now, refuses dictation.
+
+        Silent: the release path is what tells the user.
+        """
+        if not self._config.fieldaware.enabled:
+            return False
+        from yazses.fieldaware.profile import profile_for_role
+
+        with self._lock:
+            burst_role = self._state.field_role
+        return any(
+            profile_for_role(role).refuse
+            for role in (burst_role, self._current_field_role())
+        )
+
+    def _focused_field_refuses(self) -> bool:
+        """Whether the field focused now refuses dictation. Silent."""
+        if not self._config.fieldaware.enabled:
+            return False
+        from yazses.fieldaware.profile import profile_for_role
+
+        return profile_for_role(self._current_field_role()).refuse
+
+    def _may_erase_partials(self) -> bool:
+        """False while a refused field has focus: the partials are not in it.
+
+        They then stay on screen elsewhere, so the undo history is dropped: "scratch
+        that" would count its backspaces over them.
+        """
+        if not self._focused_field_refuses():
+            return True
+        self._forget_typed_text()
+        return False
 
     def _endpoint_prewarm_tick(
         self, partial_text: str, silence_s: float, now: float | None = None
@@ -8652,8 +8833,10 @@ class Daemon:
             return text
         if changes:
             event["vocab_corrections"] = [(c.heard, c.corrected) for c in changes]
-            log.info("Vocabulary correction: %s",
-                     ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
+            # INFO: the count. DEBUG: the words, which are dictated text.
+            log.info("Vocabulary correction: %d word(s) changed.", len(changes))
+            log.debug("Vocabulary correction: %s",
+                      ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
         return fixed
 
     def _vocabulary_terms(self) -> list:
@@ -9140,6 +9323,11 @@ class Daemon:
             }
         from yazses.inject.replace import RESCUED, RESTORED, Wording
 
+        if self._fieldaware_refuses({}, self._current_field_role()):
+            return {"ok": False, "applied": False,
+                    "reason": "the focused field does not take dictation",
+                    "old": last, "new": corrected, "candidates": cand_view}
+
         # The same erase-then-retype as `_try_spoken_edit`, under the same recovery
         # rule (Interruptible Proofreading's, decided 2026-10-23): a correction that
         # cannot be typed after the erase has the erased words typed back, or put on
@@ -9255,6 +9443,10 @@ class Daemon:
                 return True
             text = gated
 
+        # Refused like dictation, but never reshaped: a snippet or code is typed as built.
+        if self._fieldaware_refuses(event):
+            return True
+
         try:
             self._forget_typed_text()
             self._active_injector().inject(text)
@@ -9267,7 +9459,7 @@ class Daemon:
         log.info("Spoken capability %s produced %d chars.", result.slug, len(text))
         return True
 
-    def _inject_paced(self, text: str, injector, event: dict) -> None:
+    def _inject_paced(self, text: str, injector, event: dict) -> bool:
         """Inject in clause-sized chunks at a screen reader's reading rate (ADR-v2-120).
 
         A screen reader announces what lands in the buffer. Twenty words arriving as
@@ -9290,7 +9482,7 @@ class Daemon:
 
         schedule = plan_injection_schedule(text, wpm=self._config.srpace.wpm)
         if not schedule:
-            return
+            return True
         event["srpace_chunks"] = len(schedule)
         elapsed = 0.0
         for chunk in schedule:
@@ -9298,10 +9490,54 @@ class Daemon:
             if wait > 0:
                 time.sleep(wait)
                 elapsed += wait
+                # Focus can move between clauses; False leaves the rest untyped.
+                if self._fieldaware_refuses(event, self._current_field_role()):
+                    return False
             injector.inject(chunk.text if chunk.delay_ms == 0 else " " + chunk.text)
             # Counted after the call returns, so a failure on a later chunk can tell the
             # notice that earlier clauses are already on screen.
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
+        return True
+
+    def _untyped_staged(self, chunks: list[str], text: str, event: dict) -> list[str]:
+        """What to put back after a paced commit of *chunks* (typed as *text*) stopped.
+
+        The clauses already on screen are dropped, so a recommit does not repeat them.
+        """
+        typed = int(event.get("srpace_chunks_typed", 0))
+        if not chunks or typed <= 0:
+            return chunks
+        from yazses.srpace.schedule import chunk_clauses
+        from yazses.staged.buffer import untyped_chunks
+
+        clauses = chunk_clauses(text)
+        done = " ".join(clauses[:typed])
+        # Chosen for the notice: a failed proofreading replacement types clauses too,
+        # but takes them back and requeues everything.
+        event["staged_trimmed"] = True
+        # The recommit continues what is on screen, so it gets the separating space.
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = done[-1:]
+        if event.get("suggestmode"):
+            done = done.replace("{++", "", 1)
+        rest = untyped_chunks(chunks, done)
+        if rest is None:
+            # Something between staging and typing reworded the text: keep what
+            # was not typed as it would have been.
+            rest = [" ".join(clauses[typed:]).removesuffix("++}")]
+        return rest
+
+    def _role_to_judge(self, role: str) -> str:
+        """The role focused now if it refuses dictation, else *role*.
+
+        Focus can move during a hold, a decode or a model call, so typing is refused
+        when either the field it began on or the one it would land in refuses. An
+        unknown role now changes nothing.
+        """
+        from yazses.fieldaware.profile import profile_for_role
+
+        now = self._current_field_role()
+        return now if now and profile_for_role(now).refuse else role
 
     def _fieldaware_shape(
         self, text: str, event: dict, role: str | None = None
@@ -9328,6 +9564,7 @@ class Daemon:
             if role is None:
                 with self._lock:
                     role = self._state.field_role
+            role = self._role_to_judge(role)
             if not role:
                 return text
             profile = profile_for_role(role)
@@ -9347,6 +9584,51 @@ class Daemon:
         if shaped != text:
             event["fieldaware_shaped"] = True
         return shaped
+
+    def _current_field_role(self) -> str:
+        """The focused widget's role now. A cached read, cheap enough before any typing."""
+        detector = self._field_detector()
+        if detector is None:
+            return ""
+        try:
+            return detector.get_field_role()
+        except Exception:
+            return ""
+
+    def _fieldaware_refuses(self, event: dict, role: str | None = None) -> bool:
+        """Whether Field-Aware Dictation refuses the field, for the non-dictation paths.
+
+        The same answer dictation gets (and the same log and notice), without the
+        shaping. Off, or with an unknown role, nothing is refused.
+        """
+        if not self._config.fieldaware.enabled:
+            return False
+        return self._fieldaware_shape("", event, role) is None
+
+    def _fieldaware_guard(
+        self, intent: CommandIntent, injector, event: dict, role: str | None = None
+    ):
+        """The injector to run *intent* with, or ``None`` when the field refuses it.
+
+        A command that types content is refused. A key-only command still runs, but
+        cannot fall back to typing its own words into a refused field.
+        """
+        if not self._config.fieldaware.enabled:
+            return injector
+        from yazses.fieldaware.profile import profile_for_role
+
+        if role is None:
+            with self._lock:
+                role = self._state.field_role
+        role = self._role_to_judge(role)
+        if not role or not profile_for_role(role).refuse:
+            return injector
+        if types_text(intent, self._macro_table):
+            self._fieldaware_refuses(event, role)
+            return None
+        from yazses.gesture.runtime import no_echo_injector
+
+        return no_echo_injector(injector, intent.raw_text)
 
     def _run_spoken_action(self, result, event: dict) -> None:
         """Carry out a spoken capability's action. Never raises into the hot path."""
@@ -9446,11 +9728,14 @@ class Daemon:
             log.debug("Echo playback failed", exc_info=True)
 
     def _notify_spoken(self, message: str) -> None:
-        """Best-effort desktop notification for a spoken capability."""
+        """Best-effort desktop notification for a spoken capability.
+
+        Shown, not logged: it can quote a dictated bookmark name or an on-screen label.
+        """
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes", message)
+            notify("YazSes", message, log_body=False)
         except Exception:
             log.debug("Spoken notification failed", exc_info=True)
 
@@ -9569,6 +9854,9 @@ class Daemon:
 
         event["intent_type"] = "rewrite"
         event["intent_action"] = intent.action
+        # Before the selection is read: a password must reach neither model nor clipboard.
+        if self._fieldaware_refuses(event):
+            return True
 
         # Where the selection cannot be read, the last-dictation fallback below would
         # type a rewrite of *that* over whatever the user has selected. Refuse first.
@@ -9618,6 +9906,9 @@ class Daemon:
             return original
 
         def _inject_rewrite(rewritten: str) -> None:
+            # Again: the model may have run for seconds since the check above.
+            if self._fieldaware_refuses(event, self._current_field_role()):
+                raise RuntimeError("the focused field does not take dictation")
             self._forget_typed_text()
             if self._config.suggestmode.enabled:
                 from yazses.suggestmode.critic import diff_to_critic
@@ -9636,7 +9927,8 @@ class Daemon:
         )
         event["rewrite_ok"] = outcome.ok
         event["rewrite_ms"] = round(outcome.elapsed_ms, 1)
-        if not outcome.ok:
+        # A password-field refusal has already said so.
+        if not outcome.ok and event.get("discard_reason") != "fieldaware_refused":
             self._notify_rewrite("Selection left unchanged", outcome.message)
         return True
 
@@ -10001,6 +10293,8 @@ class Daemon:
             result = apply_edit(last, phrase)
             if not result.changed:
                 return False
+            if self._fieldaware_refuses(event):
+                return True
             from yazses.inject.replace import Wording
 
             # Erase, then type the edited burst. If the typing fails after the erase,
@@ -10668,11 +10962,14 @@ class Daemon:
         from yazses.proofback.bargein import REPLACED, settle_replacement
 
         def type_text(text: str, tally: InjectionTally) -> None:
-            if self._config.srpace.enabled:
-                self._inject_paced(text, tally, event)
-            else:
+            if not self._config.srpace.enabled:
                 tally.inject(text)
+            elif self._inject_paced(text, tally, event) is False:
+                raise RuntimeError("the focused field does not take dictation")
 
+        if self._config.fieldaware.enabled and self._config.srpace.enabled:
+            # So the recovery cannot type the erased words into that field either.
+            injector = _FieldGuardedInjector(injector, self._focused_field_refuses)
         steps = run_replacement(
             target, correction, injector, type_text=type_text, copy=self._rescue_to_clipboard
         )
@@ -12112,7 +12409,8 @@ class Daemon:
                 self._device_monitor.stop()
             except Exception:
                 log.exception("Device monitor stop raised")
-        for detector in (self._target_detector, self._profile_detector):
+        for detector in (self._target_detector, self._profile_detector,
+                         self._role_detector):
             if detector is None:
                 continue
             tracker = getattr(detector, "_atspi", None)

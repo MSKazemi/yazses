@@ -175,6 +175,7 @@ def _fieldaware_daemon(role: str):
         _lock=__import__("threading").Lock(),
         _state=SimpleNamespace(field_role=role),
         _notify_spoken=notes.append,
+        _role_to_judge=lambda role: role,
     )
     return fake, notes
 

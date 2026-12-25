@@ -43,6 +43,7 @@ def _guard_row(monkeypatch, platform: str, *, precise: bool) -> str:
     monkeypatch.setattr(
         target_mod.AtspiFocusTracker, "available", staticmethod(lambda: precise)
     )
+    monkeypatch.setattr(target_mod, "atspi_bus_reachable", lambda: True)
     cfg = Config()
     cfg.injection.target_guard = "clipboard"
     rows = doctor_mod._config_summary(cfg, pathlib.Path("/nonexistent/config.toml"))

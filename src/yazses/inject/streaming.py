@@ -21,6 +21,7 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 
 from yazses.inject.erase import backspace_count
 from yazses.platform.base import InjectorBackend
@@ -31,8 +32,13 @@ log = logging.getLogger(__name__)
 class StreamingInjector:
     """Wraps an InjectorBackend with cursor-tracking for streaming correction."""
 
-    def __init__(self, injector: InjectorBackend) -> None:
+    def __init__(
+        self, injector: InjectorBackend, may_erase: Callable[[], bool] | None = None
+    ) -> None:
         self._injector = injector
+        # Asked by `cancel`: False when the focused field is not where the partials
+        # went and must not receive backspaces either.
+        self._may_erase = may_erase
         self._chars_injected: int = 0
         self._partial_text = ""
         # Held across the subprocess call, not merely around the counter: the
@@ -92,7 +98,7 @@ class StreamingInjector:
             pending = backspace_count(self._partial_text)
             self._chars_injected = 0
             self._partial_text = ""
-            if pending > 0:
+            if pending > 0 and (self._may_erase is None or self._may_erase()):
                 self._injector.inject_backspaces(pending)
 
     def reset(self) -> None:
