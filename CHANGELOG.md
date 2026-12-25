@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — confirming held text in command mode typed nothing, and a half-run command typed its own words
+
+- With `[cmdsafety]` on, saying `confirm` with the command key for held text (a snippet, `spell ...`, `code ...`) said "Confirmed" and discarded it. It is typed now.
+- When a macro or command failed part-way (the text typed, then a key failed), the spoken trigger was typed after it. It is typed only if nothing had been sent.
+
 ### Fixed — some of what you said could reach the log at the default level
 
 - Vocabulary correction logged each heard and corrected word; the log now holds the count, and the words only at `DEBUG`.
