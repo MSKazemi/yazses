@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Android: the model catalogue named an engine the engine factory would refuse
+
+- `models.json` gave the engine of both models as `whisper.cpp`, but the engine id (ADR-MOB-005) is `whisper-cpp`, so creating the engine for either model would have failed. Nothing calls this yet. A test now checks every bundled engine name against the factory.
+
 ### Fixed — Android: losing the microphone to another app was reported wrongly or not at all
 
 - A dead `AudioRecord` (`ERROR_DEAD_OBJECT`) ended a capture as "another app took the microphone", although it only means the recorder is no longer valid. It is now reported as an error.

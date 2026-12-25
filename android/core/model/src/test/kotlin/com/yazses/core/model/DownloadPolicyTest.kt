@@ -11,12 +11,12 @@ class DownloadPolicyTest {
     private val helloSha = "2cf24dba5fb0a30e26e83b2ac5b9e29e1b161e5c1fa7425e73043362938b9824"
 
     private val hello = ModelEntry(
-        id = "synthetic-hello", displayName = "Synthetic hello", engine = "whisper.cpp",
+        id = "synthetic-hello", displayName = "Synthetic hello", engine = "whisper-cpp",
         sizeBytes = 5, sha256 = helloSha, licence = "MIT", url = "https://example.invalid/hello.bin",
     )
     private val catalogue = ModelCatalogue.parse(
         """{"schemaVersion": 1, "models": [{"id": "synthetic-hello", "displayName": "Synthetic hello",
-           "engine": "whisper.cpp", "sizeBytes": 5, "sha256": "$helloSha", "licence": "MIT",
+           "engine": "whisper-cpp", "sizeBytes": 5, "sha256": "$helloSha", "licence": "MIT",
            "url": "https://example.invalid/hello.bin"}]}""",
     )
 

@@ -1,5 +1,10 @@
 package com.yazses.core.model
 
+import com.yazses.core.stt.DecodeOptions
+import com.yazses.core.stt.SttEngine
+import com.yazses.core.stt.SttEngineFactory
+import com.yazses.core.stt.SttEngineIds
+import com.yazses.core.stt.Transcript
 import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -18,7 +23,7 @@ class ModelCatalogueTest {
         sha: String = helloSha,
         size: String = "5",
         url: String = "https://example.invalid/synthetic-a.bin",
-    ) = """{"id": "$id", "displayName": "Synthetic A", "engine": "whisper.cpp",
+    ) = """{"id": "$id", "displayName": "Synthetic A", "engine": "whisper-cpp",
         "sizeBytes": $size, "sha256": "$sha", "licence": "MIT", "url": "$url"}"""
 
     private fun problemsOf(text: String): List<String> =
@@ -35,6 +40,24 @@ class ModelCatalogueTest {
         assertTrue(catalogue.models.all { lowerHex.matches(it.sha256) })
         assertTrue(catalogue.models.all { it.sizeBytes > 0 })
         assertTrue(catalogue.models.all { it.url.startsWith("https://") })
+    }
+
+    private class StubEngine(override val id: String) : SttEngine {
+        override fun transcribe(pcm: FloatArray, opts: DecodeOptions): Transcript = Transcript.EMPTY
+        override fun decodeWindow(pcm: FloatArray, opts: DecodeOptions): Transcript = Transcript.EMPTY
+        override fun close() = Unit
+    }
+
+    @Test
+    fun `every shipped engine name is one the engine factory accepts`() {
+        val shipped = File("../../app/src/main/assets/models.json")
+        val models = ModelCatalogue.parse(shipped.readText()).models
+        assertTrue(models.isNotEmpty(), "this guard is vacuous on an empty catalogue")
+        val factory = SttEngineFactory(SttEngineIds.ALL.associateWith { id -> { StubEngine(id) } })
+        for (model in models) {
+            // create() throws UnknownSttEngineException for a name no engine is registered under.
+            assertEquals(model.engine, factory.create(model.engine).id, "model '${model.id}'")
+        }
     }
 
     // A Hugging Face "resolve" URL names a revision. A branch name ("main") moves when upstream

@@ -24,7 +24,7 @@ class ModelVerifierInstrumentedTest {
         val expected = ModelEntry(
             id = "synthetic-hello",
             displayName = "Synthetic hello",
-            engine = "whisper.cpp",
+            engine = "whisper-cpp",
             sizeBytes = 5,
             sha256 = HELLO_SHA256,
             licence = "MIT",
@@ -32,7 +32,7 @@ class ModelVerifierInstrumentedTest {
         )
         val catalogue = ModelCatalogue.parse(
             """{"schemaVersion": 1, "models": [{"id": "synthetic-hello", "displayName": "Synthetic hello",
-               "engine": "whisper.cpp", "sizeBytes": 5, "sha256": "$HELLO_SHA256", "licence": "MIT",
+               "engine": "whisper-cpp", "sizeBytes": 5, "sha256": "$HELLO_SHA256", "licence": "MIT",
                "url": "https://example.invalid/hello.bin"}]}""",
         )
 

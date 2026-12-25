@@ -5,7 +5,7 @@
     {
       "id": "tiny.en",
       "displayName": "Whisper tiny.en (ggml)",
-      "engine": "whisper.cpp",
+      "engine": "whisper-cpp",
       "sizeBytes": 77704715,
       "sha256": "921e4cf8686fdd993dcd081a5da5b6c365bfde1162e72b08d75ac75289920b1f",
       "licence": "MIT",
@@ -14,7 +14,7 @@
     {
       "id": "base.en",
       "displayName": "Whisper base.en (ggml)",
-      "engine": "whisper.cpp",
+      "engine": "whisper-cpp",
       "sizeBytes": 147964211,
       "sha256": "a03779c86df3323075f5e796cb2ce5029f00ec8869eee3fdfb897afe36c6d002",
       "licence": "MIT",

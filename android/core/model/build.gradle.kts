@@ -16,6 +16,8 @@ kotlin {
 
 dependencies {
     implementation(libs.kotlinx.serialization.json)
+    // Test only: the shipped catalogue's engine names are checked against the engine factory.
+    testImplementation(project(":core:stt"))
     testImplementation(libs.kotlin.test)
     testImplementation(libs.junit.jupiter)
     testRuntimeOnly(libs.junit.platform.launcher)
