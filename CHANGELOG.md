@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `handsfree resume` could reopen a covered camera after a replug
+
+- With the face switch and gaze on different camera indexes, one camera covered and the global stop off, unplugging and replugging between `handsfree pause` and `handsfree resume` could move the covered camera to the other index, which the resume then opened. The resume now leaves an input closed while a cover stands and its index holds another camera, and says so; `yazses camera on`, or the covered camera coming back uncovered, reopens it. Tested with stand-ins only, not on cameras.
+
 ### Fixed — the first import of an add-on could skip an import finder
 
 - The finder that binds an add-on to YazSes's own shared library removed itself from `sys.meta_path` while Python was walking that list, so the next finder was not asked for that import (and another thread importing at that moment could miss one too), which can surface as a "No module named" error. It now stays in place and does nothing after the first binding.
