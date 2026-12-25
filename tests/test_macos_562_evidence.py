@@ -45,7 +45,7 @@ def _lifecycle(tmp_path, monkeypatch, ps_output: str) -> lc.MacosLifecycle:
     monkeypatch.setattr(
         lc.subprocess, "run", lambda *a, **k: SimpleNamespace(stdout=ps_output, returncode=0)
     )
-    return lc.MacosLifecycle(SimpleNamespace(pid_file=pid_file))
+    return lc.MacosLifecycle(SimpleNamespace(pid_file=pid_file, data_dir=tmp_path))
 
 
 def test_a_running_app_bundle_daemon_is_reported_running(tmp_path, monkeypatch) -> None:

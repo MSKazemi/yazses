@@ -190,7 +190,7 @@ jobs:
           # failing the build says so loudly enough without relabelling a release
           # that works.
           if python3 scripts/check-release-channels.py --version "$VERSION" --core-only >/dev/null; then
-            echo "::warning::$TAG is missing some distribution channels, but every artifact CI builds is present -- not demoting."
+            echo "::warning::$TAG is missing some distribution channels, but no artifact CI builds is known to be absent -- not demoting."
             exit 0
           fi
           gh release edit "$TAG" --prerelease

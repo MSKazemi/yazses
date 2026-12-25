@@ -628,7 +628,7 @@ def test_snap_http_error_still_reports_the_status(crc, responses):
     """A store that answered keeps its HTTP code; only status 0 gets the new wording."""
     responses({"api.snapcraft.io": (503, b"busy")})
     ok, detail = crc.check_snap("2.51.0")
-    assert ok is False
+    assert ok is None
     assert "HTTP 503" in detail
 
 def _every_check(crc):
@@ -994,3 +994,20 @@ def test_every_versioned_channel_reports_what_it_serves(crc, responses):
         served = crc.serving(crc.Result(key, key, ok, detail))
         assert served is not None, f"{key} reports no served version: {detail!r}"
         assert served.startswith("2.18.2"), (key, detail)
+
+
+@pytest.mark.parametrize("status", [403, 429, 500, 503])
+def test_a_rate_limit_or_outage_is_unknown_not_missing(crc, responses, status):
+    responses({}, default=(status, b""))
+    assert {ok for ok, _ in crc.check_release_assets("9.9.9").values()} == {None}
+    assert crc.check_winget("9.9.9")[0] is None
+
+
+@pytest.mark.parametrize("status,expected", [(503, 0), (404, 1)])
+def test_core_only_fails_only_on_a_definite_absence(
+    crc, responses, monkeypatch, status, expected
+):
+    """release-complete.yml demotes the release when --core-only fails."""
+    responses({}, default=(status, b""))
+    monkeypatch.setattr("sys.argv", ["x", "--version", "9.9.9", "--core-only"])
+    assert crc.main() == expected
