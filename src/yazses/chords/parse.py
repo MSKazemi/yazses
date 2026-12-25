@@ -19,7 +19,7 @@ _NAMED = {
     "up": "Up", "down": "Down", "left": "Left", "right": "Right",
     "home": "Home", "end": "End", "insert": "Insert",
 }
-_NAMED2 = {"page up": "Prior", "page down": "Next"}
+_NAMED2 = {"page up": "Page_Up", "page down": "Page_Down"}
 _REPEAT = {"once": 1, "twice": 2, "thrice": 3, "two times": 2, "three times": 3,
            "four times": 4, "five times": 5}
 

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 from yazses.chords.parse import KeyChord, parse_chord, render_chord
 from yazses.compute.evaluate import evaluate
+from yazses.inject.ydotool import ydotool_key_names
 
 # ---- chord synthesis -------------------------------------------------------
 
@@ -13,7 +14,7 @@ def test_parse_chord_modifiers():
 
 def test_parse_chord_named_and_fkeys():
     assert parse_chord("hit F5") == [KeyChord((), "F5")]
-    assert parse_chord("press page down") == [KeyChord((), "Next")]
+    assert parse_chord("press page down") == [KeyChord((), "Page_Down")]
     assert parse_chord("escape") == [KeyChord((), "Escape")]
     assert parse_chord("function 12") == [KeyChord((), "F12")]
 
@@ -77,3 +78,9 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "chords" in slugs and "compute" in slugs
     assert Config().chords.enabled is False and Config().compute.enabled is False
+
+
+def test_page_keys_use_a_name_the_injectors_know():
+    for spoken, keycode in (("page up", "KEY_PAGEUP"), ("page down", "KEY_PAGEDOWN")):
+        combo = render_chord(parse_chord(spoken)[0])
+        assert ydotool_key_names(combo) == [keycode]

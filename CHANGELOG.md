@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses chords` named the page keys in a way injectors reject
+
+- "page up" and "page down" printed `Prior` and `Next`, which the ydotool and unicode injectors do not know. They now print `Page_Up` and `Page_Down`, the names the voice commands already use. A script matching the old output needs updating.
+
 ### Fixed — `yazses slotfill --slot 'a=b:c'` ended in a traceback
 
 - A `--slot` spec with its only `=` before its `:` raised `ValueError`. It now gets the same "Bad --slot" message and exit code 1 as other malformed specs.
