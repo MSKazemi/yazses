@@ -228,7 +228,8 @@ the file is absent. Removing the cache directory removes it.
 ## The clipboard
 
 YazSes uses the clipboard when `[injection] backend = "clipboard"` is set, and as a
-fallback when it cannot type. On Windows these copies are marked to stay out of clipboard
+fallback when it cannot type. On Linux, a spoken rewrite also copies the text it is about
+to replace there. On Windows these copies are marked to stay out of clipboard
 history and cloud sync. On macOS a copy made because typing failed stays on this Mac and is
 marked as concealed, which a clipboard manager may ignore. On Wayland they are marked as
 sensitive with wl-clipboard 2.3.0 or later, which KDE's clipboard history honours. X11 and

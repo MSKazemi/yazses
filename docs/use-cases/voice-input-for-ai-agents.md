@@ -58,10 +58,12 @@ yazses staged commit    # type it into the focused window
 yazses staged undo      # drop the last burst
 ```
 
-While text is pending, spoken commands that would edit or submit in the app (such as
-"new line" or "press enter") are not performed, and no live partials are typed. With
-`[commands] voice_punctuation` on, a line break spoken between two parts of the text is
-committed as one, and in a terminal or chat box that can submit. A commit that fails or is
+Staged mode never types live partials. While text is pending, spoken commands that would
+edit or submit in the app (such as "new line" or "press enter" said on their own) are not
+performed on the dictation key; the command key still runs them. With
+`[commands] voice_punctuation` on, "new paragraph" said on its own, or "new line" inside a
+longer sentence, puts a line break in the staged text. A break between two parts of the
+text is committed, and in a terminal or chat box it can submit. A commit that fails or is
 refused keeps the text that was not typed.
 
 Bind `yazses staged commit` to a key if you use it often. Saying "commit that" can be

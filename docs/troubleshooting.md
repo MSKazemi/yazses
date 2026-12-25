@@ -198,14 +198,17 @@ above it, belongs to another user (other than root), is another user's symlink, 
 writable by everyone, because someone else could then receive what is sent to it. This
 mostly happens without `XDG_RUNTIME_DIR`, where the socket is under `/tmp/runtime-<uid>`.
 The message names the directory. Remove it, or set `XDG_RUNTIME_DIR` to a directory only
-you can use, then run `yazses restart`.
+you can use, then run `yazses restart`. In `/tmp` you cannot remove another user's
+directory, so set `XDG_RUNTIME_DIR` or ask an administrator. On Linux, "Not connecting"
+can also mean that the process listening on the socket belongs to another user.
 
-## X11: the default hotkey on a German, French or other AltGr layout
+## Snap and BSD: the default hotkey on a German, French or other AltGr layout
 
-Such a layout has no separate Right Alt key. With the default `right_alt`, YazSes uses the
-AltGr key instead, so AltGr characters cannot be typed while it is the hotkey. Choose
-another key with `yazses hotkey set` if you need them. A hotkey that the layout does not
-have at all stops with an error that names the fix.
+The snap on X11, and YazSes on a BSD, grab the hotkey through X11. Such a layout has no
+separate Right Alt key there, so with the default `right_alt` YazSes grabs the AltGr key
+instead, and AltGr characters cannot be typed while it is the hotkey. To keep them, choose
+another key with `yazses hotkey set`, then run `yazses restart`. A hotkey that the layout
+does not have at all is reported in the log with an error that names the fix.
 
 ## `yazses start` says it started, but `yazses status` says "not running"
 
