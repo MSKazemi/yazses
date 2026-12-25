@@ -65,6 +65,19 @@ def test_an_ordinary_recording_still_decodes(tmp_path):
     assert rate == 16000 and len(audio) == 16000
 
 
+def test_a_less_common_recording_format_is_not_refused(tmp_path):
+    """NIST SPHERE, the header speech corpora use: self-contained, so it stays readable."""
+    pytest.importorskip("faster_whisper")
+    head = (
+        b"NIST_1A\n   1024\nchannel_count -i 1\nsample_rate -i 16000\n"
+        b"sample_n_bytes -i 2\nsample_byte_format -s2 01\nsample_count -i 16000\n"
+        b"sample_coding -s3 pcm\nend_head\n"
+    )
+    (tmp_path / "rec.sph").write_bytes(head.ljust(1024, b" ") + b"\x00\x20\x00\xe0" * 8000)
+    audio, _ = audio_io.load_audio(tmp_path / "rec.sph")
+    assert len(audio) == 16000
+
+
 def test_the_ffmpeg_fallback_carries_the_same_restriction(monkeypatch):
     seen: list[list[str]] = []
 

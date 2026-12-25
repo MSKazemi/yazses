@@ -24,7 +24,8 @@ log = logging.getLogger(__name__)
 _SELF_CONTAINED_FORMATS = (
     "aa,aac,aax,ac3,aiff,amr,ape,asf,au,avi,caf,dsf,dss,dts,dtshd,eac3,flac,flv,gsm,"
     "latm,loas,matroska,webm,mlp,mov,mp4,m4a,mp3,mpc,mpc8,mpeg,mpegts,mxf,nut,ogg,oma,"
-    "rm,tak,truehd,tta,voc,w64,wav,wv,xwma"
+    "rm,tak,truehd,tta,voc,w64,wav,wv,xwma,"
+    "act,dv,gxf,iff,lxf,nistsphere,qcp,shn,sox,swf,wtv"
 )
 
 
