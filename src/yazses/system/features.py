@@ -2165,6 +2165,9 @@ def enable_caveat(slug: str, cfg) -> str | None:
         # tiny.en confirmed a live prefix in 15/15 utterances (72 % of the text
         # on screen at release); base.en managed it in 6/15 (0 % median), while
         # still making the final text 56 % slower than with streaming off.
+        # These figures (and the ones in the message) have no public artifact;
+        # huggingface/benchmarks/data/streaming_latency.csv is a different run
+        # that agrees on direction but not on the numbers (docs/benchmarks.md).
         if model and not model.startswith("tiny"):
             return (
                 f"Heads up: streaming is measured to pay off only on tiny.en, and "

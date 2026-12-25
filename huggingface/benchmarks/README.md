@@ -202,7 +202,7 @@ Every metric below is a **different kind of measurement**; none is interchangeab
 | `zwnj_*` | Persian zero-width non-joiner counts, precision, recall, F1. Precision/recall/F1 are set by convention (1.0 or 0.0) when a denominator is zero; use the counts | counts / fraction |
 | `p_value`, `sign_test_p`, `alpha` | statistical-test outputs of the `significance_*` tables | probability |
 | `*_a_minus_b_pct`, `*_b_minus_a_pct` | signed differences exactly as the analysis defines them (the column name gives the direction) | percentage points |
-| `max_speakers` | speaker-count cap passed to diarization; `0` in the unpinned run | count |
+| `max_speakers` | speaker count passed to diarization (an exact count on the sherpa backend, not a maximum); `0` in the unpinned run | count |
 
 ## 8. Limitations
 

@@ -193,7 +193,8 @@ an accessibility problem disguised as an engineering problem.
    contradicted the feature it was meant to justify: streaming makes the final
    text arrive **later** on every model but `tiny.en` (+32 % there, +56 % on the
    default `base.en`), and on `base.en` no partial was confirmed before key
-   release in 9 of 15 utterances. What remains open is coverage, not method —
+   release in 9 of 15 utterances. (That run has no public artifact; the published
+   `streaming_latency.csv` is a different one, with 12 of 15.) What remains open is coverage, not method —
    one machine and two models is not a protocol. What would a fair
    cross-CPU, cross-model `yazses bench` look like, and who runs it?
 4. **Code-switching.** Stock Whisper cannot mix two languages in one utterance
