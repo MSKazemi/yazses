@@ -78,10 +78,10 @@ def test_a_late_answer_does_not_fill_in_a_burst_still_unknown():
 
 def test_the_current_bursts_answer_is_recorded():
     daemon, release = _daemon(), threading.Event()
-    release.set()
     thread = _late_probe(
         daemon, _Detector(True, "browser", "password text", release), release
     )
+    release.set()  # only now: a probe that could finish first might never be listed
     thread.join(5)
     assert _values(daemon) == (True, "browser", "password text")
 
