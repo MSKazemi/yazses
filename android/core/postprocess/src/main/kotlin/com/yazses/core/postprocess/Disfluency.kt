@@ -421,7 +421,9 @@ private fun applySelfCorrections(text: String, triggers: List<String>): String {
     if (triggers.isEmpty()) return text
     var current = text
     while (true) {
-        val lower = current.lowercase()
+        // U+0130 lowercases to two chars, which would shift every offset found in
+        // `lower` against `current` (and overrun it), so it is folded to 'i' first.
+        val lower = current.replace('\u0130', 'i').lowercase()
         // Resolve the trigger that was SPOKEN first, not the one declared first in
         // config: "scratch that. no wait ..." must resolve "scratch that".
         val found = triggers

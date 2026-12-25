@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a Turkish dotted capital I broke spoken self-corrections
+
+- "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
+
 ### Fixed — Android: undo could delete characters in a password field, and dictated text could reach a log through a state's string form
 
 - The session kept the last insert undoable after focus moved to a password field, so an undo there would have deleted characters of the password. Any secure-field report now forgets it, including one that arrives while the text is still being inserted.
