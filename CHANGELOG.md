@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — macOS: the click observer reported success when its tap never attached
+
+- If the listen-only tap could not be added to its run loop, `start()` still returned and logged the tap as enabled, so implicit gaze calibration looked active and received no clicks. It now raises the reason and releases the tap.
+
 ### Fixed — Windows: a refused `stop` was reported as stopped
 
 - When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. The failure is now raised, naming the process.
