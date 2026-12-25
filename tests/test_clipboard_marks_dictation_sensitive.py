@@ -91,9 +91,18 @@ class _Win32:
         self.freed.append(handle)
 
 
+def _utf16_at(ptr: int) -> str:
+    """`ctypes.wstring_at` as on Windows: wchar_t is 4 bytes on Linux and macOS."""
+    raw = b""
+    while (unit := ctypes.string_at(ptr + len(raw), 2)) != b"\x00\x00":
+        raw += unit
+    return raw.decode("utf-16-le")
+
+
 def _paste(monkeypatch, fake: _Win32, text: str = "secret") -> None:
     monkeypatch.setattr(win, "_load_clipboard_user32", lambda: fake)
     monkeypatch.setattr(win, "_load_kernel32", lambda: fake)
+    monkeypatch.setattr(win.ctypes, "wstring_at", _utf16_at)
     monkeypatch.setattr(win.ctypes, "get_last_error", lambda: 5, raising=False)
     monkeypatch.setattr(win.time, "sleep", lambda _s: None)
     injector = win.WindowsClipboardInjector()

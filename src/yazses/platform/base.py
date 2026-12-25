@@ -462,6 +462,7 @@ class ClipboardWriter(Protocol):
         ...
 
 
+@runtime_checkable
 class UrlOpener(Protocol):
     """Hands a custom-scheme URL to the program the OS registered for that scheme.
 
