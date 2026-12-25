@@ -35,6 +35,12 @@ def test_card_is_masked_beside_other_digits(text, expected):
     assert redact(text).text == expected
 
 
+@pytest.mark.parametrize("zero", ["\u06f0", "\u0660"])   # Persian, Arabic-Indic
+def test_card_in_non_ascii_digits_is_masked(zero):
+    card = "4111 1111 1111 1111".translate({48 + n: ord(zero) + n for n in range(10)})
+    assert redact(card).text == "[CARD]"
+
+
 @pytest.mark.parametrize(
     "text", ["the '90s were fun", "get 'em", "I left 'cause it rained", "'tis the season"]
 )

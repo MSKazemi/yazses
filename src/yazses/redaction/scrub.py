@@ -31,7 +31,7 @@ def _luhn(digits: str) -> bool:
         return False
     total = 0
     for i, ch in enumerate(reversed(digits)):
-        d = ord(ch) - 48
+        d = int(ch)     # not ord(): \d also matches Persian, Arabic-Indic, ... digits
         if i % 2 == 1:
             d *= 2
             if d > 9:

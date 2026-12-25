@@ -10,7 +10,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `[sembr]` no longer removes line breaks that were already in the text, such as a spoken "new line" or "new paragraph".
 - `[temporal]` no longer loses a whole utterance on an offset past the calendar ("in 3000000 days"); the words are typed as said.
-- `[redaction]` now masks a card number dictated next to other digits (an expiry or a CVV), which could get through partly unmasked, and no longer swallows the space after a masked card.
+- `[redaction]` now masks a card number dictated next to other digits (an expiry or a CVV), which could get through partly unmasked, and no longer swallows the space after a masked card. A card written in Persian or Arabic-Indic digits is now recognised too.
 - `[autopair]` no longer appends a stray `'` after "'90s", "'em", "'cause" and similar.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
