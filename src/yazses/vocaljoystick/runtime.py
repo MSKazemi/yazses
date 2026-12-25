@@ -218,6 +218,9 @@ class VocalJoystickRunner:
         with self._lock:
             recorder, self._recorder = self._recorder, None
             worker, self._worker = self._worker, None
+            # Taken under the lock: a resume on another thread installs a new queue, and
+            # the end marker below must reach this worker, not the new one.
+            queued = self._queue
             self._reset_locked()
             # Under the lock, so a pause racing a re-scan always wins: any stop that is
             # not a re-scan cancels a pending reopen.
@@ -229,7 +232,7 @@ class VocalJoystickRunner:
                 log.debug("Vocal Joystick stream stop raised", exc_info=True)
         if worker is not None:
             try:
-                self._queue.put_nowait(None)
+                queued.put_nowait(None)
             except queue.Full:
                 pass
             if worker is not threading.current_thread():
@@ -260,7 +263,8 @@ class VocalJoystickRunner:
     def _work(self, q: queue.Queue[np.ndarray | None]) -> None:
         while True:
             chunk = q.get()
-            if chunk is None or self._recorder is None:
+            # A stream reopened since has its own queue and worker.
+            if chunk is None or self._recorder is None or q is not self._queue:
                 return
             self.process(chunk)
             if self.fault:

@@ -76,11 +76,11 @@ def test_pause_stops_every_source_at_once_not_only_the_head_pointer():
     assert gate.status().state is SafetyState.PAUSED
 
 
-def test_pause_with_the_global_stop_off_still_stops_the_pointer_and_says_it_was_only_that():
+def test_pause_with_the_global_stop_off_still_stops_the_pointer_and_names_only_it():
     clock = [1000.0]
     runtime, controller = _runtime(None, clock)
     reply = _call(_daemon(gate=None, runtime=runtime), "pause")
-    assert reply == {"ok": True, "scope": ["Head-Pointer only"]}
+    assert reply == {"ok": True, "scope": ["Head-Pointer"]}
     assert controller.status().paused is True
 
 
