@@ -8,7 +8,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — eye-evaluation results refused for some login names
 
-- `yazses eye-eval` refused to write every result on an account whose login or host name is part of an ordinary word in the file (`mac` in `machine`, `tim` in `timestamp`, `con` in `config`). The privacy sweep now matches a login or host name as a whole word; home directories and email addresses are caught as before.
+- `yazses eye-eval` refused to write every result on an account whose login or host name is part of an ordinary word in the file (`mac` in `machine`, `tim` in `timestamp`, `con` in `config`). The privacy sweep now ignores a login or host name found only inside one of the tool's own words; anywhere else it is caught as before, and so are home directories and email addresses.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

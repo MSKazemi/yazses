@@ -21,16 +21,20 @@ sweep fail, and `test_the_sweep_is_not_vacuous` mutates the *real* document prod
 
 from __future__ import annotations
 
+import dataclasses
 import json
+import re
 from pathlib import Path
 
 import pytest
 
+from yazses.config import Config
 from yazses.eyeeval import (
     FORBIDDEN_FIELD_TOKENS,
     GAZE_TASK,
     EyeEvalRunError,
     LocalIdentifiers,
+    Provenance,
     build_result,
     collect_provenance,
     dump_result,
@@ -42,6 +46,7 @@ from yazses.eyeeval import (
     validate_result,
     write_result,
 )
+from yazses.eyeeval.runner import _TOOL_WORDS, _walk_strings
 
 _FAKE_IDS = LocalIdentifiers(
     hostname="thinkpad-of-someone",
@@ -216,6 +221,67 @@ def test_a_login_that_is_part_of_an_ordinary_word_is_not_flagged(name: str) -> N
     assert privacy_problems(doc, ids) == []
     doc["protocol"]["protocol_id"] = f"run by {name}"  # type: ignore[index]
     assert privacy_problems(doc, ids)
+
+
+@pytest.mark.parametrize(
+    "leaked",
+    ["evelyn_laptop", "pilot_evelyn", "evelyn2", "evelyn-pc.local", "evelynlaptop", "myevelyns", "evelyn的电脑"],
+)
+def test_a_login_glued_to_something_else_is_still_caught(leaked: str) -> None:
+    doc = _real_result()
+    doc["protocol"]["protocol_id"] = leaked  # type: ignore[index]
+    assert privacy_problems(doc, _FAKE_IDS)
+
+
+@pytest.mark.parametrize("leaked", ["machine_mac", "machine macbook", "mymachine"])
+def test_a_tool_word_does_not_hide_a_leak_beside_or_around_it(leaked: str) -> None:
+    doc = _real_result()
+    doc["protocol"]["protocol_id"] = leaked  # type: ignore[index]
+    assert privacy_problems(doc, LocalIdentifiers(usernames=("mac",)))
+
+
+def test_a_login_spelled_by_a_digest_is_not_flagged() -> None:
+    doc = _real_result()
+    doc["software"]["git_commit"] = "0ada56789abc"  # type: ignore[index]
+    doc["config"]["config_hash"] = "sha256:0ada456789abcdef"  # type: ignore[index]
+    ids = LocalIdentifiers(usernames=("ada",))
+    assert privacy_problems(doc, ids) == []
+    doc["protocol"]["protocol_id"] = "0ada56789abc"  # type: ignore[index]
+    assert privacy_problems(doc, ids)
+
+
+def test_every_word_a_clean_result_writes_is_known_as_the_tools_own() -> None:
+    """A new key or sentence has to join `_TOOL_WORDS`, or accounts whose login is part of
+    it are refused. The host's facts are replaced: they are not the tool's words."""
+    task = generate_task(GAZE_TASK)
+    settings = {
+        f"{section}.{f.name}": getattr(getattr(Config(), section), f.name)
+        for section in ("gaze", "headpointer", "facegesture")
+        for f in dataclasses.fields(getattr(Config(), section))
+    }
+    doc = build_result(
+        task=task,
+        settings=settings,
+        records=synthetic_records(task),
+        provenance=Provenance(
+            yazses_version="9.9.9",
+            git_commit=None,
+            python_version="3.12.0",
+            os_name="Linux",
+            os_version="1",
+            kernel="1",
+            arch="x86_64",
+            cpu_model="Intel",
+        ),
+        study_mode="synthetic",
+        timestamp="2026-09-25 00:00:00",
+        camera_class="none",
+        capture_mode="synthetic_replay",
+        records_source="synthetic",
+    )
+    strings = [text for _, text in _walk_strings(doc, "") if not text.startswith("sha256:")]
+    words = {w for text in strings for w in re.findall(r"\w+", text) if len(w) > 3 and not w.isdigit()}
+    assert words - _TOOL_WORDS == set(), sorted(words - _TOOL_WORDS)
 
 
 # --- the tool's own constant is not a leak -------------------------------------------------
