@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a refused daemon socket was reported as "starting up" or "not running"
+
+- When a command refused the socket because of who owns it, `status`, `staged`, `send-to`, `camera` and `meeting stop` said the daemon was starting or not running, and the reason could print twice. They now print the reason once.
+
 ### Fixed — the daemon and the CLI did not check who owned the socket directory
 
 - Without `XDG_RUNTIME_DIR` the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. Unix only; no IPC method changed.
