@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — maintainer scripts that reported success after a failure
+
+- `scripts/gen-feature-sizes.py` wrote the download-size table with features at or near 0 MB when `uv` could not resolve a feature or PyPI did not answer. It now exits non-zero and leaves the table unchanged.
+- `make research-watch` with arXiv unreachable wrote a "nothing new" digest and exited 0; it now writes nothing and exits 1. A second run on the same day no longer overwrites the first digest.
+- `scripts/download-sample.py` left a truncated file after an interrupted download and treated it as complete on the next run.
+- `make inbox` said nothing was waiting when the discussions query had failed, and crashed on a comment from a deleted account.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

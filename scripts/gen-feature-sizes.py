@@ -55,6 +55,9 @@ def _resolve(packages: list[str], base_venv: Path) -> list[tuple[str, str]]:
         env={"VIRTUAL_ENV": str(base_venv), "PATH": __import__("os").environ["PATH"],
              "HOME": __import__("os").environ.get("HOME", "/tmp")},
     )
+    if proc.returncode != 0:
+        # An empty closure would be recorded as "0 MB to download".
+        raise SystemExit(f"could not resolve {' '.join(packages)}:\n{proc.stderr.strip()}")
     out = proc.stdout + proc.stderr
     added = []
     for line in out.splitlines():
@@ -185,6 +188,14 @@ def main() -> int:
                             "HOME": __import__("os").environ.get("HOME", "/tmp")})
         print("Resolving each feature ...")
         table = build(base)
+
+    # A distribution PyPI did not answer for counts as 0 MB in its total, so a table
+    # built during an outage or a rate limit understates the download. Keep the old one.
+    unpriced = sorted({n for row in table["features"].values() for n in row["unpriced"]})
+    if unpriced:
+        print(f"\nERROR: could not price {', '.join(unpriced)}; {OUT.name} left unchanged",
+              file=sys.stderr)
+        return 1
 
     rendered = json.dumps(table, indent=2, sort_keys=True) + "\n"
     if args.check:
