@@ -6819,6 +6819,9 @@ class Daemon:
                         else:
                             self._timeline.redo()
                         applied += 1
+                    if applied:
+                        # The last burst is no longer what is on screen.
+                        self._sendto_last_burst = ""
                     event["intent_type"] = action
                     event["timeline_scope"] = scope
                     event["timeline_applied"] = applied
@@ -6863,6 +6866,7 @@ class Daemon:
                 if n > 0:
                     injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
                     self._ledger.scratch_last()
+                    self._sendto_last_burst = ""  # retracted: not for "send to"
                 event["intent_type"] = "revise"
                 event["revise_chars"] = n
                 log.info("Mid-thought undo: scratched %d chars.", n)
@@ -11441,6 +11445,8 @@ class Daemon:
         """
         if record == original:
             return
+        if getattr(self, "_sendto_last_burst", None) == original:
+            self._sendto_last_burst = record
         try:
             if self._ledger.last_text() == original:
                 if record:

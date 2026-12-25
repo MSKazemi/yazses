@@ -126,9 +126,9 @@ def _pathish(line: str) -> bool:
     return bool(_PATHISH.search(line)) or line.count("/") >= 2
 
 
-def _first_line_if_safe(exc: BaseException) -> str | None:
-    """The first line of ``str(exc)`` -- only when it is short and path-free."""
-    first = next((ln.strip() for ln in str(exc).splitlines() if ln.strip()), "")
+def public_line(text: str) -> str | None:
+    """The first line of *text* -- only when it is short and path-free."""
+    first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     if not first or len(first) > _MAX_PUBLIC_LINE or _pathish(first):
         return None
     return first
@@ -175,7 +175,7 @@ def _speech_model_message(exc: BaseException) -> str | None:
             fix = "Run: yazses doctor."
     else:
         return None
-    first = _first_line_if_safe(exc)
+    first = public_line(str(exc))
     if first is not None and all(c in first for c in _COMMAND.findall(fix)):
         return first  # cause and fix already on the line: say neither twice
     return f"{first or fallback} {fix}"
