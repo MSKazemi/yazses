@@ -140,7 +140,27 @@ class AskHumanService:
                 failure = getattr(self._speaker, "last_speak_error", None)
                 if isinstance(failure, Exception):
                     raise RuntimeError(f"the question could not be spoken ({failure})")
+                # Cancelled (a new hold cuts speech off) before any sound: nothing
+                # reached the user, so do not listen. Only a backend that reports
+                # this can say so.
+                if getattr(self._speaker, "last_speak_played", None) is False:
+                    raise Refusal(
+                        "The question was stopped before any of it was spoken, or speech "
+                        "playback failed. It does not count toward this hour's limit; try "
+                        "again shortly.",
+                        deferred=True,
+                    )
+                # A hold that cut the question off part way is still recording on the
+                # same recorder: starting it again would discard what the user said.
+                if self._is_holding():
+                    raise Refusal(
+                        "The user started talking while the question was being asked. It "
+                        "does not count toward this hour's limit; try again shortly.",
+                        deferred=True,
+                    )
                 answer = self._listener(wait)
+            except Refusal:
+                raise  # already a fixed message for the agent
             except Exception as exc:  # noqa: BLE001 - reported to the agent, never raised on
                 # The slot is *not* charged: speaking or listening can fail after
                 # permission was granted (no audio device, the user walked away), and

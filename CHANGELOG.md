@@ -99,6 +99,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — `ask_human` listened after a question that was never spoken
 
 - With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with the reason, records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
+### Fixed — a spoken question cancelled before any sound still opened the microphone
+
+- A hotkey press that cancelled an `ask_human` question before any of it played left `ask_human` listening for an answer to a question nobody heard. With Kokoro, such a question is now refused as deferred: the microphone is not opened and it does not count toward the hourly limit. A cancel that lands while the first sentence is being synthesised now also stops it from playing.
+- A hold still in progress when the question stops playing now defers it too. Before, `ask_human` restarted the recorder under the hold and discarded what was being dictated.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
