@@ -254,6 +254,21 @@ def build_plan(
     return plan
 
 
+def needs_provisioning(plan: SetupPlan, *, ydotool_ready=None) -> bool:
+    """True when *plan* holds something this machine is still missing.
+
+    Not ``not plan.is_noop``: on Wayland ``setup_ydotoold`` is always planned, because
+    writing the unit is idempotent, so a finished machine would never read as ready.
+    """
+    if plan.apt_packages or plan.add_to_input_group:
+        return True
+    if not plan.setup_ydotoold:
+        return plan.install_udev_rule
+    if ydotool_ready is None:
+        from yazses.inject.auto import ydotool_ready
+    return not ydotool_ready()
+
+
 def _current_user() -> str:
     """The login name to provision for. **Total** -- it never raises.
 
