@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — eye-control analysis: two inputs could be counted wrongly or relabelled ([#426](https://github.com/MSKazemi/yazses/issues/426))
+
+- `scripts/analyze_eye_eval.py` with a links file now refuses two result files that have the same name (for example `result.json` from two folders). Both took the same links row, so two people's runs could be counted as one participant and session.
+- A trial or event count, latency or exposure time that is present but not a number (or a negative latency or exposure) is now refused. It was reported as `not_measured`, or a negative latency was listed as a measurement. Only synthetic test records were used.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

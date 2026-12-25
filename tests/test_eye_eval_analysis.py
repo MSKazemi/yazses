@@ -286,6 +286,32 @@ def test_a_link_to_a_file_that_was_not_given_is_refused() -> None:
 # --- the independent unit ---------------------------------------------------------------
 
 
+def test_two_files_of_one_name_cannot_share_a_links_row() -> None:
+    inputs = [("result.json", raw(make_doc(outcomes=GAZE_40))) for _ in range(2)]
+    with pytest.raises(EyeAnalysisError, match="more than one input file"):
+        analyze(inputs, unit="participant", links_text=links(("result.json", "P00", "S0", False)))
+    qa = [("result.json", raw(make_doc(outcomes=GAZE_40, mode="ci"))) for _ in range(2)]
+    assert analyze(qa, unit="run", study_mode="ci")["counts"]["analysed"]["runs"] == 2  # no links, no clash
+
+
+@pytest.mark.parametrize(
+    ("task_id", "key", "value"),
+    [
+        (GAZE_TASK, "trials", "40"),
+        (GAZE_TASK, "trial_time_ms_p50", -5),
+        (GAZE_TASK, "trial_time_ms_p50", {"value": "fast"}),
+        (FACE_SWITCH_TASK, "scored_duration_s", -600),
+        (FACE_SWITCH_TASK, "false_activation_count_total", True),
+    ],
+)
+def test_a_malformed_metric_is_refused_not_recorded_as_not_measured(task_id: str, key: str, value: Any) -> None:
+    outcomes = GAZE_40 if task_id == GAZE_TASK else {"detected": 30}
+    doc = make_doc(task_id, outcomes)
+    doc["metrics"][key] = value
+    with pytest.raises(EyeAnalysisError, match=f"metrics.{key}"):
+        analyze([("a.json", raw(doc))], unit="run", links_text=links(("a.json", "P0", "S0", False)))
+
+
 def test_forty_trials_times_three_sessions_is_still_one_participant() -> None:
     inputs, text = study(1, sessions=3)
     report = analyze(inputs, unit="participant", links_text=text)
