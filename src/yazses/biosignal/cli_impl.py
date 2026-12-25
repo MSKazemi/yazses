@@ -1350,6 +1350,16 @@ def _jsonable(obj: Any) -> Any:
 # record
 
 
+def _same_file(a: Path, b: Path) -> bool:
+    """True when the two names reach one file, through a symlink or hard link too."""
+    if os.path.realpath(a) == os.path.realpath(b):
+        return True
+    try:
+        return os.path.samefile(a, b)
+    except OSError:  # one of them does not exist yet
+        return False
+
+
 def run_record(
     cfg: Any, data_dir: Path, *, source: str = "", seconds: float = 30.0, out: str = "",
     force: bool = False, seed: int = 0, truth_out: str = "", as_json: bool = False,
@@ -1389,6 +1399,10 @@ def run_record(
         _warn("--truth-out only applies to a synthetic source (the generator knows what it "
               "scripted); ignoring it.")
         truth_path = None
+    if truth_path is not None and _same_file(path, truth_path):
+        _warn("--truth-out names the same file as --out, so the truth file would replace the "
+              "recording. Choose another name.")
+        return UNUSABLE
 
     try:
         if _scheme(spec) == "synthetic":
