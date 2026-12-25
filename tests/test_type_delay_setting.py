@@ -146,7 +146,10 @@ def test_a_slow_delay_scales_the_timeout(run, monkeypatch):
     text = "x" * 1000
     XdotoolInjector().inject(text)
     WtypeInjector().inject(text)
-    for _, kwargs in run.calls:
+    # Not xdotool's modifier pre-release: it types nothing, so it keeps its own short timeout.
+    typed = [kwargs for argv, kwargs in run.calls if argv[:2] != ["xdotool", "keyup"]]
+    assert len(typed) == 2
+    for kwargs in typed:
         assert kwargs["timeout"] >= 1000 * 0.2 * 2
 
 
