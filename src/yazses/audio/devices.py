@@ -403,22 +403,32 @@ def alias_pin_advice(behind_name, devices) -> str:
 def parse_wpctl_default_source(text: str):
     """``(name, volume)`` of the starred source in ``wpctl status`` output, or None.
 
-    Pure, so the parsing is tested without PipeWire. Only the ``Sources:`` block is
-    considered -- ``Sinks:`` has the same row shape and its own starred default, and
-    reporting a speaker as the microphone would be worse than saying nothing.
+    Pure, so the parsing is tested without PipeWire. Only the ``Sources:`` block and
+    the ``[Audio/Source]`` rows of ``Filters:`` are considered -- ``Sinks:`` has the
+    same row shape and its own starred default, and reporting a speaker as the
+    microphone would be worse than saying nothing.
+
+    WirePlumber 0.5 lists every node with a ``node.link-group`` under ``Filters:``
+    instead, including the Bluetooth headset microphone it creates as a loopback.
+    Those rows carry ``node.name`` and a media class but no volume, so ``volume`` is
+    None for them.
 
     Returns None when nothing is marked default: which source is current is then
     genuinely unknown, and guessing is how a diagnostic starts lying.
     """
     import re
 
-    in_sources = False
+    section = ""
     for line in (text or "").splitlines():
         stripped = line.strip(" \u2502\u251c\u2514\u2500")
         if stripped.endswith(":"):
-            in_sources = stripped.rstrip(":").strip().lower() == "sources"
+            section = stripped.rstrip(":").strip().lower()
             continue
-        if not in_sources or "*" not in line:
+        if section == "filters":
+            m = re.search(r"\*\s*\d+\.\s*(.+?)\s*\[Audio/Source\]", line)
+            if m:
+                return (m.group(1).strip(), None)
+        if section != "sources" or "*" not in line:
             continue
         m = re.search(r"\*\s*\d+\.\s*(.+?)\s*\[vol:\s*([0-9.]+)", line)
         if m:
@@ -426,7 +436,7 @@ def parse_wpctl_default_source(text: str):
     return None
 
 
-def default_source_behind_alias(run=None):
+def default_source_behind_alias(run=None, inspect=None):
     """Best-effort ``(name, volume)`` of the device the OS default alias points at.
 
     ``default`` names a route, not a microphone (see :func:`is_routing_alias`), so on
@@ -434,7 +444,12 @@ def default_source_behind_alias(run=None):
     Shells out to ``wpctl``, the way this project already reaches ``notify-send`` and
     ``wl-copy``: used when present, absent without complaint, never required and
     never raising into a caller.
+
+    A microphone found under ``Filters:`` is only named by its ``node.name`` there,
+    which for Bluetooth contains the hardware address. ``wpctl inspect`` supplies the
+    ``node.description`` instead; ``volume`` stays None.
     """
+    import re
     import subprocess
 
     def _default_run():
@@ -442,10 +457,27 @@ def default_source_behind_alias(run=None):
             ["wpctl", "status"], capture_output=True, text=True, timeout=3
         ).stdout
 
+    def _default_inspect(node_id):
+        return subprocess.run(
+            ["wpctl", "inspect", node_id], capture_output=True, text=True, timeout=3
+        ).stdout
+
     try:
-        return parse_wpctl_default_source((run or _default_run)())
+        status = (run or _default_run)()
+        found = parse_wpctl_default_source(status)
     except Exception:  # pragma: no cover - depends on the host having wpctl
         return None
+    if not found or found[1] is not None:
+        return found
+    try:
+        row = re.search(rf"\*\s*(\d+)\.\s*{re.escape(found[0])}\s+\[Audio/Source\]", status)
+        details = (inspect or _default_inspect)(row.group(1))
+        described = re.search(r'node\.description = "(.+)"', details)
+        if described:
+            return (described.group(1), None)
+    except Exception:  # pragma: no cover - the node name is still a usable answer
+        pass
+    return found
 
 
 def effective_default_input_name(*, poll=None, behind=None) -> str | None:

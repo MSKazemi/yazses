@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a Bluetooth microphone was not found behind the `default` alias
+
+- With WirePlumber 0.5, `wpctl status` lists a Bluetooth headset microphone under "Filters:" rather than "Sources:", which YazSes did not read. `yazses audio status` and `yazses doctor` showed only the alias, and the microphone-change watcher could not see a switch to or from the headset. It is now found and shown by its description, without a volume, which that list does not give.
+
 ### Fixed — "Re-calibrate the mic" was typed instead of answering the microphone question
 
 - The spoken answers to the microphone-change notification accepted "Re-calibrate", but not "Re-calibrate the mic" or "Re-calibrate the microphone" when the transcript kept the hyphen. Those were typed into the focused window. They now press the button.

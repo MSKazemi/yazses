@@ -4670,7 +4670,8 @@ def audio_status() -> None:
             behind_name = None
             if behind:
                 behind_name, vol = behind
-                typer.echo(f"               → {behind_name}  (volume {vol * 100:.0f}%)")
+                level = "" if vol is None else f"  (volume {vol * 100:.0f}%)"
+                typer.echo(f"               → {behind_name}{level}")
             typer.echo(
                 "               ⚠ that is a routing alias, not a microphone — the "
                 "device behind it\n"

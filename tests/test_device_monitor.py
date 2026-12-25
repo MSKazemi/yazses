@@ -149,3 +149,51 @@ def test_a_source_named_like_a_sink_is_not_picked_up():
         " │  *   60. Real Microphone [vol: 0.65]\n"
     )
     assert parse_wpctl_default_source(text) == ("Real Microphone", 0.65)
+
+
+# WirePlumber 0.5 layout (src/tools/wpctl.c, print_filter_node), synthetic devices.
+WPCTL_FILTER_SAMPLE = """\
+Audio
+ ├─ Sinks:
+ │      41. Built-in Speaker                    [vol: 0.80]
+ │  
+ ├─ Sources:
+ │      52. Built-in Microphone                 [vol: 0.65]
+ │  
+ ├─ Filters:
+ │    - loopback-1234-20
+ │      74. bluez_capture_internal.00:00:00:00:00:00                    [Stream/Input/Audio/Internal]
+ │  *   75. bluez_input.00:00:00:00:00:00                               [Audio/Source]
+ │  
+ └─ Streams:
+"""
+
+
+def test_a_bluetooth_mic_listed_under_filters_is_found():
+    from yazses.audio.devices import parse_wpctl_default_source
+
+    got = parse_wpctl_default_source(WPCTL_FILTER_SAMPLE)
+    assert got == ("bluez_input.00:00:00:00:00:00", None)
+
+
+def test_a_filter_mic_is_named_by_its_description():
+    from yazses.audio.devices import default_source_behind_alias
+
+    asked = []
+
+    def inspect(node_id):
+        asked.append(node_id)
+        return 'id 75\n  * node.description = "Example Headset"\n'
+
+    got = default_source_behind_alias(run=lambda: WPCTL_FILTER_SAMPLE, inspect=inspect)
+    assert got == ("Example Headset", None)
+    assert asked == ["75"]
+
+
+def test_a_filter_mic_keeps_its_node_name_when_inspect_says_nothing():
+    from yazses.audio.devices import default_source_behind_alias
+
+    got = default_source_behind_alias(
+        run=lambda: WPCTL_FILTER_SAMPLE, inspect=lambda node_id: ""
+    )
+    assert got == ("bluez_input.00:00:00:00:00:00", None)
