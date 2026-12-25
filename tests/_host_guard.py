@@ -129,6 +129,8 @@ class HostGuard:
         self.temp = frozenset(_both(tempfile.gettempdir()))
         if not _WIN:
             self.temp |= _both("/tmp")
+        # `XDG_RUNTIME_DIR=/tmp` is not user state: guarding it would refuse `tmp_path`.
+        self.roots -= self.temp
         self._pids = _daemon_pids(self.roots)
         self.enabled = os.environ.get("YAZSES_TEST_HOST_GUARD") != "0"
         sys.addaudithook(self._hook)
@@ -139,8 +141,11 @@ class HostGuard:
 
     # -- judgements (pure: nothing below performs the effect) -----------------
 
-    def protected(self, path: object) -> str | None:
-        """*path* as text if it is real user state, else None. An fd is never judged."""
+    def protected(self, path: object, follow: bool = False) -> str | None:
+        """*path* as text if it is real user state, else None. An fd is never judged.
+
+        *follow* is for calls that act on what a final symlink points at.
+        """
         if not isinstance(path, (str, bytes, os.PathLike)):
             return None
         text = os.fsdecode(path)
@@ -151,7 +156,10 @@ class HostGuard:
         # Resolve the parent only: removing a symlink does not touch its target.
         head, tail = os.path.split(os.path.abspath(text))
         full = os.path.normcase(os.path.join(os.path.realpath(head), tail))
-        for candidate in (_norm(text), full):
+        candidates = [_norm(text), full]
+        if follow:
+            candidates.append(os.path.normcase(os.path.realpath(text)))
+        for candidate in candidates:
             for root in self.roots:
                 if not _within(candidate, root):
                     continue
@@ -212,9 +220,9 @@ class HostGuard:
     def _exists(path: object) -> bool:
         return isinstance(path, (str, bytes, os.PathLike)) and os.path.lexists(path)
 
-    def _files(self, *paths: object) -> None:
+    def _files(self, *paths: object, follow: bool = False) -> None:
         for path in paths:
-            if (target := self.protected(path)) is not None:
+            if (target := self.protected(path, follow)) is not None:
                 self._refuse("files", target)
 
     def _hook(self, event: str, args: tuple) -> None:
@@ -226,7 +234,7 @@ class HostGuard:
             flags = args[2]
             if isinstance(flags, int) and flags & _WRITE_FLAGS:
                 if flags & os.O_CREAT or self._exists(args[0]):
-                    self._files(args[0])
+                    self._files(args[0], follow=True)
         elif event in ("os.remove", "os.rmdir", "os.mkdir", "os.chmod", "shutil.rmtree"):
             path, dir_fd = args[0], args[-1]
             # A name relative to an open directory cannot be placed; the walk that
@@ -235,14 +243,16 @@ class HostGuard:
                 isinstance(path, (str, bytes, os.PathLike)) and os.path.isabs(path)
             ):
                 if self._exists(path) != (event == "os.mkdir"):
-                    self._files(path)
+                    self._files(path, follow=event == "os.chmod")
         elif event in ("os.rename", "shutil.move"):
             if self._exists(args[0]):
                 self._files(*args[:2])
         elif event in ("os.link", "os.symlink"):
             self._files(args[1])
         elif event in ("os.truncate", "sqlite3.connect"):
-            self._files(args[0])
+            self._files(args[0], follow=True)
+        elif event in ("os.startfile", "os.startfile/2"):  # Windows' `xdg-open`
+            self._refuse("desktop", str(args[0]), FileNotFoundError)
         elif event in ("socket.connect", "socket.bind"):
             if (target := self.socket_target(args[1])) is not None:
                 self._refuse("sockets", target)

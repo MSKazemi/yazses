@@ -15,7 +15,7 @@ from pathlib import Path
 
 import pytest
 
-from tests._host_guard import GUARD, REFUSED
+from tests._host_guard import GUARD, REFUSED, HostGuard
 from yazses.platform.factory import get_paths
 
 pytestmark = pytest.mark.skipif(not GUARD.enabled, reason="the guard is switched off")
@@ -68,6 +68,22 @@ def test_a_desktop_program_cannot_be_started(command):
     command = [os.path.join(os.sep, _NOWHERE, command[0]), *command[1:]]
     with pytest.raises(FileNotFoundError, match=REFUSED):
         subprocess.run(command, check=False)
+    GUARD.drain()
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a privilege there")
+def test_a_final_symlink_is_followed_only_when_the_call_follows_it(tmp_path):
+    guard = HostGuard()  # not installed: a stand-in root, judged and never touched
+    guard.roots = frozenset({os.path.realpath(tmp_path / "real")})
+    link = tmp_path / "link"
+    link.symlink_to(tmp_path / "real" / "file")
+    assert guard.protected(link) is None
+    assert guard.protected(link, follow=True) == str(link)
+
+
+def test_the_windows_opener_is_refused():
+    with pytest.raises(FileNotFoundError, match=REFUSED):
+        GUARD._hook("os.startfile", (_NOWHERE, "open"))
     GUARD.drain()
 
 
