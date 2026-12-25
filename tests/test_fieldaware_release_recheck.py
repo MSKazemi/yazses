@@ -4,6 +4,7 @@ Fakes only: injector, detector, AT-SPI tracker. Says nothing about AT-SPI itself
 """
 from __future__ import annotations
 
+import numpy as np
 import pytest
 
 from yazses.config import Config
@@ -131,3 +132,31 @@ def test_without_atspi_it_says_that_passwords_are_not_refused(monkeypatch, caplo
     d = Daemon(config=Config(), platform=get_platform())
     assert d._build_role_detector() is None
     assert "password fields are NOT refused" in caplog.text
+
+
+class _Recorder:
+    def stop(self):
+        return np.full(16000, 0.5, dtype="float32")
+
+
+class _Engine:
+    def transcribe(self, *a, **k):
+        return "commit that"
+
+
+def test_a_refused_spoken_commit_keeps_the_staged_text(monkeypatch):
+    monkeypatch.setattr("yazses.system.notify.notify", lambda *a, **k: None)
+    d = _daemon(_PASSWORD, _PASSWORD)
+    d._config.staged.enabled = True
+    d._config.staged.spoken_commit = True
+    d._config.filters.disfluency.enabled = False
+    d._config.commands.enabled = False
+    d._config.streaming.enabled = False
+    injector = _Injector()
+    d._recorder, d._engine, d._padding_buffer, d._injector = _Recorder(), _Engine(), None, injector
+    d._staged.stage("earlier words")
+
+    d._on_hold_end()
+
+    assert injector.typed == []
+    assert d._staged.text == "earlier words"

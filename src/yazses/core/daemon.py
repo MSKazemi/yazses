@@ -6575,6 +6575,10 @@ class Daemon:
                 if self._config.fieldaware.enabled:
                     shaped = self._fieldaware_shape(text, event)
                     if shaped is None:
+                        # "commit" had already emptied the staged buffer: put it back.
+                        if event.get("staged_action") == "commit":
+                            self._staged.chunks.insert(0, text)
+                            self._notify_staged("The text is still staged.")
                         if use_streaming and stream_injector is not None:
                             stream_injector.cancel()
                         return
