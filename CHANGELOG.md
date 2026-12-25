@@ -20,6 +20,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   existing uv install. Set `YAZSES_KEEP_EXTRAS=0` to install without them.
 - macOS: `yazses autostart enable` and `yazses start` now report a login item that
   `launchctl bootstrap` refused, instead of saying it was enabled.
+- macOS: a changed login item is now reloaded at once. `launchctl` refused to load it over
+  the one already running, so the change waited for the next login while the command
+  reported success. Reloading restarts a daemon that launchd started.
 
 ### Fixed — the checksum workflow passed an artifact that had no checksum
 
