@@ -1,22 +1,16 @@
 ---
 title: "YazSes — français"
-description: "YazSes est un démon de dictée vocale libre, open source et hors ligne, pour Linux, macOS et Windows. Maintenez une touche, parlez, relâchez : le texte apparaît là où vous écrivez. Tout s'exécute sur votre machine : pas de nuage, pas de compte, pas d'abonnement."
+description: "YazSes est un démon de dictée vocale libre, open source et hors ligne, pour Linux, macOS et Windows. Maintenez une touche, parlez, relâchez : le texte apparaît là où vous écrivez. Tout s'exécute sur votre machine : pas de nuage, pas de compte, pas de clé API, pas d'abonnement."
 alternates:
   en: index.md
 ---
 
 **Read this in other languages:** [English](../index.md) · [Deutsch](../de/index.md) · [Nederlands](../nl/index.md) · [Tiếng Việt](../vi/index.md) · [Türkçe](../tr/index.md) · [bahasa Indonesia](../id/index.md) · [español](../es/index.md) · français · [italiano](../it/index.md) · [polski](../pl/index.md) · [português do Brasil](../pt-BR/index.md) · [svenska](../sv/index.md) · [čeština](../cs/index.md) · [ελληνικά](../el/index.md) · [Русский](../ru/index.md) · [українська](../uk/index.md) · [اردو](../ur/index.md) · [العربية](../ar/index.md) · [فارسی](../fa/index.md) · [हिंदी](../hi/index.md) · [বাংলা](../bn/index.md) · [தமிழ்](../ta/index.md) · [తెలుగు](../te/index.md) · [ไทย](../th/index.md) · [日本語](../ja/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md) · [한국어](../ko/index.md)
-<!-- yazses-l10n: locale=fr; source=README.md; source_sha=3baacb8; scope=partial; status=draft -->
-
-> ⚠️ **Traduction provisoire** — Assistée par machine et pas encore relue par un locuteur natif.
->
-> *This is a machine-assisted **draft** translation, not yet reviewed by a native
-> speaker. English is authoritative: [README.md](https://github.com/MSKazemi/yazses#readme). Improving it is a
-> welcome first contribution — see [issue #341](https://github.com/MSKazemi/yazses/issues/341).*
+<!-- yazses-l10n: locale=fr; source=README.md; source_sha=8090680; scope=partial; status=active; reviewer=@vortsghost2025 -->
 
 # YazSes
 
-YazSes est un démon de dictée vocale libre, open source et hors ligne, pour Linux, macOS et Windows. Maintenez une touche, parlez, relâchez : le texte apparaît là où vous écrivez. Tout s'exécute sur votre machine : pas de nuage, pas de compte, pas d'abonnement.
+YazSes est un démon de dictée vocale libre, open source et hors ligne, pour Linux, macOS et Windows. Maintenez une touche, parlez, relâchez : le texte apparaît là où vous écrivez. Tout s'exécute sur votre machine : pas de nuage, pas de compte, pas de clé API, pas d'abonnement.
 
 ## Installation
 
@@ -24,6 +18,8 @@ YazSes est un démon de dictée vocale libre, open source et hors ligne, pour Li
 |---|---|
 | **Linux** | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install.sh)` |
 | **Linux** (Debian/Ubuntu, APT) | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install-apt.sh)` |
+| **macOS** (Apple silicon, aperçu) | `brew tap MSKazemi/yazses && brew trust MSKazemi/yazses && brew install --cask yazses` |
+| **Windows** (aperçu) | `winget install MSKazemi.YazSes` |
 | **Tout système** (Python ≥ 3.11) | `pipx install yazses` |
 
 ```bash
@@ -31,12 +27,14 @@ yazses quickstart
 yazses start
 ```
 
+Sous Linux, déconnectez-vous puis reconnectez-vous une fois après l'installation : c'est ce qui donne à YazSes accès au clavier, et donc à la touche de dictée.
+
 Le premier lancement télécharge un modèle vocal une seule fois (environ 148 Mo). Ensuite, aucun réseau n'est nécessaire.
 
 ## Ce qu'il fait
 
 - **Dictée** — Maintenez la touche, parlez, relâchez. Le texte est saisi dans la fenêtre active.
-- **Commandes vocales** — Les commandes vocales (comme « save file » ou « go to line 40 ») n'existent pour l'instant qu'en anglais et en mandarin. Une phrase dans votre langue est saisie comme du texte ordinaire, pas exécutée comme une commande. La dictée dans votre langue fonctionne toutefois : réglez `[stt] language` et utilisez un modèle multilingue.
+- **Commandes vocales** — Les commandes vocales (comme « save file » ou « go to line 42 ») n'existent pour l'instant qu'en anglais, avec un petit ensemble expérimental en mandarin. Une phrase dans votre langue est saisie comme du texte ordinaire, pas exécutée comme une commande. La dictée dans votre langue fonctionne toutefois : réglez `[stt] language` et utilisez un modèle multilingue. Attention au piège des modèles `.en` : ils ne transcrivent que l'anglais, donc régler `[stt] language` ne suffit pas sans modèle multilingue.
 - **Réunions et enregistrements** — Transcrivez un fichier audio, ou capturez une réunion entière avec identification des intervenants — entièrement hors ligne.
 
 ## Confidentialité

@@ -36,6 +36,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - With `[handsfree_safety]` off the hands-free page cannot see the microphone inputs (Vocal Joystick, Mouth-Sound Switch, Vocal Morse), so it could disable Pause while one of them was still running. With the gate off, Pause now stays enabled whenever YazSes is running; at worst it finds nothing to stop. With the global stop on, Pause also stays enabled while a source resumed by name can act during a pause. No config key, IPC method or flag changed.
 
+### Fixed — a paused face switch could end a keyboard dictation
+
+- With `[facegesture]` hold-to-talk and hands-free input paused, the face switch refused the press but still delivered the release when the face relaxed. If you were dictating with the hotkey at that moment (talking moves the jaw), your recording ended early. A release is now dropped when its press was refused, or when the hold had already been closed.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
