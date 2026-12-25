@@ -39,7 +39,8 @@ APT_PACKAGES = [
     "xclip",          # X11 clipboard fallback
     "wtype",          # Wayland (wlroots) text injection
     "ydotool",        # Wayland (any compositor) injection via /dev/uinput
-    # The DAEMON, a separate package on Debian/Ubuntu. Its absence is why the
+    # The DAEMON, a separate package up to Debian 12 and Ubuntu 24.04; later
+    # packages bundle it in `ydotool` (Debian 13: trixie-backports only). Its absence is why the
     # ydotoold service this module writes could never start: `ydotool` ships only
     # /usr/bin/ydotool, so the unit pointed at a binary nothing had installed, the
     # socket never appeared, and `auto` fell through to the RemoteDesktop portal --
@@ -62,6 +63,14 @@ UINPUT_UDEV_RULE = """\
 # user's ydotoold can inject keystrokes on Wayland without running as root.
 KERNEL=="uinput", GROUP="input", MODE="0660", OPTIONS+="static_node=uinput"
 """
+
+# Printed when the daemon's binary is still absent, so no service can start.
+NO_YDOTOOLD_NOTE = (
+    "  note: ydotoold is not installed, so its service was not set up. Debian 13 "
+    "ships ydotool only in trixie-backports: enable it "
+    "(https://backports.debian.org/Instructions/), run `sudo apt update` and "
+    "`sudo apt install -t trixie-backports ydotool`, then `yazses setup` again."
+)
 
 # Shipped at contrib/ydotoold.service too — kept in sync.
 YDOTOOLD_SERVICE = """\
@@ -731,7 +740,9 @@ def apply_plan(
                 except OSError:
                     pass
 
-    if plan.setup_ydotoold:
+    if plan.setup_ydotoold and which("ydotoold") is None:
+        echo(NO_YDOTOOLD_NOTE)
+    elif plan.setup_ydotoold:
         try:
             path = write_ydotoold_service()
         except OSError as exc:

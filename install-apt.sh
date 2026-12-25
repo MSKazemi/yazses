@@ -70,12 +70,17 @@ sudo apt-get install -y yazses
 # libportaudio2 is listed again for the belt-and-braces case. Tolerate any single
 # package being absent on older releases — YazSes only needs one backend per role.
 info "Installing audio + input/clipboard backends (X11 and Wayland)..."
-# ydotoold is its own package up to Ubuntu 25.10 / Debian 12, and part of ydotool after.
+# ydotoold is its own package up to Debian 12 and Ubuntu 24.04; newer ydotool
+# packages include it. Debian 13 has ydotool only in trixie-backports.
 for pkg in libportaudio2 xdotool ydotool ydotoold wtype xclip wl-clipboard; do
   sudo apt-get install -y "$pkg" >/dev/null 2>&1 \
     && info "  installed $pkg" \
     || warn "  $pkg unavailable on this release (skipped)"
 done
+if ! command -v ydotoold >/dev/null 2>&1; then
+  warn "ydotoold is not installed. On Debian 13 it is in trixie-backports:"
+  warn "  https://github.com/MSKazemi/yazses/blob/main/docs/install-linux.md#debian-13-ydotool-from-backports"
+fi
 
 # Who should end up in the `input` group.
 #

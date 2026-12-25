@@ -240,7 +240,8 @@ _RULES: tuple[tuple[str, tuple[str, ...], str, str, str, str | None], ...] = (
         "Run `yazses restart` and approve it (YazSes asks for the keyboard alone: "
         "no screen capture, nothing sent anywhere). To stop being asked at all, run "
         "`yazses setup` — it installs ydotoold and the /dev/uinput rule — then log "
-        "out and back in.",
+        "out and back in. On Debian 13, enable trixie-backports first: ydotool is "
+        "only there.",
         f"{_DOCS}/troubleshooting.html",
     ),
     (
@@ -251,7 +252,8 @@ _RULES: tuple[tuple[str, tuple[str, ...], str, str, str, str | None], ...] = (
         "refused.",
         "Run `yazses setup` — it installs ydotoold, adds you to the `input` group "
         "and writes the /dev/uinput udev rule. All three need a log out and back "
-        "in before the device is readable.",
+        "in before the device is readable. On Debian 13, ydotool is only in "
+        "trixie-backports.",
         f"{_DOCS}/troubleshooting.html",
     ),
     (

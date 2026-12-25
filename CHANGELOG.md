@@ -9,6 +9,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 ### Fixed — first-run setup
 
 - `yazses setup` installed nothing, PortAudio included, on a release without one of the package names (`ydotoold` on Ubuntu 26.04). It now retries one package at a time.
+- On Debian 13, where `ydotool` is only in `trixie-backports`, `yazses setup` said `ydotoold` probably needed a fresh login. It now says the daemon is not installed and how to get it; `doctor`, `install-apt.sh` and the Linux docs say the same.
 - `yazses setup` listed "Join the `input` group" as still to do right after doing it.
 - `install-apt.sh` did not install `ydotoold`, so Wayland typing was not set up on releases where it is a separate package.
 - `yazses enroll` recorded from the OS default microphone instead of the pinned one, and could write a threshold that discards your own speech. It now writes nothing in that case, and says so when there are too few recordings.
