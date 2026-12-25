@@ -151,7 +151,8 @@ def test_a_new_wl_copy_is_asked_to_mark_the_text():
     assert calls == [["wl-copy", "--sensitive", "--", "hi"]]
 
 
-def test_an_old_wl_copy_still_copies():
+def test_an_old_wl_copy_still_copies(monkeypatch):
+    monkeypatch.setattr("yazses.system.clipboard._sensitive_unsupported", False)
     calls: list[list[str]] = []
 
     def run(cmd, **_k):
@@ -160,7 +161,8 @@ def test_an_old_wl_copy_still_copies():
             raise subprocess.CalledProcessError(1, cmd)
 
     assert set_clipboard("hi", runner=run, candidates=[["wl-copy", "--"]])
-    assert calls[-1] == ["wl-copy", "--", "hi"]
+    # Not necessarily the last call: the `wl-copy --help` probe follows the copy.
+    assert calls[1] == ["wl-copy", "--", "hi"]
 
 
 @pytest.mark.parametrize(
