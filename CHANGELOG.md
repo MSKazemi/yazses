@@ -36,6 +36,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - After `max_record_seconds` closed the microphone under a held key, a face, EMG or biosignal switch, or the other hotkey, could start a recording before that key came up. The kept dictation was discarded and the key-up was ignored. Such a press is now refused until the key is released. If the key-up is lost, pressing the same key again recovers at once, and after five minutes any source can record again.
 - The input-device monitor could restart PortAudio while a spoken answer (`ask_human`) or a Punch-In re-speak was recording. It now waits for that recording to end.
 
+### Fixed
+
+- A spoken address after "email me at" (or a similar contact cue) is now written as an
+  address, so redaction can mask it; "underscore", "dash" and "hyphen" before the "at" are
+  kept in the address. Redaction also masks phone numbers written with brackets or dots.
+
 ### Fixed — rewriting a private file could loosen a stricter mode
 
 - Replacing a private file atomically always left it at `0600`. An existing file with a stricter mode, such as `0400`, now keeps it. POSIX only.
