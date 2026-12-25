@@ -74,3 +74,26 @@ def test_a_diarizer_error_holding_a_path_stays_off_the_wire(monkeypatch):
     assert "speaker labelling failed" in text
     assert "/home/someone" not in text and "token" not in text
     assert text.endswith("Hello there.")
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a FIFO")
+def test_the_file_checked_is_the_file_the_loader_opens(monkeypatch, tmp_path):
+    # "link/../talk.wav" is one file to the kernel and another once made absolute.
+    seen = _decoder(monkeypatch)
+    (tmp_path / "elsewhere" / "sub").mkdir(parents=True)
+    (tmp_path / "elsewhere" / "talk.wav").write_bytes(b"RIFF")
+    (tmp_path / "link").symlink_to(tmp_path / "elsewhere" / "sub")
+    os.mkfifo(tmp_path / "talk.wav")
+
+    out = _call(f"{tmp_path}/link/../talk.wav")
+
+    assert out["isError"] is True and seen == []
+
+
+@pytest.mark.skipif(not hasattr(os, "mkfifo"), reason="needs a FIFO")
+def test_a_symlink_to_a_pipe_is_refused(monkeypatch, tmp_path):
+    seen = _decoder(monkeypatch)
+    os.mkfifo(tmp_path / "pipe")
+    (tmp_path / "talk.wav").symlink_to(tmp_path / "pipe")
+
+    assert _call(str(tmp_path / "talk.wav"))["isError"] is True and seen == []

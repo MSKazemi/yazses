@@ -225,9 +225,11 @@ def test_on_a_real_word_with_a_falling_pitch_is_dictation_not_cancel(monkeypatch
 def test_on_a_rise_fall_hum_undoes_the_last_burst_yazses_typed(monkeypatch) -> None:
     d = _daemon(monkeypatch, _burst(_rise_fall()), no_speech=False, text="")
     d._ledger.record("hello")
+    d._sendto_last_burst = "hello"
     d._on_hold_end()
     assert d._injector.keys == [["BackSpace"] * 5]
     assert d._ledger.last_text() == ""
+    assert d._sendto_last_burst == ""
     assert d._injector.calls == []
 
 

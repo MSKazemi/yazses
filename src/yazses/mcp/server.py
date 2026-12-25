@@ -56,7 +56,9 @@ def transcribe_tool(config) -> ToolSpec:
         # device such as /dev/urandom can be read until memory runs out. A path that
         # does not exist is left to the loader, which says so.
         try:
-            mode = os.stat(path).st_mode
+            # The name the loader opens: it makes the path absolute, which folds
+            # "link/.." differently from the kernel.
+            mode = os.stat(path and os.path.abspath(path)).st_mode
         except (OSError, ValueError):
             pass
         else:

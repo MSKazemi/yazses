@@ -160,6 +160,8 @@ _CAPPED_KEY_UP_WAIT_S = 300.0
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
+#: Commands that take typed words back, so "send to" must not hand over that burst.
+_RETRACTS_TYPED_TEXT = frozenset({"undo", "undo_n", "delete_words", "delete_lines"})
 #: Commands that only move or scroll, so they still reach the app while staged text is
 #: pending. Anything not listed is held: it could edit or submit the document.
 _RUNS_WHILE_STAGED = frozenset({
@@ -3620,8 +3622,12 @@ class Daemon:
             def undo() -> str:
                 if not self._config.revise.enabled:
                     return "not applied: [revise] is off"
-                return scratch_last_burst(self._ledger, self._active_injector(),
-                                          target_ok=self._state.target_ok)
+                bursts = len(self._ledger)
+                result = scratch_last_burst(self._ledger, self._active_injector(),
+                                            target_ok=self._state.target_ok)
+                if len(self._ledger) < bursts:
+                    self._sendto_last_burst = ""  # retracted: not for "send to"
+                return result
 
             def said(outcome) -> str:
                 return f"{outcome.result} ({outcome.reason})" if outcome.reason else outcome.result
@@ -5080,6 +5086,8 @@ class Daemon:
         """
         if action in _KEEPS_TYPED_TEXT:
             return
+        if action in _RETRACTS_TYPED_TEXT:
+            self._sendto_last_burst = ""
         ledger = getattr(self, "_ledger", None)
         if ledger is not None:
             ledger.clear()
@@ -6812,6 +6820,8 @@ class Daemon:
                             break  # before the backspaces: no half-applied step
                         if op.backspaces:
                             injector.inject_key_sequence(["BackSpace"] * op.backspaces)
+                            # Here, not after the loop: a later step may raise.
+                            self._sendto_last_burst = ""
                         if op.insert:
                             injector.inject(op.insert)
                         if action == "undo":
