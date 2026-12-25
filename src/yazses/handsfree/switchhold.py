@@ -60,7 +60,7 @@ class SwitchHold:
                 self._starting = False
                 deferred, self._end_deferred = self._end_deferred, None
             if deferred is not None:
-                deferred()
+                self._finish(deferred, gen)
         with self._lock:
             still_held = self._end is not None and gen == self._gen
         if still_held and self._watch():
@@ -70,7 +70,10 @@ class SwitchHold:
         return True
 
     def release(self) -> bool:
-        """End the open hold, on a device release or a pause. False when nothing is held."""
+        """End the open hold, on a device release or a pause. False when nothing is held.
+
+        If ending it raises, the hold is kept so that a later release tries again.
+        """
         with self._lock:
             end, self._end = self._end, None
             if end is None:
@@ -78,8 +81,18 @@ class SwitchHold:
             if self._starting:
                 self._end_deferred = end
                 return True
-        end()
+            gen = self._gen
+        self._finish(end, gen)
         return True
+
+    def _finish(self, end: Callable[[], None], gen: int) -> None:
+        try:
+            end()
+        except BaseException:
+            with self._lock:
+                if gen == self._gen and self._end is None and not self._closed.is_set():
+                    self._end = end
+            raise
 
     def close(self) -> None:
         """Forget any hold without ending it: shutdown discards the recording."""
