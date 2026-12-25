@@ -1,5 +1,5 @@
 {
-    "version": "2.52.0",
+    "version": "2.53.0",
     "description": "Offline voice dictation and speech-to-text - hold a key, speak, release. Runs on your own CPU with no cloud, no API key and no subscription.",
     "homepage": "https://mskazemi.com/yazses/",
     "license": "Apache-2.0",
@@ -10,8 +10,8 @@
     ],
     "architecture": {
         "64bit": {
-            "url": "https://github.com/MSKazemi/yazses/releases/download/v2.52.0/YazSes-2.52.0-windows-x64.exe#/setup.exe",
-            "hash": "25c3b4a17ba043c8667a4e4aa236f51377350a132e11ef9621fd05d5aa69762b"
+            "url": "https://github.com/MSKazemi/yazses/releases/download/v2.53.0/YazSes-2.53.0-windows-x64.exe#/setup.exe",
+            "hash": "d5700ffd660c6aec610122d875afc441daec5b99b29d185f488fc078927a2760"
         }
     },
     "innosetup": true,

@@ -1,18 +1,18 @@
 {
-    "version": "2.52.0",
-    "published": "2026-11-26",
+    "version": "2.53.0",
+    "published": "2026-11-28",
     "assets": [
         "SHA256SUMS.txt",
-        "YazSes-2.52.0-macos-arm64.dmg",
-        "YazSes-2.52.0-macos-arm64.intoto.jsonl",
-        "YazSes-2.52.0-macos-x86_64.dmg",
-        "YazSes-2.52.0-macos-x86_64.intoto.jsonl",
-        "YazSes-2.52.0-windows-x64.exe",
-        "YazSes-2.52.0-windows-x64.intoto.jsonl",
-        "yazses-2.52.0-deb.intoto.jsonl",
-        "yazses-2.52.0-mcpb.intoto.jsonl",
-        "yazses-2.52.0.mcpb",
-        "yazses_2.52.0_amd64.deb",
-        "yazses_2.52.0_arm64.deb"
+        "YazSes-2.53.0-macos-arm64.dmg",
+        "YazSes-2.53.0-macos-arm64.intoto.jsonl",
+        "YazSes-2.53.0-macos-x86_64.dmg",
+        "YazSes-2.53.0-macos-x86_64.intoto.jsonl",
+        "YazSes-2.53.0-windows-x64.exe",
+        "YazSes-2.53.0-windows-x64.intoto.jsonl",
+        "yazses-2.53.0-deb.intoto.jsonl",
+        "yazses-2.53.0-mcpb.intoto.jsonl",
+        "yazses-2.53.0.mcpb",
+        "yazses_2.53.0_amd64.deb",
+        "yazses_2.53.0_arm64.deb"
     ]
 }
