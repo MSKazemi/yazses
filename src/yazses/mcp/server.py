@@ -16,7 +16,11 @@ from __future__ import annotations
 
 import json
 import logging
+import os
+import queue
 import sys
+import threading
+from collections.abc import Iterator
 from typing import Any, TextIO
 
 from yazses.mcp.protocol import ToolSpec, handle
@@ -276,37 +280,21 @@ def serve(config, stdin: TextIO | None = None, stdout: TextIO | None = None) -> 
     sink = stdout if stdout is not None else sys.stdout
     tools = build_tools(config)
 
-    lines = iter(source)
-    while True:
-        try:
-            line = next(lines)
-        except StopIteration:
-            break
-        except UnicodeDecodeError:
-            # Bytes that are not UTF-8 are one bad frame, not the end of the
-            # session: JSON-RPC's answer is a parse error, then carry on. (The
-            # default streams are switched to ``errors="replace"`` above, so this
-            # is for an injected stream that is stricter.)
-            _write(sink, {"jsonrpc": "2.0", "id": None,
-                          "error": {"code": -32700, "message": "Invalid JSON."}})
+    # A cancellation can only be acted on if it is read while a call is running. Only
+    # `ask_human` needs that: it speaks and opens the microphone, so a queued question
+    # the client has already withdrawn must not be asked. Without it the loop stays
+    # single-threaded.
+    threaded = any(t.name == "ask_human" for t in tools)
+    if threaded and stdin is None:
+        source = _private_stdin() or source
+    frames = _frames(source)
+    inbox = _Inbox(frames) if threaded else None
+    for request, error in inbox if inbox is not None else frames:
+        if request is None:
+            _write(sink, error)
             continue
-        line = line.strip()
-        if not line:
-            continue
-        try:
-            request = json.loads(line)
-        except (ValueError, RecursionError):
-            # -32700 per JSON-RPC. Answered with a null id because the id lives
-            # inside the frame we could not parse. A line of tens of thousands of `[`
-            # raises RecursionError, which is not a ValueError; uncaught it ended
-            # this loop and the client cannot restart us mid-session.
-            _write(sink, {"jsonrpc": "2.0", "id": None,
-                          "error": {"code": -32700, "message": "Invalid JSON."}})
-            continue
-
-        if not isinstance(request, dict):
-            _write(sink, {"jsonrpc": "2.0", "id": None,
-                          "error": {"code": -32600, "message": "Request must be an object."}})
+        if inbox is not None and inbox.cancelled(request):
+            inbox.done(request)
             continue
 
         try:
@@ -323,9 +311,147 @@ def serve(config, stdin: TextIO | None = None, stdout: TextIO | None = None) -> 
                 if request.get("id") is not None
                 else None
             )
+        if inbox is not None:
+            # 2025-06-18 "Cancellation": no response for a cancelled request.
+            if inbox.cancelled(request):
+                reply = None
+            inbox.done(request)
         if reply is not None:
             _write(sink, reply)
     return 0
+
+
+def _private_stdin() -> TextIO | None:
+    """Move the client's pipe off descriptor 0, leaving the null device there.
+
+    A thread will sit in a blocking read on this pipe while tools run. On Windows
+    that stalls whatever else asks about the standard input handle, which DLL
+    initialisation does: `transcribe` imports numpy and ctranslate2 on first use,
+    and could hang until the client next wrote something. A child process would
+    also inherit the pipe. Returns None when stdin is not descriptor 0.
+    """
+    try:
+        if sys.stdin.fileno() != 0:
+            return None
+        private = os.dup(0)
+        null = os.open(os.devnull, os.O_RDONLY)
+        os.dup2(null, 0)
+        os.close(null)
+    except (AttributeError, OSError, ValueError):
+        return None
+    return open(private, encoding="utf-8", errors="replace")
+
+
+#: One line of input: a request to handle, or else the error reply it earned.
+_Frame = tuple[dict[str, Any] | None, dict[str, Any]]
+
+
+def _frames(source: TextIO) -> Iterator[_Frame]:
+    """Parse *source* line by line until it closes."""
+    lines = iter(source)
+    bad_json: _Frame = (None, {"jsonrpc": "2.0", "id": None,
+                               "error": {"code": -32700, "message": "Invalid JSON."}})
+    while True:
+        try:
+            line = next(lines)
+        except StopIteration:
+            return
+        except UnicodeDecodeError:
+            # Bytes that are not UTF-8 are one bad frame, not the end of the
+            # session: JSON-RPC's answer is a parse error, then carry on. (The
+            # default streams are switched to ``errors="replace"`` above, so this
+            # is for an injected stream that is stricter.)
+            yield bad_json
+            continue
+        line = line.strip()
+        if not line:
+            continue
+        try:
+            request = json.loads(line)
+        except (ValueError, RecursionError):
+            # -32700 per JSON-RPC. Answered with a null id because the id lives
+            # inside the frame we could not parse. A line of tens of thousands of `[`
+            # raises RecursionError, which is not a ValueError; uncaught it ended
+            # this loop and the client cannot restart us mid-session.
+            yield bad_json
+            continue
+
+        if not isinstance(request, dict):
+            yield (None, {"jsonrpc": "2.0", "id": None,
+                          "error": {"code": -32600, "message": "Request must be an object."}})
+            continue
+        yield (request, {})
+
+
+def _request_key(rid: object) -> str | None:
+    """A request id as a set member that keeps ``1``, ``"1"`` and ``true`` apart."""
+    try:
+        return None if rid is None else json.dumps(rid, sort_keys=True)
+    except (ValueError, RecursionError):
+        return None
+
+
+class _Inbox:
+    """Frames read ahead on a thread, so a cancellation is seen while a tool runs.
+
+    The call already running is not stopped (the daemon has no method for that);
+    its reply is dropped. A call still waiting its turn is never started.
+    """
+
+    def __init__(self, frames: Iterator[_Frame]) -> None:
+        self._queue: queue.SimpleQueue[_Frame | BaseException | None] = queue.SimpleQueue()
+        self._lock = threading.Lock()
+        self._pending: set[str] = set()
+        self._cancelled: set[str] = set()
+        threading.Thread(
+            target=self._read, args=(frames,), name="mcp-stdin", daemon=True
+        ).start()
+
+    def _read(self, frames: Iterator[_Frame]) -> None:
+        try:
+            for frame in frames:
+                if frame[0] is not None:
+                    self._note(frame[0])
+                self._queue.put(frame)
+        except BaseException as exc:  # noqa: BLE001 - re-raised by the main loop
+            self._queue.put(exc)
+        else:
+            self._queue.put(None)
+
+    def _note(self, request: dict[str, Any]) -> None:
+        method = request.get("method")
+        key = _request_key(request.get("id"))
+        with self._lock:
+            if method == "notifications/cancelled" and key is None:
+                params = request.get("params")
+                if isinstance(params, dict):
+                    target = _request_key(params.get("requestId"))
+                    # Unknown and already answered ids are ignored.
+                    if target is not None and target in self._pending:
+                        self._cancelled.add(target)
+            elif key is not None and isinstance(method, str) and method != "initialize":
+                self._pending.add(key)
+
+    def cancelled(self, request: dict[str, Any]) -> bool:
+        key = _request_key(request.get("id"))
+        with self._lock:
+            return key is not None and key in self._cancelled
+
+    def done(self, request: dict[str, Any]) -> None:
+        key = _request_key(request.get("id"))
+        if key is not None:
+            with self._lock:
+                self._pending.discard(key)
+                self._cancelled.discard(key)
+
+    def __iter__(self) -> Iterator[_Frame]:
+        while True:
+            item = self._queue.get()
+            if item is None:
+                return
+            if isinstance(item, BaseException):
+                raise item
+            yield item
 
 
 def _reconfigure(stream: object, **settings: Any) -> None:
