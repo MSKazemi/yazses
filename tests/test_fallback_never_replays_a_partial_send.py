@@ -30,7 +30,6 @@ NOTHING_SENT = [
     portal.PortalUnavailable("no portal"),
     yd.YdotoolOptionError("unrecognised option"),
     _not_installed(),
-    yd.YdotoolCliError("exit 2: failed to connect socket `/run/x': No such file"),
     _exit("xdotool", "Error: Can't open display: (null)\nFailed creating new xdo instance\n"),
     _exit("wtype", "Wayland connection failed\n"),
     _exit("wtype", "Compositor does not support the virtual keyboard protocol\n"),
@@ -107,6 +106,24 @@ def test_a_failure_after_the_first_run_of_mixed_text_is_partial(monkeypatch):
         injector._inject_mixed("abc é")
 
     assert not nothing_was_sent(caught.value)
+
+
+@pytest.mark.parametrize(
+    ("stdout", "unsent"),
+    [
+        # ydotool 1.x `Client/ydotool.c` prints this with printf, not to stderr.
+        ("failed to connect socket `/run/x': Connection refused\n", True),
+        ("", False),
+    ],
+)
+def test_a_ydotool_that_could_not_reach_its_daemon_sent_nothing(monkeypatch, stdout, unsent):
+    done = SimpleNamespace(returncode=2, stdout=stdout, stderr="")
+    monkeypatch.setattr(subprocess, "run", lambda *a, **k: done)
+
+    with pytest.raises(yd.YdotoolCliError) as caught:
+        yd.run_ydotool(["ydotool", "key", "14:1", "14:0"], timeout=5)
+
+    assert nothing_was_sent(caught.value) is unsent
 
 
 def test_a_dead_portal_connection_before_the_first_key_is_replayable():

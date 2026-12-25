@@ -96,7 +96,13 @@ def run_ydotool(args: Sequence[str], timeout: float, check: bool = True) -> None
         # The command line is described, not quoted: after `--` it is the transcript,
         # and this message is logged at WARNING and kept in `last_error` (SEC-002).
         shown = " ".join(describe_argv(argv))
-        raise failure(f"{shown} -> exit {proc.returncode}: {(proc.stderr or '').strip()}")
+        error = failure(f"{shown} -> exit {proc.returncode}: {(proc.stderr or '').strip()}")
+        # 1.x connects to ydotoold before the tool runs, so a refused connection sent
+        # nothing -- and it says so on *stdout* (upstream `Client/ydotool.c`, printf).
+        # Only the flag is kept: stdout is not quoted into a logged message.
+        if proc.returncode != 0 and (proc.stdout or "").startswith("failed to connect socket"):
+            error.nothing_sent = True  # type: ignore[attr-defined]
+        raise error
 
 
 def _probe_dialect() -> str:
