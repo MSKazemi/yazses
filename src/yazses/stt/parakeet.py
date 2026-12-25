@@ -190,43 +190,43 @@ class ParakeetEngine:
         # ONNX Runtime's CPU default (the CPU despite `device = "cuda"`).
         providers = _providers_for(self._device)
 
-        def _open_at(revision: dict[str, str]):
-            """Preferred precision if the checkpoint publishes it, else default."""
-            if self._quantization:
-                try:
-                    return onnx_asr.load_model(
-                        self._model_name, quantization=self._quantization,
-                        providers=providers, **revision
-                    )
-                except Exception as exc:
-                    # Not every checkpoint publishes quantized weights; precision is
-                    # a preference, not a reason to lose the engine.
-                    reason = exc
-                else:
-                    reason = None
-            model = onnx_asr.load_model(
-                self._model_name, providers=providers, **revision
-            )
-            if self._quantization and reason is not None:
-                # Warned only once the default-precision load has *succeeded*. The
-                # whole of `_open` runs twice when the model is not yet cached (once
-                # against the cache, once online), and on that first pass the int8
-                # attempt fails because the hub is blocked, not because the weights
-                # are missing -- warning there would state something untrue about a
-                # checkpoint that is about to load in int8 perfectly well.
-                log.warning(
-                    "Parakeet %s weights unavailable for '%s' (%s) — "
-                    "loaded default precision",
-                    self._quantization, self._model_name, reason,
-                )
-            return model
-
         def _open():
             """The pinned revision; from the cache only, else whatever it already holds.
 
             "Already holds" is a former pin, newest first, then the default branch. A
             snapshot missing a file fails to load, so the next one is tried.
             """
+            def _open_at(revision: dict[str, str]):
+                """Preferred precision if the checkpoint publishes it, else default."""
+                if self._quantization:
+                    try:
+                        return onnx_asr.load_model(
+                            self._model_name, quantization=self._quantization,
+                            providers=providers, **revision
+                        )
+                    except Exception as exc:
+                        # Not every checkpoint publishes quantized weights; precision is
+                        # a preference, not a reason to lose the engine.
+                        reason = exc
+                    else:
+                        reason = None
+                model = onnx_asr.load_model(
+                    self._model_name, providers=providers, **revision
+                )
+                if self._quantization and reason is not None:
+                    # Warned only once the default-precision load has *succeeded*. The
+                    # whole of `_open` runs twice when the model is not yet cached (once
+                    # against the cache, once online), and on that first pass the int8
+                    # attempt fails because the hub is blocked, not because the weights
+                    # are missing -- warning there would state something untrue about a
+                    # checkpoint that is about to load in int8 perfectly well.
+                    log.warning(
+                        "Parakeet %s weights unavailable for '%s' (%s) — "
+                        "loaded default precision",
+                        self._quantization, self._model_name, reason,
+                    )
+                return model
+
             if not pinned:
                 return _open_at({})
             if not offline_requested():
