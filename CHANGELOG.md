@@ -8,6 +8,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — stopping a meeting
 
+- A `meeting start` that failed (the microphone would not open) left an empty folder that `meeting list` showed as an unfinished meeting. It is now removed, unless it holds recorded audio or a transcript.
+- An automatic stop at `max_minutes` that ran late, after its meeting had already been stopped, could stop the next meeting. It now stops only the meeting that reached the limit.
 - When the live transcript was far behind, `meeting stop` gave up waiting after 30 s and left it decoding beside the post-pass. It was missing from the transcript quality check and could still write into the meeting folder after it was reported finished. The post-pass now waits for it.
 - A meeting that could not be stopped cleanly (an unreadable recording, out of memory) sent no notification, so an automatic stop at `max_minutes` failed silently. It now says the recording was kept and how to recover it.
 

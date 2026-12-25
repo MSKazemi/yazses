@@ -17,7 +17,7 @@ import logging
 import time
 from pathlib import Path
 
-from yazses.meeting.lock import is_busy
+from yazses.meeting.lock import LOCK_NAME, is_busy
 from yazses.postprocess.cleaner import clean_text
 from yazses.recimport.align import Utterance, merge_utterances
 from yazses.recimport.naming import resolve_names
@@ -314,6 +314,31 @@ def reserve_meeting(config, now: float | None = None) -> tuple[str, Path]:
         except FileExistsError:
             continue
     raise FileExistsError(errno.EEXIST, "no free meeting id", str(root))
+
+
+def discard_empty_meeting(meeting_dir: str | Path) -> bool:
+    """Remove a meeting folder that holds nothing, for a start that failed. Never raises.
+
+    Only the lock file and an ``audio.wav`` without a single frame may be in it. Anything
+    else (recorded audio, a transcript, a link, an unknown file) or any doubt keeps the
+    whole folder. The caller must have released its own lock and closed the recording.
+    """
+    d = Path(meeting_dir)
+    try:
+        if d.is_symlink() or is_busy(d):
+            return False
+        entries = list(d.iterdir())
+        for p in entries:
+            if p.is_symlink() or not p.is_file() or p.name not in (LOCK_NAME, _AUDIO):
+                return False
+            if p.name == _AUDIO and p.stat().st_size > _WAV_HEADER_BYTES:
+                return False
+        for p in entries:
+            p.unlink()
+        d.rmdir()
+    except OSError:
+        return False
+    return True
 
 
 def write_meta(meeting_dir: str | Path, meta: dict) -> Path:

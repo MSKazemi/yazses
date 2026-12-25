@@ -9709,6 +9709,7 @@ class Daemon:
                 return {"ok": False, "reason": f"busy ({self._state.state.value})"}
             controller = None
             meeting_lock = None
+            meeting_dir = None
             try:
                 from yazses.meeting import store
                 from yazses.meeting.controller import MeetingController
@@ -9733,7 +9734,8 @@ class Daemon:
                     started_at=time.monotonic(),
                     clock=time.monotonic,
                     max_seconds=cfg.max_minutes * 60,
-                    on_auto_stop=self._auto_stop_meeting,
+                    # Bound to this meeting: a late auto-stop must not end another.
+                    on_auto_stop=functools.partial(self._auto_stop_meeting, meeting_id),
                 )
                 recorder = AudioRecorder(
                     sample_rate=sr,
@@ -9750,13 +9752,18 @@ class Daemon:
                 # live-transcript worker before the mic is opened, so a recorder that
                 # cannot start (no device, PortAudio refusing the stream) would leave
                 # both behind for the life of the daemon -- one more pair per retry.
+                released = True
                 if controller is not None:
                     try:
                         controller.stop_capture()
                     except Exception:  # noqa: BLE001 - cleanup must not mask the cause
+                        released = False  # the recording may not be flushed yet
                         log.debug("Releasing the failed meeting failed", exc_info=True)
                 if meeting_lock is not None:
                     meeting_lock.release()
+                # Otherwise `meeting list` shows the empty folder as unfinished.
+                if released and meeting_dir is not None:
+                    store.discard_empty_meeting(meeting_dir)
                 # The tray's Start meeting entry shows this reason itself, but the
                 # CLI caller and an auto-stop have no such surface — and a meeting
                 # that failed to start is exactly the failure someone walks away from.
@@ -9830,17 +9837,23 @@ class Daemon:
         return {"ok": True, "enabled": enabled, "active": False, "finalizing": finalizing,
                 "recent": recent, "diarization": diar}
 
-    def _handle_meeting_stop(self, _request: Request | None) -> dict[str, object]:
+    def _handle_meeting_stop(
+        self, _request: Request | None, only_id: str | None = None
+    ) -> dict[str, object]:
         """IPC: stop capture and kick off the batch diarization post-pass.
 
         The request is unused, so ``_auto_stop_meeting`` reuses this path with None
         when ``max_minutes`` fires — the stop is identical, it just has no caller.
+        It passes ``only_id``: the meeting that hit the cap may already have been stopped,
+        and whatever runs by now is left alone.
         """
         with self._lock:
             controller = self._meeting_controller
             recorder = self._meeting_recorder
             if controller is None:
                 return {"ok": False, "reason": "no meeting is running"}
+            if only_id is not None and controller.meeting_id != only_id:
+                return {"ok": False, "reason": f"meeting {only_id} is no longer running"}
             meeting_lock = self._meeting_lock
             self._meeting_controller = None
             self._meeting_recorder = None
@@ -10019,7 +10032,7 @@ class Daemon:
         except Exception:  # pragma: no cover - a toast never costs a running meeting
             log.debug("Could not announce the meeting stall", exc_info=True)
 
-    def _auto_stop_meeting(self) -> None:
+    def _auto_stop_meeting(self, meeting_id: str) -> None:
         """Auto-stop hook fired from the controller when ``max_minutes`` is reached.
 
         Runs the normal stop path on a worker thread — the controller invokes this
@@ -10027,7 +10040,7 @@ class Daemon:
         callback would deadlock PortAudio, so the actual stop is deferred here.
         """
         threading.Thread(
-            target=lambda: self._handle_meeting_stop(None),
+            target=lambda: self._handle_meeting_stop(None, only_id=meeting_id),
             name="meeting-autostop", daemon=True,
         ).start()
 
