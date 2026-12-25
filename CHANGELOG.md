@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — spoken unit conversion typed wrong numbers
+
+- With `[convert]` on, "1,500 meters to kilometers" was typed as "1,0.5 kilometers", "-40 celsius to fahrenheit" as "-104 fahrenheit", and "twenty five miles to km" as "twenty 8.05 km". Thousands separators and a minus sign are now read; a number that can only be partly read ("twenty five", "minus 10", "three point five") is left as spoken. Small results no longer round to 0 and large ones no longer use exponent notation.
+
 ### Fixed — self-repair deleted words around "make that" used as a verb
 
 - With `[selfrepair]` on, "can you make that work" was typed as "can work" and "please make that change" as "change". After a subject, a modal, a negation, "to" or "please", "make that" is now left as spoken; "at three make that four" still becomes "at four".
