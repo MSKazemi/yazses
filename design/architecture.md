@@ -838,9 +838,13 @@ suppressed in command mode so command words are never partially injected.
 | `protocol.py` | Minimal JSON-RPC 2.0 over newline-delimited JSON |
 | `server.py` | `register(method, fn)` + `serve_in_thread()` |
 | `client.py` | `call(method, **params)` + `is_reachable()` |
+| `ownership.py` | Unix only: whose socket directory and peer are trusted (current user, root; as root also `SUDO_UID` and the owner of `HOME`) |
 
 Trust boundary: only the user who runs the daemon may connect (an elevated daemon on
-Windows: Administrators). The Unix socket is created `0600`. The Windows named pipe
+Windows: Administrators). The Unix socket is created `0600`. Server and client refuse a
+socket whose directory, or the one above it, is another user's (or is world-writable
+without the sticky bit; the server tightens its own), and on Linux the client checks
+`SO_PEERCRED` before it writes. The Windows named pipe
 (`platform/windows/ipc.py`) grants its own owner and nobody else, and is **never opened
 without that descriptor**; it refuses remote clients and claims its name with
 `FILE_FLAG_FIRST_PIPE_INSTANCE`. A pipe name is not a permission, so the client also checks
