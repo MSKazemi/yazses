@@ -34,6 +34,16 @@ _CONTACT_CUE_RE = re.compile(
 )
 _LOCAL_SEPARATOR_RE = re.compile(r"\s+(dot|underscore|dash|hyphen)\s+", re.IGNORECASE)
 _SEPARATORS = {"dot": ".", "underscore": "_", "dash": "-", "hyphen": "-"}
+# "look at example dot com" and "it is at example dot com" are sentences, not mailboxes.
+# Only words nobody names a mailbox after: "info", "go", "work" or "me" stay addresses.
+_COPULAS = frozenset({"is", "are", "was", "were"})
+_PROSE_VERBS = frozenset("""
+    look looks looked looking stare stares stared staring glance glances glanced glancing
+    point points pointed pointing aim aims aimed aiming arrive arrives arrived
+    available located listed hosted
+""".split())
+# The same verb right after one of these is the local part being dictated.
+_ADDRESS_CUE_RE = re.compile(r"\b(?:e-?mail|mail|address(?:\s+is)?):?\s+$", re.IGNORECASE)
 # A version: the leading word "version" anchors it, avoiding false positives on bare numbers.
 _TENS = "twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety"
 _UNITS = "one|two|three|four|five|six|seven|eight|nine"
@@ -108,6 +118,22 @@ def _written_address(m: re.Match) -> str | None:
     return f"{local.lower()}@{domain}"
 
 
+def _is_prose_at(m: re.Match) -> bool:
+    """True when the word before "at" is a verb of the sentence, not a local part. Pure.
+
+    Only a single whole word counts: "john dot look" and "j.look" are local parts.
+    """
+    word = m.group(1).lower()
+    before = m.string[max(0, m.start() - 24) : m.start()]
+    if before.endswith(("'", "\u2019")):
+        return word in ("s", "re")  # "it's at", "they're at"
+    if before.endswith((".", "-", "+", "@")):
+        return False
+    if word in _COPULAS:
+        return True
+    return word in _PROSE_VERBS and not _ADDRESS_CUE_RE.search(before)
+
+
 def _second_reading(text: str, m: re.Match) -> re.Match | None:
     """The address that starts where ``m``'s domain does, after a contact cue. Pure."""
     at = m.start(2)
@@ -126,7 +152,7 @@ def _emails(text: str) -> str:
     done = pos = 0
     while m := _EMAIL_RE.search(text, pos):
         m = _second_reading(text, m) or m
-        written = _written_address(m)
+        written = None if _is_prose_at(m) else _written_address(m)
         # None leaves the words exactly as spoken. A missed address costs one hand-typed
         # line; a false one silently corrupts a sentence the user dictated.
         if written is not None:
