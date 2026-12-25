@@ -180,10 +180,10 @@ def test_ipc_commit_with_no_text_target_keeps_the_bursts(mocker):
 
 
 def test_ipc_commit_refuses_a_password_field(mocker):
-    from yazses.config import FieldAwareConfig
+    from yazses.config import FieldawareConfig
 
     cfg = replace(Config(), staged=StagedConfig(enabled=True),
-                  fieldaware=FieldAwareConfig(enabled=True))
+                  fieldaware=FieldawareConfig(enabled=True))
     d = _ready(mocker, cfg)
     d._target_detector = _detector(mocker, role="password text")
     d._stage_or_commit("not a password", {})
