@@ -4,7 +4,7 @@ Usage:
     si = StreamingInjector(injector)
     si.inject_partial("hel")    # injects "hel", _chars_injected = 3
     si.inject_partial("lo ")    # injects "lo ", _chars_injected = 6
-    si.commit("hello world")    # Shift+Left ×6, then inject "hello world"
+    si.commit("hello world")    # backspace ×6, then inject "hello world"
     # or:
     si.cancel()                 # backspace ×6 to remove partial
 
@@ -21,12 +21,26 @@ from __future__ import annotations
 
 import logging
 import threading
+import unicodedata
 from collections.abc import Callable
 
 from yazses.inject.erase import backspace_count
 from yazses.platform.base import InjectorBackend
 
 log = logging.getLogger(__name__)
+
+
+def _replace_count(text: str) -> int:
+    """BackSpaces to send before typing over *text*: an under-count when in doubt.
+
+    `backspace_count` counts marks of scripts such as Devanagari or Arabic one each,
+    but GNU readline removes a zero-width character together with its base, and each
+    extra press would delete the user's own text. Leaving those out can strand the
+    first characters of the preview, which the user can see and delete.
+    """
+    visible = "".join(c for c in text if unicodedata.category(c) not in ("Mn", "Me", "Cf"))
+    # `min`: dropping a joiner would otherwise count an emoji sequence as several.
+    return min(backspace_count(text), backspace_count(visible))
 
 
 class StreamingInjector:
@@ -36,7 +50,7 @@ class StreamingInjector:
         self, injector: InjectorBackend, may_erase: Callable[[], bool] | None = None
     ) -> None:
         self._injector = injector
-        # Asked by `cancel`: False when the focused field is not where the partials
+        # Asked before erasing: False when the focused field is not where the partials
         # went and must not receive backspaces either.
         self._may_erase = may_erase
         self._chars_injected: int = 0
@@ -75,20 +89,23 @@ class StreamingInjector:
             self._partial_text += text
 
     def commit(self, final_text: str) -> None:
-        """Select all partial text (Shift+Left ×N) and replace with final_text.
+        """Backspace over the partial text and type final_text.
 
-        If _chars_injected is 0, just injects final_text directly. Seals the
+        Never a Shift+Left selection: the caret moves a whole grapheme cluster per
+        press, so one press per code point selects the user's text before the
+        partial (emoji, combining marks, Indic, Arabic).
+
+        If nothing was typed, just injects final_text directly. Seals the
         injector, so a partial still in flight on the poll thread cannot append
         text behind the correction.
         """
         with self._lock:
             self._sealed = True
-            pending = self._chars_injected
+            pending = _replace_count(self._partial_text)
             self._chars_injected = 0
             self._partial_text = ""
-            if pending > 0:
-                # Select all injected partial characters
-                self._injector.inject_key_sequence(["shift+Left"] * pending)
+            if pending > 0 and (self._may_erase is None or self._may_erase()):
+                self._injector.inject_backspaces(pending)
             self._injector.inject(final_text)
 
     def cancel(self) -> None:

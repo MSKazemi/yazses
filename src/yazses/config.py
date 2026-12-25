@@ -358,9 +358,9 @@ class GeneralConfig:
 class StreamingConfig:
     # Disabled by default for two independent reasons.
     #
-    # Correctness: live-partial injection corrects on commit via shift+Left
-    # selection (inject/streaming.py), which deletes text in apps where
-    # shift+Left isn't "extend selection". Batch transcribe-on-release is the
+    # Correctness: live-partial injection corrects on commit with BackSpaces
+    # (inject/streaming.py), which delete the user's own text if the caret or
+    # the focus moved during the hold. Batch transcribe-on-release is the
     # reliable, higher-accuracy path proven by tools like nerd-dictation and
     # faster-whisper-dictation.
     #
