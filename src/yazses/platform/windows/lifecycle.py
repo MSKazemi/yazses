@@ -357,7 +357,9 @@ class WindowsLifecycle:
         try:
             os.kill(pid, signal.SIGTERM)
         except OSError as exc:
-            if not self._alive(pid):
+            # Windows also answers "access denied" for a process that is already
+            # exiting, so give it the same time to go as a successful terminate.
+            if self._wait_for_exit(pid, _FORCE_GRACE_S):
                 return  # exited between the last probe and the signal — that is success
             # Access denied: returning here had `yazses stop` print "stopped".
             raise OSError(

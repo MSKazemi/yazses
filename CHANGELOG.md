@@ -14,10 +14,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - On Windows, a `restart` refused because the running daemon could not be terminated now repeats the reason `yazses stop` gives, including the hint to use an elevated terminal, and still exits 1 without starting a second daemon.
 
-### Fixed — a refused config edit or `stop` ended in a traceback
+### Fixed — a refused config edit ended in a traceback
 
 - A settings command whose edit would have left `config.toml` unparseable now prints why the file was not changed and exits 1. Multi-key writers name `config.toml`, not their temporary copy.
-- On Windows, `yazses stop` that cannot terminate the daemon now says it was not stopped, exits 1, and removes its stop note so a running tray still recovers that daemon after a later crash.
 
 ### Fixed — `mic-level` measured another microphone without saying so
 
@@ -42,7 +41,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ### Fixed — Windows: a refused `stop` was reported as stopped
 
-- When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. The failure is now raised, naming the process.
+- When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. `yazses stop` now says it was not stopped, names the process, exits 1, and removes its stop note so a running tray still recovers that daemon after a later crash.
 
 ### Fixed — macOS: `restart` could signal an unrelated process after a crash
 

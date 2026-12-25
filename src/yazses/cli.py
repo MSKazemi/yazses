@@ -4879,12 +4879,10 @@ def stop(
         noted = False
     try:
         platform.lifecycle.stop_daemon(pid)
+    except ProcessLookupError:
+        pass  # it exited on its own before the signal
     except OSError as exc:
-        # It is still running: a note left behind would stop the tray recovering it later.
-        if noted:
-            from yazses.system.stop_request import clear_stop_request
-
-            clear_stop_request(platform.paths.data_dir)
+        _clear_stop_request(platform)  # still running: a later crash is not this stop
         typer.echo(f"YazSes was not stopped: {exc}", err=True)
         raise typer.Exit(1) from None
     typer.echo("YazSes stopped. Start it again with `yazses start`.")
