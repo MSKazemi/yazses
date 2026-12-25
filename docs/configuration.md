@@ -149,7 +149,7 @@ This has bitten before: `[injection] fallback_to_clipboard` was documented in se
 | `lsp_enabled` | bool | `false` | ⚠️ inert | v0.4.0 — LSP context injection (ADR-v04-002) |
 | `lsp_editor` | str | `"auto"` | ⚠️ inert | auto \| neovim \| vscode |
 | `voice_punctuation` | bool | `false` |  | v1.4.0 — spoken punctuation/formatting in dictation ("comma", "new line"). Off by default: these words also occur in ordinary speech. |
-| `rewrite` | bool | `false` |  | Offline Command Mode (#99): with a selection and the command key held, "make this shorter" rewrites it in place using the LOCAL model configured under [filters.disfluency]. OFF by default — it replaces text the user already wrote, which is not something to switch on for them. |
+| `rewrite` | bool | `false` |  | Offline Command Mode (#99): with a selection and the command key held, "make this shorter" rewrites it in place using the LOCAL model configured under [filters.disfluency]. OFF by default — it replaces text the user already wrote, which is not something to switch on for them. Linux only: Windows and macOS cannot read the selection, so it is refused there. |
 | `rewrite_timeout_s` | float | `20.0` | ⚠️ inert | Seconds a local rewrite may take before it is abandoned and the selection left alone. A stalled model must not hold the dictation pipeline. |
 | `symbols` | bool | `false` |  | v2.4 Wave H — Emoji & Symbol by Voice (ADR-v2-055): "shrug emoji"→🤷, "right arrow"→→. Off by default: the names also occur in ordinary speech. |
 | `self_repair` | bool | `false` |  | v2.4 Wave H — Mid-Utterance Self-Repair (ADR-v2-058): "email Sarah no I mean Sara"→"Sara". Off by default: editing phrases also occur in ordinary speech. |

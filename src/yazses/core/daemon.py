@@ -8876,7 +8876,8 @@ class Daemon:
         this shorter" into the document because the model misbehaved would be the
         worst of both outcomes.
 
-        Dormant unless `[commands] rewrite` and a local model are configured. The
+        Dormant unless `[commands] rewrite` and a local model are configured, and
+        refused on an OS that cannot read the selection (Windows, macOS). The
         selection is never destroyed: every failure path leaves it untouched and
         the original is on the clipboard before the model is called.
         """
@@ -8892,6 +8893,19 @@ class Daemon:
 
         event["intent_type"] = "rewrite"
         event["intent_action"] = intent.action
+
+        # Where the selection cannot be read, the last-dictation fallback below would
+        # type a rewrite of *that* over whatever the user has selected. Refuse first.
+        from yazses.platform.factory import get_selection_unavailable_reason
+
+        unavailable = get_selection_unavailable_reason()
+        if unavailable:
+            log.warning("Rewrite unavailable: %s.", unavailable)
+            event["rewrite_ok"] = False
+            self._notify_rewrite("Rewrite unavailable",
+                                 f"{unavailable}, so nothing was changed.")
+            return True
+
         cleaner = self._cleaner
         if cleaner is None:
             log.warning("Rewrite needs a local model — set [filters.disfluency] "

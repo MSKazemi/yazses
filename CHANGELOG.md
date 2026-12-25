@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — on Windows and macOS, a spoken rewrite could replace your selection with other text
+
+- With `[commands] rewrite` on, YazSes could not read the selected text on Windows or macOS, took that as "nothing is selected", rewrote your last dictation instead and typed it over the selection. The command is now refused with a notification, and nothing is typed, copied or sent to the model.
+- `yazses features enable rewrite` and `enable context` now say that these do not work on Windows or macOS.
+
 ### Tests — the suite can no longer write your real clipboard
 
 With the native Windows and macOS clipboard writers, a test that reached `set_clipboard` without faking it replaced the clipboard of whoever ran it. A suite-wide fixture in `tests/conftest.py` now refuses the real Windows clipboard, the real macOS pasteboard, and starting `wl-copy` or `xclip`/`xsel` in write mode. Test-only; no product change.

@@ -538,6 +538,7 @@ class CommandsConfig:
     # "make this shorter" rewrites it in place using the LOCAL model configured
     # under [filters.disfluency]. OFF by default — it replaces text the user
     # already wrote, which is not something to switch on for them.
+    # Linux only: Windows and macOS cannot read the selection, so it is refused there.
     rewrite: bool = False
     # Seconds a local rewrite may take before it is abandoned and the selection
     # left alone. A stalled model must not hold the dictation pipeline.

@@ -508,7 +508,7 @@ def _registry() -> list[_Def]:
              lambda c: c.commands.spoken_edit, se_on, se_off),
         _Def("context", "Context-Primed Dictation", "[context] — window/selection terms", OPTIONAL,
              "Primes STT with terms from the active window/selection so domain words "
-             "are transcribed right. Read transiently, never stored. Off by default.",
+             "are transcribed right. Read transiently, never stored. Linux only. Off by default.",
              lambda c: c.context.enabled, ctx_on, ctx_off),
         _Def("continuum", "Accessibility Continuum", "[continuum] — quiet-speech mode", OPTIONAL,
              "Whisper/Low-Effort Mode lowers the mic gate so quiet or effortful speech "
@@ -828,7 +828,8 @@ def _registry() -> list[_Def]:
              "the grammar' — the selection is rewritten in place by the LOCAL model. "
              "Needs a GGUF configured under [filters.disfluency]. Nothing leaves your "
              "machine, and a rewrite that fails its safety checks leaves your text "
-             "untouched. Off by default.",
+             "untouched. Linux only: Windows and macOS cannot read the selection yet. "
+             "Off by default.",
              lambda c: c.commands.rewrite, rw_on, rw_off),
         # Describes focusing only, because that is all that runs. The layout verbs
         # ("move window left half", "maximize", "workspace 3") were advertised here
@@ -1954,6 +1955,20 @@ def enable_caveat(slug: str, cfg) -> str | None:
     reason, and the honest move is to hand them the number, not the veto.
     """
     slug = (slug or "").strip().lower()
+    if slug in ("rewrite", "context"):
+        from yazses.platform.factory import get_selection_unavailable_reason
+
+        reason = get_selection_unavailable_reason()
+        if reason and slug == "rewrite":
+            return (
+                f"Heads up: {reason}, so a spoken rewrite such as 'make this shorter' is "
+                "refused with a notification and nothing is changed."
+            )
+        if reason:
+            return (
+                f"Heads up: {reason}, nor the window title or clipboard for priming, so "
+                "enabling this changes nothing you dictate."
+            )
     if slug in SPOKEN_COMMAND_SLUGS:
         # These only ever run inside command mode, and command mode exists
         # only while a dedicated command key is held. With [hotkey] command_key
