@@ -6153,6 +6153,7 @@ class Daemon:
                 # *committed* burst and leave the pending one to be typed later.
                 if self._config.staged.enabled and not self._staged.is_empty:
                     self._staged.undo()
+                    event["injected"] = False
                     event["intent_type"] = "revise"
                     event["staged_action"] = "undo"
                     self._notify_staged("Removed the last staged burst.")
@@ -6551,12 +6552,13 @@ class Daemon:
                 # buffer contents and falls through to the ordinary injection path
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
-                    chunks_before = list(self._staged.chunks)
-                    staged_text = self._stage_or_commit(text, event)
+                    taken: list[str] = []
+                    staged_text = self._stage_or_commit(text, event, taken)
                     if staged_text is None:
+                        event["injected"] = False  # held in the buffer, not typed
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
-                    undelivered_chunks = chunks_before
+                    undelivered_chunks = taken
                     # The prefix added above went with the "commit that" utterance.
                     text = self._continued(staged_text)
                     event["final_text"] = text
@@ -6572,6 +6574,8 @@ class Daemon:
                     and self._handle_no_target(text)
                 ):
                     event["discard_reason"] = "no_target"
+                    if event.get("staged_action") == "commit":
+                        event["injected"] = False
                     if self._no_target_copied:
                         undelivered_chunks = []  # the clipboard has the text
                     if use_streaming and stream_injector is not None:
@@ -6693,7 +6697,8 @@ class Daemon:
             if undelivered_chunks:
                 # In front of anything staged since, with the burst boundaries intact,
                 # so "scratch that" still removes one burst.
-                self._staged.chunks[:0] = undelivered_chunks
+                self._staged.requeue(undelivered_chunks)
+                event["injected"] = False  # before the corpus and edit watcher read it
                 self._notify_staged("Not committed; the text is still staged.")
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
@@ -7237,14 +7242,13 @@ class Daemon:
         back in front of the buffer with their boundaries intact. The exception is the
         no-text-target guard having put the text on the clipboard, as for speech.
         """
-        chunks = list(self._staged.chunks)
         result = self._staged.commit()
         if not result.committed:
             return {"ok": False, "committed": False, "detail": "nothing staged",
                     "pending": self.staged_state()}
 
         def _kept(detail: str) -> dict[str, object]:
-            self._staged.chunks[:0] = chunks
+            self._staged.requeue(list(result.chunks))
             return {"ok": False, "committed": False, "detail": detail,
                     "pending": self.staged_state()}
 
@@ -7889,6 +7893,7 @@ class Daemon:
             return False
         if intent.action in _RUNS_WHILE_STAGED:
             return False
+        event["injected"] = False  # whatever follows, nothing reaches the document
         if intent.action in ("undo", "undo_n"):
             try:
                 count = int(intent.args.get("n", 1))
@@ -7921,6 +7926,7 @@ class Daemon:
         The buffer holds whole bursts and no redo history, so what it cannot do
         exactly ("the last word", "redo") changes nothing and says so.
         """
+        event["injected"] = False  # this edits the buffer or nothing, never the document
         if action == "undo" and scope in ("last", "burst"):
             self._undo_staged(count, event)
         elif action == "undo" and scope == "all":
@@ -7934,7 +7940,9 @@ class Daemon:
                 "Not done: while text is staged, only a whole burst can be undone."
             )
 
-    def _stage_or_commit(self, text: str, event: dict) -> str | None:
+    def _stage_or_commit(
+        self, text: str, event: dict, taken: list[str] | None = None
+    ) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.
 
         A spoken commit returns the **buffer contents**, not the utterance that
@@ -7943,6 +7951,9 @@ class Daemon:
         path still applies, including the no-text-target guard, which staged mode
         has no business bypassing. Everything else (staging, undo, discard, an
         empty commit) is terminal and returns None.
+
+        A commit adds the bursts it took to *taken*, so the caller can put exactly
+        those back if the text is not delivered.
         """
         action = staged_classify(text, spoken_commands=self._config.staged.spoken_commit)
 
@@ -7967,6 +7978,8 @@ class Daemon:
                 # than letting a commit look like it silently failed.
                 self._notify_staged("Nothing staged to commit.")
                 return None
+            if taken is not None:
+                taken.extend(result.chunks)
             return result.text
 
         # Ordinary dictation: stage it. A runaway buffer is a bug, not a workflow.

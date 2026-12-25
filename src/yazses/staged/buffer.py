@@ -47,6 +47,7 @@ the overlay renders :meth:`StagedBuffer.preview`.
 from __future__ import annotations
 
 import re
+import threading
 from dataclasses import dataclass, field
 from enum import Enum
 
@@ -85,6 +86,8 @@ class CommitResult:
 
     text: str
     committed: bool
+    #: Exactly the bursts :attr:`text` was joined from, for putting them back.
+    chunks: tuple[str, ...] = ()
 
     @property
     def is_empty(self) -> bool:
@@ -151,9 +154,16 @@ class StagedBuffer:
     Chunks are kept separately rather than as one string so "scratch that" can
     remove exactly the last burst — which is what the user means by it, and what
     a single concatenated string cannot support.
+
+    The hotkey pipeline and the IPC thread (CLI, tray) both change the buffer, so
+    every change is made under ``_lock``. It is a leaf lock: nothing else is called
+    or acquired that could block while it is held.
     """
 
     chunks: list[str] = field(default_factory=list)
+    _lock: threading.Lock = field(
+        default_factory=threading.Lock, init=False, repr=False, compare=False
+    )
 
     # ---- state ----
 
@@ -187,23 +197,31 @@ class StagedBuffer:
         """
         if not text:
             return False
-        if not text.strip() and (self.is_empty or not any(c in text for c in _BREAKS)):
-            return False
-        self.chunks.append(text)
+        with self._lock:
+            if not text.strip() and (self.is_empty or not any(c in text for c in _BREAKS)):
+                return False
+            self.chunks.append(text)
         return True
 
     def undo(self) -> bool:
         """Drop the most recent chunk. False when there was nothing to drop."""
-        if not self.chunks:
-            return False
-        self.chunks.pop()
+        with self._lock:
+            if not self.chunks:
+                return False
+            self.chunks.pop()
         return True
 
     def discard(self) -> str:
         """Drop everything, returning what was thrown away (for the notification)."""
-        text = self.text
-        self.chunks.clear()
+        with self._lock:
+            text = self.text
+            self.chunks.clear()
         return text
+
+    def requeue(self, chunks: list[str]) -> None:
+        """Put undelivered *chunks* back, in front of anything staged since."""
+        with self._lock:
+            self.chunks[:0] = chunks
 
     def discard_sent(self, sent: list[str]) -> None:
         """Drop the chunks of *sent* (an earlier copy of :attr:`chunks`), nothing newer.
@@ -213,15 +231,16 @@ class StagedBuffer:
         the buffer changed, the rest stays, so a doubt keeps text rather than
         losing it.
         """
-        count = 0
-        for current, gone in zip(self.chunks, sent):
-            if current is not gone:
-                break
-            count += 1
-        del self.chunks[:count]
-        # A break staged meanwhile has nothing left to follow.
-        while self.chunks and not self.chunks[0].strip():
-            del self.chunks[0]
+        with self._lock:
+            count = 0
+            for current, gone in zip(self.chunks, sent):
+                if current is not gone:
+                    break
+                count += 1
+            del self.chunks[:count]
+            # A break staged meanwhile has nothing left to follow.
+            while self.chunks and not self.chunks[0].strip():
+                del self.chunks[0]
 
     def commit(self) -> CommitResult:
         """Take the pending text and clear the buffer.
@@ -230,11 +249,13 @@ class StagedBuffer:
         caller must be able to tell "nothing was pending" from "typed nothing",
         because the first deserves a message and the second is a bug.
         """
-        text = self.text
-        if not text:
-            return CommitResult(text="", committed=False)
-        self.chunks.clear()
-        return CommitResult(text=text, committed=True)
+        with self._lock:
+            chunks = tuple(self.chunks)
+            text = join_chunks(list(chunks))
+            if not text:
+                return CommitResult(text="", committed=False)
+            self.chunks.clear()
+        return CommitResult(text=text, committed=True, chunks=chunks)
 
 
 def describe(buffer: StagedBuffer) -> str:

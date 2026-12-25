@@ -15,6 +15,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **"new paragraph" said on its own is no longer lost in staged mode.** With `voice_punctuation` on it separates the bursts around it; a break at the very start or end is still left out, so a commit never ends by pressing Enter.
 - **`yazses staged status` shows everything pending**, not only the last 240 characters.
 - **`yazses staged commit` waits up to a minute for a long buffer to be typed**, instead of reporting after 2 s that the daemon did not answer.
+- **Text held by staged mode is no longer recorded as typed.** The learning corpus marks staged bursts, held commands, buffer undo/discard and undelivered spoken commits as not injected, and the edit watcher no longer reads them back.
+- **A burst staged while `yazses staged commit` was running can no longer be lost.** The buffer is now locked between the CLI and the hotkey.
 - **With `[streaming]` on, staged mode no longer types live partials into the focused app.** They were typed during the hold and backspaced on release, which is too late for a terminal. A staged burst is now decoded once, on release.
 
 ### Fixed — turning streaming off during a hold typed the text twice
