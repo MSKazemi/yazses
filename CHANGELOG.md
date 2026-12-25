@@ -6,6 +6,16 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — `yazses doctor` and `yazses quickstart` verdicts
+
+- `doctor` no longer reports the desktop portal as the working typing backend before you
+  have allowed it: the daemon does not use it until then.
+- `doctor` now fails, instead of passing or warning, when words can only reach the
+  clipboard: X11 without a working `xdotool`, or `[injection] backend = clipboard` with no
+  tool for this session that can copy and press Ctrl+V.
+- `doctor` describes a forced `[injection] backend = portal` or `ydotool` as such.
+- `quickstart` no longer asks a fully set up Wayland machine to run `yazses setup` again.
+
 ### Fixed — first-run setup
 
 - `yazses setup` installed nothing, PortAudio included, on a release without one of the package names (`ydotoold` on Ubuntu 26.04). It now retries one package at a time.

@@ -5095,7 +5095,7 @@ def quickstart() -> None:
                 # are the two interfaces, which the plan cannot express.
                 needs_setup = _setup.snap_mic_pending() or _setup.snap_rawinput_pending()
             else:
-                needs_setup = not _plan.is_noop
+                needs_setup = _setup.needs_provisioning(_plan)
         except Exception:
             needs_setup = None
         if needs_setup is None:
