@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — erasing emoji could delete text typed before the dictation
+
+- Erasing a burst ("scratch that", timeline undo, Punch-In, spoken edit, proofreading
+  replacement, streaming cancel) now sends one BackSpace per emoji sequence or accented
+  letter instead of one per code point, which could delete text typed before the burst.
+  Editors that delete code point by code point now keep part of such a character.
+
 ### Fixed — "delete the last word" removed a whole Chinese, Japanese or Thai dictation
 
 - Spoken Edit counted a word as text between spaces, so in a script written without spaces the whole run went. Such a run (Chinese, Japanese, Thai, Lao, Myanmar, Khmer) is now deleted one character per "word", keeping combining marks and emoji sequences whole; a Latin word or number inside it is still one word. There is no dictionary segmentation, so say "delete the last three words" to remove three characters. Command Mode's "delete last word" is unchanged: it sends ctrl+BackSpace (Option+Delete on a Mac) once per word, and the application you are typing in decides what a word is.

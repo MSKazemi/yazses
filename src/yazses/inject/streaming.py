@@ -22,6 +22,7 @@ from __future__ import annotations
 import logging
 import threading
 
+from yazses.inject.erase import backspace_count
 from yazses.platform.base import InjectorBackend
 
 log = logging.getLogger(__name__)
@@ -33,6 +34,7 @@ class StreamingInjector:
     def __init__(self, injector: InjectorBackend) -> None:
         self._injector = injector
         self._chars_injected: int = 0
+        self._partial_text = ""
         # Held across the subprocess call, not merely around the counter: the
         # point is that a partial and a commit must never be typing at once.
         self._lock = threading.RLock()
@@ -64,6 +66,7 @@ class StreamingInjector:
                 return
             self._injector.inject(text)
             self._chars_injected += len(text)
+            self._partial_text += text
 
     def commit(self, final_text: str) -> None:
         """Select all partial text (Shift+Left ×N) and replace with final_text.
@@ -76,6 +79,7 @@ class StreamingInjector:
             self._sealed = True
             pending = self._chars_injected
             self._chars_injected = 0
+            self._partial_text = ""
             if pending > 0:
                 # Select all injected partial characters
                 self._injector.inject_key_sequence(["shift+Left"] * pending)
@@ -85,8 +89,9 @@ class StreamingInjector:
         """Remove all partial text by injecting backspaces."""
         with self._lock:
             self._sealed = True
-            pending = self._chars_injected
+            pending = backspace_count(self._partial_text)
             self._chars_injected = 0
+            self._partial_text = ""
             if pending > 0:
                 self._injector.inject_backspaces(pending)
 
@@ -98,4 +103,5 @@ class StreamingInjector:
         """
         with self._lock:
             self._chars_injected = 0
+            self._partial_text = ""
             self._sealed = False

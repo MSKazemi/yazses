@@ -84,6 +84,7 @@ from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, RedactionConfig, load_config
+from yazses.inject.erase import backspace_count
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import InterruptBudget
@@ -6076,9 +6077,10 @@ class Daemon:
                 # swallows the exception. `last_text()` is a sound non-mutating peek:
                 # `record()` and `replace_last()` are the only writers and both keep
                 # `_counts[-1] == len(_texts[-1])`.
-                n = len(self._ledger.last_text())
+                last = self._ledger.last_text()
+                n = len(last)
                 if n > 0:
-                    injector.inject_key_sequence(["BackSpace"] * n)
+                    injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
                     self._ledger.scratch_last()
                 event["intent_type"] = "revise"
                 event["revise_chars"] = n
