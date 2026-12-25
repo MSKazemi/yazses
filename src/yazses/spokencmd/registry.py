@@ -129,10 +129,9 @@ def _voicetimer() -> SpokenHandler:
     The whole utterance is handed to `parse_timer_command`, which owns its own
     grammar and answers ``None`` for anything that is not a timer — this is the
     one capability whose trigger is not a leading verb, because "cancel the
-    timer" and "set a timer for 25 minutes" do not share one. It is safe without
-    the anchor that :func:`prefixed` applies for exactly the reason the others
-    are not: the phrase must contain the word *timer* (or an alarm/reminder verb)
-    **and** parse to a duration, so an ordinary sentence cannot satisfy it.
+    timer" and "set a timer for 25 minutes" do not share one. That grammar anchors
+    the command to the start of the utterance itself, so an edit or a sentence
+    that only mentions a timer or a break is left to the later handlers.
     """
     from yazses.voicetimer.parse import format_duration, parse_timer_command
 

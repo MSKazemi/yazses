@@ -90,6 +90,83 @@ def test_parse_timer_reads_hyphenated_and_joined_units(text, seconds):
     assert parse_timer_command(text) == ("set", seconds)
 
 
+@pytest.mark.parametrize(
+    ("text", "seconds"),
+    [
+        ("Set a timer, for 5 minutes.", 300),
+        ("Could you please set me a 5 minute timer?", 300),
+        ("set a timer for 10 minutes, please", 600),
+        ("I'd like you to set a timer for 2 hours", 7200),
+        ("let's take a 5 minute break", 300),
+        ("set 10 minutes on the timer", 600),
+        ("remind me to pay five hundred dollars in 10 minutes", 600),
+        ("in 10 minutes, remind me to stretch", 600),
+        ("Timer, 5 minutes.", 300),
+        ("break in 20 minutes", 1200),
+        ("pomodoro timer 25 minutes", 1500),
+        ("25 minute pomodoro timer please", 1500),
+        ("Alright, set a timer for 5 minutes", 300),
+        ("go ahead and set a timer for 5 minutes", 300),
+        ("can you just set a timer for 5 minutes", 300),
+        ("let me set a timer for 5 minutes", 300),
+        ("let's do a 5 minute timer", 300),
+        ("get me a 5 minute timer", 300),
+        ("schedule a break in 30 minutes", 1800),
+        ("in 5 minutes set an alarm", 300),
+        ("one more 5 minute timer", 300),
+    ],
+)
+def test_parse_timer_reads_a_command_that_opens_the_utterance(text, seconds):
+    assert parse_timer_command(text) == ("set", seconds)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "please cancel the timer",
+        "can you stop the timer",
+        "stop my 5 minute timer",
+        "turn the timer off",
+        "timer off",
+        "the timer, cancel",
+        "never mind, cancel the timer",
+        "just cancel the timer",
+        "I want to cancel the timer",
+        "I need you to cancel the timer",
+    ],
+)
+def test_parse_timer_reads_a_polite_or_trailing_cancel(text):
+    assert parse_timer_command(text) == ("cancel", None)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "change 5 minute break to 10 minute break",
+        "replace timer 5 minutes with timer 10 minutes",
+        "delete the 10 minute break",
+        "make the 5 minute break 10 minutes",
+        "change remind me in an hour to remind me in two hours",
+        "change cancel the timer to stop the timer",
+        "I took a 5 minute break",
+        "the timer ran for 5 minutes",
+        "10 minute breaks are too short",
+        "a 5 minute break is enough",
+        "break the 5 minute rule",
+        "I forgot to cancel the timer",
+        "stop using the timer",
+        "take the 5 minute break out",
+        "take a look at the timer for 5 minutes",
+        "run the timer tests in 5 minutes",
+        "I need to talk about the alarm in 5 minutes",
+        "we need to fix the timer in 2 hours",
+        "add a note about the break in 10 minutes",
+    ],
+)
+def test_parse_timer_leaves_edits_and_sentences_alone(text):
+    assert parse_timer_command(text) is None
+
+
 @pytest.mark.parametrize("text", ["asec", "one hundred and 5min", "a five-hundred-minute timer"])
 def test_parse_duration_still_refuses(text):
     assert parse_duration(text) is None
