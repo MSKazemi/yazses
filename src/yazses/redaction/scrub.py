@@ -83,6 +83,10 @@ def _punctuated_card_spans(run: str) -> list:
     Stricter than :func:`_card_spans`, because "2024, 2025, 2026" is an ordinary list:
     the groups must be laid out like a card (or be single digits) and carry an issuer
     prefix and length as well as the checksum.
+
+    Single digits with a decimal point and some other separator are readings
+    ("4.1, 3.7, 5.2"), and a long enough list of them nearly always holds a window
+    that passes all of those, so such a window is not a card.
     """
     groups = list(re.finditer(r"\d+", run))
     spans: list = []
@@ -90,12 +94,20 @@ def _punctuated_card_spans(run: str) -> list:
         digits = ""
         sizes: tuple = ()
         end = None
+        separators: set = set()
+        previous = None
         for g in groups[i:]:
             digits += g.group()
             sizes += (len(g.group()),)
+            if previous is not None:
+                separators.add(run[previous:g.start()])
+            previous = g.end()
             if len(digits) > 19:
                 break
-            if (set(sizes) == {1} or sizes in _CARD_LAYOUTS) and _issued(digits):
+            single = set(sizes) == {1}
+            if single and "." in separators and len(separators) > 1:
+                break
+            if (single or sizes in _CARD_LAYOUTS) and _issued(digits):
                 end = g.end()
         if end is not None:
             _merge(spans, first.start(), end)

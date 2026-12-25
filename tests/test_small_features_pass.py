@@ -82,6 +82,9 @@ def test_card_separated_by_dots_or_commas_is_masked(text, expected):
         "1234, 5678, 9012, 3452",
         # A card's digits, but not grouped like one.
         "41, 11, 11, 11, 11, 11, 11, 11",
+        # Decimal readings whose digits happen to make an issued number.
+        "4.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1, 1.1",
+        "4.1 1.1 1.1 1.1 1.1 1.1 1.1 1.1",
     ],
 )
 def test_ordinary_number_lists_are_not_cards(text):
