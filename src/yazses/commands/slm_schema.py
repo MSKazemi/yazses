@@ -27,6 +27,7 @@ at import, and so does an argument the table cannot bound.
 from __future__ import annotations
 
 import math
+import re
 import unicodedata
 from collections.abc import Mapping
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from typing import Any
 from yazses.commands.dispatch import _REPEATED, MAX_REPEAT
 from yazses.commands.grammars.base import CommandGrammar
 from yazses.commands.grammars.en import ENGLISH_GRAMMAR
+from yazses.commands.grammars.zh import parse_command_number
 from yazses.commands.types import IntentType
 
 #: Highest line number Tier 2 may send to go-to-line. The regex grammar captures
@@ -181,7 +183,7 @@ def output_schema(table: tuple[ActionSpec, ...] = ACTIONS) -> dict[str, Any]:
 def prompt_catalogue(table: tuple[ActionSpec, ...] = ACTIONS) -> str:
     """The "Known intents" line of the router prompt, from the same table.
 
-    Argument names only, not their bounds: the prompt has to fit a 512-token context
+    Argument names only, not their bounds: the prompt has to fit a small context
     with room for the answer, and the bounds are enforced by the grammar and
     `validate`, not by asking nicely.
     """
@@ -215,9 +217,18 @@ def _fold(text: str) -> str:
     return "".join(ch for ch in text.casefold() if ch.isalnum())
 
 
+#: Scripts that join words without spaces (kana, Han) or glue particles to them
+#: (Hangul): each character counts as a word of its own.
+_UNSPACED = re.compile("([\u3040-\u30ff\u3400-\u9fff\uac00-\ud7a3\uf900-\ufaff"
+                       "\U00020000-\U0003ffff])")
+#: A run of Chinese numerals, for `parse_command_number`.
+_HAN_NUMBER = re.compile("[零〇一二两兩三四五六七八九十百]+")
+
+
 def _words(text: str) -> list[str]:
     """The runs of letters and digits in *text*, lower-cased."""
-    return "".join(ch if ch.isalnum() else " " for ch in text.casefold()).split()
+    spaced = _UNSPACED.sub(r" \1 ", text.casefold())
+    return "".join(ch if ch.isalnum() else " " for ch in spaced).split()
 
 
 def _said_as_words(folded: str, transcript: str) -> bool:
@@ -259,9 +270,13 @@ _TENS = "twenty thirty forty fifty sixty seventy eighty ninety".split()
 
 
 def _spoken_counts(transcript: str) -> set[int]:
-    """Every number below 100 the utterance says, in digits or in English words."""
+    """The numbers the utterance says, in digits or in English or Chinese words."""
     words = _words(transcript)
-    said: set[int] = set()
+    said = {
+        int(number)
+        for run in _HAN_NUMBER.findall(transcript)
+        if (number := parse_command_number(run)) is not None
+    }
     for i, word in enumerate(words):
         if word.isdecimal():
             said.add(int(word))

@@ -34,6 +34,7 @@ def test_a_guessed_command_cannot_be_spelled_by_the_model(cmd: str, transcript: 
     [
         ("git status", "could you do git status"),
         ("cat a.txt | wc", "do cat a.txt | wc"),
+        ("git status", "运行git status命令"),
     ],
 )
 def test_a_spoken_command_survives(cmd: str, transcript: str) -> None:
@@ -49,11 +50,19 @@ def test_an_invented_repeat_count_is_refused() -> None:
 @pytest.mark.parametrize(
     "n,transcript",
     [(1, "drop that line"), (3, "drop three lines"), (21, "drop twenty one lines"),
-     (12, "drop 12 lines")],
+     (12, "drop 12 lines"), (3, "删掉3行"), (12, "删掉十二行")],
 )
 def test_a_spoken_repeat_count_is_kept(n: int, transcript: str) -> None:
     got = validate(_answer("delete_lines", "edit", {"n": n}), transcript)
     assert got.args == {"n": str(n)}
+
+
+def test_a_name_inside_unspaced_text_is_kept() -> None:
+    got = validate(
+        _answer("go_to_function", "navigate", {"name": "parse_config"}),
+        "跳到函数parse_config那里",
+    )
+    assert got.args == {"name": "parse_config"}
 
 
 def test_learned_examples_are_capped_keeping_the_newest() -> None:
