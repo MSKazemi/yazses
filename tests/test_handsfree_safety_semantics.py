@@ -716,6 +716,9 @@ def test_speech_only_dictation_does_not_consult_the_hands_free_gate():
         "_build_pipeline", "_build_face_gesture_source", "_build_headpointer", "_build_gesture",
         "_handsfree_payload", "_handle_handsfree", "shutdown", "_shutdown",
         "_build_vocaljoystick",
+        # Gaze routing and deixis are no gate source; they read the user's pause here
+        # only so that a pause stops them (#1017).
+        "_handsfree_paused",
         # The Mouth-Sound Switch's builder does exactly what `_build_vocaljoystick` does with
         # the gate: hands the runner the `user_paused` flag so a gate pause closes its mic.
         # Read-only, never a source.
