@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+  people's speech cannot be returned to an agent. Only one spoken question or Punch-In
+  re-speak uses the microphone at a time; a second is told to try again, instead of being
+  spoken into the first one's recording.
+
 ### Fixed — the MCP `transcribe` tool passed invented text to an agent unmarked
 
 - `yazses transcribe` warns when the audio carried no signal, when a speech detector found no speech, and when speaker labels look unreliable. The MCP tool returned the text without any of these. It now puts a warning line above the text in the same result; a clean transcript is returned unchanged.

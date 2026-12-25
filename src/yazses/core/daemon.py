@@ -87,7 +87,7 @@ from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
-from yazses.mcp.budget import InterruptBudget
+from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
     PRIMARY_MODIFIER_CTRL,
@@ -672,6 +672,9 @@ class Daemon:
         # one, and each would then enjoy a full hour (audit AGT-01). The limit is
         # applied per request, so a changed `[mcp] ask_human_per_hour` still lands.
         self._ask_human_budget = InterruptBudget(max_per_hour=self._config.mcp.ask_human_per_hour)
+        # Held by the one `ask_human` exchange or Punch-In re-speak using the speaker and
+        # the microphone. Never waited for: the second caller is told to try again.
+        self._side_mic_turn = threading.Lock()
         self._hotkey: HotkeyBackend | None = None
         # Optional dedicated command key (force-command mode). Runs its own
         # listener in a background thread; _command_mode is set while held.
@@ -8466,7 +8469,15 @@ class Daemon:
             return {"ok": False, "reason": "daemon still loading; try again in a moment"}
         if not self._ledger.last_text():
             return {"ok": False, "reason": "nothing to correct"}
-        respoken = str(request.params.get("respoken", "")) or self._record_respeak()
+        respoken = str(request.params.get("respoken", ""))
+        if not respoken:
+            if not self._side_mic_turn.acquire(blocking=False):
+                return {"ok": False, "reason": "the microphone is answering a spoken "
+                                               "question; try again in a moment"}
+            try:
+                respoken = self._record_respeak()
+            finally:
+                self._side_mic_turn.release()
         if not respoken:
             return {"ok": False, "reason": "no respoken phrase captured"}
         choose = int(request.params.get("choose", 0))
@@ -11079,6 +11090,28 @@ class Daemon:
         budget = self._ask_human_budget
         budget.max_per_hour = limit
 
+        # An exchange owns the speaker and the microphone from the first word of the
+        # question to the end of the answer. A second one would be spoken into the
+        # first one's recording, and its words handed to the wrong caller.
+        mcp_on = self._config.mcp.ask_human
+        if mcp_on and self._mic_holds_other_voices():
+            return {
+                "ok": False,
+                "reason": "A meeting or voice enrolment is being recorded; nothing is "
+                          "asked aloud or listened to during it. Try again later.",
+                "retry_after_s": None,
+                "deferred": True,
+            }
+        turn = self._side_mic_turn
+        if mcp_on and not turn.acquire(blocking=False):
+            return {
+                "ok": False,
+                "reason": "The microphone is busy with another spoken question or a "
+                          "Punch-In re-speak; try again shortly.",
+                "retry_after_s": HOLD_RETRY_S,
+                "deferred": True,
+            }
+
         service = AskHumanService(
             budget=budget,
             speaker=self._ask_human_speaker(),
@@ -11100,6 +11133,21 @@ class Daemon:
                 "retry_after_s": refusal.retry_after_s,
                 "deferred": refusal.deferred,
             }
+        finally:
+            if mcp_on:
+                turn.release()
+
+    def _mic_holds_other_voices(self) -> bool:
+        """Whether an open recording would put other speech into an agent's answer.
+
+        A meeting records other people, and what they say may never reach an agent
+        (ADR-019). Enrolment would record the spoken question as the user's voice.
+        """
+        with self._lock:
+            return (
+                self._meeting_controller is not None
+                or self._state.state == TrayState.ENROLLING
+            )
 
     def _ask_human_speaker(self):
         """The TTS backend, or one that raises if speech is unavailable.
@@ -11163,6 +11211,10 @@ class Daemon:
             no_speech_s=mcp.ask_human_no_speech_s,
         )
         outcome: str | None = None
+        # A meeting can start while the question is being read out.
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started; not listening.")
+            return ""
         recorder.start()
         try:
             self._prefetch_stt_engine()
@@ -11177,6 +11229,10 @@ class Daemon:
                 self._state.audio_level = 0.0  # the answer is over; the overlay calms down
         log.info("ask_human: listening ended (%s) after %.1f s.", outcome,
                  time.monotonic() - started)
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started while listening; "
+                     "no answer is taken.")
+            return ""
         if outcome == NO_SPEECH:
             # Nothing crossed the gate, so there is nothing to decode -- and decoding a
             # quiet room is how Whisper hands back the words it was primed with (#598).
