@@ -33,6 +33,10 @@ _UNAUTHORIZED = -32001
 #: raised ``max_record_seconds`` can exceed. Bounded, because the token is checked only
 #: after the line has been read.
 _MAX_REQUEST_BYTES = 1024 * 1024
+#: The most connections held while their request line has not arrived. Above it the oldest
+#: is dropped, so idle connections can use up neither the process's file descriptors nor
+#: its memory, and a new client is still served.
+_MAX_WAITING_CONNECTIONS = 32
 
 
 def _authorised(request: dict, token: str) -> bool:
@@ -49,13 +53,23 @@ async def _handle_client(
     writer: asyncio.StreamWriter,
     injector,
     token: str = "",
+    waiting: dict[asyncio.StreamWriter, None] | None = None,
 ) -> None:
+    if waiting is not None:
+        waiting[writer] = None
+        if len(waiting) > _MAX_WAITING_CONNECTIONS:
+            oldest = next(iter(waiting))
+            del waiting[oldest]
+            oldest.transport.abort()
     try:
         try:
             data = await asyncio.wait_for(reader.readline(), timeout=_REQUEST_TIMEOUT_S)
         except asyncio.TimeoutError:
             return
-        if not data:
+        finally:
+            # A dropped connection is no longer listed, and what it had sent is ignored.
+            dropped = waiting is not None and waiting.pop(writer, False) is False
+        if dropped or not data:
             return
         try:
             request = json.loads(data.decode())
@@ -141,8 +155,9 @@ def _watch_session(fd: int, on_end) -> threading.Thread:
 
 
 async def _run_server(port: int, injector, token: str = "", session_fd: int | None = None) -> None:
+    waiting: dict[asyncio.StreamWriter, None] = {}
     server = await asyncio.start_server(
-        lambda r, w: _handle_client(r, w, injector, token),
+        lambda r, w: _handle_client(r, w, injector, token, waiting),
         host="127.0.0.1",
         port=port,
         limit=_MAX_REQUEST_BYTES,

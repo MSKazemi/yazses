@@ -13,6 +13,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A closing full stop that belongs to an abbreviation ("e.g.", "D.C.", "Inc.") is kept in
   replacements and table cells. To keep any other one in a replacement, quote it.
 
+### Fixed — idle connections could stop the remote agent from answering
+
+- `yazses-agent` now holds at most 32 connections that have not yet sent their request, and drops the oldest beyond that. Before, another local program could open idle connections until the agent ran out of file descriptors, so dictation to the remote machine timed out.
+
 ### Fixed — `.deb` upgrade run without a user name failed, and installers did not say to restart
 
 - When neither `SUDO_USER` nor `USER` was set (an upgrade started by a system service), the published `.deb` postinst ran `su - ""` and left the package half-configured. It now skips the per-user step.

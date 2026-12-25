@@ -92,10 +92,17 @@ def test_cost_grows_linearly_with_the_utterance_not_quadratically():
         text = " ".join([base] * copies)
         return _best_seconds(lambda: filter_transcript(text, config))
 
-    small, large = cost(2), cost(32)
     # 16x the input.  Measured over repeated runs: linear is 11-13x (fixed overhead is
-    # amortised), a quadratic pass is 55x or more.
-    assert large < 30 * small, f"16x the input cost {large / small:.0f}x -- not linear"
+    # amortised), a quadratic pass is 55x or more.  The two sizes are measured one after
+    # the other, so load that arrives in between skews one ratio; a quadratic pass is
+    # slow on every attempt, so the best of a few proves the same and survives that.
+    ratio = float("inf")
+    for _ in range(5):
+        small = cost(2)
+        ratio = min(ratio, cost(32) / small)
+        if ratio < 30:
+            break
+    assert ratio < 30, f"16x the input cost {ratio:.0f}x -- not linear"
 
 
 def test_proper_nouns_unchanged():
