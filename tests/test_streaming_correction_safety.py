@@ -32,7 +32,8 @@ from yazses.inject.xdotool import XdotoolInjector, _timeout_for
 
 def _run_recorder(calls):
     def run(cmd, **kw):
-        calls.append((cmd, kw.get("timeout")))
+        if cmd[:2] != ["xdotool", "keyup"]:  # the modifier release before each send
+            calls.append((cmd, kw.get("timeout")))
         return None
 
     return run

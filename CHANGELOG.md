@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — X11: a modifier could stay stuck after live typing
+
+`xdotool --clearmodifiers` releases the held modifiers, types, then presses them again even if you have let go meanwhile. With streaming partials, typed while the hold-to-talk key (Right Alt by default) is down, releasing the key during a partial could leave Alt logically held, turning later keys into shortcuts. YazSes now releases Shift, Ctrl, Alt and Super before each xdotool command, so there is nothing to press back. A modifier you are physically holding at that moment reads as released until you press it again. Found by reading the xdotool and X server sources; not reproduced on a real X11 session.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

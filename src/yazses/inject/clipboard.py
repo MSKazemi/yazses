@@ -9,7 +9,7 @@ from contextlib import contextmanager
 from yazses.inject.payload import hide_payload
 from yazses.inject.wtype import wtype_key_argv
 from yazses.inject.xdotool import _timeout_for as xdotool_timeout_for
-from yazses.inject.xdotool import _xdotool_combo
+from yazses.inject.xdotool import _xdotool_combo, release_modifiers
 from yazses.inject.ydotool import YdotoolCliError, run_ydotool_keys, ydotool_key_timeout
 from yazses.system.wayland_env import wayland_run_kwargs
 
@@ -102,6 +102,7 @@ class ClipboardInjector:
                 timeout=5,
             )
             with _copied_but_not_pasted():
+                release_modifiers()
                 subprocess.run(
                     ["xdotool", "key", "--clearmodifiers", "ctrl+v"],
                     check=True,
@@ -126,6 +127,7 @@ class ClipboardInjector:
         else:
             # --clearmodifiers as in XdotoolInjector: a still-held hold-to-talk
             # Ctrl would otherwise turn each BackSpace into a word delete.
+            release_modifiers()
             subprocess.run(
                 ["xdotool", "key", "--clearmodifiers", "--repeat", str(count), "BackSpace"],
                 check=True,
@@ -146,6 +148,7 @@ class ClipboardInjector:
             else:
                 raise RuntimeError("No tool available to send key sequence on Wayland (install ydotool or wtype)")
         else:
+            release_modifiers()
             subprocess.run(
                 ["xdotool", "key", "--clearmodifiers"] + [_xdotool_combo(k) for k in keys],
                 check=True,

@@ -1,7 +1,11 @@
+import logging
 import subprocess
 
+from yazses.inject.keycodes import KEYCODES
 from yazses.inject.pacing import type_delay_ms, typing_timeout
 from yazses.inject.payload import hide_payload
+
+log = logging.getLogger(__name__)
 
 # xdotool sleeps this long between keystrokes. `type` is given it explicitly;
 # `key` uses the same value as its own built-in default.
@@ -10,6 +14,37 @@ _DELAY_MS = 12
 # Seconds of headroom per keystroke when sizing a timeout. Far above the 0.012 s
 # xdotool actually spends, so a loaded machine cannot drift into a false timeout.
 _SECONDS_PER_KEYSTROKE = 0.03
+
+# X keycodes (evdev code + 8) of both Shift, Ctrl, Alt/AltGr and Super keys. By number,
+# not keysym: the right Alt key is `Alt_R` on one layout and `ISO_Level3_Shift` on another.
+_MODIFIER_KEYCODES = tuple(
+    str(KEYCODES[f"KEY_{side}{name}"] + 8)
+    for name in ("SHIFT", "CTRL", "ALT", "META")
+    for side in ("LEFT", "RIGHT")
+)
+
+
+def release_modifiers() -> None:
+    """Release every held modifier before ``--clearmodifiers`` can save and restore it.
+
+    ``--clearmodifiers`` releases the modifiers that are down, sends the keys, then
+    **presses them again** through XTEST without looking whether they are still held
+    (xdotool `cmd_type.c`, `cmd_key.c`; upstream issue #43). A live partial is typed while
+    the hold-to-talk modifier is down, so letting go mid-command left that modifier
+    stuck. Released first, there is nothing for it to restore, and a key-up can never
+    leave a key stuck. A key the user still holds reads as up until pressed again.
+
+    Best-effort: the command that follows reports its own failure, and raising here
+    would only replace that error.
+    """
+    try:
+        subprocess.run(
+            ["xdotool", "keyup", "--delay", "0", *_MODIFIER_KEYCODES],
+            check=False,
+            timeout=5,
+        )
+    except Exception:  # noqa: BLE001 - see the docstring
+        log.debug("releasing held modifiers did not run", exc_info=True)
 
 
 def _timeout_for(keystrokes: int) -> float:
@@ -43,6 +78,7 @@ class XdotoolInjector:
         # only; `key` keeps xdotool's built-in 12 ms. Unset keeps today's 12 exactly.
         configured = type_delay_ms()
         delay = _DELAY_MS if configured is None else configured
+        release_modifiers()
         with hide_payload():
             subprocess.run(
                 ["xdotool", "type", "--clearmodifiers", "--delay", str(delay), "--", text],
@@ -55,6 +91,7 @@ class XdotoolInjector:
     def inject_backspaces(self, count: int) -> None:
         if count <= 0:
             return
+        release_modifiers()
         subprocess.run(
             ["xdotool", "key", "--clearmodifiers", "--repeat", str(count), "BackSpace"],
             check=True,
@@ -74,4 +111,5 @@ class XdotoolInjector:
             cmd = ["xdotool", "key", "--clearmodifiers", "--repeat", str(len(keys)), keys[0]]
         else:
             cmd = ["xdotool", "key", "--clearmodifiers"] + keys
+        release_modifiers()
         subprocess.run(cmd, check=True, timeout=_timeout_for(len(keys)))

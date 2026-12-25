@@ -176,7 +176,7 @@ def test_xdotool_backspaces_clear_held_modifiers_like_every_other_path(clock):
     down; `type` and the key-sequence path already pass --clearmodifiers.
     """
     XdotoolInjector().inject_backspaces(5)
-    assert clock[0][0] == ["xdotool", "key", "--clearmodifiers", "--repeat", "5", "BackSpace"]
+    assert clock[-1][0] == ["xdotool", "key", "--clearmodifiers", "--repeat", "5", "BackSpace"]
 
 
 # ---- the budget itself ------------------------------------------------------
