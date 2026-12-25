@@ -228,6 +228,17 @@ def replace_private_text(path: str | Path, text: str, *, encoding: str = "utf-8"
     Same owner-only and symlink contract as :func:`write_private_text`: the file ends up
     ``0600``, and a symlinked ``path`` is refused with ``ELOOP``.
     """
+    _replace_private(path, text, "w", encoding)
+
+
+def replace_private_bytes(path: str | Path, data: bytes) -> None:
+    """:func:`replace_private_text` for binary content: the old bytes or the new ones."""
+    _replace_private(path, data, "wb", None)
+
+
+def _replace_private(
+    path: str | Path, content: str | bytes, mode: str, encoding: str | None
+) -> None:
     p = Path(path)
     if _is_symlink(p):
         raise OSError(errno.ELOOP, "refusing to write through a symlink", str(p))
@@ -237,12 +248,12 @@ def replace_private_text(path: str | Path, text: str, *, encoding: str = "utf-8"
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
     try:
         try:
-            fh = os.fdopen(fd, "w", encoding=encoding)
+            fh = os.fdopen(fd, mode, encoding=encoding)
         except BaseException:
             os.close(fd)
             raise
         with fh:
-            fh.write(text)
+            fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
         _replace(tmp, p)

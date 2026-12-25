@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a failed re-enrollment could destroy the saved voiceprint
+
+- `yazses enroll-voice` and participant enrollment truncated the voiceprint file before writing the new one, so a full disk or a crash left an unreadable file and speaker recognition stopped. The new file is now written beside it, owner-only, and renamed over it.
+- The learning corpus's mark-wrong operation no longer reports success for an event id that does not exist. The `yazses mark-wrong` command always targets the last dictation and was not affected in normal use.
+
 ### Fixed — one damaged audio clip stopped `yazses tune` re-transcribing the rest
 
 - A corpus clip cut short by a crash or power loss fails to decrypt, and that error ended the whole re-transcription pass. The clip is now skipped with a warning.
