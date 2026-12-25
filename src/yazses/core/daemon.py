@@ -526,6 +526,16 @@ def _switch_action_lines(daemon) -> tuple[str, ...]:
     return outcomes.lines(getattr(daemon, "_switch_bound", frozenset()))
 
 
+#: How often the start-up thread looks for a stop while the model loads, and how long it
+#: then still gives the load before leaving it behind.
+_LOAD_POLL_S = 0.1
+_LOAD_STOP_GRACE_S = 1.0
+
+
+class _LoadAbandoned(Exception):
+    """A stop arrived while the speech model was still loading."""
+
+
 class Daemon:
     """The dictation daemon. Holds a hotkey listener and an IPC server."""
 
@@ -1073,6 +1083,7 @@ class Daemon:
             return reply if isinstance(reply, dict) else None
 
     def run(self) -> None:
+        self._load_abandoned = False
         self._configure_logging()
         # Refuse to start a duplicate daemon (prevents double-typing).
         if not self._acquire_instance_lock():
@@ -1108,6 +1119,9 @@ class Daemon:
                 # red with the reason and `yazses status` can answer, rather than the
                 # daemon vanishing and leaving "not running" as the only clue.
                 self._await_shutdown_in_error(exc)
+                return
+            except _LoadAbandoned:
+                log.info("Shutdown was requested while the speech model was loading.")
                 return
             # A stop that arrived while the model was loading (SIGTERM, IPC `shutdown`,
             # `yazses stop`) found no hotkey to stop -- `shutdown()` only sets the event.
@@ -1166,6 +1180,8 @@ class Daemon:
             self._hotkey.run()
         finally:
             self._shutdown()
+            if self._load_abandoned:
+                self._exit_abandoning_load()
 
     def _await_shutdown_in_error(self, exc: ModelUnavailableError) -> None:
         """Report a fixable startup failure and stay up until asked to stop.
@@ -2131,11 +2147,54 @@ class Daemon:
 
     # ---- Build phase -------------------------------------------------------
 
+    def _build_engine_unless_stopped(self, stt: Any) -> SttEngine:
+        """`build_engine` on a side thread, so that a stop does not wait for it.
+
+        The first run downloads the model inside that call, for minutes, and nothing
+        can interrupt it: the SIGTERM handler only sets an event, which the thread
+        doing the load never got to look at. So this thread waits for the load *or*
+        the stop. Raises `_LoadAbandoned` when the stop wins; whatever the load
+        raises is raised here unchanged.
+        """
+        engines: list[SttEngine] = []
+        errors: list[BaseException] = []
+        done = threading.Event()
+
+        def _load() -> None:
+            try:
+                engines.append(build_engine(stt))
+            except BaseException as exc:  # noqa: BLE001 — re-raised by the waiter
+                errors.append(exc)
+            finally:
+                done.set()
+
+        threading.Thread(target=_load, daemon=True, name="stt-load").start()
+        while not done.wait(_LOAD_POLL_S):
+            # A load that is nearly over finishes normally, with an ordinary exit.
+            if self._stop_event.is_set() and not done.wait(_LOAD_STOP_GRACE_S):
+                self._load_abandoned = True
+                raise _LoadAbandoned
+        if errors:
+            raise errors[0]
+        return engines[0]
+
+    def _exit_abandoning_load(self) -> None:
+        """End the process while a model load is still running. Call after `_shutdown`.
+
+        Returning is not enough: huggingface_hub downloads on a thread pool that the
+        interpreter joins on the way out, so the process would stay for the rest of
+        the download. Killing it is safe for the cache, because the hub links a file
+        into the snapshot only once it is whole.
+        """
+        log.info("Exiting without waiting for the model load.")
+        logging.shutdown()
+        os._exit(0)  # 0: `Restart=on-failure` must not bring a stopped daemon back
+
     def _build_pipeline(self) -> None:
         cfg = self._config
         log.info("Loading STT engine %r (model %r)...", cfg.stt.engine, cfg.stt.model)
         self._announce_model_download(cfg)
-        self._engine = self._with_idle_unload(build_engine(cfg.stt))
+        self._engine = self._with_idle_unload(self._build_engine_unless_stopped(cfg.stt))
         self._remember_engine_info()
         self._prime_speech_detector()
 

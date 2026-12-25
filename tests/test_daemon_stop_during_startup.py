@@ -109,3 +109,58 @@ def test_control_a_stop_after_the_listener_started_still_ends_run(monkeypatch, s
     hk.stopped.set()
     assert not alive
     assert shut_down.is_set()
+
+
+@pytest.mark.parametrize("finishes", [False, True])
+def test_a_stop_does_not_wait_for_a_model_that_is_still_loading(
+    monkeypatch, sandbox_paths, finishes
+):
+    """The first-run download runs inside `build_engine`; `finishes` is the control."""
+    loading, release = threading.Event(), threading.Event()
+    exited, shut_down = threading.Event(), threading.Event()
+    hk = _Hotkey()
+    d = Daemon(config=Config(), platform=get_platform())
+    for name in ("_start_ipc_server", "_install_signal_handlers", "_configure_logging"):
+        monkeypatch.setattr(d, name, lambda: None)
+    monkeypatch.setattr(d, "_acquire_instance_lock", lambda: True)
+    monkeypatch.setattr(d, "_announce_model_download", lambda cfg: None)
+    monkeypatch.setattr(d, "_shutdown", shut_down.set)
+    # The real one is `os._exit`, which would take pytest with it.
+    monkeypatch.setattr(d, "_exit_abandoning_load", exited.set)
+
+    def build_engine(stt):
+        loading.set()
+        release.wait()
+        return object()
+
+    monkeypatch.setattr("yazses.core.daemon.build_engine", build_engine)
+    if finishes:
+        # Loaded before the stop: the ordinary path, and an ordinary exit.
+        release.set()
+        monkeypatch.setattr(d, "_build_pipeline", lambda: (
+            d._build_engine_unless_stopped(d._config.stt), d.shutdown()))
+        monkeypatch.setattr(d, "_hotkey", hk)
+    t = _run(d)
+    assert loading.wait(_JOIN_S)
+    if not finishes:
+        d.shutdown()
+    t.join(_JOIN_S)
+    alive = t.is_alive()
+    release.set()
+    hk.stopped.set()
+    assert not alive, "run() waited for the model load"
+    assert shut_down.is_set()
+    assert exited.is_set() is not finishes
+
+
+def test_a_load_error_reaches_the_caller_unchanged(monkeypatch, sandbox_paths):
+    d = Daemon(config=Config(), platform=get_platform())
+    error = RuntimeError("no model")
+
+    def build_engine(stt):
+        raise error
+
+    monkeypatch.setattr("yazses.core.daemon.build_engine", build_engine)
+    with pytest.raises(RuntimeError) as caught:
+        d._build_engine_unless_stopped(d._config.stt)
+    assert caught.value is error

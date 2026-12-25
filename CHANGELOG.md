@@ -11,6 +11,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - A dictation ended by the command key, a toggle or hands-free auto-stop, the recording cap or a switch is transcribed and typed on a background thread, and on Windows so is every ordinary one. Stopping or restarting the daemon during that time killed the thread and the text was lost. Shutdown now waits up to 8 seconds for it to finish, and `yazses restart` no longer force-kills a daemon that is still exiting after one second. No new recording starts once shutdown has begun.
 - **Windows: a stop requested while the hotkey listener was starting is no longer forgotten**, which left the daemon running after `yazses stop` or a tray quit had asked it to exit.
 
+### Fixed — `yazses stop` during a model download waited for the whole download
+
+- A stop (SIGTERM, `yazses stop`, `systemctl stop`) that arrived while the speech model was loading or downloading only took effect once the load had finished. The daemon kept running and kept its instance lock, and `systemctl stop` could end it with SIGKILL at its stop timeout. It now releases the socket, pid file and lock and exits within about a second. An interrupted file is downloaded again from the start next time; files already complete are reused.
+
 ### Fixed — utterances that typed nothing were recorded as typed
 
 - A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.
