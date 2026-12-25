@@ -6,6 +6,13 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — local LLM cleanup and spoken rewrite
+
+- With `http_proxy` set (or a system proxy), cleanup sent the dictated text for a
+  `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
+- An HTTP redirect from the cleanup endpoint was followed, so a local server could make
+  YazSes contact another host and type its answer. Redirects are now refused.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
