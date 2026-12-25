@@ -57,8 +57,16 @@ def _pyside_is_a_base_dependency() -> bool:
     return any("pyside" in dep.lower() for dep in data["project"].get("dependencies", []))
 
 
-def _sync_lines(text: str) -> list[str]:
-    return [ln.strip() for ln in text.splitlines() if re.search(r"\buv\s+sync\b", ln)]
+def _install_lines(text: str) -> list[str]:
+    """Commands that install the project: `uv sync`, or `uv pip install` of `.`."""
+    pattern = re.compile(r"""^uv\s+(sync\b|pip\s+install\b.*\s["']?\.(\[[^\]]*\])?["']?(\s|$))""")
+    return [ln.strip() for ln in text.splitlines() if pattern.match(ln.strip())]
+
+
+def _requests_extra(line: str, name: str) -> bool:
+    flag = rf"--extra[= ]+{re.escape(name)}\b"
+    bracket = rf"""\s["']?\.\[([^\]]*,)?\s*{re.escape(name)}\s*[,\]]"""
+    return bool(re.search(flag, line) or re.search(bracket, line))
 
 
 @pytest.mark.parametrize("script", FROZEN_BUILDS, ids=lambda p: p.name)
@@ -72,18 +80,15 @@ def test_a_frozen_build_installs_the_extra_that_carries_qt(script: Path):
     extras = _extras_providing_pyside()
     assert extras, "no extra installs PySide6 — has the packaging changed?"
 
-    syncs = _sync_lines(path.read_text(encoding="utf-8"))
-    assert syncs, f"{script} no longer runs `uv sync`; this guard is looking at the wrong step"
+    installs = _install_lines(path.read_text(encoding="utf-8"))
+    assert installs, f"{script} no longer installs the project; this guard is looking at the wrong step"
 
-    satisfied = [
-        line
-        for line in syncs
-        if any(re.search(rf"--extra[= ]+{re.escape(name)}\b", line) for name in extras)
-    ]
-    assert satisfied, (
-        f"{script} builds a frozen bundle without Qt: none of its `uv sync` lines "
+    # Every one, not any one: each line is a separate platform branch.
+    bare = [ln for ln in installs if not any(_requests_extra(ln, n) for n in extras)]
+    assert not bare, (
+        f"{script} builds a frozen bundle without Qt: these install lines do not "
         f"request an extra that installs PySide6 (any of {sorted(extras)}).\n"
-        f"  found: {syncs}\n"
+        f"  found: {bare}\n"
         "A bundle cannot install it later, so the settings window can never open — "
         "and it fails silently, because a windowed process has no stderr to complain on."
     )
@@ -92,10 +97,14 @@ def test_a_frozen_build_installs_the_extra_that_carries_qt(script: Path):
 def test_the_guard_would_notice_a_bare_sync():
     """Guards the guard: prove the matcher rejects the line that caused the bug."""
     extras = _extras_providing_pyside()
-    bare = "uv sync --no-dev"
-    assert not any(re.search(rf"--extra[= ]+{re.escape(n)}\b", bare) for n in extras)
+    for bare in ("uv sync --no-dev", "uv pip install ."):
+        assert _install_lines(bare) == [bare]
+        assert not any(_requests_extra(bare, n) for n in extras)
 
-    fixed = "uv sync --no-dev --extra desktop"
-    assert any(re.search(rf"--extra[= ]+{re.escape(n)}\b", fixed) for n in extras), (
-        "the matcher does not accept a correctly fixed line, so it would fail forever"
-    )
+    for fixed in ("uv sync --no-dev --extra desktop", "uv pip install '.[desktop]'"):
+        assert _install_lines(fixed) == [fixed]
+        assert any(_requests_extra(fixed, n) for n in extras), (
+            "the matcher does not accept a correctly fixed line, so it would fail forever"
+        )
+
+    assert not _install_lines("uv pip install 'pyinstaller>=6.10'")
