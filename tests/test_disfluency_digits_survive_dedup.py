@@ -2,7 +2,7 @@
 
 "my pin is 4 7 4 7" is a PIN, not a stutter. Before this guard the filter reduced it to
 "my pin is 4 7", and "9 9 9 9 9 9 9 9" to "9 9", with no log. A 2-gram holding a Unicode
-decimal digit or an English digit word (zero..ten) is now left alone.
+decimal digit or an English number word is left alone.
 
 Digit words in other languages are NOT covered, and non-digit repeats (including
 "New York New York" and the Persian "خیلی خوب خیلی خوب") keep their old behaviour; the

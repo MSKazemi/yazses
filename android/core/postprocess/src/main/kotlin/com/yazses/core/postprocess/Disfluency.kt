@@ -242,6 +242,10 @@ private fun tidyOrphanedPunctuation(text: String): String =
 private val ENGLISH_DIGIT_WORDS = setOf(
     "zero", "one", "two", "three", "four", "five",
     "six", "seven", "eight", "nine", "ten",
+    "eleven", "twelve", "thirteen", "fourteen", "fifteen",
+    "sixteen", "seventeen", "eighteen", "nineteen",
+    "twenty", "thirty", "forty", "fifty", "sixty", "seventy", "eighty", "ninety",
+    "hundred", "thousand", "million", "billion",
 )
 
 /**
@@ -255,7 +259,8 @@ private fun isSpokenDigit(token: String): Boolean {
         if (Character.isDigit(codePoint)) return true
         i += Character.charCount(codePoint)
     }
-    return token.trim { it in TRAILING_PUNCTUATION }.lowercase() in ENGLISH_DIGIT_WORDS
+    return token.trim { it in TRAILING_PUNCTUATION }.lowercase()
+        .split('-').any { it in ENGLISH_DIGIT_WORDS }
 }
 
 private fun dedup2Grams(text: String): String {
