@@ -495,8 +495,7 @@ def test_a_meeting_that_fails_to_start_is_released(tmp_path, monkeypatch):
 
     assert _start(d)["ok"] is False
 
-    (mdir,) = (tmp_path / "meetings").iterdir()
-    assert _os_lock_is_free(mdir)
+    assert list((tmp_path / "meetings").iterdir()) == []  # nothing recorded, removed
     assert d._meeting_lock is None
 
 
