@@ -83,6 +83,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - Windows, `[injection] backend = "clipboard"`: the dictation is now written with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0, so it stays out of clipboard history (Win+V) and is not synced to your other devices. Restoring your previous text keeps whichever of these it already had and adds none.
 - Linux on Wayland: text YazSes copies (clipboard paste, and the copy-instead-of-type fallbacks) is written with `wl-copy --sensitive` when wl-clipboard is 2.3.0 or later, which KDE's clipboard history honours. Older versions copy as before.
 - Not covered: X11 (`xclip`, `xsel`, including the standalone remote agent) and older `wl-copy` cannot mark a write, so a clipboard manager may keep it. Clipboard managers that ignore the KDE hint keep it too.
+### Fixed — small opt-in text transforms
+
+- `[sembr]` no longer removes line breaks that were already in the text, such as a spoken "new line" or "new paragraph".
+- `[temporal]` no longer loses a whole utterance on an offset past the calendar ("in 3000000 days"); the words are typed as said.
+- `[redaction]` now masks a card number dictated next to other digits (an expiry or a CVV), which could get through partly unmasked, and no longer swallows the space after a masked card. A card written in Persian or Arabic-Indic digits is now recognised too. So is a card read out digit by digit before a CVV or expiry, which the phone rule masked only in part, and one written with dots or commas between its groups.
+- `[autopair]` no longer appends a stray `'` after "'90s", "'em", "'cause" and similar.
 
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 

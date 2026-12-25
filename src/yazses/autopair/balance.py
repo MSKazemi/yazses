@@ -19,6 +19,9 @@ _WRAP = {
 
 _QUOTES = ('"', "'", "`")
 
+#: A word-initial apostrophe that is not a quotation: "the '90s", "get 'em", "'cause".
+_ELISION = re.compile(r"'(?:\d\ds?|em|tis|twas|til|till|cause|bout|round)(?![\w'])", re.IGNORECASE)
+
 
 def _opens_a_quote(text: str, i: int) -> bool:
     """Is the quote character at *i* opening a quotation, or is it an apostrophe? Pure.
@@ -38,7 +41,9 @@ def _opens_a_quote(text: str, i: int) -> bool:
     """
     if text[i] != "'":
         return True
-    return i == 0 or not (text[i - 1].isalpha() or text[i - 1].isdigit())
+    if i and (text[i - 1].isalpha() or text[i - 1].isdigit()):
+        return False
+    return not _ELISION.match(text, i)
 
 
 def balance_delimiters(text: str) -> str:

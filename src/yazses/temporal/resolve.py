@@ -37,11 +37,17 @@ def resolve_temporal(text: str, now: datetime) -> str:
         wd = _WEEKDAYS[m.group(1).lower()]
         return _fmt(now + timedelta(days=(wd - now.weekday()) % 7))
 
+    def offset(m: re.Match, unit: str) -> str:
+        try:
+            return _fmt(now + timedelta(**{unit: int(m.group(1))}))
+        except (OverflowError, ValueError):   # past the calendar: keep the spoken words
+            return m.group(0)
+
     def in_days(m: re.Match) -> str:
-        return _fmt(now + timedelta(days=int(m.group(1))))
+        return offset(m, "days")
 
     def in_weeks(m: re.Match) -> str:
-        return _fmt(now + timedelta(weeks=int(m.group(1))))
+        return offset(m, "weeks")
 
     out = re.sub(rf"\bnext ({_WD_ALT})\b", next_wd, text, flags=re.IGNORECASE)
     out = re.sub(rf"\bthis ({_WD_ALT})\b", this_wd, out, flags=re.IGNORECASE)
