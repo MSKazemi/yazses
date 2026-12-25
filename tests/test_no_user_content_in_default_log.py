@@ -55,7 +55,7 @@ def test_vocabulary_correction_logs_a_count(monkeypatch, caplog):
 
 def test_a_skipped_macro_is_not_quoted(tmp_path, caplog):
     path = tmp_path / "macros.toml"
-    path.write_text(f'[[macro]]\ntrigger = "sign"\ntype = "nope"\ntext = "{SECRET}"\n')
+    path.write_text(f'[[macro]]\ntrigger = "sign"\ntype = "nope"\ntext = "{SECRET}"\n', encoding="utf-8")
     load_macros(path)
     assert "skipping invalid macro entry" in caplog.text
     assert SECRET not in caplog.text

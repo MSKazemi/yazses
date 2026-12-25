@@ -200,6 +200,18 @@ def replace_file(src: str | Path, dst: Path) -> None:
             time.sleep(_REPLACE_RETRY_S)
 
 
+def _keep_stricter_mode(new: str, old: Path) -> None:
+    """Carry a mode stricter than ``0600`` from ``old`` to its replacement. Best effort."""
+    try:
+        keep = os.stat(old).st_mode & PRIVATE_FILE_MODE
+        if keep != PRIVATE_FILE_MODE:
+            os.chmod(new, keep)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        log.debug("could not keep the permissions of %s", old, exc_info=True)
+
+
 def _sync_dir(path: Path) -> None:
     """Flush a directory entry (a rename) to disk. POSIX only, best effort."""
     if not _posix():
@@ -227,7 +239,7 @@ def replace_private_text(path: str | Path, text: str, *, encoding: str = "utf-8"
     any failure ``path`` is left as it was and ``OSError`` is raised.
 
     Same owner-only and symlink contract as :func:`write_private_text`: the file ends up
-    ``0600``, and a symlinked ``path`` is refused with ``ELOOP``.
+    ``0600`` (a stricter mode is kept), and a symlinked ``path`` is refused with ``ELOOP``.
     """
     _replace_private(path, text, "w", encoding)
 
@@ -257,6 +269,8 @@ def _replace_private(
             fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
+        if _posix():
+            _keep_stricter_mode(tmp, p)
         replace_file(tmp, p)
     except BaseException:
         try:

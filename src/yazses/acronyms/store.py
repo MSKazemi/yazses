@@ -11,7 +11,7 @@ import json
 import re
 from pathlib import Path
 
-from yazses.damaged_file import read_text, set_aside_if_unreadable
+from yazses.damaged_file import read_store_text, set_aside_if_unreadable
 
 
 def glossary_path(config_dir) -> Path:
@@ -29,7 +29,7 @@ def load_glossary(path) -> dict:
     if not p.exists():
         return {}
     try:
-        return _parse(read_text(p))
+        return _parse(read_store_text(p))
     except (ValueError, OSError, RecursionError):
         return {}
 
