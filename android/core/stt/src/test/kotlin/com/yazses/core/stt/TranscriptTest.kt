@@ -1,5 +1,6 @@
 package com.yazses.core.stt
 
+import kotlin.test.assertFalse
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -55,5 +56,12 @@ class TranscriptTest {
         val segment = Transcript.Segment(startSec = 0.0, endSec = 1.5, text = "hi", confidence = 0.9f)
         val transcript = Transcript(text = "hi", segments = listOf(segment))
         assertEquals(listOf(segment), transcript.segments)
+    }
+
+    @Test
+    fun `the string form carries no dictated words`() {
+        val transcript = Transcript("secret words", listOf(Transcript.Segment(0.0, 1.0, "secret words")))
+        assertFalse("secret" in transcript.toString())
+        assertFalse("secret" in transcript.segments.single().toString())
     }
 }

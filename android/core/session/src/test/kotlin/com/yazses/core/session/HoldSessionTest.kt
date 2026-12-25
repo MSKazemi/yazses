@@ -373,6 +373,33 @@ class HoldSessionTest {
     }
 
     @Test
+    fun `a secure field report forgets the last insert, because focus moved`() {
+        val session = session()
+        runToDecoding(session)
+        session.onDecoded("hello", fieldIsSecure = false, nowMs = 950L)
+        session.onDelivered(inserted = true, nowMs = 960L)
+        session.onPress(1_000L, fieldIsSecure = true)
+        // Undo would delete characters of the password.
+        assertNull(session.undo.undo())
+    }
+
+    @Test
+    fun `an insert whose delivery saw a secure field is not undoable`() {
+        val session = session()
+        runToDecoding(session)
+        session.onDecoded("hello", fieldIsSecure = false, nowMs = 950L)
+        session.observeField(fieldIsSecure = true)
+        session.observeField(fieldIsSecure = false)
+        session.onDelivered(inserted = true, nowMs = 960L)
+        assertNull(session.undo.undo())
+    }
+
+    @Test
+    fun `the text being delivered is not part of the state's string form`() {
+        assertEquals("Delivering(5 chars)", SessionState.Delivering("hello").toString())
+    }
+
+    @Test
     fun `a stray decode while idle is a silent no-op, not an error`() {
         val session = session()
         assertEquals(emptyList(), session.onDecoded("hi", fieldIsSecure = false, nowMs = 0L))
