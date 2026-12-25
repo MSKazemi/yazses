@@ -1,6 +1,7 @@
 """Writing to a store must not destroy a file that could not be read."""
 import pytest
 
+from yazses import cli
 from yazses.acronyms import store as acronyms
 from yazses.cliphistory import store as cliphistory
 from yazses.outline import store as outline
@@ -33,3 +34,12 @@ def test_byte_order_mark_does_not_lose_entries(tmp_path):
     path.write_bytes(b'\xef\xbb\xbf{"CPU": "y"}')
     assert set(acronyms.add_entry(path, "API", "x")) == {"API", "CPU"}
     assert not list(tmp_path.glob("*.damaged*"))
+
+
+@pytest.mark.parametrize("op", ["indent", "promote"])
+def test_outline_edit_that_adds_nothing_leaves_an_unreadable_file(tmp_path, monkeypatch, op):
+    path = tmp_path / "outline.json"
+    path.write_bytes(b"{broken")
+    monkeypatch.setattr(cli, "_outline_path", lambda: path)
+    cli._outline_apply_and_render(op)
+    assert path.read_bytes() == b"{broken"

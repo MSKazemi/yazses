@@ -4083,7 +4083,10 @@ def _outline_apply_and_render(op: str, text: str = "") -> None:
     from yazses.outline.tree import apply_outline_op, render
 
     state = apply_outline_op(load_outline(_outline_path()), op, text)
-    save_outline(_outline_path(), state)
+    # No op removes items, so an empty result means nothing was loaded: saving it
+    # would replace an unreadable outline with an empty one.
+    if state["items"]:
+        save_outline(_outline_path(), state)
     rendered = render(state, "markdown")
     typer.echo(rendered if rendered else "(empty outline)")
 
