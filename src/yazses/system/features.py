@@ -1366,6 +1366,13 @@ SPOKEN_COMMAND_SLUGS: frozenset[str] = frozenset({
     "condense", "diagramvox", "spreadsheet", "echo", "bookmarks", "pilot",
 })
 
+#: Every capability whose switch does nothing outside command mode: the spoken ones
+#: above plus those the daemon's command branch handles itself. `enable_caveat` reads
+#: this; tests/test_command_mode_slugs.py holds it against that branch.
+COMMAND_MODE_SLUGS: frozenset[str] = SPOKEN_COMMAND_SLUGS | {
+    "rewrite", "spoken-edit", "windowctl",
+}
+
 
 def unwired_slugs() -> frozenset[str]:
     """Slugs of capabilities that are designed but not yet wired into this build."""
@@ -1969,7 +1976,7 @@ def enable_caveat(slug: str, cfg) -> str | None:
                 f"Heads up: {reason}, nor the window title or clipboard for priming, so "
                 "enabling this changes nothing you dictate."
             )
-    if slug in SPOKEN_COMMAND_SLUGS:
+    if slug in COMMAND_MODE_SLUGS:
         # These only ever run inside command mode, and command mode exists
         # only while a dedicated command key is held. With [hotkey] command_key
         # unset — the default — `features enable spelling` writes a true config

@@ -61,4 +61,6 @@ def test_enabling_warns_only_where_the_selection_is_unreadable(monkeypatch, slug
     monkeypatch.setattr(factory, "get_selection_unavailable_reason", lambda: "cannot read it")
     assert "cannot read it" in enable_caveat(slug, Config())
     monkeypatch.setattr(factory, "get_selection_unavailable_reason", lambda: None)
-    assert enable_caveat(slug, Config()) is None
+    cfg = Config()
+    cfg.hotkey.command_key = "right_ctrl"  # past the command-key caveat on `rewrite`
+    assert enable_caveat(slug, cfg) is None

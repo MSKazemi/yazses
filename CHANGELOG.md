@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — enabling a command-mode feature did not always say that `[hotkey] command_key` is unset
+
+- `yazses features enable rewrite`, `enable spoken-edit` and `enable windowctl` now warn, as the other command-mode capabilities do, that they run only while the dedicated command key is held and that none is set. The same advice appears in Settings.
+
 ### Fixed — on Windows and macOS, a spoken rewrite could replace your selection with other text
 
 - With `[commands] rewrite` on, YazSes could not read the selected text on Windows or macOS, took that as "nothing is selected", rewrote your last dictation instead and typed it over the selection. The command is now refused with a notification, and nothing is typed, copied or sent to the model.
