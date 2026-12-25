@@ -7964,7 +7964,10 @@ class Daemon:
             )
             event["staged_action"] = "full"
             return None
-        self._staged.stage(text)
+        if not self._staged.stage(text):
+            event["staged_action"] = "blank"
+            self._notify_staged("Nothing added: there is no staged text to follow yet.")
+            return None
         event["staged_action"] = "stage"
         event["staged_pending_words"] = count_words(self._staged.text)
         added = count_words(text)

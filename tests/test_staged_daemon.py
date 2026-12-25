@@ -263,6 +263,23 @@ def test_a_timeline_burst_undo_edits_the_buffer(mocker):
     assert d._staged.text == "keep"
 
 
+def test_a_paragraph_break_said_alone_is_kept_between_bursts(mocker):
+    d = _daemon(mocker)
+    d._stage_or_commit("first", {})
+    d._stage_or_commit("\n\n", {})
+    assert d._staged.text == "first", "never a trailing Enter"
+    d._stage_or_commit("second", {})
+    assert d._staged.text == "first\n\nsecond"
+
+
+def test_a_break_with_nothing_before_it_is_reported_not_staged(mocker):
+    d = _daemon(mocker)
+    event: dict = {}
+    d._stage_or_commit("\n\n", event)
+    assert event["staged_action"] == "blank"
+    assert d._staged.chunks == []
+
+
 def test_ipc_discard_reports_how_much_it_dropped(mocker):
     d = _daemon(mocker)
     d._stage_or_commit("three whole words", {})

@@ -12,6 +12,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 - **Two staged commits no longer run together.** The second one gets the same separating space as two ordinary dictations.
 - **Spoken commands no longer act on the app while staged text is pending.** "undo that" drops the last staged burst, and "new line", "press enter" and other commands that would edit or submit are not performed. Scrolling and caret movement still work, and the command key runs everything as before.
 - **With `[timeline]` on, "undo the last word" no longer backspaces committed text while staged text is pending.** A burst-sized undo edits the buffer; a smaller one, or "redo", does nothing and says so.
+- **"new paragraph" said on its own is no longer lost in staged mode.** With `voice_punctuation` on it separates the bursts around it; a break at the very start or end is still left out, so a commit never ends by pressing Enter.
 - `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
 
 ### Fixed — `yazses remote` during a recording could leave the microphone open

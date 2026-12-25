@@ -66,6 +66,10 @@ _UNDO_RE = re.compile(
 )
 
 
+#: What "new line", "new paragraph" and "tab key" turn into.
+_BREAKS = "\n\t"
+
+
 class StagedAction(Enum):
     """What an utterance means while staged mode is active."""
 
@@ -116,20 +120,28 @@ def join_chunks(chunks: list[str]) -> str:
     closing punctuation and where `postprocess/cjk.py::needs_space` says an unspaced
     script takes none (between two Han clauses, around a full-width mark), so a
     staged burst reads identically to an unstaged one.
+
+    A spoken line break or tab between two bursts is kept. One at either end of the
+    result is not: a trailing newline would press Enter and submit the text.
     """
     out = ""
     for chunk in chunks:
-        piece = chunk.strip()
+        piece = chunk.strip(" \r")
         if not piece:
             continue
         if not out:
             out = piece
             continue
-        if piece[0] in ",.;:!?)]}" or not needs_space(out, piece):
+        if (
+            out[-1] in _BREAKS
+            or piece[0] in _BREAKS
+            or piece[0] in ",.;:!?)]}"
+            or not needs_space(out, piece)
+        ):
             out += piece
         else:
             out += " " + piece
-    return out
+    return out.strip()
 
 
 @dataclass
@@ -167,10 +179,18 @@ class StagedBuffer:
 
     # ---- transitions ----
 
-    def stage(self, text: str) -> None:
-        """Add one burst. Blank input is not a chunk — it would make undo a no-op."""
-        if text and text.strip():
-            self.chunks.append(text)
+    def stage(self, text: str) -> bool:
+        """Add one burst; False when there was nothing to add.
+
+        Blank input is not a chunk, since it would make undo a no-op. A line break
+        or tab is one once there is text for it to follow.
+        """
+        if not text:
+            return False
+        if not text.strip() and (self.is_empty or not any(c in text for c in _BREAKS)):
+            return False
+        self.chunks.append(text)
+        return True
 
     def undo(self) -> bool:
         """Drop the most recent chunk. False when there was nothing to drop."""
@@ -199,6 +219,9 @@ class StagedBuffer:
                 break
             count += 1
         del self.chunks[:count]
+        # A break staged meanwhile has nothing left to follow.
+        while self.chunks and not self.chunks[0].strip():
+            del self.chunks[0]
 
     def commit(self) -> CommitResult:
         """Take the pending text and clear the buffer.
