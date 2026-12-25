@@ -127,6 +127,14 @@ class OnScreenReader:
             return None
         return tuple(c for c in value if isinstance(c, SemanticCandidate))
 
+    def window_key(self) -> str:
+        """Which window the **last** read looked at, or ``""`` if the backend cannot say."""
+        key = getattr(self._get_backend(), "window_key", None)
+        if key is None:
+            return ""
+        finished, value = self._call(key, "window")
+        return value if finished and isinstance(value, str) else ""
+
     def perform(self, entity_id: str, action: str) -> bool:
         """Act on one node of the **last** read. False on any doubt or failure."""
         backend = self._get_backend()
