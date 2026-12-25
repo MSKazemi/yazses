@@ -15,6 +15,7 @@ from yazses.staged.buffer import StagedBuffer
 def _staged_daemon(mocker, text: str = "hello world"):
     d = _daemon(mocker, staged=True, text=text)
     d._config.staged.spoken_commit = True
+    d._injector.reset_mock()  # drop the live partial `_daemon` seeds
     d._stream_injector = None
     d._config.streaming.enabled = False
     d._edit_watcher = mocker.MagicMock()

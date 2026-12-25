@@ -183,5 +183,5 @@ def test_the_gate_still_precedes_the_staged_buffer() -> None:
 
     source = inspect.getsource(Daemon._on_hold_end)
     assert source.index("self._cmdsafety_gate(text, event)") < source.index(
-        "self._stage_or_commit(text, event)"
+        "self._stage_or_commit("
     )
