@@ -111,6 +111,10 @@ class RemoteInjectorProxy:
                 if "error" in response:
                     log.warning("remote agent error: %s", response["error"])
                 return response.get("result")
+            log.warning(
+                "remote agent closed the connection without answering; "
+                "nothing may have been typed"
+            )
         except asyncio.TimeoutError:
             log.warning("remote agent timeout after %.1fs", self._timeout)
         except (ConnectionRefusedError, OSError) as exc:

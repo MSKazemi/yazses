@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — remote mode dropped a very long take without saying so
+
+- `yazses-agent` refused any request over 64 KiB, about 11,000 characters of a non-Latin script, and the dictating machine logged nothing. The limit is now 1 MiB, and `yazses` warns when the agent closes a connection without answering. Upgrade the remote host to get the higher limit.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

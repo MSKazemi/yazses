@@ -28,6 +28,11 @@ log = logging.getLogger(__name__)
 #: How long a connection may take to send its request line.
 _REQUEST_TIMEOUT_S = 10.0
 _UNAUTHORIZED = -32001
+#: The longest request line. asyncio's default of 64 KiB is about 11,000 characters of a
+#: non-Latin script once JSON has escaped them (six bytes each), which a long take with a
+#: raised ``max_record_seconds`` can exceed. Bounded, because the token is checked only
+#: after the line has been read.
+_MAX_REQUEST_BYTES = 1024 * 1024
 
 
 def _authorised(request: dict, token: str) -> bool:
@@ -140,6 +145,7 @@ async def _run_server(port: int, injector, token: str = "", session_fd: int | No
         lambda r, w: _handle_client(r, w, injector, token),
         host="127.0.0.1",
         port=port,
+        limit=_MAX_REQUEST_BYTES,
     )
     log.info(READY_MESSAGE, port)
     async with server:
