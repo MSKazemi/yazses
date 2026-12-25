@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — a recording stayed open when an EMG device was lost mid-hold
+
+- If an `[emg]` device was unplugged, or its Bluetooth link dropped, between `HOLD_START` and `HOLD_END`, the recording stayed open until `[audio] max_record_seconds` (or indefinitely with it set to 0). Losing the device now ends the hold, and what was captured is transcribed as on a release. A dropped Bluetooth link is now also noticed and logged.
+
+### Fixed — a short sound could enter Vocal Morse after a resume
+
+- If the microphone was closed (`handsfree pause`, a device re-scan) while a long entry hum was partly heard, that partial hum was kept, and a much shorter sound after reopening could enter Morse mode. Closing the stream now discards it.
+
 ### Fixed — `handsfree pause` did not stop gaze routing or "close this" with the global stop on
 
 - With `[handsfree_safety]` on, a pause stopped the camera-driven pointer and switches but not gaze: the next key hold could still move focus to the window you looked at, and "close this", "focus that" or "minimize that" could still act. While paused, a hold now takes no gaze sample and changes no focus, and those phrases are refused with a notification (they are not typed). A "Close it" button shown before the pause no longer acts during it. `yazses handsfree resume` restores both. With the global stop off nothing changes here (#1017). No config key, IPC method or flag changed.
