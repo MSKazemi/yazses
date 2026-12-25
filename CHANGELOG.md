@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed — Voice Pilot on Qt radio and menu buttons, and clearer refusals on GTK 4
+
+- "click X" / "press X" now selects a Qt radio button (which offers only "toggle") and opens a Qt menu button (which offers only "show menu"). An already selected radio button is left alone, and a destructive label is still held for "confirm". Selecting a Qt radio this way sets its state but does not emit Qt's `clicked` signal, as "check X" already did. A menu button is recognised by its role, so on older AT-SPI, where Qt reports it as a plain push button, it is still not clicked.
+- A control whose label matches but which offers no way to do what was asked (a GTK 4 check box, for one) is now reported as such, instead of "No control on screen matches". Nothing is clicked.
+- GTK 4 refuses to move keyboard focus through accessibility, so "focus X" there cannot work; the message now says so instead of "the control did not respond".
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
