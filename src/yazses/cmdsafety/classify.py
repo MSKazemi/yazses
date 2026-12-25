@@ -11,21 +11,43 @@ from dataclasses import dataclass
 # Where a power command counts. The bare words are ordinary English ("we need to reboot
 # the router"), and a held sentence is discarded by the next thing said, so they are held
 # only where a shell would run them.
-_WRAPPER = (
-    r"(?:(?:env|nohup|time|nice|exec|command|setsid|timeout|then|do|else)\s+"
-    r"(?:(?:-\S+|\d+[smhd]?)\s+)*|\w+=\S*\s+)"
+_WORD = r"(?:shutdown|reboot|halt|poweroff|init\s+0)"
+_PATH = r"(?:/(?:usr/(?:local/)?)?s?bin/|(?:[a-z]:|%\w+%)(?:\\[\w.-]+)*\\)?"
+_POWER = r"[\"']?\\?" + _PATH + _WORD
+# Commands and keywords that run whatever follows them.
+_RUNNER = (
+    r"(?:env|nohup|time|nice|exec|command|setsid|timeout|then|do|else|elif|if|while|until"
+    r"|xargs|stdbuf|ionice|eval|builtin|coproc|busybox|strace|pkexec|run0|systemd-run"
+    r"|watch|wsl|!)"
 )
-_POWER = r"[\"']?(?:/(?:usr/)?s?bin/)?(?:shutdown|reboot|halt|poweroff|init\s+0)"
+# The value of an option. Never a runner or the power word, so those are still read.
+_VALUE = r"(?!(?:" + _RUNNER + r"\s|" + _POWER + r"(?![\w-])))[^-\s;&|]\S*\s+"
+# Every repeated group below is atomic: each token is read one way, so a long run of
+# options cannot backtrack exponentially.
+_OPTION = r"(?>-[a-z]*[aciksuo]\s+" + _VALUE + r"|-\S+\s+|\d+(?:\.\d+)?[smhd]?\s+)"
+_WRAPPER = (
+    r"(?>" + _RUNNER + r"\s+" + _OPTION + "*"
+    r"|\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|])*\s+"  # VAR=value
+    r"|\d?>{1,2}\s*[^\s;&|]+\s+"  # a leading redirect
+    # Runners that name a host, file, directory or container first.
+    r"|(?:ssh|flock|chroot|adb(?:\s+-s\s+\S+)?\s+shell|(?:docker|podman)\s+exec)\s+"
+    r"(?>-[bcefijlmopsuw]\s+" + _VALUE + r"|-\S+\s+)*"
+    r"(?:(?<=shell\s)|[^-\s;&|]\S*\s+))"
+)
 # After sudo, doas or systemctl (and their options) whatever follows is still a command.
 _ELEVATED_POWER = (
     r"\b(?:sudo|doas|systemctl)\s+"
-    r"(?:(?:-[ughprtcd]|--(?:user|group))\s+[^-\s;&|]\S*\s+|-\S+\s+)*"
+    r"(?>(?:-[a-z]*[ughprtcdam]"
+    r"|--(?:user|group|chdir|chroot|host|prompt|role|type|when|machine))\s+"
+    + _VALUE + r"|-\S+\s+)*"
     + _WRAPPER + "*" + _POWER + r"(?![\w-])"
 )
 # Without one: at the start of a command, and followed by nothing a sentence would have.
 _BARE_POWER = (
-    r"(?:^|[;&|\n(`{]|\s-c\s)\s*(?:(?:please|pls)\s+|" + _WRAPPER + ")*" + _POWER
-    + r"(?=\s*(?:$|[.!?;&|)`}<>#\n]|[\"'](?!\w)|now\b|please\b|\+?\d|[-/]+\w))"
+    r"(?:^|[;&|\n(`{]|\s(?:-[a-z]*c|-command|/[ck]|--)\s)[^\S\n]*(?:(?:please|pls)\s+|"
+    + _WRAPPER + ")*" + _POWER
+    + r"(?=\s*(?:$|[.!?;&|)`}<>#\n]|[\"'](?!\w)|(?<=\s)[\"']|\$[\w{(]|--(?![\w-])"
+    r"|\\(?:\s|$)|now\b|please\b|\+?\d|[-/]+\w))"
 )
 
 # Ordered (pattern, reason) — first match wins. Irreversible/destructive → "dangerous".
