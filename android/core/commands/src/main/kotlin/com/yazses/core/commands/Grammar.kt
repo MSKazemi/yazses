@@ -41,6 +41,20 @@ private const val OUTER_PUNCT = " \t\r\n.,!?;:\"'`…"
 private fun stripOuterPunctuation(text: String): String =
     text.trim().trim { it in OUTER_PUNCT }.trim()
 
+/** One sentence mark stuck to the end of a word; ".", ".." and "./..." stay. */
+private val SENTENCE_MARK = Regex("""(?<=[^\s/\\.!])(?:\.\.\.|[.!?,;:…])$""")
+
+private val FREE_TEXT_ARGS = setOf("cmd", "name")
+
+/** The utterance for free-text arguments: number words and shell punctuation as spoken. */
+private fun verbatim(text: String): String {
+    var spoken = SENTENCE_MARK.replace(text.trim(), "").trimEnd()
+    if (spoken.length > 1 && spoken.first() in "\"'`" && spoken.last() == spoken.first()) {
+        spoken = SENTENCE_MARK.replace(spoken.substring(1, spoken.length - 1).trim(), "")
+    }
+    return spoken.trimStart { it in OUTER_PUNCT }
+}
+
 /** One grammar rule. [argNames] map capture groups to argument names, in order. */
 private data class Rule(
     val pattern: Regex,
@@ -146,11 +160,14 @@ public fun classify(text: String, macroTable: MacroTable? = null): CommandIntent
     }
 
     val normalised = normaliseNumberWords(stripOuterPunctuation(text))
+    val spoken = verbatim(text)
 
     for (r in RULES) {
         val m = r.pattern.matchEntire(normalised) ?: continue
+        val spokenMatch = r.pattern.matchEntire(spoken)
         val args = r.argNames.mapIndexedNotNull { i, name ->
-            m.groupValues.getOrNull(i + 1)?.trim()?.let { name to it }
+            val source = if (name in FREE_TEXT_ARGS && spokenMatch != null) spokenMatch else m
+            source.groupValues.getOrNull(i + 1)?.trim()?.let { name to it }
         }.toMap()
         return CommandIntent(r.intent, r.action, args, text)
     }
