@@ -296,10 +296,43 @@ def test_search_motion_passes_the_pattern_as_an_argument_not_an_ex_command():
     nvim = _FakeNvim()
     assert _bridge_with(nvim).apply_motion("search", "and/or") is True
     assert nvim.commands == [], f"payload reached the Ex command line: {nvim.commands}"
-    assert nvim.funcs.calls == [(r"\Vand/or", "w")]
+    assert nvim.funcs.calls == [(r"\V\cand/or", "w")]
 
 
 def test_search_motion_reports_a_miss_instead_of_claiming_success():
     """`search()` returns 0 when the target is not in the buffer."""
     nvim = _FakeNvim(found_line=0)
     assert _bridge_with(nvim).apply_motion("search", "nowhere") is False
+
+
+def test_search_motion_ignores_case_and_keeps_a_backslash_literal():
+    nvim = _FakeNvim()
+    assert _bridge_with(nvim).apply_motion("search", r"a\nb") is True
+    assert nvim.funcs.calls == [(r"\V\ca\\nb", "w")]
+
+
+def test_a_neovim_that_never_answers_does_not_hang_the_caller(monkeypatch):
+    import threading
+
+    from yazses.commands import lsp_context as lsp_mod
+
+    release = threading.Event()
+    calls: list[int] = []
+
+    class _StuckFuncs:
+        def search(self, *args):
+            calls.append(1)
+            release.wait(5)
+            return 1
+
+    nvim = _FakeNvim()
+    nvim.funcs = _StuckFuncs()
+    monkeypatch.setattr(lsp_mod, "_RPC_TIMEOUT_S", 0.05)
+    bridge = _bridge_with(nvim)
+    try:
+        assert bridge.apply_motion("search", "x") is False
+        # While the first call is stuck, a second one must not start another.
+        assert bridge.apply_motion("search", "y") is False
+        assert calls == [1]
+    finally:
+        release.set()

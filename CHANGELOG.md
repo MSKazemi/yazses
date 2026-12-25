@@ -10,6 +10,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
 
+### Fixed — the Neovim bridge could hang, and spoken searches missed capitals
+
+- A Neovim that does not answer (waiting at a prompt, or frozen) no longer hangs
+  `yazses jump` or daemon start-up with edit capture: each editor request now gives
+  up after 3 seconds.
+- `yazses jump "find ..."` now ignores case, so a lower-cased spoken target finds
+  `CamelCase` names, and a backslash in the target is searched for literally.
+
 ### Fixed — a hold-to-talk recording kept the microphone open past `max_record_seconds` (#1020)
 
 - In hold-to-talk, a recording that reached `[audio] max_record_seconds` (default 300 s) only stopped keeping audio: the microphone stayed open for as long as the key, face switch or other hold stayed down. A stuck key, or a face resting above its release threshold, could keep a live microphone indefinitely. Reaching the cap now closes the microphone, plays the "recording stopped" earcon and logs a warning.
