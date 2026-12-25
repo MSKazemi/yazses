@@ -66,3 +66,11 @@ def test_resume_leaves_chords_the_user_paused_separately():
     assert engine.paused
     nod(1.0)
     assert ran == []
+
+
+def test_resume_leaves_a_pause_the_user_asked_for_during_the_handsfree_pause():
+    daemon, engine, _ran, _nod, handsfree = _rig()
+    handsfree("pause")
+    daemon._handle_gesture(Request("gesture", {"action": "pause"}))
+    handsfree("resume")
+    assert engine.paused
