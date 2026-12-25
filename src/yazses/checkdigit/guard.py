@@ -42,6 +42,10 @@ _SCHEME_LENGTHS: dict[str, int | None] = {
 _SEPARATORS = re.compile(r"[\s\-.]")
 
 
+#: A dotted IPv4 address is 12 digits at its longest and is not a checksummed number.
+_IPV4 = re.compile(r"(?:(?:25[0-5]|2[0-4]\d|1?\d?\d)\.){3}(?:25[0-5]|2[0-4]\d|1?\d?\d)\.?")
+
+
 @dataclass(frozen=True)
 class CheckResult:
     """Whether to hold *text*, and what to say about it."""
@@ -73,6 +77,8 @@ def looks_like_a_number(text: str, min_digits: int) -> bool:
     strict in that direction: a missed catch costs one wrong digit, and a false catch
     costs the user's trust in every future prompt.
     """
+    if _IPV4.fullmatch((text or "").strip()):
+        return False
     stripped = _digits_only(text)
     if len(stripped) < max(1, min_digits):
         return False

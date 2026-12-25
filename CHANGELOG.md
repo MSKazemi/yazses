@@ -6,6 +6,14 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Fixed
+
+- Field-Aware Dictation no longer drops the decimal point or minus sign in a number field
+  ("3.5" was typed as 35, "-5" as 5).
+- Echo playback no longer replays the last or first word when the requested word only
+  contains "last", "first" or "that" ("play the word thatched").
+- The check-digit guard no longer holds a dictated IPv4 address such as 192.168.100.200.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

@@ -50,11 +50,14 @@ def resolve_playback_target(utterance: str, spans: list[Span]):
     u = (utterance or "").lower()
     if not u:
         return None
-    if "last" in u or ("that" in u and "word" in u):
-        return _merge([spans[-1]])
-    if "first" in u:
-        return _merge([spans[0]])
     quoted = re.findall(r"['\"]([^'\"]+)['\"]", u)
+    # Position words are matched whole and outside quotes: "thatched" is not "that",
+    # and "play 'elastic'" does not ask for the last word.
+    said = set(re.findall(r"[a-z]+", re.sub(r"['\"][^'\"]+['\"]", " ", u)))
+    if "last" in said or {"that", "word"} <= said:
+        return _merge([spans[-1]])
+    if "first" in said:
+        return _merge([spans[0]])
     targets = quoted or [w for w in re.findall(r"[a-z']+", u)
                          if w not in {"play", "back", "that", "the", "word", "repeat", "again"}]
     if targets:
