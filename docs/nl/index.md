@@ -1,22 +1,16 @@
 ---
 title: "YazSes — Nederlands"
-description: "YazSes is een vrije, opensource, offline dienst voor spraakdictaat op Linux, macOS en Windows. Houd een toets ingedrukt, spreek, laat los — de tekst verschijnt waar je aan het typen bent. Alles draait op je eigen machine: geen cloud, geen account, geen abonnement."
+description: "YazSes is een gratis, opensource, offline dienst om spraak te dicteren op Linux, macOS en Windows. Houd een toets ingedrukt, spreek, en laat los; de tekst verschijnt waar je aan het typen bent. Alles draait op je eigen machine: geen cloud, geen account, geen abonnement."
 alternates:
   en: index.md
 ---
 
 **Read this in other languages:** [English](../index.md) · [Deutsch](../de/index.md) · Nederlands · [Tiếng Việt](../vi/index.md) · [Türkçe](../tr/index.md) · [bahasa Indonesia](../id/index.md) · [español](../es/index.md) · [français](../fr/index.md) · [italiano](../it/index.md) · [polski](../pl/index.md) · [português do Brasil](../pt-BR/index.md) · [svenska](../sv/index.md) · [čeština](../cs/index.md) · [ελληνικά](../el/index.md) · [Русский](../ru/index.md) · [українська](../uk/index.md) · [اردو](../ur/index.md) · [العربية](../ar/index.md) · [فارسی](../fa/index.md) · [हिंदी](../hi/index.md) · [বাংলা](../bn/index.md) · [தமிழ்](../ta/index.md) · [తెలుగు](../te/index.md) · [ไทย](../th/index.md) · [日本語](../ja/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md) · [한국어](../ko/index.md)
-<!-- yazses-l10n: locale=nl; source=README.md; source_sha=3baacb8; scope=partial; status=draft -->
-
-> ⚠️ **Voorlopige vertaling** — Machinaal ondersteund en nog niet nagekeken door een moedertaalspreker.
->
-> *This is a machine-assisted **draft** translation, not yet reviewed by a native
-> speaker. English is authoritative: [README.md](https://github.com/MSKazemi/yazses#readme). Improving it is a
-> welcome first contribution — see [issue #347](https://github.com/MSKazemi/yazses/issues/347).*
+<!-- yazses-l10n: locale=nl; source=README.md; source_sha=3baacb8; scope=partial;status=active; reviewer=@vithursika-->
 
 # YazSes
 
-YazSes is een vrije, opensource, offline dienst voor spraakdictaat op Linux, macOS en Windows. Houd een toets ingedrukt, spreek, laat los — de tekst verschijnt waar je aan het typen bent. Alles draait op je eigen machine: geen cloud, geen account, geen abonnement.
+YazSes is een gratis, opensource, offline dienst om spraak te dicteren op Linux, macOS en Windows. Houd een toets ingedrukt, spreek, en laat los; de tekst verschijnt waar je aan het typen bent. Alles draait op je eigen machine: geen cloud, geen account, geen abonnement.  
 
 ## Installatie
 
@@ -41,7 +35,7 @@ De eerste keer wordt eenmalig een spraakmodel gedownload (ongeveer 148 MB). Daar
 
 ## Privacy
 
-Standaard wordt audio op je eigen machine getranscribeerd en nergens naartoe gestuurd. Er is geen telemetrie en geen route naar de cloud.
+Audio wordt standaard op je eigen machine getranscribeerd en nergens naartoe gestuurd. Er is geen telemetrie en geen route naar de cloud.
 
 ## Meer
 
