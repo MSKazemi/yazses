@@ -6,6 +6,10 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Added — contract 7.1.1: six hand-written meaning cases
+
+- Three minimal pairs pin that a double negation is delivered as spoken, that a stutter collapses while an intended doubled word survives, and that a self-correction rolls back only the clause it corrects (#1023, #1027, #1024). No expectation changed. New tests also check home-path redaction in `yazses report` and that `daemon.log` holds no transcript at the default level (#1026, #1028). Thanks to @alphan3231.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).
