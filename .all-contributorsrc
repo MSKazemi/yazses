@@ -492,6 +492,15 @@
         "doc",
         "userTesting"
       ]
+    },
+    {
+      "login": "alphan3231",
+      "name": "Alphan Özcan",
+      "avatar_url": "https://avatars.githubusercontent.com/u/72256566?v=4",
+      "profile": "https://github.com/alphan3231",
+      "contributions": [
+        "test"
+      ]
     }
   ]
 }
