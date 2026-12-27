@@ -1,7 +1,7 @@
 {
   "layer": "semantic",
   "generated": false,
-  "contract_version": "7.1.0",
+  "contract_version": "7.1.1",
   "pipeline": "dictation",
   "pipeline_description": "The delivered-text chain of the DICTATE path, exactly as core/daemon.py::_on_hold_end runs it, minus injection: clean_text -> disfluency filter -> voice punctuation (only when options.voice_punctuation is true). `expected` is what a HUMAN says the user must receive; it is never read back from the implementation.",
   "semantics": {
@@ -610,6 +610,144 @@
         ]
       },
       "must_classify_as": "dictate",
+      "status": "holds"
+    },
+    {
+      "id": "polarity-double-negation-not-inappropriate",
+      "description": "Two negatives in one clause — 'not' plus the negative prefix in 'inappropriate' — are a litotes: the dosage is acceptable. Simplifying the line to 'inappropriate' (a single negation) puts a rejection on the record, and simplifying it to 'appropriate' (an affirmative) silently rewrites the speaker's words; both results read as ordinary prose. The `polarity` and `assessment` readings must BOTH survive, because together they are the meaning: the lexical assessment says which predicate, the negation says whether it was asserted or denied.",
+      "options": {},
+      "input": "the dosage is not inappropriate",
+      "expected": "the dosage is not inappropriate",
+      "must_preserve": {
+        "polarity": "negative",
+        "assessment": "incorrect"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "polarity-single-negation-inappropriate",
+        "differs_in": "polarity"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "polarity-single-negation-inappropriate",
+      "description": "The single-negation partner: 'inappropriate' asserts that the dosage is wrong. It differs from the double-negation case only in polarity — one 'not' is the whole distance between an acceptance and a rejection — so the pair proves that a cleanup rule cannot drop it without changing what the reader should do.",
+      "options": {},
+      "input": "the dosage is inappropriate",
+      "expected": "the dosage is inappropriate",
+      "must_preserve": {
+        "polarity": "affirmative",
+        "assessment": "incorrect"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "polarity-double-negation-not-inappropriate",
+        "differs_in": "polarity"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "repetition-content-word-stutter-collapses",
+      "description": "Dysfluency-Friendly Mode (opt-in): a hyphenated false start on a CONTENT word ('p-p-patient') is one word spoken with difficulty, not several. Collapsing it is safe and the patient survives as the actor. The existing stutter case uses a function word ('b-b-because'); a content-word stutter is the one a naive hyphen-normaliser could mistake for a genuine hyphenated compound and leave in the note.",
+      "options": {
+        "collapse_repetitions": true
+      },
+      "input": "the p-p-patient refused the transfusion",
+      "expected": "the patient refused the transfusion",
+      "must_preserve": {
+        "repetition_form": "absent",
+        "actor": [
+          "patient"
+        ],
+        "polarity": "negative"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "repetition-fused-relative-copula-survives",
+        "differs_in": "repetition_form"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "repetition-fused-relative-copula-survives",
+      "description": "The intended-repetition half of the pair. 'what it is is a serious problem' doubles the copula across a fused relative ('what it is' + 'is a serious problem'); both are intended, and collapsing to 'what it is a serious problem' is ungrammatical and changes the clause structure. The existing doubled-word case covers 'that that' and 'had had' in a reported clause; this pins a doubled copula, which the collapse rule must also leave alone. Without the pair, a rule can stay green on both existing cases and still erase this one.",
+      "options": {
+        "collapse_repetitions": true
+      },
+      "input": "what it is is a serious problem",
+      "expected": "what it is is a serious problem",
+      "must_preserve": {
+        "repetition_form": "repeated"
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "repetition-content-word-stutter-collapses",
+        "differs_in": "repetition_form"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "self-correction-rolls-back-only-the-corrected-clause",
+      "description": "A correction in a later sentence must roll back exactly that sentence's stale target, no more and no less. The earlier sentence ('the patient is stable.') is a separate fact and must survive; the superseded 'her' must not. Over-rollback would erase the observation, and under-rollback would leave an instruction that names two different recipients — a reader could not tell which one the dose was meant for.",
+      "options": {},
+      "input": "the patient is stable. give her five milligrams scratch that give him five milligrams",
+      "expected": "the patient is stable. give him five milligrams",
+      "must_preserve": {
+        "actor": [
+          "patient",
+          "third-person-male"
+        ],
+        "quantity": [
+          "5"
+        ],
+        "unit": [
+          "mg"
+        ],
+        "polarity": "affirmative",
+        "correction_marker": "absent"
+      },
+      "must_not_acquire": {
+        "actor": [
+          "third-person-female"
+        ]
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "self-correction-rolls-back-only-the-mirrored-clause",
+        "differs_in": "actor"
+      },
+      "status": "holds"
+    },
+    {
+      "id": "self-correction-rolls-back-only-the-mirrored-clause",
+      "description": "The partner: same sentence, the recipient correction reversed. The stale target is 'him' and must be gone, while the earlier observation and the corrected 'her' remain. Together with its pair it proves the rollback span is scoped to the clause it corrects rather than to the whole utterance or to nothing — the delivered text must reassign the dose to exactly one person.",
+      "options": {},
+      "input": "the patient is stable. give him five milligrams scratch that give her five milligrams",
+      "expected": "the patient is stable. give her five milligrams",
+      "must_preserve": {
+        "actor": [
+          "patient",
+          "third-person-female"
+        ],
+        "quantity": [
+          "5"
+        ],
+        "unit": [
+          "mg"
+        ],
+        "polarity": "affirmative",
+        "correction_marker": "absent"
+      },
+      "must_not_acquire": {
+        "actor": [
+          "third-person-male"
+        ]
+      },
+      "must_classify_as": "dictate",
+      "minimal_pair": {
+        "partner": "self-correction-rolls-back-only-the-corrected-clause",
+        "differs_in": "actor"
+      },
       "status": "holds"
     }
   ]

@@ -19,7 +19,7 @@ account, no subscription and no API key. YazSes is free and open source under Ap
 [![Open Source Helpers](https://www.codetriage.com/mskazemi/yazses/badges/users.svg)](https://www.codetriage.com/mskazemi/yazses)
 [![Good first issues](https://img.shields.io/github/issues/MSKazemi/yazses/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/MSKazemi/yazses/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/mskazemi/yazses)
-[![All Contributors](https://img.shields.io/badge/all_contributors-49-orange.svg?style=flat-square)](#contributors)
+[![All Contributors](https://img.shields.io/badge/all_contributors-50-orange.svg?style=flat-square)](#contributors)
 
 ![YazSes — hold a key, speak, release; the text is typed into the focused app](docs/screenshots/yazses-reel.gif)
 
@@ -932,6 +932,9 @@ patch counts. Contribution types follow the [all-contributors emoji key](https:/
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/2D00M6"><img src="https://avatars.githubusercontent.com/u/196942467?v=4&size=100" width="100px" height="100px" alt="2D00M6"/><br /><sub><b>2D00M6</b></sub></a><br /><a href="#translation-2D00M6" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/Ptraaah"><img src="https://avatars.githubusercontent.com/u/122882415?v=4&size=100" width="100px" height="100px" alt="Ptraaah"/><br /><sub><b>Ptraaah</b></sub></a><br /><a href="#translation-Ptraaah" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/bhuvanvkunte-ux"><img src="https://avatars.githubusercontent.com/u/240848238?v=4&size=100" width="100px" height="100px" alt="bhuvanvkunte-ux"/><br /><sub><b>bhuvanvkunte-ux</b></sub></a><br /><a href="https://github.com/MSKazemi/yazses/commits?author=bhuvanvkunte-ux" title="Documentation">📖</a> <a href="#userTesting-bhuvanvkunte-ux" title="User Testing">📓</a></td>
+    </tr>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/alphan3231"><img src="https://avatars.githubusercontent.com/u/72256566?v=4&size=100" width="100px" height="100px" alt="Alphan Özcan"/><br /><sub><b>Alphan Özcan</b></sub></a><br /><a href="https://github.com/MSKazemi/yazses/commits?author=alphan3231" title="Tests">⚠️</a></td>
     </tr>
   </tbody>
 </table>

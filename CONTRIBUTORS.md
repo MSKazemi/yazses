@@ -127,6 +127,13 @@ found defects that no amount of reading the code here would have surfaced.
   ([#333](https://github.com/MSKazemi/yazses/pull/333)). Recorded the half that makes the page
   worth having — the distance it held speech at and the room noise it rejected — instead of
   "works fine"
+- [@alphan3231](https://github.com/alphan3231) (Alphan Özcan): contract cases for double
+  negation, stutter versus intended repetition and self-correction scope
+  ([#1023](https://github.com/MSKazemi/yazses/pull/1023),
+  [#1027](https://github.com/MSKazemi/yazses/pull/1027),
+  [#1024](https://github.com/MSKazemi/yazses/pull/1024)), and privacy tests for home-path
+  redaction and the daemon log ([#1026](https://github.com/MSKazemi/yazses/pull/1026),
+  [#1028](https://github.com/MSKazemi/yazses/pull/1028))
 - [@2D00M6](https://github.com/2D00M6) — native-speaker review of the German page: reworded the
   machine-assisted draft so it reads naturally, and promoted `de` from a generator-owned draft to
   a human-owned translation so it can no longer be silently overwritten
