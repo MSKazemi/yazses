@@ -641,6 +641,9 @@ Thanks to these people for helping build YazSes ✨ — every bug report, doc fi
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/Ptraaah"><img src="https://avatars.githubusercontent.com/u/122882415?v=4&size=100" width="100px" height="100px" alt="Ptraaah"/><br /><sub><b>Ptraaah</b></sub></a><br /><a href="#translation-Ptraaah" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/bhuvanvkunte-ux"><img src="https://avatars.githubusercontent.com/u/240848238?v=4&size=100" width="100px" height="100px" alt="bhuvanvkunte-ux"/><br /><sub><b>bhuvanvkunte-ux</b></sub></a><br /><a href="https://github.com/MSKazemi/yazses/commits?author=bhuvanvkunte-ux" title="Documentation">📖</a> <a href="#userTesting-bhuvanvkunte-ux" title="User Testing">📓</a></td>
     </tr>
+    <tr>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/alphan3231"><img src="https://avatars.githubusercontent.com/u/72256566?v=4&size=100" width="100px" height="100px" alt="Alphan Özcan"/><br /><sub><b>Alphan Özcan</b></sub></a><br /><a href="https://github.com/MSKazemi/yazses/commits?author=alphan3231" title="Tests">⚠️</a></td>
+    </tr>
   </tbody>
 </table>
 
