@@ -108,6 +108,9 @@ class FasterWhisperEngine:
     #: engine decodes as the fallback. Class-level so a partial engine still answers.
     engine_name: str = "faster-whisper"
     model_name: str = ""
+    #: The language of the newest decode: detected when `[stt] language` is empty. The
+    #: disfluency filter reads it, so German "er" survives under auto-detection.
+    last_language: str = ""
 
     def __init__(
         self,
@@ -206,6 +209,10 @@ class FasterWhisperEngine:
             self._prompt_warned = initial_prompt
         return {"initial_prompt": initial_prompt}
 
+    def _note_language(self, info) -> None:
+        language = getattr(info, "language", None)
+        self.last_language = language if isinstance(language, str) else ""
+
     def transcribe(
         self,
         audio: np.ndarray,
@@ -217,7 +224,8 @@ class FasterWhisperEngine:
             return ""
         kwargs: dict = self._decode_kwargs(task)
         kwargs.update(self._prompt_kwargs(initial_prompt))
-        segments, _ = self._model.transcribe(audio, **kwargs)
+        segments, info = self._model.transcribe(audio, **kwargs)
+        self._note_language(info)
         # Script-aware: a Mandarin decode split into two segments must not come back
         # with a space at the seam (#501 F5). Byte-identical to `" ".join` for any
         # text without CJK.
@@ -246,6 +254,7 @@ class FasterWhisperEngine:
         kwargs.update(self._decode_kwargs(task))
         kwargs.update(self._prompt_kwargs(initial_prompt))
         segments, info = self._model.transcribe(audio, **kwargs)
+        self._note_language(info)
         unspaced = _decoded_unspaced(info, getattr(self, "_language", ""))
         texts: list[str] = []
         words: list[Word] = []
@@ -273,7 +282,8 @@ class FasterWhisperEngine:
         loop has always done — but honouring `[stt] language` so a non-English
         user's rolling window isn't forced through English.
         """
-        segments, _ = self._model.transcribe(audio, **self._decode_kwargs(None))
+        segments, info = self._model.transcribe(audio, **self._decode_kwargs(None))
+        self._note_language(info)
         return join_pieces([s.text.strip() for s in segments]).strip()
 
 

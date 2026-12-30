@@ -29,6 +29,9 @@ import pytest
 from yazses.system import deps
 from yazses.system.snap import dependency_install_advice
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 SNAP_ENV = {"SNAP_NAME": "yazses", "SNAP": "/snap/yazses/25"}
 
 

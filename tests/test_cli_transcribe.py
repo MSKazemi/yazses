@@ -368,3 +368,22 @@ def test_a_negative_speaker_count_is_refused(tmp_path, monkeypatch):
     assert r.exit_code == 2, r.output
     assert isinstance(r.exception, SystemExit), repr(r.exception)
     assert "--speakers" in r.output and "-3" in r.output
+
+
+@needs_faster_whisper
+def test_an_empty_language_auto_detects(tmp_path, monkeypatch):
+    _patch(monkeypatch, diarizer=None)
+    seen = {}
+
+    class _Recording(_FakeEngine):
+        def __init__(self, *a, **k):
+            seen.update(k)
+
+    monkeypatch.setattr("yazses.stt.faster_whisper.FasterWhisperEngine", _Recording)
+    r = runner.invoke(
+        cli.app,
+        ["transcribe", str(_audio(tmp_path)), "--no-diarize", "--model", "small", "--language", ""],
+        env=_ENV,
+    )
+    assert r.exit_code == 0, r.output
+    assert seen["language"] == ""

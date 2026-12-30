@@ -86,9 +86,10 @@ from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, RedactionConfig, load_config
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
-from yazses.mcp.budget import InterruptBudget
+from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
 from yazses.platform import Platform, get_platform
 from yazses.platform.base import (
+    PRIMARY_MODIFIER_CMD,
     PRIMARY_MODIFIER_CTRL,
     HotkeyBackend,
     InjectorBackend,
@@ -635,6 +636,9 @@ class Daemon:
         # one, and each would then enjoy a full hour (audit AGT-01). The limit is
         # applied per request, so a changed `[mcp] ask_human_per_hour` still lands.
         self._ask_human_budget = InterruptBudget(max_per_hour=self._config.mcp.ask_human_per_hour)
+        # Held by the one `ask_human` exchange or Punch-In re-speak using the speaker and
+        # the microphone. Never waited for: the second caller is told to try again.
+        self._side_mic_turn = threading.Lock()
         self._hotkey: HotkeyBackend | None = None
         # Optional dedicated command key (force-command mode). Runs its own
         # listener in a background thread; _command_mode is set while held.
@@ -4548,6 +4552,18 @@ class Daemon:
             log.warning("Gesture Chords init failed; they stay off", exc_info=True)
             return GestureRuntime(reason=f"init failed: {type(exc).__name__}")
 
+    def _spoken_language(self, decoder: object, task: str | None) -> str:
+        """The language of the text just decoded; "" when nothing says."""
+        if task == "translate":
+            return "en"  # the output is English whatever was spoken
+        from yazses.language.capability import normalise_language  # not at start-up
+
+        configured = normalise_language(self._config.stt.language)
+        if configured:
+            return configured
+        detected = getattr(decoder, "last_language", "")
+        return detected if isinstance(detected, str) else ""
+
     def _is_control_phrase(self, text: str) -> bool:
         """True when the whole utterance is a command to revise or to staged mode."""
         if self._config.revise.enabled and parse_revise(text):
@@ -5616,6 +5632,7 @@ class Daemon:
             if use_streaming:
                 assert self._stream_engine is not None
                 text = self._stream_engine.commit()
+                decoder = self._engine
             else:
                 # Adaptive Latency Governor (ADR-v2-073): on a loaded machine this
                 # is a smaller model at a narrower beam. `self._engine` whenever
@@ -5640,6 +5657,8 @@ class Daemon:
                         task=stt_task,
                     )
             decode_ms = (time.monotonic() - t_decode) * 1000.0
+            # Read straight after the decode, before anything else can use the engine.
+            spoken_language = self._spoken_language(decoder, stt_task)
             # The hotkey key-up ran alongside the decode; from here on keystrokes may
             # follow, so it must have landed. Normally long finished, so this is free.
             self._await_hotkey_release()
@@ -5774,7 +5793,8 @@ class Daemon:
             # burst was discarded before the revise or staged layer could act on it.
             if (self._config.filters.disfluency.enabled
                     and not self._is_control_phrase(text)):
-                result = filter_transcript(text, self._config.filters.disfluency)
+                result = filter_transcript(
+                    text, self._config.filters.disfluency, spoken_language)
                 text = result.text
                 event["filtered_text"] = text
                 if not text:
@@ -6264,7 +6284,7 @@ class Daemon:
                 if self._config.sembr.enabled:
                     from yazses.sembr.breaks import semantic_breaks
 
-                    text = semantic_breaks(text)
+                    text = semantic_breaks(text, language=self._config.stt.language)
                     event["final_text"] = text
                 # Structured-Markup Dictation: spoken lists/tables -> Markdown/org.
                 # Self-gating: parse_structure() returns None for ordinary prose.
@@ -7466,7 +7486,8 @@ class Daemon:
         if result.suggestion:
             event["checkdigit_suggestion"] = result.suggestion
         log.warning("Check digit: holding a number that fails %s.", result.scheme)
-        self._notify_cmdsafety(describe(result))
+        # The message can quote the dictated number ("did you mean ...?").
+        self._notify_cmdsafety(describe(result), quotes_user=True)
         return None
 
     def _reask_gate(self, text: str, words: list[Word], event: dict) -> str | None:
@@ -7497,7 +7518,8 @@ class Daemon:
             try:
                 from yazses.system.notify import notify
 
-                notify("YazSes \u2014 re-ask", verdict.prompt)
+                # The prompt quotes the words in doubt: screen only, never the log.
+                notify("YazSes \u2014 re-ask", verdict.prompt, log_body=False)
             except Exception:  # pragma: no cover - notification is never load-bearing
                 log.debug("Re-ask notification failed", exc_info=True)
         return verdict.text
@@ -7514,7 +7536,7 @@ class Daemon:
 
             notify(
                 "YazSes \u2014 re-ask timed out",
-                "Your dictation is on the clipboard \u2014 paste it (Ctrl+V)." if copied
+                f"Your dictation is on the clipboard \u2014 paste it ({self._paste_chord()})." if copied
                 else "Your dictation could not be copied; dictate it again.",
             )
         except Exception:  # pragma: no cover - notification is never load-bearing
@@ -7678,13 +7700,17 @@ class Daemon:
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Predictive completion notification failed", exc_info=True)
 
-    def _notify_cmdsafety(self, message: str) -> None:
-        """Say what the gate did. Best-effort; never raises into dictation."""
-        log.info("Command safety: %s", message)
+    def _notify_cmdsafety(self, message: str, *, quotes_user: bool = False) -> None:
+        """Say what the gate did. Best-effort; never raises into dictation.
+
+        ``quotes_user`` keeps a message that repeats dictated text out of the log.
+        """
+        if not quotes_user:
+            log.info("Command safety: %s", message)
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes — command safety", message)
+            notify("YazSes — command safety", message, log_body=not quotes_user)
         except Exception:  # pragma: no cover - notification is never load-bearing
             log.debug("Command-safety notification failed", exc_info=True)
 
@@ -7762,6 +7788,10 @@ class Daemon:
         except Exception:
             log.debug("Staged notification failed", exc_info=True)
 
+    def _paste_chord(self) -> str:
+        """The paste keystroke to name in a "it is on the clipboard" notice."""
+        return "Cmd+V" if self._primary_modifier() == PRIMARY_MODIFIER_CMD else "Ctrl+V"
+
     def _handle_no_target(self, text: str) -> bool:
         """Handle a dictation with no text target. Returns True if injection was suppressed.
 
@@ -7781,7 +7811,7 @@ class Daemon:
                      "copied to" if copied else "could NOT be copied to")
             body = (
                 "No text field was focused, so your dictation was copied to the clipboard "
-                "— click where you want it and paste (Ctrl+V)."
+                f"— click where you want it and paste ({self._paste_chord()})."
                 if copied
                 else "No text field was focused and the clipboard copy failed; "
                 "click into a text field and dictate again."
@@ -8001,8 +8031,10 @@ class Daemon:
             return text
         if changes:
             event["vocab_corrections"] = [(c.heard, c.corrected) for c in changes]
-            log.info("Vocabulary correction: %s",
-                     ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
+            # INFO: the count. DEBUG: the words, which are dictated text.
+            log.info("Vocabulary correction: %d word(s) changed.", len(changes))
+            log.debug("Vocabulary correction: %s",
+                      ", ".join(f"{c.heard!r}->{c.corrected!r}" for c in changes))
         return fixed
 
     def _vocabulary_terms(self) -> list:
@@ -8414,7 +8446,15 @@ class Daemon:
             return {"ok": False, "reason": "daemon still loading; try again in a moment"}
         if not self._ledger.last_text():
             return {"ok": False, "reason": "nothing to correct"}
-        respoken = str(request.params.get("respoken", "")) or self._record_respeak()
+        respoken = str(request.params.get("respoken", ""))
+        if not respoken:
+            if not self._side_mic_turn.acquire(blocking=False):
+                return {"ok": False, "reason": "the microphone is answering a spoken "
+                                               "question; try again in a moment"}
+            try:
+                respoken = self._record_respeak()
+            finally:
+                self._side_mic_turn.release()
         if not respoken:
             return {"ok": False, "reason": "no respoken phrase captured"}
         choose = int(request.params.get("choose", 0))
@@ -8765,11 +8805,14 @@ class Daemon:
             log.debug("Echo playback failed", exc_info=True)
 
     def _notify_spoken(self, message: str) -> None:
-        """Best-effort desktop notification for a spoken capability."""
+        """Best-effort desktop notification for a spoken capability.
+
+        Shown, not logged: it can quote a dictated bookmark name or an on-screen label.
+        """
         try:
             from yazses.system.notify import notify
 
-            notify("YazSes", message)
+            notify("YazSes", message, log_body=False)
         except Exception:
             log.debug("Spoken notification failed", exc_info=True)
 
@@ -9957,7 +10000,8 @@ class Daemon:
         with self._lock:
             self._state.last_error = f"proofreading correction not typed ({outcome.result})"
         if outcome.notice is not None:
-            self._notify_mic(*outcome.notice, actions=False)
+            title, body = outcome.notice
+            self._notify_mic(title, body.replace("Ctrl+V", self._paste_chord()), actions=False)
         return False
 
     def _replace_last_burst(
@@ -10005,7 +10049,8 @@ class Daemon:
         except Exception:  # noqa: BLE001 - bookkeeping must never break recovery
             log.debug("%s: last_error update failed", label, exc_info=True)
         if outcome.notice is not None:
-            self._notify_mic(*outcome.notice, actions=False)
+            title, body = outcome.notice
+            self._notify_mic(title, body.replace("Ctrl+V", self._paste_chord()), actions=False)
         return outcome
 
     @staticmethod
@@ -11027,6 +11072,28 @@ class Daemon:
         budget = self._ask_human_budget
         budget.max_per_hour = limit
 
+        # An exchange owns the speaker and the microphone from the first word of the
+        # question to the end of the answer. A second one would be spoken into the
+        # first one's recording, and its words handed to the wrong caller.
+        mcp_on = self._config.mcp.ask_human
+        if mcp_on and self._mic_holds_other_voices():
+            return {
+                "ok": False,
+                "reason": "A meeting or voice enrolment is being recorded; nothing is "
+                          "asked aloud or listened to during it. Try again later.",
+                "retry_after_s": None,
+                "deferred": True,
+            }
+        turn = self._side_mic_turn
+        if mcp_on and not turn.acquire(blocking=False):
+            return {
+                "ok": False,
+                "reason": "The microphone is busy with another spoken question or a "
+                          "Punch-In re-speak; try again shortly.",
+                "retry_after_s": HOLD_RETRY_S,
+                "deferred": True,
+            }
+
         service = AskHumanService(
             budget=budget,
             speaker=self._ask_human_speaker(),
@@ -11048,6 +11115,21 @@ class Daemon:
                 "retry_after_s": refusal.retry_after_s,
                 "deferred": refusal.deferred,
             }
+        finally:
+            if mcp_on:
+                turn.release()
+
+    def _mic_holds_other_voices(self) -> bool:
+        """Whether an open recording would put other speech into an agent's answer.
+
+        A meeting records other people, and what they say may never reach an agent
+        (ADR-019). Enrolment would record the spoken question as the user's voice.
+        """
+        with self._lock:
+            return (
+                self._meeting_controller is not None
+                or self._state.state == TrayState.ENROLLING
+            )
 
     def _ask_human_speaker(self):
         """The TTS backend, or one that raises if speech is unavailable.
@@ -11107,6 +11189,10 @@ class Daemon:
             no_speech_s=mcp.ask_human_no_speech_s,
         )
         outcome: str | None = None
+        # A meeting can start while the question is being read out.
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started; not listening.")
+            return ""
         recorder.start()
         try:
             self._prefetch_stt_engine()
@@ -11121,6 +11207,10 @@ class Daemon:
                 self._state.audio_level = 0.0  # the answer is over; the overlay calms down
         log.info("ask_human: listening ended (%s) after %.1f s.", outcome,
                  time.monotonic() - started)
+        if self._mic_holds_other_voices():
+            log.info("ask_human: a meeting or enrolment started while listening; "
+                     "no answer is taken.")
+            return ""
         if outcome == NO_SPEECH:
             # Nothing crossed the gate, so there is nothing to decode -- and decoding a
             # quiet room is how Whisper hands back the words it was primed with (#598).

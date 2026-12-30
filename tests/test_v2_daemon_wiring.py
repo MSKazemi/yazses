@@ -16,6 +16,9 @@ from yazses.core.daemon import Daemon
 from yazses.platform import get_platform
 from yazses.voiceprint.embedding import Embedding
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 
 class _FakeRecorder:
     def __init__(self, audio):

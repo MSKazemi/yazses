@@ -61,7 +61,8 @@ deliberately cautious about when it fires:
   become "Prometheus";
 - possessives keep their `'s`.
 
-Every substitution is written to the log, so you can see what it changed:
+Every correction is noted in the log as a count. The words themselves are
+dictated text, so they are written only with `[general] log_level = "DEBUG"`:
 
 ```bash
 yazses logs | grep "Vocabulary correction"

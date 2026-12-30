@@ -12,7 +12,8 @@ _LEADING_VERBS = ("insert", "expand", "snippet", "paste snippet")
 
 
 def _norm(text: str) -> str:
-    return re.sub(r"\s+", " ", re.sub(r"[^a-z0-9 ]", " ", (text or "").lower())).strip()
+    # Unicode-aware: an ASCII class reduced "امضا 1" and "آدرس 1" to the same "1".
+    return re.sub(r"\s+", " ", re.sub(r"[^\w ]|_", " ", (text or "").lower())).strip()
 
 
 def _strip_verb(norm: str) -> str:

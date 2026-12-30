@@ -397,12 +397,13 @@ class CorpusStore:
             event_id = self.last_event_id()
         if event_id is None:
             return False
-        self._conn.execute(
+        cur = self._conn.execute(
             "UPDATE events SET wrong_flag = 1, correction_text_enc = ? WHERE id = ?",
             (self._enc(correction or ""), event_id),
         )
         self._conn.commit()
-        return self._conn.total_changes > 0
+        # Not `total_changes`: that counts every change since the connection opened.
+        return cur.rowcount > 0
 
     def update_correction_for(
         self, injected_text: str, corrected_text: str, signal: float = 1.0

@@ -38,6 +38,9 @@ from yazses.gaze.shared import (
 from yazses.gaze.targeter import GazeTargeter
 from yazses.perception import GazeSignal, PerceptionSample, SharedPerceptionSource, SourceState
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 # --------------------------------------------------------------------------- #
 # Fakes
 # --------------------------------------------------------------------------- #

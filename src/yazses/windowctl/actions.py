@@ -15,7 +15,8 @@ un-maximized), and neither needs a display to test.
 add a second binary to check for, a second thing to install, and a second failure
 mode; ``build_window_backend`` already requires xdotool and refuses without it.
 Everything here is expressible in xdotool ≥ 3.0: ``windowstate`` (2015), ``windowsize``,
-``windowmove``, ``windowminimize``, ``windowclose``, ``set_desktop``, ``get_desktop``.
+``windowmove``, ``windowminimize``, ``set_desktop``, ``get_desktop``. The exception is
+``windowquit`` (3.20210804), for which the backend has a python-xlib fallback.
 
 Two decisions worth writing down because they are not recoverable from the code:
 
@@ -146,10 +147,11 @@ def plan(
         return [["xdotool", "windowstate", "--toggle", "FULLSCREEN", window]]
 
     if kind == "close":
-        # `windowclose` asks politely (WM_DELETE_WINDOW), so an editor with unsaved
-        # work still gets to prompt. `windowkill` would not, and a misheard "close
-        # the window" must not be able to destroy work.
-        return [["xdotool", "windowclose", window]]
+        # `windowquit` asks the window to close, so an editor with unsaved work gets to
+        # prompt. `windowclose` (XDestroyWindow) and `windowkill` do not ask, and a
+        # misheard "close the window" must not be able to destroy work. The backend
+        # runs this step through `XdotoolDesktop.close`, which covers an older xdotool.
+        return [["xdotool", "windowquit", window]]
 
     if kind == "workspace":
         spoken = int(str(action.arg if action.arg is not None else 1))

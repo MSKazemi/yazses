@@ -13,6 +13,9 @@ from yazses.config import Config
 from yazses.core.daemon import Daemon
 from yazses.platform import get_platform
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 
 class _FakeRecorder:
     def __init__(self, raises: bool = False) -> None:

@@ -33,6 +33,9 @@ from yazses.gaze.store import (
 from yazses.gaze.targeter import GazeTargeter
 from yazses.platform import get_platform
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 runner = CliRunner()
 
 IDENT = CalibrationMap(A=np.array([[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]))

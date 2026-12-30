@@ -13,6 +13,16 @@ from typer.testing import CliRunner
 import yazses.cli as cli
 from yazses.system import doctor
 
+
+@pytest.fixture(autouse=True)
+def _no_real_input_devices(monkeypatch):
+    """The permission probe here must not open the real /dev/input devices."""
+    try:
+        import evdev
+    except ImportError:
+        return
+    monkeypatch.setattr(evdev, "list_devices", lambda *a: [])
+
 runner = CliRunner()
 
 SECRET = "Zed Private Headset"

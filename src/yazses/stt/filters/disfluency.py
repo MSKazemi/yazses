@@ -31,7 +31,83 @@ class FilterResult:
     chars_removed: int
 
 
-def filter_transcript(text: str, config: DisfluencyConfig | None = None) -> FilterResult:
+#: Default fillers that are ordinary words in another language: German "er" (he) and
+#: "um" (at, around), Portuguese "um" (a), Danish/Norwegian "er" (is).
+_WORD_IN_LANGUAGE = {
+    "um": frozenset({"de", "pt"}),
+    "so um": frozenset({"de", "pt"}),
+    "er": frozenset({"de", "nl", "da", "no", "nn", "sv"}),
+}
+
+# Words that, directly before a phrase filler with no comma between, make it part of
+# the sentence: "do you know him", "what i mean", "is it okay so far".
+_PHRASE_IN_USE_AFTER = {
+    "you know": frozenset(
+        """do does did don't doesn't didn't if as that what how when where whether once
+        unless until let would will can could should may might must""".split()
+    ),
+    "i mean": frozenset("what how that which whatever do does did if see".split()),
+    "okay so": frozenset(
+        """is it be was are that's it's looks seems you i'm we're he's she's
+        they're that sounds sound seemed everything the a an my your our
+        their""".split()
+    ),
+}
+
+# The same evidence from the other side: a phrase that runs, with no comma, into its
+# own object is the verb ("before you know it", "you know him", "okay so far").
+_PHRASE_IN_USE_BEFORE = {
+    "you know": frozenset(
+        """me him her us them it this that these those the a an my your his their
+        our its how what why who when where whether if""".split()
+    ),
+    "okay so": frozenset({"far", "long"}),
+}
+
+
+_FOLLOWING_WORD = re.compile(r"\s+(\w+)")
+
+
+def _word_before(text: str, pos: int) -> str:
+    """The last whitespace-delimited token that ends at or before ``pos`` ('' if none).
+
+    Reads only that token, never the text in front of it, so a filler pass over a long
+    dictation stays linear. ``text[:pos].split()[-1]`` returns the same token but copies
+    and splits the whole prefix for every match.
+    """
+    end = pos
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    start = end
+    while start > 0 and not text[start - 1].isspace():
+        start -= 1
+    return text[start:end]
+
+
+def _word_after(text: str, pos: int) -> str:
+    """The word that follows ``pos`` after whitespace ('' if none). Reads only that word."""
+    m = _FOLLOWING_WORD.match(text, pos)
+    return m.group(1) if m else ""
+
+
+def _phrase_is_in_use(phrase: str, previous: str, following: str) -> bool:
+    """True when a neighbouring word binds ``phrase``, so it is not a filler. Pure.
+
+    ``previous`` is the whitespace-delimited token before the phrase ('' when nothing
+    but whitespace precedes it); ``following`` is the word after it ('' when none). A
+    comma before the phrase stays on ``previous``, so that word no longer governs it. A
+    comma after the phrase likewise ends it.
+    """
+    if previous and following and following.lower() in _PHRASE_IN_USE_BEFORE.get(phrase, ()):
+        return True
+    if not previous:
+        return False
+    return previous.lower().replace("\u2019", "'") in _PHRASE_IN_USE_AFTER.get(phrase, ())
+
+
+def filter_transcript(
+    text: str, config: DisfluencyConfig | None = None, language: str = ""
+) -> FilterResult:
     """Apply three-pass disfluency filter. Returns cleaned text and chars removed.
 
     Rule A: filler word removal (case-insensitive word boundary regex).
@@ -54,7 +130,10 @@ def filter_transcript(text: str, config: DisfluencyConfig | None = None) -> Filt
     original_len = len(text)
 
     # Rule A — filler word removal
-    text = _remove_fillers(text, config.filler_words)
+    code = language.lower().replace("_", "-").split("-")[0]
+    fillers = [w for w in config.filler_words
+               if code not in _WORD_IN_LANGUAGE.get(w.lower(), ())]
+    text = _remove_fillers(text, fillers)
 
     # Rule B — 2-gram consecutive dedup
     text = _dedup_2grams(text)
@@ -238,6 +317,24 @@ def _drop_all_filler_hyphen_tokens(text: str, fillers: frozenset[str]) -> str:
     return ' '.join(kept)
 
 
+# Stand-ins `_remove_fillers` leaves where it took a filler out, so the punctuation
+# repair below acts at that seam only. `_SEAM` marks an ordinary removal. `_KEPT_TOKEN`
+# marks one whose following punctuation starts the next word (".env", ":wq"), which
+# therefore stays exactly where it was.
+_SEAM = "\x00"
+_KEPT_TOKEN = "\x01"
+_STARTS_WITH_PUNCTUATION = re.compile(
+    r"[.,;:!?…]+(?=[^\s.,;:!?…])")
+# What a filler removed from position 0 leaves behind: the seam, spaces, punctuation
+# attached to the filler or standing alone, and CJK punctuation. Punctuation after a
+# space that runs into a word ("... .env") is not matched.
+_LEADING_LEFTOVERS = re.compile(
+    rf"^(?:{_SEAM}|\s+|[{_CJK_CLAUSE_PUNCTUATION}{_CJK_SENTENCE_END}]"
+    rf"|(?<={_SEAM})[{_TRAILING_PUNCTUATION}]+"
+    rf"|[{_TRAILING_PUNCTUATION}]+(?=\s|{_SEAM}|$))+"
+)
+
+
 def _tidy_orphaned_punctuation(text: str) -> str:
     """Repair punctuation left stranded by removing a filler.
 
@@ -248,12 +345,15 @@ def _tidy_orphaned_punctuation(text: str) -> str:
     both read as a bug in the tool rather than as speech.
 
     Only ever applied when the filler pass actually removed something, so text
-    nobody touched keeps whatever punctuation was dictated.
+    nobody touched keeps whatever punctuation was dictated. The space before a
+    separator is closed only where a filler was removed (``_SEAM``): a space the
+    user dictated elsewhere ("add a :hover rule") is theirs.
     """
     # ", ," -> ","  (filler sat between two commas)
     text = re.sub(r",\s*,", ",", text)
     # " ," -> ","   (the word before the comma was the one removed)
-    text = re.sub(r"\s+([,;:])", r"\1", text)
+    text = re.sub(rf"(?:\s*{_SEAM})+\s*(?=[,;:])", "", text)
+    text = text.replace(_SEAM, "").replace(_KEPT_TOKEN, "")
     # a clause separator with nothing left after it (ASCII or full-width)
     text = re.sub(r"[,;:，、；：]\s*$", "", text)
     return text
@@ -294,6 +394,10 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         re.IGNORECASE,
     )
 
+    # One scan of the text, not one per matched word: the callback below runs for every
+    # filler, and an all-caps dictation has no lowercase letter to stop an `any()` early.
+    has_lowercase = any(c.islower() for c in text)
+
     def _enclosing_token(start: int, end: int) -> str:
         """The whitespace-delimited token(s) the match sits inside."""
         while start > 0 and not text[start - 1].isspace():
@@ -322,6 +426,16 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         if '-' in enclosing.strip(_TRAILING_PUNCTUATION):
             return matched
         at_start = _is_utterance_initial(text, m.start())
+        if _phrase_is_in_use(
+            m.group(1).lower(),
+            _word_before(text, m.start(1)),
+            _word_after(text, m.end(1)),
+        ):
+            return matched
+        # "ER" and "AH" are acronyms, not a capitalised sentence start.
+        word = m.group(1)
+        if len(word) > 1 and word.isupper() and has_lowercase:
+            return matched
         if _is_protected(enclosing):
             # Exception (issue #117 / option 2, narrowed by #120 and #122):
             # Whisper capitalises the first word of an utterance, so
@@ -335,24 +449,33 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
                 or not _is_unambiguous_filler(m.group(1).lower())
             ):
                 return matched
-        if at_start:
+        # Punctuation that follows after a space and runs straight into a word is
+        # the start of that word, not something the filler left behind.
+        own_token = matched[-1].isspace() and _STARTS_WITH_PUNCTUATION.match(text, m.end())
+        if at_start and not own_token:
             removed_leading = True
         # When the match swallowed the parenthetical's opening comma it also
         # swallowed the space in front of it, so returning nothing would glue the
         # neighbours together ("the tests, you know, are slow" -> "the testsare
         # slow"). One space; the collapse pass at the end tidies any doubling.
-        return ' ' if matched.lstrip().startswith(',') else ''
+        mark = _KEPT_TOKEN if own_token else _SEAM
+        return (' ' if matched.lstrip().startswith(',') else '') + mark
 
     out = pattern.sub(_replacer, text)
     if removed_leading:
-        out = out.lstrip(_TRAILING_PUNCTUATION + _CJK_CLAUSE_PUNCTUATION + _CJK_SENTENCE_END + ' ')
+        out = _LEADING_LEFTOVERS.sub('', out)
     if out != text:
         out = _tidy_orphaned_punctuation(out)
     return out
 
 
 _ENGLISH_DIGIT_WORDS = frozenset(
-    "zero one two three four five six seven eight nine ten".split()
+    """
+    zero one two three four five six seven eight nine ten
+    eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen
+    twenty thirty forty fifty sixty seventy eighty ninety
+    hundred thousand million billion
+    """.split()
 )
 
 
@@ -360,17 +483,18 @@ def _is_spoken_digit(token: str) -> bool:
     """True when ``token`` is a digit or an English digit word.
 
     A repeated digit pair is data, not a stutter: "4 7 4 7" is a PIN, "9 9 9 9" is a
-    run of nines. Any Unicode decimal digit (``str.isdecimal``, category Nd: Latin,
+    run of nines. A hyphenated token ("twenty-five") counts if any part does. Any Unicode decimal digit (``str.isdecimal``, category Nd: Latin,
     Arabic-Indic, Persian, Devanagari, fullwidth, ...) anywhere in the token counts,
-    so "7," and "\u0664\u0667" are covered. The English words zero..ten count after
+    so "7," and "\u0664\u0667" are covered. The English number words count after
     trailing sentence punctuation is trimmed. "oh" (spoken zero) needs no entry of its
     own: it is only digit-like beside another digit, and a 2-gram holding that digit is
     already held by this test.
 
     Digit words in any other language are NOT recognised (only their numerals are).
     """
-    return any(c.isdecimal() for c in token) or (
-        token.strip(_TRAILING_PUNCTUATION).lower() in _ENGLISH_DIGIT_WORDS
+    return any(c.isdecimal() for c in token) or any(
+        part in _ENGLISH_DIGIT_WORDS
+        for part in token.strip(_TRAILING_PUNCTUATION).lower().split("-")
     )
 
 

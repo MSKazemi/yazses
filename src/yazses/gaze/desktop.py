@@ -52,8 +52,13 @@ class DesktopBackend(Protocol):
 class XdotoolDesktop:
     """``DesktopBackend`` over the ``xdotool`` CLI (X11)."""
 
-    def __init__(self, runner: Callable[[list[str]], str] | None = None) -> None:
+    def __init__(
+        self,
+        runner: Callable[[list[str]], str] | None = None,
+        close_request: Callable[[int], None] | None = None,
+    ) -> None:
         self._run = runner or self._default_runner
+        self._close_request = close_request or _send_close_request
 
     @staticmethod
     def _default_runner(argv: list[str]) -> str:
@@ -122,11 +127,42 @@ class XdotoolDesktop:
         self._run(["xdotool", "windowactivate", str(window_id)])
 
     def close(self, window_id) -> None:
-        """Ask the window to close (WM_DELETE, like clicking its close button)."""
-        self._run(["xdotool", "windowclose", str(window_id)])
+        """Ask the window to close, like clicking its close button.
+
+        Not ``xdotool windowclose``: that destroys the window (``XDestroyWindow``), so the
+        application never gets to ask about unsaved work. ``windowquit`` sends the window
+        manager a close request; an xdotool older than 3.20210804 lacks it, and then the
+        same request is sent here through python-xlib. If both fail this raises and
+        nothing is closed.
+        """
+        try:
+            self._run(["xdotool", "windowquit", str(window_id)])
+        except (OSError, subprocess.SubprocessError):
+            self._close_request(int(window_id))
 
     def minimize(self, window_id) -> None:
         self._run(["xdotool", "windowminimize", str(window_id)])
+
+
+def _send_close_request(window_id: int) -> None:
+    """Send the window manager ``_NET_CLOSE_WINDOW`` for *window_id* (EWMH)."""
+    from Xlib import X
+    from Xlib import display as xdisplay
+    from Xlib.protocol import event
+
+    display = xdisplay.Display()
+    try:
+        message = event.ClientMessage(
+            window=display.create_resource_object("window", window_id),
+            client_type=display.intern_atom("_NET_CLOSE_WINDOW"),
+            data=(32, [X.CurrentTime, 2, 0, 0, 0]),  # 2: on the user's behalf
+        )
+        display.screen().root.send_event(
+            message, event_mask=X.SubstructureRedirectMask | X.SubstructureNotifyMask
+        )
+        display.sync()
+    finally:
+        display.close()
 
 
 def build_desktop() -> DesktopBackend | None:

@@ -531,6 +531,56 @@ def test_failing_source_stop_during_teardown_is_tolerated():
     assert rig.runner.status()["running"] is False
 
 
+class DeviceSource(FakeSource):
+    """Like the device sources: a failure is recorded, never raised."""
+
+    available = True
+    last_error = ""
+
+    def __init__(self, items=(), *, fail_start=""):
+        super().__init__(items, eof=False)
+        self.fail_start = fail_start
+
+    def start(self):
+        super().start()
+        if self.fail_start:
+            self.lose(self.fail_start)
+
+    def lose(self, reason):
+        self.available, self.last_error = False, reason
+
+
+def test_source_that_reports_itself_unavailable_at_start_is_not_run():
+    src = DeviceSource(fail_start="headset not found")
+    rig = Rig(source=src)
+    thread = rig.run_in_thread()
+    try:
+        thread.join(WAIT)
+        assert not thread.is_alive()
+        status = rig.runner.status()
+        assert status["running"] is False and status["last_error"] == "headset not found"
+        assert rig.runner.pipeline is None and src.stops == 1
+    finally:
+        rig.runner.stop()
+
+
+def test_source_lost_mid_hold_releases_the_squeeze_and_reports_why():
+    src = DeviceSource([blk(0)])
+    src.items.append(lambda: src.lose("headset disconnected"))   # returns None
+    rig = Rig(watchdog=0, source=src)
+    rig.detector.push([ev(ON)])
+    thread = rig.run_in_thread()
+    try:
+        thread.join(WAIT)
+        assert not thread.is_alive()
+        assert rig.log == ["start:full_text", "end"]
+        status = rig.runner.status()
+        assert status["running"] is False and status["last_error"] == "headset disconnected"
+        assert src.stops == 1
+    finally:
+        rig.runner.stop()
+
+
 # ---------------------------------------------------------------------------
 # Ledger persistence
 

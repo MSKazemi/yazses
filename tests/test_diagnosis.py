@@ -30,6 +30,9 @@ from yazses.system.diagnosis import (
     should_notify,
 )
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 ROOT = Path(__file__).resolve().parent.parent
 
 

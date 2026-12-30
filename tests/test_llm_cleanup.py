@@ -495,7 +495,8 @@ def test_the_openai_path_goes_through_the_same_socket_as_ollama():
     from yazses.postprocess import llm_cleanup
 
     src = inspect.getsource(llm_cleanup)
-    assert src.count("urlopen(") == 1
+    assert src.count("opener.open(") == 1
+    assert "urlopen(" not in src
     assert "_post_json(" in inspect.getsource(LlmCleaner._complete_openai)
     assert "_post_json(" in inspect.getsource(LlmCleaner._complete_ollama)
 

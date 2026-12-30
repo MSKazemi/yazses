@@ -16,6 +16,8 @@ import logging
 import math
 from dataclasses import dataclass, field, replace
 
+from yazses.postprocess.mdescape import escape_block, escape_inline, escape_line
+
 log = logging.getLogger(__name__)
 
 
@@ -407,24 +409,28 @@ def minutes_gbnf() -> str:
 
 
 def render_minutes_md(minutes: Minutes) -> str:
-    """Render :class:`Minutes` to Markdown. Pure."""
+    """Render :class:`Minutes` to Markdown. Pure.
+
+    Every string is model output over what was said, so each is escaped: it may supply
+    words, never structure (see :mod:`yazses.postprocess.mdescape`).
+    """
     out = ["# Meeting minutes", "",
            "> Auto-generated on-device — verify against the transcript.", ""]
     if minutes.summary:
-        out += ["## Summary", "", minutes.summary, ""]
+        out += ["## Summary", "", escape_block(minutes.summary), ""]
     if minutes.decisions:
-        out += ["## Decisions", ""] + [f"- {d}" for d in minutes.decisions] + [""]
+        out += ["## Decisions", ""] + [f"- {escape_line(d)}" for d in minutes.decisions] + [""]
     if minutes.action_items:
         out += ["## Action items", ""]
         for a in minutes.action_items:
             owner = (a.owner + ": ") if a.owner else ""
-            out.append(f"- [ ] {owner}{a.task}")
+            out.append(f"- [ ] {escape_line(owner + a.task)}")
         out.append("")
     if minutes.per_speaker:
         out += ["## Per speaker", ""]
         for s in minutes.per_speaker:
-            out.append(f"**{s.name}**")
-            out += [f"- {p}" for p in s.points] + [""]
+            out.append(f"**{escape_inline(s.name)}**")
+            out += [f"- {escape_line(p)}" for p in s.points] + [""]
     return "\n".join(out).rstrip() + "\n"
 
 
