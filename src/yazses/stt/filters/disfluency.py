@@ -65,21 +65,44 @@ _PHRASE_IN_USE_BEFORE = {
 }
 
 
-def _phrase_is_in_use(phrase: str, before: str, after: str) -> bool:
+_FOLLOWING_WORD = re.compile(r"\s+(\w+)")
+
+
+def _word_before(text: str, pos: int) -> str:
+    """The last whitespace-delimited token that ends at or before ``pos`` ('' if none).
+
+    Reads only that token, never the text in front of it, so a filler pass over a long
+    dictation stays linear. ``text[:pos].split()[-1]`` returns the same token but copies
+    and splits the whole prefix for every match.
+    """
+    end = pos
+    while end > 0 and text[end - 1].isspace():
+        end -= 1
+    start = end
+    while start > 0 and not text[start - 1].isspace():
+        start -= 1
+    return text[start:end]
+
+
+def _word_after(text: str, pos: int) -> str:
+    """The word that follows ``pos`` after whitespace ('' if none). Reads only that word."""
+    m = _FOLLOWING_WORD.match(text, pos)
+    return m.group(1) if m else ""
+
+
+def _phrase_is_in_use(phrase: str, previous: str, following: str) -> bool:
     """True when a neighbouring word binds ``phrase``, so it is not a filler. Pure.
 
-    A comma before the phrase stays on the last word of ``before``, so that word no
-    longer governs it. A comma after the phrase likewise ends it.
+    ``previous`` is the whitespace-delimited token before the phrase ('' when nothing
+    but whitespace precedes it); ``following`` is the word after it ('' when none). A
+    comma before the phrase stays on ``previous``, so that word no longer governs it. A
+    comma after the phrase likewise ends it.
     """
-    following = re.match(r"\s+(\w+)", after)
-    if before.strip() and following and following.group(1).lower() in _PHRASE_IN_USE_BEFORE.get(
-            phrase, ()):
+    if previous and following and following.lower() in _PHRASE_IN_USE_BEFORE.get(phrase, ()):
         return True
-    words = before.split()
-    if not words:
+    if not previous:
         return False
-    previous = words[-1].lower().replace("\u2019", "'")
-    return previous in _PHRASE_IN_USE_AFTER.get(phrase, ())
+    return previous.lower().replace("\u2019", "'") in _PHRASE_IN_USE_AFTER.get(phrase, ())
 
 
 def filter_transcript(
@@ -371,6 +394,10 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         re.IGNORECASE,
     )
 
+    # One scan of the text, not one per matched word: the callback below runs for every
+    # filler, and an all-caps dictation has no lowercase letter to stop an `any()` early.
+    has_lowercase = any(c.islower() for c in text)
+
     def _enclosing_token(start: int, end: int) -> str:
         """The whitespace-delimited token(s) the match sits inside."""
         while start > 0 and not text[start - 1].isspace():
@@ -401,13 +428,13 @@ def _remove_fillers(text: str, filler_words: list[str]) -> str:
         at_start = _is_utterance_initial(text, m.start())
         if _phrase_is_in_use(
             m.group(1).lower(),
-            text[: m.start(1)],
-            text[m.end(1):],
+            _word_before(text, m.start(1)),
+            _word_after(text, m.end(1)),
         ):
             return matched
         # "ER" and "AH" are acronyms, not a capitalised sentence start.
         word = m.group(1)
-        if len(word) > 1 and word.isupper() and any(c.islower() for c in text):
+        if len(word) > 1 and word.isupper() and has_lowercase:
             return matched
         if _is_protected(enclosing):
             # Exception (issue #117 / option 2, narrowed by #120 and #122):
