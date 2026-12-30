@@ -145,7 +145,7 @@ def test_a_refused_mark_leaves_the_text_off_the_clipboard(monkeypatch):
 
 @pytest.mark.skipif(not hasattr(ctypes, "WinDLL"), reason="needs the Win32 loader")
 def test_register_clipboard_format_is_typed():
-    from ctypes import wintypes
+    import ctypes.wintypes as wintypes
 
     register = win._load_clipboard_user32().RegisterClipboardFormatW
     assert register.restype is wintypes.UINT
@@ -154,9 +154,10 @@ def test_register_clipboard_format_is_typed():
 
 def test_a_new_wl_copy_is_asked_to_mark_the_text():
     calls: list[list[str]] = []
-    assert set_clipboard(
+    copied = set_clipboard(
         "hi", runner=lambda cmd, **_k: calls.append(cmd), candidates=[["wl-copy", "--"]]
     )
+    assert copied
     assert calls == [["wl-copy", "--sensitive", "--", "hi"]]
 
 

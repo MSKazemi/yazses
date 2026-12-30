@@ -110,7 +110,7 @@ def _daemon_pids(roots: frozenset[str]) -> frozenset[int]:
                 with open(os.path.join(root, name), "rb") as handle:
                     pids.add(int(handle.read(32).strip(b" \t\r\n\0")))
             except (OSError, ValueError):
-                pass
+                pass  # no pid file, or one that is not a number: no live daemon to name
     return frozenset(p for p in pids if p > 1 and p != os.getpid())
 
 

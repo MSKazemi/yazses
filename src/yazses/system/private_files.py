@@ -207,7 +207,7 @@ def _keep_stricter_mode(new: str, old: Path) -> None:
         if keep != PRIVATE_FILE_MODE:
             os.chmod(new, keep)
     except FileNotFoundError:
-        pass
+        pass  # a first write: there is no old file whose mode could be carried over
     except OSError:
         log.debug("could not keep the permissions of %s", old, exc_info=True)
 

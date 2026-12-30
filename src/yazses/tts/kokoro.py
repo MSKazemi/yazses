@@ -180,4 +180,4 @@ class KokoroTtsBackend:
 
                 sd.stop()
             except Exception:
-                pass
+                pass  # no audio backend, or nothing playing: cancelling never raises

@@ -212,7 +212,7 @@ def set_config_key(path, section: str, key: str, value, *, quote: bool | None = 
             try:
                 temp_path.unlink()
             except OSError:
-                pass
+                pass  # the temporary file is already gone: nothing is left to clean up
         lock.release()
 
 
