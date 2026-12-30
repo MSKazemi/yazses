@@ -76,14 +76,9 @@ brew tap MSKazemi/yazses && brew trust MSKazemi/yazses && brew install --cask ya
 ```powershell
 winget install MSKazemi.YazSes
 ```
+ممکن است نسخهٔ موجود در winget با کمی تأخیر نسبت به آخرین انتشار به‌روزرسانی شود. نصب‌کنندهٔ مستقیم را می‌توانید از [صفحهٔ انتشارها](https://github.com/MSKazemi/yazses/releases/latest) دریافت کنید. Scoop و Chocolatey نیز نسخه‌های منتشرشده را دنبال می‌کنند.
 
-https://github.com/MSKazemi/yazses/releases/latest
-ممکن است نسخهٔ موجود در winget با کمی تأخیر نسبت به آخرین انتشار به‌روزرسانی شود. نصب‌کنندهٔ مستقیم، Scoop و Chocolatey نسخه‌های منتشرشده را دنبال می‌کنند.
-
-نصب‌کننده هنوز امضای دیجیتال ندارد. اگر Windows SmartScreen هشدار داد، روی More info → Run anyway کلیک کنید. سپس YazSes را از منوی Start اجرا کنید.
-
-[راهنمای کامل نصب Windows](https://github.com/MSKazemi/yazses/releases/tag/v2.53.0)
-
+[راهنمای کامل نصب Windows](https://mskazemi.com/yazses/windows-install.html)
 
 ### شروع صحبت
 
@@ -105,7 +100,7 @@ https://github.com/MSKazemi/yazses/releases/latest
 
 **هنوز آمادهٔ نصب نیستید؟** با استفاده از `uvx yazses transcribe <file>` می‌توانید بدون نصب مستقیم برنامه، یک فایل را به متن تبدیل کنید. همچنین می‌توانید [بدون نصب برنامه آن را امتحان کنید](https://mskazemi.com/yazses/try-without-installing.html)؛ از طریق Docker یا مرورگر. پیش از نصب نیز می‌توانید [هزینه‌ها و پیش‌نیازهای نصب](https://mskazemi.com/yazses/install-cost.html) را بررسی کنید. روش‌های APT، Snap، pipx، فایل `.dmg` و `.exe` نیز در [راهنمای همهٔ روش‌های نصب](https://github.com/MSKazemi/yazses#all-install-options) توضیح داده شده‌اند.
 
-> **دربارهٔ Hugging Face:** مدل‌های گفتاری که YazSes دانلود می‌کند، در Hugging Face Hub میزبانی می‌شوند. پس از دانلود مدل، تشخیص گفتار روی رایانهٔ خودتان انجام می‌شود. نسخهٔ آزمایشی آنلاین، صفحه‌ای جداگانه است که فایل صوتی را روی سرورهای Hugging Face پردازش می‌کند؛ بنابراین برای بررسی دقت مناسب است، نه برای استفاده از فایل‌های صوتی خصوصی. GitHub همچنان محل اصلی نگهداری کد و مشارکت‌های پروژه است. سازمان این پروژه در [huggingface.co/yazses](https://huggingface.co/yazses) قرار دارد. [جزئیات بیشتر](https://github.com/MSKazemi/yazses/blob/main/docs/hugging-face.md).
+> **دربارهٔ Hugging Face:** دموی آنلاین [Hugging Face](https://huggingface.co/spaces/mskazemi/yazses-offline-transcription-demo) صفحه‌ای جداگانه است که فایل صوتی را روی سرورهای Hugging Face پردازش می‌کند؛ بنابراین برای بررسی دقت مناسب است، نه برای استفاده از فایل‌های صوتی خصوصی. GitHub همچنان محل اصلی نگهداری کد و مشارکت‌های پروژه است. سازمان این پروژه در [huggingface.co/yazses](https://huggingface.co/yazses) قرار دارد. [جزئیات بیشتر](https://github.com/MSKazemi/yazses/blob/main/docs/hugging-face.md).
 
 ## حریم خصوصی
 
