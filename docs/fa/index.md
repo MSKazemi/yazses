@@ -11,11 +11,6 @@ alternates:
 
 <!-- yazses-l10n: locale=fa; source=README.md; source_sha=3baacb8; scope=partial; status=draft -->
 
-> ⚠️ **ترجمهٔ پیش‌نویس** — با کمک ماشین انجام شده و هنوز یک فارسی‌زبان بومی آن را بازبینی نکرده است.
->
-> *This is a machine-assisted **draft** translation, not yet reviewed by a native
-> speaker. English is authoritative: [README.md](https://github.com/MSKazemi/yazses#readme). Improving it is a
-> welcome first contribution — see [issue #340](https://github.com/MSKazemi/yazses/issues/340).*
 
 # YazSes
 
