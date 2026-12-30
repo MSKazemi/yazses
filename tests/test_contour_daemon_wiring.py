@@ -229,7 +229,7 @@ def test_on_a_real_word_with_a_falling_pitch_is_dictation_not_cancel(
     assert "Contour hum" not in caplog.text
     assert d._injector.calls == ["no"]
     assert d._cmdsafety.pending is None
-    assert d.notes == [d._held_discarded_message()]
+    assert d.notes == ["Discarded the held command \u2014 it was not confirmed."]
 
 
 def test_on_a_rise_fall_hum_undoes_the_last_burst_yazses_typed(monkeypatch) -> None:
