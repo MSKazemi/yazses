@@ -54,7 +54,7 @@ def test_finalize_waits_for_the_live_backlog(tmp_path, monkeypatch):
     try:
         ctl.finalize(np.zeros(SR, dtype="float32"))
     except RuntimeError:
-        pass
+        pass  # the engine is released late on purpose; the count below is the point
     assert seen["live_words"] == 3
 
 

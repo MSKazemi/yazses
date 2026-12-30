@@ -71,6 +71,11 @@ class _PausingList(list):
         self.clearing = threading.Event()
         self.staged = threading.Event()
 
+    def __eq__(self, other: object) -> bool:
+        return list.__eq__(self, other)
+
+    __hash__ = None  # type: ignore[assignment]  # a list is unhashable
+
     def clear(self) -> None:
         self.clearing.set()
         self.staged.wait(0.5)  # times out when stage() is correctly locked out

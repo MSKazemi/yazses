@@ -211,14 +211,14 @@ def _delete_tree(path: Path) -> bool:
         try:
             path.unlink()
         except OSError:
-            pass
+            pass  # best effort: the rmtree below reports what is left
     else:
         for marker in (path / COMPLETE, *path.glob(f"*/{COMPLETE}")):
             if not marker.parent.is_symlink():
                 try:
                     marker.unlink()
                 except OSError:
-                    pass
+                    pass  # best effort: the rmtree below reports what is left
         shutil.rmtree(path, ignore_errors=True)
     return not path.exists()
 

@@ -78,5 +78,5 @@ def _is_stream(path: Path) -> bool:
             if os.path.samestat(here, os.fstat(fd)):
                 return True
         except OSError:
-            pass
+            pass  # a closed or invalid descriptor is simply not the output
     return False

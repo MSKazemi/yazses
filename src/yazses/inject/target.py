@@ -62,7 +62,7 @@ def _window_of(accessible) -> object | None:
                 return node
             node = parent
     except Exception:
-        pass
+        pass  # no accessible tree: report no application
     return None
 
 

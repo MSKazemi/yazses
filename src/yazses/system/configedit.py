@@ -333,7 +333,7 @@ def _discard(temp: Path) -> None:
     try:
         temp.unlink(missing_ok=True)
     except OSError:
-        pass
+        pass  # best effort: a leftover temp file must not mask the real error
 
 
 def set_config_key(path, section: str, key: str, value, *, quote: bool | None = None) -> str:

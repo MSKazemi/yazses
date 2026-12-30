@@ -413,7 +413,8 @@ def test_remove_only_deletes_a_pack_directory(tmp_path, name) -> None:
     outside = tmp_path / "keep"
     outside.mkdir()
     ctx = SimpleNamespace(layout=layout, component="b-x", doc=empty_state())
-    assert remove(ctx, str(outside) if name == "ABSOLUTE" else name) == []
+    removed = remove(ctx, str(outside) if name == "ABSOLUTE" else name)
+    assert removed == []
     assert outside.is_dir()
     assert layout.pack_dir("b-x", "parakeet").is_dir()
 
@@ -456,8 +457,10 @@ def test_a_partial_remove_is_reported_and_no_longer_complete(tmp_path, monkeypat
     (tree / COMPLETE).write_text("sha256 0\n", encoding="utf-8")
     (tree / "in-use.dll").write_bytes(b"x")
     monkeypatch.setattr(manage.shutil, "rmtree", lambda *a, **k: None)
-    assert manage.remove(_ctx(layout), "parakeet") == []
-    assert manage.leftovers(_ctx(layout), "parakeet") == [tree]
+    removed = manage.remove(_ctx(layout), "parakeet")
+    left = manage.leftovers(_ctx(layout), "parakeet")
+    assert removed == []
+    assert left == [tree]
     assert not (tree / COMPLETE).exists()
 
 

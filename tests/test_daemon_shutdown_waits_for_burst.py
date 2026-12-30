@@ -14,7 +14,6 @@ import pytest
 
 import yazses.core.daemon as daemon_module
 from yazses.config import Config
-from yazses.core.daemon import Daemon
 from yazses.core.inflight import InFlight
 from yazses.platform import get_platform
 
@@ -37,7 +36,7 @@ def _burst(tracker: InFlight, release: threading.Event, done: list[str]) -> thre
 
 @pytest.fixture
 def daemon(mocker):
-    d = Daemon(config=Config(), platform=get_platform())
+    d = daemon_module.Daemon(config=Config(), platform=get_platform())
     # The real lifecycle backend would delete the running daemon's pid file.
     mocker.patch.object(d._platform.lifecycle, "clear_pid")
     return d

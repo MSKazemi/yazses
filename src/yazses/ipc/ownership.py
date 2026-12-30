@@ -34,7 +34,7 @@ def trusted_uids() -> frozenset[int]:
         try:
             uids.add(os.stat(os.path.expanduser("~")).st_uid)
         except OSError:
-            pass
+            pass  # no readable HOME: the other trusted uids still apply
     return frozenset(uids)
 
 

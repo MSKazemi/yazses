@@ -32,8 +32,15 @@ class IpcUnreachableError(IpcCallError):
     (``\\\\.\\pipe\\yazses-…``) rather than a filesystem path.
     """
 
-    def __init__(self, socket_path: Path | str, cause: Exception | None = None) -> None:
-        super().__init__(RpcError(code=NOT_REACHABLE, message=f"Daemon not reachable at {socket_path}"))
+    def __init__(
+        self,
+        socket_path: Path | str,
+        cause: Exception | None = None,
+        message: str | None = None,
+    ) -> None:
+        super().__init__(
+            RpcError(code=NOT_REACHABLE, message=message or f"Daemon not reachable at {socket_path}")
+        )
         self.socket_path = socket_path
         self.cause = cause
 
@@ -56,10 +63,8 @@ class IpcUntrustedError(IpcUnreachableError):
     """The socket, or the directory it is in, could be another user's. Nothing was sent."""
 
     def __init__(self, socket_path: Path | str, reason: str) -> None:
-        super().__init__(socket_path)
         message = f"Not connecting to {socket_path}: {reason}"
-        self.error = RpcError(code=NOT_REACHABLE, message=message)
-        self.args = (f"[{NOT_REACHABLE}] {message}",)
+        super().__init__(socket_path, message=message)
         if message not in _warned:
             _warned.add(message)
             log.warning(message)
