@@ -263,7 +263,7 @@ def _no_test_may_write_the_real_clipboard():
 
     refusal = "the test suite may not write the real clipboard"
     original_enter = windows_clipboard._Clipboard.__enter__
-    original_write = MacosClipboardWriter.write_text
+    original_write = MacosClipboardWriter.put_text
     # Held, so teardown restores the real class even while a test's fake `Popen` is in place.
     popen = subprocess.Popen
     original_execute = popen._execute_child
@@ -273,7 +273,7 @@ def _no_test_may_write_the_real_clipboard():
             raise OSError(refusal)
         return original_enter(self)
 
-    def _write_text(self, text):
+    def _put_text(self, text):
         appkit = sys.modules.get("AppKit")
         fake = appkit is not None and all(
             getattr(appkit, name, None) is None for name in ("__spec__", "__file__")
@@ -288,11 +288,11 @@ def _no_test_may_write_the_real_clipboard():
         return original_execute(self, args, *rest, **kwargs)
 
     windows_clipboard._Clipboard.__enter__ = _enter
-    MacosClipboardWriter.write_text = _write_text
+    MacosClipboardWriter.put_text = _put_text
     popen._execute_child = _execute_child
     yield
     windows_clipboard._Clipboard.__enter__ = original_enter
-    MacosClipboardWriter.write_text = original_write
+    MacosClipboardWriter.put_text = original_write
     popen._execute_child = original_execute
 
 
