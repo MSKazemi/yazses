@@ -5,7 +5,9 @@ disk left a truncated transcript where a complete (perhaps hand-corrected) one h
 """
 from __future__ import annotations
 
+import errno
 import os
+import re
 import stat
 import tempfile
 from pathlib import Path
@@ -23,7 +25,16 @@ def write_transcript(path, text: str) -> None:
     path = Path(path)
 
     def direct() -> None:
-        path.write_text(text, encoding="utf-8")
+        try:
+            path.write_text(text, encoding="utf-8")
+        except OSError as exc:
+            # FreeBSD's fdescfs refuses the truncating open of `/dev/fd/N`. The shell
+            # already opened (and truncated) what N points at, so write to a duplicate.
+            match = re.fullmatch(r"/dev/fd/(\d+)", str(path))
+            if exc.errno not in (errno.EOPNOTSUPP, errno.ENOTSUP) or match is None:
+                raise
+            with os.fdopen(os.dup(int(match.group(1))), "w", encoding="utf-8") as fh:
+                fh.write(text)
 
     if _is_stream(path) or (path.exists() and not (path.is_file() and os.access(path, os.W_OK))):
         direct()

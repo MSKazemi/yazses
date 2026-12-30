@@ -1,8 +1,10 @@
 """`yazses transcribe` output: whole-file writes and subtitle captions."""
 from __future__ import annotations
 
+import errno
 import os
 import stat
+from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
@@ -92,4 +94,23 @@ def test_a_redirected_stream_is_written_not_replaced(tmp_path):
         inode = real.stat().st_ino
         output.write_transcript(f"/dev/fd/{fh.fileno()}", "text")
     assert real.stat().st_ino == inode
+    assert real.read_text(encoding="utf-8") == "text"
+
+
+@pytest.mark.skipif(not os.path.exists("/dev/fd") or os.name != "posix", reason="POSIX")
+def test_a_dev_fd_target_the_system_will_not_reopen_is_written_through_the_descriptor(
+    tmp_path, monkeypatch
+):
+    """FreeBSD's fdescfs answers the truncating open of /dev/fd/N with EOPNOTSUPP."""
+    real_write_text = Path.write_text
+
+    def refuse(self, *args, **kwargs):
+        if str(self).startswith("/dev/fd/"):
+            raise OSError(errno.EOPNOTSUPP, "Operation not supported", str(self))
+        return real_write_text(self, *args, **kwargs)
+
+    monkeypatch.setattr(Path, "write_text", refuse)
+    real = tmp_path / "redirected.txt"
+    with real.open("w", encoding="utf-8") as fh:
+        output.write_transcript(f"/dev/fd/{fh.fileno()}", "text")
     assert real.read_text(encoding="utf-8") == "text"

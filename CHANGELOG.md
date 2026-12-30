@@ -19,6 +19,9 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 A transcript the output file's encoding could not hold now reaches the same recovery as any other
 write failure: it is printed to the terminal as UTF-8 bytes instead of being lost.
 
+`--out /dev/fd/N` also works on FreeBSD, whose file-descriptor filesystem refuses the truncating
+open: the transcript is written through the descriptor instead.
+
 ### Fixed — `yazses start` and `autostart disable` no longer interrupt a meeting write-up
 
 Both stop a running daemon, so they now refuse while a meeting write-up is running, as `stop` and
