@@ -1535,7 +1535,9 @@ def _config_summary(
             if _devices.is_routing_alias(default):
                 found = _devices.default_source_behind_alias()
                 if found:
-                    behind = f" → {found[0]} (volume {found[1] * 100:.0f}%)"
+                    name, vol = found
+                    level = "" if vol is None else f" (volume {vol * 100:.0f}%)"
+                    behind = f" → {name}{level}"
         except Exception:  # pragma: no cover - best-effort, never breaks doctor
             behind = ""
         if default:

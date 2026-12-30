@@ -32,7 +32,10 @@ public sealed interface SessionState {
     public data object Decoding : SessionState
 
     /** The decoded text was approved and is being inserted into the field. */
-    public data class Delivering(val text: String) : SessionState
+    public data class Delivering(val text: String) : SessionState {
+        /** Leaves the dictated text out, so that logging a state cannot write it to a log. */
+        override fun toString(): String = "Delivering(${text.length} chars)"
+    }
 }
 
 /** What the caller must do in response to a state change. */
@@ -47,14 +50,24 @@ public sealed interface SessionEffect {
      */
     public data object StopCapture : SessionEffect
 
-    /** Transcribe [samples]; report the outcome with onDecoded or onDecodeFailed. */
-    public class Decode(public val samples: FloatArray) : SessionEffect
+    /**
+     * Transcribe [samples]; report the outcome with onDecoded or onDecodeFailed, passing
+     * [burst] back so that a result which outlived a cancel cannot be taken for a later one.
+     */
+    public class Decode(public val samples: FloatArray, public val burst: Long) : SessionEffect
 
     /** Insert [text] into the focused field; report the outcome with onDelivered. */
     public class Deliver(public val text: String) : SessionEffect
 
     /** The burst was below the voice gate. Nothing is transcribed or typed. */
     public data object NothingHeard : SessionEffect
+
+    /**
+     * Every captured sample was exactly zero, which is what Android hands an app whose
+     * microphone is switched off or taken by another app. Nothing is transcribed or typed.
+     * Tell the user the microphone may be muted or in use, not that nothing was heard.
+     */
+    public data object MicrophoneSilenced : SessionEffect
 
     /** The decoder failed. Nothing is delivered. */
     public data object DecodeFailed : SessionEffect
@@ -104,6 +117,12 @@ public class HoldSession(
      * onDecodeFailed or onDelivered. Every path that can start a capture reads it.
      */
     private var fieldSecure = false
+
+    /** False once a secure field was reported while the current insert was in flight. */
+    private var deliveryUndoable = false
+
+    /** The number of the latest [SessionEffect.Decode]. */
+    private var decodeBurst = 0L
 
     private enum class Kind { PRESS, RELEASE }
 
@@ -163,8 +182,9 @@ public class HoldSession(
 
     /**
      * Forgets the remembered insert, so [UndoLastInsert.undo] returns null. The caller
-     * must call it when the user types or moves the cursor, because the recorded length
-     * would then delete the user's own characters.
+     * must call it when the user types, moves the cursor or moves to another field, because
+     * the recorded length would then delete the user's own characters. A secure-field report
+     * forgets the insert by itself.
      */
     public fun invalidateUndo() {
         undo.invalidate()
@@ -177,17 +197,27 @@ public class HoldSession(
      * A result that arrives while the session is [SessionState.Idle] (for example after a
      * [cancel]) is a stray and is ignored silently. A result during any other non-decoding
      * burst state is still refused with [DeliveryGuard.Refusal.NOT_DECODING].
+     *
+     * [burst] is [SessionEffect.Decode.burst] of the decode that produced [text]. A result
+     * for an earlier burst is ignored, even while a newer burst is decoding. Without it
+     * (null) the session cannot tell the two apart and takes [text] for the current burst.
      */
-    public fun onDecoded(text: String, fieldIsSecure: Boolean, nowMs: Long): List<SessionEffect> {
+    public fun onDecoded(
+        text: String,
+        fieldIsSecure: Boolean,
+        nowMs: Long,
+        burst: Long? = null,
+    ): List<SessionEffect> {
         // Observe the field first: a stray result that reports a secure field while a new burst
         // is recording aborts that burst, exactly as a tick would (no audio is decoded).
         val aborted = observe(fieldIsSecure)
         if (aborted.isNotEmpty()) return aborted + pump(nowMs)
-        if (state == SessionState.Idle) return pump(nowMs)
+        if (state == SessionState.Idle || isStale(burst)) return pump(nowMs)
         val out = mutableListOf<SessionEffect>()
         when (val decision = DeliveryGuard.decide(state, text, fieldIsSecure)) {
             is DeliveryGuard.Decision.Deliver -> {
                 state = SessionState.Delivering(text)
+                deliveryUndoable = true
                 out += SessionEffect.Deliver(text)
             }
             is DeliveryGuard.Decision.Refuse -> {
@@ -198,11 +228,15 @@ public class HoldSession(
         return out + pump(nowMs)
     }
 
-    /** The decoder failed on this burst. */
-    public fun onDecodeFailed(nowMs: Long, fieldIsSecure: Boolean? = null): List<SessionEffect> {
+    /** The decoder failed on this burst. A failure for an earlier [burst] is ignored. */
+    public fun onDecodeFailed(
+        nowMs: Long,
+        fieldIsSecure: Boolean? = null,
+        burst: Long? = null,
+    ): List<SessionEffect> {
         val out = mutableListOf<SessionEffect>()
         out += observe(fieldIsSecure)
-        if (state == SessionState.Decoding) {
+        if (state == SessionState.Decoding && !isStale(burst)) {
             state = SessionState.Idle
             out += SessionEffect.DecodeFailed
         }
@@ -219,7 +253,7 @@ public class HoldSession(
         if (delivering != null) {
             // A clipboard-only delivery, or any later insert, makes the earlier insert
             // unsafe to undo: the cursor is no longer where that insert left it.
-            if (inserted) undo.remember(delivering.text) else undo.invalidate()
+            if (inserted && deliveryUndoable) undo.remember(delivering.text) else undo.invalidate()
             state = SessionState.Idle
         }
         return observed + pump(nowMs)
@@ -278,6 +312,9 @@ public class HoldSession(
         if (fieldIsSecure == null) return emptyList()
         fieldSecure = fieldIsSecure
         if (!fieldIsSecure) return emptyList()
+        // Focus is in another field now: an undo would delete characters from that field.
+        undo.invalidate()
+        deliveryUndoable = false
         return when (state) {
             is SessionState.Holding -> {
                 state = SessionState.Idle
@@ -305,13 +342,22 @@ public class HoldSession(
     }
 
     private fun finishCapture(samples: FloatArray): List<SessionEffect> {
+        // A live microphone has a noise floor, so exact zeros throughout mean it delivered
+        // no signal. Checked before the gate, which cannot tell this from a quiet room.
+        if (samples.isNotEmpty() && samples.all { it == 0f }) {
+            state = SessionState.Idle
+            return listOf(SessionEffect.StopCapture, SessionEffect.MicrophoneSilenced)
+        }
         if (gate.isSilent(samples)) {
             state = SessionState.Idle
             return listOf(SessionEffect.StopCapture, SessionEffect.NothingHeard)
         }
         state = SessionState.Decoding
-        return listOf(SessionEffect.StopCapture, SessionEffect.Decode(samples))
+        decodeBurst++
+        return listOf(SessionEffect.StopCapture, SessionEffect.Decode(samples, decodeBurst))
     }
+
+    private fun isStale(burst: Long?): Boolean = burst != null && burst != decodeBurst
 
     /**
      * Replays queued key events, stamped at [nowMs]. The desktop stamps a queued event

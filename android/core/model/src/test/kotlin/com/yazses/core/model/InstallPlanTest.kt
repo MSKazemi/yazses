@@ -13,18 +13,18 @@ class InstallPlanTest {
     private val abcSha = "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
 
     private val hello = ModelEntry(
-        id = "synthetic-hello", displayName = "Synthetic hello", engine = "whisper.cpp",
+        id = "synthetic-hello", displayName = "Synthetic hello", engine = "whisper-cpp",
         sizeBytes = 5, sha256 = helloSha, licence = "MIT", url = "https://example.invalid/hello.bin",
     )
     private val other = ModelEntry(
-        id = "synthetic-other", displayName = "Synthetic other", engine = "whisper.cpp",
+        id = "synthetic-other", displayName = "Synthetic other", engine = "whisper-cpp",
         sizeBytes = 3, sha256 = abcSha, licence = "MIT", url = "https://example.invalid/other.bin",
     )
     private val catalogue = ModelCatalogue.parse(
         """{"schemaVersion": 1, "models": [
-           {"id": "synthetic-hello", "displayName": "Synthetic hello", "engine": "whisper.cpp",
+           {"id": "synthetic-hello", "displayName": "Synthetic hello", "engine": "whisper-cpp",
             "sizeBytes": 5, "sha256": "$helloSha", "licence": "MIT", "url": "https://example.invalid/hello.bin"},
-           {"id": "synthetic-other", "displayName": "Synthetic other", "engine": "whisper.cpp",
+           {"id": "synthetic-other", "displayName": "Synthetic other", "engine": "whisper-cpp",
             "sizeBytes": 3, "sha256": "$abcSha", "licence": "MIT", "url": "https://example.invalid/other.bin"}
            ]}""",
     )
@@ -46,7 +46,7 @@ class InstallPlanTest {
         // Stale bytes from the old digest must never resume into the new model.
         val changed = ModelCatalogue.parse(
             """{"schemaVersion": 1, "models": [{"id": "synthetic-hello", "displayName": "Synthetic hello",
-               "engine": "whisper.cpp", "sizeBytes": 3, "sha256": "$abcSha", "licence": "MIT",
+               "engine": "whisper-cpp", "sizeBytes": 3, "sha256": "$abcSha", "licence": "MIT",
                "url": "https://example.invalid/hello.bin"}]}""",
         )
         val before = InstallPlan.begin(catalogue, hello).tempName

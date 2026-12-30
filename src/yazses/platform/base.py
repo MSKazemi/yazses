@@ -448,6 +448,11 @@ def require_local_scheme(url: str) -> None:
         )
 
 
+#: What :meth:`UrlOpener.open_url` returns when the desktop has the URL but has not
+#: said it opened it, so it may still fail.
+URL_OPEN_PENDING = "pending"
+
+
 @runtime_checkable
 class ClipboardWriter(Protocol):
     """Puts text on the system clipboard and leaves it there for the user to paste.
@@ -483,7 +488,7 @@ class UrlOpener(Protocol):
     an ``isinstance`` check for this Protocol by accident.
     """
 
-    def open_url(self, url: str) -> None:
+    def open_url(self, url: str) -> str | None:
         """Hand *url* to its scheme's registered program; return once it is handed off.
 
         Raises :class:`UrlOpenRefused` for a URL :func:`require_local_scheme` rejects, and

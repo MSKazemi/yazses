@@ -10,8 +10,12 @@ from xml.sax.saxutils import escape
 
 from yazses.platform.base import Paths
 from yazses.system.relaunch import Mode, command_for
+from yazses.system.single_instance import holder_pid
 
 _LABEL = "com.yazses.daemon"
+
+#: The lock the daemon holds for its whole life (``core/daemon.py``), under ``data_dir``.
+_LOCK_NAME = "daemon.lock"
 
 
 def command_is_yazses(command: str) -> bool:
@@ -43,13 +47,34 @@ class MacosLifecycle:
         self._paths.pid_file.unlink(missing_ok=True)
 
     def read_pid(self) -> int | None:
+        """The daemon's PID: from the instance lock if it is held, else the PID file.
+
+        A PID file outlives a daemon that crashed or lost power, and its number is
+        later some other process's; ``yazses restart`` sends SIGTERM to whatever this
+        returns. So a lock that exists and is free answers None. Same rule as
+        ``system/pid.py`` on Linux.
+        """
+        lock = self._paths.data_dir / _LOCK_NAME
+        holder = holder_pid(lock)
+        if holder is not None and holder > 0:
+            return holder
+        if holder is None and lock.exists():
+            return None
+        return self._read_pid_file()
+
+    def _read_pid_file(self) -> int | None:
         try:
             return int(self._paths.pid_file.read_text(encoding="utf-8").strip())
         except (FileNotFoundError, ValueError):
             return None
 
     def is_running(self) -> bool:
-        pid = self.read_pid()
+        lock = self._paths.data_dir / _LOCK_NAME
+        if holder_pid(lock) is not None:
+            return True  # held: a daemon runs, whatever the PID file says
+        if lock.exists():
+            return False
+        pid = self._read_pid_file()
         if pid is None:
             return False
         try:
@@ -101,10 +126,22 @@ class MacosLifecycle:
         )
         self._plist_path.write_text(plist, encoding="utf-8")
         uid = os.getuid()
-        subprocess.run(
+        result = subprocess.run(
             ["launchctl", "bootstrap", f"gui/{uid}", str(self._plist_path)],
             check=False,
+            capture_output=True,
+            text=True,
         )
+        # bootstrap also fails when the agent is already loaded, so ask launchd before
+        # calling it a failure. Callers report the exception; a silent return here made
+        # `yazses autostart enable` claim success for an agent launchd had refused.
+        if result.returncode != 0 and not self.is_autostart_installed():
+            detail = (result.stderr or result.stdout or "").strip().splitlines()
+            raise RuntimeError(
+                "launchctl bootstrap failed: "
+                f"{detail[-1] if detail else f'exit status {result.returncode}'} "
+                f"(the login item was written to {self._plist_path} but is not loaded)"
+            )
 
     def uninstall_autostart(self) -> None:
         uid = os.getuid()

@@ -181,6 +181,12 @@ recordings, 543.7 minutes, `only_words` references, collar 0:
 | `cluster_threshold = 1.2` | **26.71%** | +2.06 | 2/16 |
 | `max_speakers = 4` | 29.42% | +0.06 | 16/16 by construction |
 
+> **Correction (2026-12-25).** The last cell of the `max_speakers = 4` row is 15/16, not
+> 16/16: `EN2002c` has three speakers and was given four
+> (`huggingface/benchmarks/data/diarization_recordings.csv`, threshold 1.2 with the cap).
+> "By construction" guarantees the number of clusters asked for, not the true number of
+> speakers. The decision is unaffected.
+
 Per recording the shipped default runs from 53.7% to 92.0% DER, finding between 81 and 272
 speakers in rooms holding four people.
 
@@ -321,8 +327,8 @@ at the shipped `1.2`:
 |---|---|---|---|---|---|
 | AMI test split @ `1.2` | 16 | **12** | **1** | 1 | **0** |
 
-**Twelve of sixteen are over-split and the guard catches one.** Nine of them return 6 to 9
-labels for 4 people. Precision is 1/1 and specificity 4/4 — every warning it gave was true
+**Twelve of sixteen are over-split and the guard catches one.** Eleven of them return 6 to 9
+labels and one returns 5. Precision is 1/1 and specificity 4/4 — every warning it gave was true
 and it never interrupted a correct result — but recall is **8%**, and a reader of the
 section above would not have guessed that from "16 of 16 agree".
 
@@ -348,6 +354,11 @@ each other and warning when two are closer than the threshold that separated the
 reads the embedding space rather than counting seconds. That is a separate piece of work
 and is **not** a fifth option here, because it is additive to whatever threshold ships and
 would be re-measured under option 2 anyway.
+
+> **Correction (2026-12-25).** This amendment said nine of the over-split recordings return 6 to
+> 9 labels for 4 people. `huggingface/benchmarks/data/diarization_recordings.csv` (threshold 1.2,
+> auto count) shows eleven with 6 to 9 labels and one with 5; one of the eleven, `EN2002c`, has
+> 3 speakers. The fires, recall and false-alarm figures are unchanged.
 
 ### Option 2 (change the embedder) — deferred, not rejected
 

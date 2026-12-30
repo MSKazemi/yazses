@@ -50,7 +50,7 @@ import subprocess
 import threading
 from typing import Any
 
-from yazses.platform.base import require_local_scheme
+from yazses.platform.base import URL_OPEN_PENDING, require_local_scheme
 
 logger = logging.getLogger(__name__)
 
@@ -125,7 +125,7 @@ class LinuxFileOpener:
 
 
 class LinuxUrlOpener:
-    def open_url(self, url: str) -> None:
+    def open_url(self, url: str) -> str | None:
         require_local_scheme(url)
         try:
             outcome = _portal_open_uri(url)
@@ -135,8 +135,7 @@ class LinuxUrlOpener:
                 "with xdg-open, whose argument list holds it while it runs.",
                 why,
             )
-            _xdg_open(url)
-            return
+            return _xdg_open(url)
         except PortalDidNotOpen as why:
             # Exactly one attempt: `_xdg_open` is not retried, and the portal is not
             # asked again.
@@ -145,13 +144,13 @@ class LinuxUrlOpener:
                 "xdg-open once, whose argument list holds it while it runs.",
                 why,
             )
-            _xdg_open(url)
-            return
+            return _xdg_open(url)
         logger.info(
             "Send to: handed the link to the desktop portal (OpenURI, %s); no process "
             "was started with it.",
             outcome,
         )
+        return None if outcome == "opened" else URL_OPEN_PENDING
 
 
 # ---- the portal path ------------------------------------------------------------------
@@ -316,7 +315,7 @@ def _close_quietly(conn: Any) -> None:
 # ---- the xdg-open fallback ------------------------------------------------------------
 
 
-def _xdg_open(url: str) -> None:
+def _xdg_open(url: str) -> str | None:
     # One argv element, no shell. stdout/stderr discarded: xdg-open quotes its
     # argument in its error messages, and the daemon's stderr is its log.
     proc = subprocess.Popen(
@@ -333,7 +332,8 @@ def _xdg_open(url: str) -> None:
         # Still running: handed to a handler that has not returned yet. Reap it in
         # the background so it does not linger as a zombie.
         threading.Thread(target=proc.wait, name="xdg-open-reaper", daemon=True).start()
-        return
+        return URL_OPEN_PENDING
     if status != 0:
         # The status only -- a CalledProcessError would carry the argv, i.e. the URL.
         raise OSError(f"xdg-open exited with status {status}")
+    return None

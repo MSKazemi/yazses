@@ -5,6 +5,7 @@ built-in dependency-free factor table + temperature formulae. The full pint regi
 """
 from __future__ import annotations
 
+import math
 import re
 
 # unit → factor to the dimension's base unit.
@@ -31,13 +32,26 @@ _NUM_WORDS = {
     "seventy": 70, "eighty": 80, "ninety": 90, "hundred": 100,
 }
 
-_EXPR = re.compile(r"\b(\d+(?:\.\d+)?|[a-z]+)\s+([a-z]+)\s+(?:in|to)\s+([a-z]+)\b", re.IGNORECASE)
+# The number must start where the spoken number starts. A bare ``\b`` also starts inside
+# one: "1,500 meters" matched "500 meters" and "-40 celsius" matched "40 celsius".
+_NUMBER = r"-?(?:\d{1,3}(?:,\d{3})+|\d+)(?:\.\d+)?"
+_EXPR = re.compile(
+    rf"(?<![\w.,/\-])({_NUMBER}|\b[a-z]+)\s+([a-z]+)\s+(?:in|to)\s+([a-z]+)\b", re.IGNORECASE
+)
+# Words that make the matched number only the tail of a longer one ("twenty five",
+# "one hundred and five", "minus 10", "three point five"). Such a span is left as spoken:
+# converting the tail alone types a wrong number.
+_UNREAD_PREFIX = re.compile(
+    r"\b(?:minus|negative|point|thousand|million|billion|" + "|".join(_NUM_WORDS) + r")"
+    r"(?:\s+and)?[\s-]+$",
+    re.IGNORECASE,
+)
 
 
 def _value(tok: str):
     t = tok.lower()
-    if re.fullmatch(r"\d+(?:\.\d+)?", t):
-        return float(t)
+    if re.fullmatch(_NUMBER, t):
+        return float(t.replace(",", ""))
     return _NUM_WORDS.get(t)
 
 
@@ -60,8 +74,13 @@ def _convert(val: float, u1: str, u2: str):
 
 
 def _fmt(x: float) -> str:
-    r = round(x, 2)
-    return str(int(r)) if r == int(r) else f"{r:g}"
+    # Two decimals, or two significant digits for a small value (5 mm is 0.005 km, not
+    # 0 km). Fixed-point throughout: ``:g`` typed large results as "1.61015e+06".
+    places = 2
+    if 0 < abs(x) < 0.1:
+        places = 1 - math.floor(math.log10(abs(x)))
+    s = f"{x:.{places}f}".rstrip("0").rstrip(".")
+    return "0" if s == "-0" else s
 
 
 def apply_conversions(text: str) -> str:
@@ -71,7 +90,7 @@ def apply_conversions(text: str) -> str:
 
     def repl(m: re.Match) -> str:
         val = _value(m.group(1))
-        if val is None:
+        if val is None or _UNREAD_PREFIX.search(m.string[: m.start()]):
             return m.group(0)
         result = _convert(val, m.group(2).lower(), m.group(3).lower())
         if result is None:

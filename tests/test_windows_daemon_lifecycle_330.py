@@ -577,3 +577,17 @@ def test_wait_for_daemon_exit_gives_up_bounded_rather_than_hanging(monkeypatch):
 
     monkeypatch.setattr(_proc, "process_alive", lambda _pid: True)
     assert cli._wait_for_daemon_exit(4242, grace_s=0.0, poll_s=0.0) is False
+
+
+def test_stop_daemon_does_not_report_a_refused_kill_as_a_stop(tmp_path, monkeypatch):
+    """Access denied on a live daemon is an OSError too, and it is not an exit."""
+    _fast_waits(monkeypatch)
+    lc = _windows_lifecycle(tmp_path, lambda _pid: True, monkeypatch, _UnreachablePipeClient)
+
+    def _denied(pid, sig):
+        raise PermissionError(5, "Access is denied")
+
+    monkeypatch.setattr(_win_lifecycle.os, "kill", _denied)
+
+    with pytest.raises(OSError, match="still running"):
+        lc.stop_daemon(4242)

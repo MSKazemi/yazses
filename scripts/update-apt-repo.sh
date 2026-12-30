@@ -136,5 +136,5 @@ HTML
 fi
 
 git add -A
-git commit -m "apt: publish yazses $(basename "$DEB_FILE")"
+git commit -m "apt: publish ${!chosen[*]}"
 git push origin gh-pages

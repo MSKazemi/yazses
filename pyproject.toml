@@ -304,7 +304,7 @@ voiceprint-resemblyzer = [
 # imported lazily by stt/parakeet.py — absent → stt/factory.py falls back to
 # faster-whisper with a warning. [hub] adds huggingface-hub for the model download.
 parakeet = [
-    "onnx-asr[cpu,hub]>=0.12",
+    "onnx-asr[cpu,hub]>=0.13",
 ]
 # Moonshine STT (#74, `[stt] engine = "moonshine"`, `yazses features enable
 # stt-moonshine`). onnxruntime + tokenizers only — no torch, no numpy ceiling.
@@ -435,7 +435,7 @@ all = [
     "speechbrain>=1.1",
     "torch>=2.14.1",
     "torchaudio>=2.11.0",
-    "onnx-asr[cpu,hub]>=0.12",
+    "onnx-asr[cpu,hub]>=0.13",
     "sherpa-onnx>=1.13.6",
     "sherpa-onnx-core>=1.13.6",
     "mediapipe>=0.10.35; sys_platform != 'darwin' or platform_machine != 'x86_64'",

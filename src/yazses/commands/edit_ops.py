@@ -40,8 +40,14 @@ def replace_words(text: str, old: str, new: str) -> EditResult:
     """Case-insensitive, word-boundary replace of every occurrence of ``old``."""
     if not old:
         return EditResult(text, False)
-    pattern = re.compile(rf"\b{re.escape(old)}\b", re.IGNORECASE)
-    new_text, count = pattern.subn(new, text)
+    # A boundary is only asked for on a side of ``old`` that is a word character:
+    # ``\b`` after "C++" demands a letter next, so it never matched before a space.
+    head = r"(?<!\w)" if re.match(r"\w", old[0]) else ""
+    tail = r"(?!\w)" if re.match(r"\w", old[-1]) else ""
+    pattern = re.compile(head + re.escape(old) + tail, re.IGNORECASE)
+    # A function, so ``new`` is typed literally: as a template "C:\Users" raised
+    # ``re.error`` and "\n" became a line break.
+    new_text, count = pattern.subn(lambda _m: new, text)
     return EditResult(new_text, count > 0)
 
 

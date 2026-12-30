@@ -12,9 +12,7 @@ that were fixed:
   session's own states.
 
 What it does NOT pin, because the code still does it: `_on_hold_start` sets RECORDING
-unconditionally (a burst during a meeting is restored afterwards, not prevented), and
-`_handle_remote_start` still sets REMOTE_SETUP -- and its success path REMOTE_ACTIVE --
-without comparing the current state first.
+unconditionally (a burst during a meeting is restored afterwards, not prevented).
 """
 
 from __future__ import annotations
@@ -193,3 +191,30 @@ def test_a_failed_remote_connect_does_not_cancel_a_recording(mocker, sandbox_pat
     started["target"]()
     assert d._state.state is TrayState.RECORDING, d._state.state
     assert d._state.last_error
+
+
+@pytest.mark.parametrize(
+    "state", [TrayState.RECORDING, TrayState.TRANSCRIBING, TrayState.MEETING]
+)
+def test_remote_start_and_connect_leave_a_busy_state_alone(mocker, sandbox_paths, state):
+    d = _daemon(mocker)
+    bodies = []
+
+    class _Deferred:
+        def __init__(self, target, **_kw):
+            bodies.append(target)
+
+        def start(self):
+            pass
+
+    mocker.patch("yazses.core.daemon.threading", types.SimpleNamespace(Thread=_Deferred))
+    mocker.patch("yazses.core.daemon.RemoteForwarder")
+    mocker.patch("yazses.core.daemon.RemoteInjectorProxy")
+    d._state.state = state
+    d._handle_remote_start(
+        Request(method="remote_start", params={"host": "example.invalid"}, id=1)
+    )
+    assert d._state.state is state, d._state.state
+    bodies[0]()
+    assert d._state.state is state, d._state.state
+    assert d._remote_injector is not None

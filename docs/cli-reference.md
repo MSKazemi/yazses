@@ -265,10 +265,12 @@ yazses send-to claude-code                     # the same, as a Claude Code sess
 yazses send-to codex "explain the failing test"  # this text instead
 ```
 
-Without TEXT, the running daemon hands over the staged buffer when staged mode is on
-(and clears it only if the app opened), otherwise the last burst it typed. While
-dictating, the whole utterance "send to Claude", "send to Claude Code" or "send to
-Codex" does the same, and the phrase itself is not typed.
+Without TEXT, the running daemon hands over the staged buffer when staged mode is on,
+otherwise the last burst it typed. It clears the staged bursts it handed over only once
+the hand-off is confirmed: if the app did not open, or on Linux if the desktop has not
+answered yet, they stay staged. While dictating, the whole utterance "send to Claude",
+"send to Claude Code" or "send to Codex" does the same, and the phrase itself is not
+typed.
 
 - **Only these three apps**, through their own `claude://` and `codex://` links. There is
   no web fallback and no setting that changes the address: a web address would send the
@@ -2079,29 +2081,33 @@ yazses fileopen "readme" -y          # skip the confirmation
 Without `-y` it shows the match and asks first — a fuzzy match on a misheard
 query can otherwise open the wrong file.
 
-### `yazses jump` — move the caret by voice
+### `yazses jump` — jump to a line or symbol
 
 Jumps to a symbol or a line in the active editor, via the configured LSP editor
 bridge.
 
-**Arguments:** `TARGET` (required) — e.g. `line 240`, `function tokenize`, `main`.
+**Arguments:** `TARGET` (required) — e.g. `line 240`, `go to function tokenize`.
+It is a command you run; speech does not trigger it.
 
 ```bash
 yazses jump "line 240"
-yazses jump "function tokenize"
+yazses jump "go to function tokenize"
 ```
 
 Requires a reachable editor bridge. (`[commands] lsp_enabled` and `lsp_editor` are
 **not read by anything** — this command contacts the editor directly whichever way
 they are set; the keys are reserved for an editor-context prompt that is designed
-and not wired.) Start Neovim with `nvim --listen`. VS Code is **not** an option
-here: its bridge supplies dictation context only, and no YazSes VS Code extension
+and not wired.) The Neovim address is read from `$NVIM` only: run the command
+from a terminal inside Neovim, which sets it, or set `NVIM` to the address you
+gave `nvim --listen`. Starting Neovim with `--listen` alone is not enough. It
+also needs `pynvim` (the `lsp` extra). VS Code is **not** an option here: its
+bridge supplies dictation context only, and no YazSes VS Code extension
 is published. Without a live bridge there is no real cursor to move, so the command
 reports that rather than guessing:
 
 ```
 $ yazses jump "line 240"
-Editor bridge not reachable. Start Neovim with `nvim --listen` (yazses reads $NVIM).
+Editor bridge not reachable. YazSes finds Neovim through $NVIM only: run this from a terminal inside Neovim, which sets it, or set NVIM to the address you gave `nvim --listen`. It also needs pynvim (the lsp extra).
 VS Code cannot be used for jumping: its bridge supplies dictation context only and
 has no cursor motion, and no YazSes VS Code extension is published.
 ```

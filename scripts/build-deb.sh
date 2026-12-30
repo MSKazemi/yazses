@@ -43,7 +43,7 @@ for size in 48 64 128 256; do
      "$STAGING/usr/share/icons/hicolor/${size}x${size}/apps/yazses.png"
 done
 
-# Example config and install helper
+# Example config
 mkdir -p "$STAGING/usr/share/yazses"
 cp examples/config.example.toml "$STAGING/usr/share/yazses/"
 
@@ -104,7 +104,9 @@ if [ "$1" = "configure" ]; then
             # source (it publishes no wheels), so it is the step most likely to fail on
             # a given machine — and silencing it produced a dpkg configure failure with
             # no diagnostic whatsoever, which is the least actionable failure possible.
-            su - "$CALLER" -c "pipx install 'yazses[desktop]' || pipx upgrade yazses"
+            # `pipx install` exits 0 without changing anything when yazses is already
+            # installed, so success is followed by an upgrade, not treated as one.
+            su - "$CALLER" -c "if pipx install 'yazses[desktop]'; then pipx upgrade yazses || echo 'WARNING: yazses was not upgraded; the installed version remains. Run: pipx upgrade yazses' >&2; else pipx upgrade yazses; fi"
             su - "$CALLER" -c "pipx ensurepath"
             # The packaged unit's ExecStart is /usr/bin/yazses-daemon, but pipx installs
             # into the user's ~/.local/bin. Without these links the service crash-loops
@@ -112,7 +114,8 @@ if [ "$1" = "configure" ]; then
             CALLER_HOME="$(getent passwd "$CALLER" | cut -d: -f6)"
             for bin in yazses yazses-daemon; do
                 if [ -x "$CALLER_HOME/.local/bin/$bin" ] && [ ! -e "/usr/bin/$bin" ]; then
-                    ln -s "$CALLER_HOME/.local/bin/$bin" "/usr/bin/$bin"
+                    # -f: a link left dangling by an earlier install must not fail configure.
+                    ln -sfn "$CALLER_HOME/.local/bin/$bin" "/usr/bin/$bin"
                 fi
             done
         fi
@@ -150,14 +153,33 @@ chmod 755 "$STAGING/DEBIAN/postinst"
 cat > "$STAGING/DEBIAN/prerm" <<'EOF'
 #!/bin/bash
 set -e
-if [ "$1" = "remove" ]; then
-    systemctl --user disable --now yazses.service 2>/dev/null || true
-fi
+case "$1" in
+    remove|deconfigure)
+        # Not on upgrade: nothing re-enables the service afterwards.
+        # Maintainer scripts run as root, so each logged-in user's own service
+        # manager has to be addressed through its bus; `su -` sets no
+        # XDG_RUNTIME_DIR and `systemctl --user` then reaches nothing.
+        for runtime in /run/user/*; do
+            [ -S "$runtime/bus" ] || continue
+            uid="${runtime##*/}"
+            [ "$uid" != "0" ] || continue
+            user="$(id -nu "$uid" 2>/dev/null)" || continue
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" \
+                systemctl --user disable --now yazses.service >/dev/null 2>&1 || true
+        done
+        # The links postinst made; dpkg does not own them.
+        for bin in yazses yazses-daemon; do
+            if [ -L "/usr/bin/$bin" ]; then
+                case "$(readlink "/usr/bin/$bin")" in
+                    */.local/bin/"$bin") rm -f "/usr/bin/$bin" ;;
+                esac
+            fi
+        done
+        ;;
+esac
 EOF
 chmod 755 "$STAGING/DEBIAN/prerm"
-
-# Copy install helper into the package for convenience
-cp scripts/install-local.sh "$STAGING/usr/share/yazses/install.sh"
 
 dpkg-deb --build "$STAGING" "${PKG}.deb"
 echo "Built: ${PKG}.deb"

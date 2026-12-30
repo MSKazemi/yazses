@@ -164,6 +164,12 @@ validation on hardware before it ships. Each belongs in its own child issue, not
 
 ## What the user is told
 
+Turning the feature on says it first. `yazses features enable gaze`, `yazses handsfree
+enable` (when the preset's gaze role is on) and the settings window print
+`enable_caveat()`: where the session can have no gaze target, it gives the planner's reason
+and remedy. Nothing is refused, and a shell that sees no display says nothing, because the
+daemon may be running in a session that shell cannot see.
+
 `glance_type_abilities()` (`gaze/target_semantics.py`, pure) turns a plan into one row per
 thing a user would try: dictation to the looked-at window, "focus/minimize this",
 "close this", calibration, and moving the pointer, which is labelled as a separate feature.

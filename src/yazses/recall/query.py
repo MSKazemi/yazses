@@ -6,8 +6,9 @@ fully testable. The daemon adapts encrypted-corpus ``EventRecord``s into inputs.
 """
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass
+
+from yazses.snippets.expand import words_only
 
 # Leading trigger phrases that turn a spoken utterance into a corpus query.
 _RECALL_TRIGGERS = (
@@ -51,7 +52,7 @@ def parse_recall(phrase: str) -> str | None:
 
 def _tokens(text: str) -> set[str]:
     return {
-        t for t in re.findall(r"[^\W_]+", (text or "").casefold())
+        t for t in words_only((text or "").casefold()).split()
         if len(t) > 1 and t not in _STOP
     }
 
@@ -75,7 +76,10 @@ def rank_events(records, query: str, *, limit: int = 5) -> list[RecallHit]:
     Pure and deterministic.
     """
     q = _tokens(query)
+    # A query of nothing but function words or punctuation still means "show recent".
     whole = (query or "").strip().casefold()
+    if set(words_only(whole).split()) <= _STOP:
+        whole = ""
     hits: list[RecallHit] = []
     for rec in records:
         text, ts = _as_text_ts(rec)

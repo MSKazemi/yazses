@@ -46,6 +46,7 @@ import os
 import threading
 import time
 import uuid
+from collections import deque
 from collections.abc import Iterator
 from contextlib import contextmanager
 from pathlib import Path
@@ -77,6 +78,7 @@ PORTAL_BUS = "org.freedesktop.portal.Desktop"
 PORTAL_PATH = "/org/freedesktop/portal/desktop"
 REMOTE_DESKTOP_IFACE = "org.freedesktop.portal.RemoteDesktop"
 REQUEST_IFACE = "org.freedesktop.portal.Request"
+SESSION_IFACE = "org.freedesktop.portal.Session"
 
 DEVICE_KEYBOARD = 1
 DEVICE_POINTER = 2
@@ -176,6 +178,30 @@ HOT_PATH_TIMEOUT_S = 5.0
 
 class PortalUnavailable(RuntimeError):
     """The portal cannot be used -- no jeepney, no bus, or no RemoteDesktop."""
+
+
+class PortalSessionClosed(PortalUnavailable):
+    """The desktop ended the session. Nothing of the failed operation was sent.
+
+    Never re-opened by this process: the user may have revoked it on purpose.
+    ``system/diagnosis.py`` matches this class name.
+    """
+
+
+class PortalSessionInterrupted(RuntimeError):
+    """Typing failed after some of it may already have reached the window.
+
+    Replaying the operation on another backend would type or delete it twice, so
+    ``LinuxInjector`` does not. ``system/diagnosis.py`` matches this class name.
+    """
+
+    maybe_partial = True
+
+
+_SESSION_CLOSED = (
+    "the desktop closed the Remote Desktop portal session; it is not re-opened "
+    "until YazSes is restarted"
+)
 
 
 def key_delay() -> float:
@@ -464,6 +490,87 @@ class _PortalSession:
         #: keystroke's delay, so the keyboard keeps its timing and an uncontended
         #: (dictation-only) session behaves exactly as before.
         self._send_lock = threading.Lock()
+        #: Where `Session.Closed` for the current session lands. `None` when the
+        #: connection offers no way to listen for it.
+        self._closed_signals: deque | None = None
+        #: Latched for the life of the process once the desktop ends a session.
+        self._closed_by_desktop = False
+        #: Keyboard events handed to the bus, so a failed burst knows whether any left.
+        self.keys_sent = 0
+
+    # -- the desktop ending the session ------------------------------------
+
+    def _watch_closed(self) -> None:
+        """Listen for `Session.Closed` on the new session. Never fails a negotiation."""
+        self._closed_signals = None
+        make_filter = getattr(self._conn, "filter", None)
+        if make_filter is None:
+            return
+        try:
+            from jeepney import MatchRule
+            from jeepney.bus_messages import message_bus
+            from jeepney.io.blocking import Proxy
+
+            rule = MatchRule(
+                type="signal",
+                interface=SESSION_IFACE,
+                member="Closed",
+                path=self._session_handle,
+            )
+            # The filter first, so a signal arriving during `AddMatch` is kept.
+            self._closed_signals = make_filter(rule, queue=deque(maxlen=1)).queue
+            Proxy(message_bus, self._conn).AddMatch(rule)
+        except Exception:  # noqa: BLE001 - typing matters more than watching
+            logger.debug("portal: could not watch for Session.Closed", exc_info=True)
+
+    def _closed_signal_arrived(self) -> bool:
+        """Read what is already waiting on the bus. Never blocks; `_send_lock` held."""
+        conn, queue = self._conn, self._closed_signals
+        if conn is None or queue is None:
+            return False
+        try:
+            while not queue:
+                conn.recv_messages(timeout=0)
+        except TimeoutError:
+            pass
+        except Exception:  # noqa: BLE001 - a dead bus shows itself at the next send
+            logger.debug("portal: could not read the session bus", exc_info=True)
+        return bool(queue)
+
+    def check_closed(self) -> bool:
+        """True once the desktop has ended the session. Drops it and tells the user once."""
+        with self._send_lock:
+            if self._closed_by_desktop:
+                return True
+            if not self._negotiated or not self._closed_signal_arrived():
+                return False
+            self._closed_by_desktop = True
+            self._last_error = _SESSION_CLOSED
+        self.close()
+        logger.warning("%s", _SESSION_CLOSED)
+        self._announce_closed()
+        return True
+
+    @property
+    def closed_by_desktop(self) -> bool:
+        return self._closed_by_desktop
+
+    def _announce_closed(self) -> None:
+        """Tell the user, off the typing thread. Never raises."""
+
+        def _send() -> None:
+            try:
+                from yazses.system.notify import notify
+
+                notify(
+                    "Remote Desktop permission ended",
+                    "Your desktop closed the session YazSes types through. It will not "
+                    "ask again by itself: run `yazses restart` to use it again.",
+                )
+            except Exception:  # noqa: BLE001 - the log line already says it
+                logger.debug("portal: could not notify", exc_info=True)
+
+        threading.Thread(target=_send, name="portal-closed-notice", daemon=True).start()
 
     # -- plumbing ---------------------------------------------------------
 
@@ -574,6 +681,8 @@ class _PortalSession:
         would be the worst of both: the user sees no dialog answer and no text. An
         answer that lands inside that budget is simply a normal start.
         """
+        if self.check_closed():
+            raise PortalSessionClosed(_SESSION_CLOSED)
         if self.started:
             return
         if not self._lock.acquire(timeout=start_timeout):
@@ -582,6 +691,8 @@ class _PortalSession:
                 "(the permission dialog is probably still waiting for an answer)"
             )
         try:
+            if self._closed_by_desktop:
+                raise PortalSessionClosed(_SESSION_CLOSED)
             if self.started:
                 return
             self._start_locked(start_timeout)
@@ -646,6 +757,7 @@ class _PortalSession:
         if not session_handle:
             raise PortalUnavailable("the portal created no session handle")
         self._session_handle = str(session_handle)
+        self._watch_closed()
 
         # One SelectDevices for both capabilities. POINTER joins the mask only while a
         # sink is asking for it, so nothing changes for a dictation-only install -- and
@@ -768,6 +880,7 @@ class _PortalSession:
             self._last_used = None
             self._pointer_granted = False
             self._negotiated = False
+            self._closed_signals = None
             with self._state_lock:
                 self._asked_pointer = None
             self._generation += 1
@@ -796,6 +909,9 @@ class _PortalSession:
         mid-sentence -- the one moment the user is watching the text field rather
         than hunting for a permission window -- is worse than the indicator.
         """
+        # The reaper's tick is also the one chance to notice a closure between bursts.
+        if self.check_closed():
+            return False
         if timeout_s <= 0:
             return False
         # Never queue behind a negotiation: a session whose dialog is still open is not
@@ -829,6 +945,8 @@ class _PortalSession:
         that seam is serialised exactly as the real connection is -- which is what lets a
         test observe that two producers never overlap (see `_send_lock`).
         """
+        if self.check_closed():
+            raise PortalSessionClosed(_SESSION_CLOSED)
         with self._send_lock:
             self._send_notify(member, signature, body)
 
@@ -858,6 +976,7 @@ class _PortalSession:
             "oa{sv}iu",
             (self._session_handle, {}, int(keysym), int(state)),
         )
+        self.keys_sent += 1
 
     def notify_pointer_motion(self, dx: float, dy: float) -> None:
         """Move the pointer by a delta. ``+dx`` is right, ``+dy`` is down."""
@@ -938,17 +1057,34 @@ class PortalInjector:
             logger.info("portal session not established: %s", exc)
             return False
 
+    @contextmanager
+    def _burst(self, session: _PortalSession) -> Iterator[None]:
+        """Mark a failure after the first key event as not safe to replay."""
+        before = session.keys_sent
+        try:
+            yield
+            if session.check_closed():
+                # Closed while we typed: how much arrived cannot be known.
+                raise PortalSessionClosed(_SESSION_CLOSED)
+        except Exception as exc:
+            if session.keys_sent == before:
+                raise
+            raise PortalSessionInterrupted(
+                f"portal typing stopped part-way: {exc}"
+            ) from exc
+
     def inject(self, text: str) -> None:
         if not text:
             return
         session = self._ready()
         delay = key_delay()
-        for char in text:
-            try:
-                keysym = char_to_keysym(char)
-            except ValueError:  # pragma: no cover - char is always length 1 here
-                continue
-            session.tap(keysym, delay)
+        with self._burst(session):
+            for char in text:
+                try:
+                    keysym = char_to_keysym(char)
+                except ValueError:  # pragma: no cover - char is always length 1 here
+                    continue
+                session.tap(keysym, delay)
 
     def inject_backspaces(self, count: int) -> None:
         if count <= 0:
@@ -956,25 +1092,27 @@ class PortalInjector:
         session = self._ready()
         delay = key_delay()
         backspace = name_to_keysym("backspace") or 0xFF08
-        for _ in range(count):
-            session.tap(backspace, delay)
+        with self._burst(session):
+            for _ in range(count):
+                session.tap(backspace, delay)
 
     def inject_key_sequence(self, keys: list[str]) -> None:
         if not keys:
             return
         session = self._ready()
         delay = key_delay()
-        for combo in keys:
-            parsed = parse_combo(combo)
-            if parsed is None:
-                logger.debug("portal injector: unrecognised key %r, skipped", combo)
-                continue
-            mods, key = parsed
-            for mod in mods:
-                session.notify_keysym(mod, KEY_PRESSED)
-            session.tap(key, delay)
-            for mod in reversed(mods):
-                session.notify_keysym(mod, KEY_RELEASED)
+        with self._burst(session):
+            for combo in keys:
+                parsed = parse_combo(combo)
+                if parsed is None:
+                    logger.debug("portal injector: unrecognised key %r, skipped", combo)
+                    continue
+                mods, key = parsed
+                for mod in mods:
+                    session.notify_keysym(mod, KEY_PRESSED)
+                session.tap(key, delay)
+                for mod in reversed(mods):
+                    session.notify_keysym(mod, KEY_RELEASED)
 
     @property
     def wants_pointer(self) -> bool:
@@ -1128,6 +1266,8 @@ class PortalPointerSink:
         if self._closed:
             raise PointerBackendError("this portal pointer sink is closed")
         session = self._session
+        if session.check_closed():
+            raise PointerBackendError(_SESSION_CLOSED)
         if session.generation != self._generation or not session.pointer_granted:
             raise PointerBackendError(
                 "the RemoteDesktop session this pointer sink was granted on has been "
@@ -1226,6 +1366,8 @@ class DeferredPortalPointerSink:
         if self._closed:
             raise PointerBackendError("this portal pointer sink is closed")
         session = self._session
+        if session.check_closed():
+            raise PointerBackendError(_SESSION_CLOSED)
         inner = self._inner
         if inner is not None and session.generation == self._generation:
             return inner
@@ -1294,6 +1436,8 @@ __all__ = [
     "POINTER_BUTTON_CODES",
     "PortalInjector",
     "PortalPointerSink",
+    "PortalSessionClosed",
+    "PortalSessionInterrupted",
     "PortalUnavailable",
     "consent_explanation",
     "key_delay",

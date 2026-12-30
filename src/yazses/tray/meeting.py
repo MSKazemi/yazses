@@ -24,11 +24,17 @@ from __future__ import annotations
 
 import logging
 
+from yazses.ipc.client import IpcTimeoutError
+
 log = logging.getLogger(__name__)
 
 # The IPC methods, so a caller cannot invent a third spelling.
 START = "meeting_start"
 STOP = "meeting_stop"
+# Starting loads models and stopping waits for the current decode: either can outlast
+# the client's two-second wait while the daemon goes on to do it.
+STILL_WORKING = ("YazSes has not answered yet and may still be working on it. "
+                 "Check with: yazses meeting status")
 
 
 def call_meeting(action: str, client=None) -> dict:
@@ -49,6 +55,9 @@ def call_meeting(action: str, client=None) -> dict:
             platform = get_platform()
             client = platform.ipc_client_factory(platform.paths.ipc_socket)
         result = client.call(action)
+    except IpcTimeoutError as exc:
+        log.warning("tray %s call timed out: %s", action, exc)
+        return {"ok": False, "reason": STILL_WORKING}
     except Exception as exc:
         log.warning("tray %s call failed: %s", action, exc)
         return {"ok": False, "reason": f"Could not reach YazSes: {exc}"}

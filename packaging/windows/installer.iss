@@ -229,12 +229,6 @@ begin
   RegWriteExpandStringValue(HKEY_CURRENT_USER, 'Environment', 'Path', OrigPath);
 end;
 
-procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
-begin
-  if CurUninstallStep = usPostUninstall then
-    RemovePath(ExpandConstant('{app}'));
-end;
-
 { ---- Closing a running YazSes before its files are replaced ------------------
 
   CloseApplications hands this to the Restart Manager, and the Restart Manager
@@ -348,4 +342,57 @@ begin
      and not RestartApplicationsRefused then
     ExecAsOriginalUser(ExpandConstant('{app}\{#MyAppExeName}'), '--tray',
                        ExpandConstant('{app}'), SW_SHOWNORMAL, ewNoWait, ResultCode);
+end;
+
+{ ---- Uninstall ---------------------------------------------------------------
+
+  CloseApplications is for Setup only; the uninstaller closes nothing. A live tray
+  relaunches the daemon that [UninstallRun] has just stopped, and both stay running
+  (hotkey hook included) with their files left behind. So the tray and any other
+  window of this install goes first. The daemon is left to `yazses-cli stop`, which
+  saves a meeting in progress. }
+
+procedure CloseWindowsBeforeUninstall;
+var
+  Script: string;
+  ResultCode: Integer;
+begin
+  Script :=
+    '$d = ' + PsQuote(ExpandConstant('{app}') + '\') + '; ' +
+    'Get-CimInstance Win32_Process | Where-Object { ' +
+      '$_.Name -eq ''{#MyAppExeName}'' -and $_.ExecutablePath -and ' +
+      '$_.ExecutablePath.StartsWith($d, [StringComparison]::OrdinalIgnoreCase) -and ' +
+      '$_.CommandLine -notmatch ''--daemon'' } | ' +
+    'ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }';
+  Exec(ExpandConstant('{sys}\WindowsPowerShell\v1.0\powershell.exe'),
+       '-NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -Command "' +
+       Script + '"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+end;
+
+{ `yazses start` and `yazses autostart enable` write the sign-in entry themselves, so
+  it exists without the autostart task and uninsdeletevalue never covers it. Removed
+  only when it starts a program of this install. }
+
+procedure RemoveAutostartEntry(const Dir: string);
+var
+  Command: string;
+begin
+  if not RegQueryStringValue(HKEY_CURRENT_USER,
+       'Software\Microsoft\Windows\CurrentVersion\Run', 'YazSes', Command) then
+    exit;
+  if Pos(Uppercase('"' + Dir + '\'), Uppercase(Command)) = 1 then
+    RegDeleteValue(HKEY_CURRENT_USER,
+      'Software\Microsoft\Windows\CurrentVersion\Run', 'YazSes');
+end;
+
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+begin
+  { usUninstall comes before [UninstallRun] }
+  if CurUninstallStep = usUninstall then
+    CloseWindowsBeforeUninstall;
+  if CurUninstallStep = usPostUninstall then
+  begin
+    RemovePath(ExpandConstant('{app}'));
+    RemoveAutostartEntry(ExpandConstant('{app}'));
+  end;
 end;

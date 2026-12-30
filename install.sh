@@ -40,6 +40,9 @@ Usage: install.sh [--dry-run] [--help]
 Environment:
   YAZSES_REPO     Git repository to install from.
   YAZSES_REF      Branch or tag to install (default: main).
+  YAZSES_KEEP_EXTRAS
+                  A re-run keeps the optional packages of an existing uv install.
+                  Set to 0 to install without them.
 
 Docs: https://mskazemi.com/yazses/
 USAGE
@@ -183,13 +186,123 @@ if [ "$DRY_RUN" -eq 1 ]; then
 else
   info "Installing YazSes from ${REPO}@${REF} ..."
 fi
+# `uv tool install --force` replaces the tool's environment with exactly what this
+# command names, so a re-run has to name what the existing install already has: the
+# receipt's `--with` packages and extras, plus the packages of enabled features that
+# an older `yazses features enable` installed without recording. Read-only, and best
+# effort: when it cannot be read, say so and install as before.
+keep_with=()
+keep_extras=""
+keep_list=""
+detect_kept() {
+  local tool_dir receipt py out kind value
+  tool_dir="$(uv tool dir 2>/dev/null)" || return 1
+  [ -n "$tool_dir" ] || return 1
+  receipt="$tool_dir/yazses/uv-receipt.toml"
+  [ -f "$receipt" ] || return 0   # no existing uv install: nothing to keep
+  # The installed environment's own Python can also read the enabled features.
+  py="$tool_dir/yazses/bin/python"
+  "$py" -I -c 'import tomllib' >/dev/null 2>&1 || py="python3"
+  out="$("$py" -I - "$receipt" 2>/dev/null <<'PY'
+import re
+import sys
+import tomllib
+
+
+def canon(requirement):
+    name = re.split(r"[<>=!~\[; @]", requirement, maxsplit=1)[0]
+    return re.sub(r"[-_.]+", "-", name).lower()
+
+
+with open(sys.argv[1], "rb") as fh:
+    tool = tomllib.load(fh)["tool"]
+
+extras, specs = [], []
+for entry in tool.get("requirements", []):
+    name = entry.get("name", "")
+    if canon(name) == "yazses":
+        extras = [str(e) for e in entry.get("extras") or []]
+        continue
+    if not name or canon(name) == "pyside6":  # install.sh names PySide6 itself
+        continue
+    if any(k in entry for k in ("git", "url", "path", "directory", "editable")):
+        print(f"skipped\t{name}")
+        continue
+    wanted = ",".join(entry.get("extras") or [])
+    spec = name + (f"[{wanted}]" if wanted else "") + (entry.get("specifier") or "")
+    if entry.get("marker"):
+        spec += f"; {entry['marker']}"
+    specs.append(spec)
+
+try:
+    from yazses.system import updater
+
+    have = {canon(s) for s in specs} | {"pyside6", "yazses"}
+    if extras:
+        from yazses.system import deps
+
+        have |= deps._extra_requirement_names(extras)
+    specs += [r for r in updater._enabled_requirements() if canon(r) not in have]
+except Exception:
+    print("partial\t-")
+
+index = []
+try:
+    from yazses.system import deps
+
+    probe = specs + (["speechbrain"] if {"voiceprint", "all"} & set(extras) else [])
+    index = deps.torch_index_flags(probe, uv=True)
+except Exception:
+    pass
+
+for spec in specs:
+    print(f"with\t{spec}")
+for flag in index:
+    print(f"flag\t{flag}")
+if extras:
+    print(f"extras\t{','.join(extras)}")
+PY
+  )" || return 1
+  while IFS=$'\t' read -r kind value; do
+    case "$kind" in
+      with)    keep_with+=(--with "$value"); keep_list="$keep_list $value" ;;
+      flag)    keep_with+=("$value") ;;
+      extras)  keep_extras="$value"; keep_list="$keep_list yazses[$value]" ;;
+      skipped) warn "Cannot carry over '$value' (installed from a path or URL); add it again afterwards." ;;
+      partial) warn "Could not check enabled features. If one stops working, run 'yazses features enable <name>'." ;;
+    esac
+  done <<<"$out"
+}
+
+if [ "${YAZSES_KEEP_EXTRAS:-1}" = "0" ]; then
+  warn "YAZSES_KEEP_EXTRAS=0: optional packages of an existing install are not kept."
+elif [ "$DRY_RUN" -eq 1 ]; then
+  info "A re-run keeps the optional packages of an existing uv install (not inspected in a dry run)."
+elif ! detect_kept; then
+  keep_with=()
+  keep_extras=""
+  keep_list=""
+  warn "Could not read the existing install. If an optional feature stops working,"
+  warn "run 'yazses features enable <name>' again."
+fi
+[ -z "$keep_list" ] || info "Keeping optional packages:$keep_list"
+
+source_args=(--from "git+${REPO}@${REF}" yazses)
+if [ -n "$keep_extras" ]; then
+  source_args=("yazses[${keep_extras}] @ git+${REPO}@${REF}")
+fi
+
 # `--with PySide6` pulls the `desktop` extra's contents. PySide6 is no longer a base
 # dependency (it is 648 MB of Qt that a headless install cannot use), but this script
 # provisions a *desktop*, so the tray and the voice-activity overlay must still work
 # out of the box. uv resolves extras from `--from` git sources awkwardly, so the
 # requirement is named directly; keep it in step with the `desktop` extra in pyproject.
-run uv tool install --force --with "PySide6>=6.11.1,<6.12" --from "git+${REPO}@${REF}" yazses \
-  || error "Install failed. See the output above (need a compiler/Python? uv usually handles it)."
+# (`${a[@]+...}`: an empty array trips `set -u` on older bash.)
+run uv tool install --force --with "PySide6>=6.11.1,<6.12" \
+  ${keep_with[@]+"${keep_with[@]}"} "${source_args[@]}" \
+  || error "Install failed. See the output above (need a compiler/Python? uv usually handles it).${keep_list:+
+    This run was keeping:$keep_list
+    If one of those is what cannot be installed, re-run with YAZSES_KEEP_EXTRAS=0.}"
 
 # A dry run stops here: everything past this point drives the freshly installed binary,
 # which by definition does not exist yet.

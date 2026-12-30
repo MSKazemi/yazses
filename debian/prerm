@@ -1,12 +1,28 @@
 #!/bin/bash
 set -e
 case "$1" in
-    remove|upgrade|deconfigure)
-        CALLER="${SUDO_USER:-}"
-        if [ -n "$CALLER" ] && [ "$CALLER" != "root" ]; then
-            su - "$CALLER" -c \
-                "systemctl --user disable --now yazses.service 2>/dev/null || true"
-        fi
+    remove|deconfigure)
+        # Not on upgrade: nothing re-enables the service afterwards.
+        # Maintainer scripts run as root, so each logged-in user's own service
+        # manager has to be addressed through its bus; `su -` sets no
+        # XDG_RUNTIME_DIR and `systemctl --user` then reaches nothing.
+        for runtime in /run/user/*; do
+            [ -S "$runtime/bus" ] || continue
+            uid="${runtime##*/}"
+            [ "$uid" != "0" ] || continue
+            user="$(id -nu "$uid" 2>/dev/null)" || continue
+            runuser -u "$user" -- env XDG_RUNTIME_DIR="$runtime" \
+                DBUS_SESSION_BUS_ADDRESS="unix:path=$runtime/bus" \
+                systemctl --user disable --now yazses.service >/dev/null 2>&1 || true
+        done
+        # The links postinst made; dpkg does not own them.
+        for bin in yazses yazses-daemon; do
+            if [ -L "/usr/bin/$bin" ]; then
+                case "$(readlink "/usr/bin/$bin")" in
+                    */.local/bin/"$bin") rm -f "/usr/bin/$bin" ;;
+                esac
+            fi
+        done
         ;;
 esac
 #DEBHELPER#
