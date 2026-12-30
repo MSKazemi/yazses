@@ -36,8 +36,16 @@ class _StandaloneInjector:
 
     def inject(self, text: str) -> None:
         import subprocess
+
+        from yazses.inject.payload import hide_payload
         if not text:
             return
+        # A failed command's message is its argv, i.e. the text, and the agent sends
+        # that message back to the dictating machine, which logs it.
+        with hide_payload():
+            self._type(subprocess, text)
+
+    def _type(self, subprocess, text: str) -> None:
         if self._tool == "xdotool":
             subprocess.run(["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", text], check=True, timeout=10)
         elif self._tool == "ydotool":

@@ -19,6 +19,9 @@ import pytest
 from yazses.audio import speech_presence
 from yazses.audio.speech_presence import PRIME_SECONDS, holds_no_speech, prime_detector
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 
 def test_prime_runs_the_detector_once_on_silence() -> None:
     seen: list[tuple[np.ndarray, int]] = []

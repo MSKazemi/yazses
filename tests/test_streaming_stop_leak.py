@@ -13,11 +13,15 @@ import time
 from dataclasses import replace
 
 import numpy as np
+import pytest
 
 from yazses.config import AccessibilityConfig, Config, StreamingConfig
 from yazses.core.daemon import Daemon
 from yazses.platform import get_platform
 from yazses.stt.streaming import StreamingEngine
+
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
 
 
 class _CountingEngine:

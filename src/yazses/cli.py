@@ -1026,6 +1026,17 @@ def meeting_relabel(
         except (OSError, ValueError, KeyError) as exc:
             typer.echo(f"Could not relabel {meeting_id}: {exc}", err=True)
             raise typer.Exit(1)
+        utterances = store.load_result_view(d).utterances
+    # As `yazses transcribe` does: a --rename naming nobody must not look like success.
+    from yazses.recimport.naming import unmatched_renames
+
+    if stray := unmatched_renames(utterances, renames):
+        present = sorted({u.speaker for u in utterances if u.speaker})
+        typer.echo(
+            f"Note: --rename {', '.join(stray)} matched no speaker in this meeting"
+            + (f"; it has {', '.join(present)}." if present else "; it is not diarized."),
+            err=True,
+        )
     typer.echo(f"Re-rendered {meeting_id}:")
     for name, path in written.items():
         typer.echo(f"  {name}: {path}")
@@ -1272,6 +1283,7 @@ def meeting_notes(
         except OSError as exc:
             typer.echo(f"Could not write the notes: {exc}", err=True)
             raise typer.Exit(1)
+        store.record_edit(d, {"has_notes": True})
         if previous:
             typer.echo(f"Previous notes kept in {previous}")
         typer.echo(f"Wrote {out}")
@@ -3442,6 +3454,16 @@ vocab_app = typer.Typer(
 app.add_typer(vocab_app, rich_help_panel=_SETUP)
 
 
+@contextmanager
+def _refusing_a_non_utf8_vocabulary(path):
+    """One sentence, not a traceback: a file that cannot be read exactly is not rewritten."""
+    try:
+        yield
+    except UnicodeDecodeError:
+        typer.echo(f"{path} is not UTF-8 text. Re-save it as UTF-8 and try again.", err=True)
+        raise typer.Exit(1) from None
+
+
 @vocab_app.command(
     "add",
     epilog=_examples(
@@ -3463,7 +3485,8 @@ def vocab_add(
     platform = get_platform()
     path = vocab_path(platform.paths.config_file.parent)
     before = {w.lower() for w in load_vocab(path)}
-    full = add_vocab(path, words)
+    with _refusing_a_non_utf8_vocabulary(path):
+        full = add_vocab(path, words)
     # `add_vocab` drops blanks and case-insensitive duplicates, so what the user typed
     # is not what was added. Echoing the argument back reported `yazses vocab add ""`
     # as "Added . Dictionary now has 0 word(s)." -- a success message for nothing, next
@@ -3507,7 +3530,8 @@ def vocab_remove(word: str = typer.Argument(..., help="The word to remove.")) ->
     platform = get_platform()
     path = vocab_path(platform.paths.config_file.parent)
     before = len(load_vocab(path))
-    remaining = remove_vocab(path, word)
+    with _refusing_a_non_utf8_vocabulary(path):
+        remaining = remove_vocab(path, word)
     if len(remaining) == before:
         typer.echo(
             f"{word!r} is not in your dictionary, so nothing was removed. "
@@ -3621,7 +3645,8 @@ def vocab_import(
                 abort=True,
             )
 
-    full, added = import_vocab(target, text, replace=not merge)
+    with _refusing_a_non_utf8_vocabulary(target):
+        full, added = import_vocab(target, text, replace=not merge)
     if merge:
         typer.echo(
             f"Imported {added} new word(s); dictionary now has {len(full)}."
@@ -4083,7 +4108,10 @@ def _outline_apply_and_render(op: str, text: str = "") -> None:
     from yazses.outline.tree import apply_outline_op, render
 
     state = apply_outline_op(load_outline(_outline_path()), op, text)
-    save_outline(_outline_path(), state)
+    # No op removes items, so an empty result means nothing was loaded: saving it
+    # would replace an unreadable outline with an empty one.
+    if state["items"]:
+        save_outline(_outline_path(), state)
     rendered = render(state, "markdown")
     typer.echo(rendered if rendered else "(empty outline)")
 
@@ -9833,7 +9861,8 @@ def transcribe(
         min_speakers=min_speakers or ri.min_speakers,
         output_format=fmt,
         model=model or ri.model,
-        language=language or ri.language,
+        # `is None`, not `or`: `--language ""` is the documented way to auto-detect.
+        language=ri.language if language is None else language,
     )
 
     # `--min-speakers` is read only by recimport/pyannote_backend.py, which ships

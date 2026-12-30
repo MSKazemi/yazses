@@ -18,11 +18,22 @@ _NUM = {
 }
 
 # An email: local-part "at" dotted-domain. The domain MUST contain a spoken "dot" so a plain
-# "at" in ordinary speech ("meet at noon") never matches.
+# "at" in ordinary speech ("meet at noon") never matches. The local part may also say
+# "underscore", "dash" or "hyphen"; reading only its tail would leave the head unmasked.
 _EMAIL_RE = re.compile(
-    r"\b(\w+(?:\s+dot\s+\w+)*)\s+at\s+(\w+(?:\s+dot\s+\w+)+)\b",
+    r"\b(\w+(?:\s+(?:dot|underscore|dash|hyphen)\s+\w+)*)\s+at\s+(\w+(?:\s+dot\s+\w+)+)\b",
     re.IGNORECASE,
 )
+# "email me at john dot doe at example dot com" has two "at"s, and the first one reads the
+# local part as a domain. The second reading is tried only right after one of these cues.
+_CONTACT_CUE_RE = re.compile(
+    r"(?:\b(?:e-?mail|mail|reach|contact|message|ping)(?:\s+(?:me|us|him|her|them))?"
+    r"|\b(?:send|write|forward)\s+(?:\w+\s+){0,3}(?:me|us|him|her|them))"
+    r"\s+at\s+$",
+    re.IGNORECASE,
+)
+_LOCAL_SEPARATOR_RE = re.compile(r"\s+(dot|underscore|dash|hyphen)\s+", re.IGNORECASE)
+_SEPARATORS = {"dot": ".", "underscore": "_", "dash": "-", "hyphen": "-"}
 # A version: the leading word "version" anchors it, avoiding false positives on bare numbers.
 _VERSION_RE = re.compile(r"\bversion\s+(\w+(?:\s+point\s+\w+)*)\b", re.IGNORECASE)
 _DOT_RE = re.compile(r"\s+dot\s+", re.IGNORECASE)
@@ -79,17 +90,41 @@ def _looks_like_a_domain(domain: str) -> bool:
     return labels[0] not in _DOMAIN_STOPWORDS
 
 
-def _emails(text: str) -> str:
-    def repl(m: re.Match) -> str:
-        local = _DOT_RE.sub(".", m.group(1)).lower()
-        domain = _DOT_RE.sub(".", m.group(2)).lower()
-        if not _looks_like_a_domain(domain):
-            # Leave the words exactly as spoken. A missed address costs one hand-typed
-            # line; a false one silently corrupts a sentence the user dictated.
-            return m.group(0)
-        return f"{local}@{domain}"
+def _written_address(m: re.Match) -> str | None:
+    """The address an ``_EMAIL_RE`` match spells, or None if it is ordinary prose. Pure."""
+    domain = _DOT_RE.sub(".", m.group(2)).lower()
+    if not _looks_like_a_domain(domain):
+        return None
+    local = _LOCAL_SEPARATOR_RE.sub(lambda s: _SEPARATORS[s.group(1).lower()], m.group(1))
+    return f"{local.lower()}@{domain}"
 
-    return _EMAIL_RE.sub(repl, text)
+
+def _second_reading(text: str, m: re.Match) -> re.Match | None:
+    """The address that starts where ``m``'s domain does, after a contact cue. Pure."""
+    at = m.start(2)
+    if not _CONTACT_CUE_RE.search(text, 0, at):
+        return None
+    later = _EMAIL_RE.match(text, at)
+    if later is None or _written_address(later) is None:
+        return None
+    if later.group(1).split()[0].lower() in _DOMAIN_STOPWORDS:
+        return None
+    return later
+
+
+def _emails(text: str) -> str:
+    out: list[str] = []
+    done = pos = 0
+    while m := _EMAIL_RE.search(text, pos):
+        m = _second_reading(text, m) or m
+        written = _written_address(m)
+        # None leaves the words exactly as spoken. A missed address costs one hand-typed
+        # line; a false one silently corrupts a sentence the user dictated.
+        if written is not None:
+            out += [text[done:m.start()], written]
+            done = m.end()
+        pos = m.end()
+    return "".join(out) + text[done:]
 
 
 def _versions(text: str) -> str:

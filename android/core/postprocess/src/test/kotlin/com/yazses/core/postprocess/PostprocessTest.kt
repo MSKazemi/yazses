@@ -96,6 +96,30 @@ class PostprocessTest {
     }
 
     @Test
+    fun `a default filler that carries the sentence is kept`() {
+        for (text in listOf(
+            "Do you know him",
+            "Let me show you what i mean",
+            "Is it okay so far?",
+            "Before you know it, we're done.",
+            "Unless you know the password, stop.",
+            "I think you know him.",
+            "I saw Bob, you know him.",
+            "Is that okay so far?",
+            "Sounds okay so I will go.",
+            "ER visits rose last year.",
+            "AH 64 helicopter",
+        )) {
+            assertEquals(text, filterTranscript(text).text)
+        }
+        assertEquals("Er ist hier", filterTranscript("Er ist hier", language = "de").text)
+        assertEquals("um carro novo", filterTranscript("um carro novo", language = "pt-BR").text)
+        assertEquals("the meeting is at noon", filterTranscript("the meeting you know is at noon").text)
+        assertEquals("It was the best", filterTranscript("It was, you know, the best").text)
+        assertEquals("so we left", filterTranscript("so you know, we left").text)
+    }
+
+    @Test
     fun `a hedge is not a filler`() {
         val text = "it seems basically correct"
         assertEquals(text, filterTranscript(text).text)

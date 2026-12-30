@@ -49,6 +49,9 @@ from yazses.perception import HeadPoseSignal, PerceptionSample, SharedPerception
 from yazses.platform import get_platform
 from yazses.system.features import feature_status, unwired_slugs
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 PACKAGE = Path(headpointer_pkg.__file__).resolve().parent
 FRAME_S = 1 / 30
 

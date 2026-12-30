@@ -188,7 +188,8 @@ _REPLACE_ATTEMPTS = 5
 _REPLACE_RETRY_S = 0.1
 
 
-def _replace(src: str, dst: Path) -> None:
+def replace_file(src: str | Path, dst: Path) -> None:
+    """``os.replace``, retried while a Windows scanner or indexer holds ``dst`` open."""
     for attempt in range(1, _REPLACE_ATTEMPTS + 1):
         try:
             os.replace(src, dst)
@@ -197,6 +198,18 @@ def _replace(src: str, dst: Path) -> None:
             if _posix() or attempt == _REPLACE_ATTEMPTS:
                 raise
             time.sleep(_REPLACE_RETRY_S)
+
+
+def _keep_stricter_mode(new: str, old: Path) -> None:
+    """Carry a mode stricter than ``0600`` from ``old`` to its replacement. Best effort."""
+    try:
+        keep = os.stat(old).st_mode & PRIVATE_FILE_MODE
+        if keep != PRIVATE_FILE_MODE:
+            os.chmod(new, keep)
+    except FileNotFoundError:
+        pass
+    except OSError:
+        log.debug("could not keep the permissions of %s", old, exc_info=True)
 
 
 def _sync_dir(path: Path) -> None:
@@ -226,8 +239,19 @@ def replace_private_text(path: str | Path, text: str, *, encoding: str = "utf-8"
     any failure ``path`` is left as it was and ``OSError`` is raised.
 
     Same owner-only and symlink contract as :func:`write_private_text`: the file ends up
-    ``0600``, and a symlinked ``path`` is refused with ``ELOOP``.
+    ``0600`` (a stricter mode is kept), and a symlinked ``path`` is refused with ``ELOOP``.
     """
+    _replace_private(path, text, "w", encoding)
+
+
+def replace_private_bytes(path: str | Path, data: bytes) -> None:
+    """:func:`replace_private_text` for binary content: the old bytes or the new ones."""
+    _replace_private(path, data, "wb", None)
+
+
+def _replace_private(
+    path: str | Path, content: str | bytes, mode: str, encoding: str | None
+) -> None:
     p = Path(path)
     if _is_symlink(p):
         raise OSError(errno.ELOOP, "refusing to write through a symlink", str(p))
@@ -237,15 +261,17 @@ def replace_private_text(path: str | Path, text: str, *, encoding: str = "utf-8"
     fd, tmp = tempfile.mkstemp(dir=p.parent, prefix=f".{p.name}.", suffix=".tmp")
     try:
         try:
-            fh = os.fdopen(fd, "w", encoding=encoding)
+            fh = os.fdopen(fd, mode, encoding=encoding)
         except BaseException:
             os.close(fd)
             raise
         with fh:
-            fh.write(text)
+            fh.write(content)
             fh.flush()
             os.fsync(fh.fileno())
-        _replace(tmp, p)
+        if _posix():
+            _keep_stricter_mode(tmp, p)
+        replace_file(tmp, p)
     except BaseException:
         try:
             os.unlink(tmp)

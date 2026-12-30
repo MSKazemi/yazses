@@ -10,6 +10,154 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - Three minimal pairs pin that a double negation is delivered as spoken, that a stutter collapses while an intended doubled word survives, and that a self-correction rolls back only the clause it corrects (#1023, #1027, #1024). No expectation changed. New tests also check home-path redaction in `yazses report` and that `daemon.log` holds no transcript at the default level (#1026, #1028). Thanks to @alphan3231.
 
+### Tests — the suite can no longer touch the real desktop or user files
+
+- A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory (or removal of a directory holding them), the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
+
+### Fixed — a sandbox could silently use the real runtime directory
+
+- platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.
+### Fixed — a test run could open the developer's own learning corpus
+
+- More test files reached the developer's real directories or devices: daemons that created or read files in the real data directory, `quickstart` tests that queried a running daemon's socket, and doctor tests that opened `/dev/input` devices. They now use sandboxed paths and an empty device list. Tests only.
+- One test fixture (the dormant-features daemon) used the platform's real user directories. With `[learning]` enabled it opened the real corpus, where the writer thread applies the default retention limits on start. The fixture now uses sandboxed paths, and a test checks that. Tests only; the application is unchanged.
+### Fixed — local LLM cleanup and spoken rewrite
+
+- With `http_proxy` set (or a system proxy), cleanup sent the dictated text for a
+  `localhost` model server to the proxy. A loopback endpoint is now contacted directly.
+- An HTTP redirect from the cleanup endpoint was followed, so a local server could make
+  YazSes contact another host and type its answer. Redirects are now refused.
+### Fixed — saved settings, the dictionary, macros, recall and snippets
+
+- A full disk or a crash during `yazses vocab add`, `remove` or `import`, or while a single
+  setting was being saved, can no longer leave the dictionary or `config.toml` truncated.
+  A symlinked `config.toml` now stays a link.
+- A `macros.toml` that is not UTF-8, or a macro whose body has the wrong type, no longer
+  stops the daemon; macro bodies are no longer copied into the log.
+- `yazses recall` with a query in a non-Latin script returned recent dictations instead of
+  matches, and snippet triggers in such scripts could expand to the wrong snippet.
+- `yazses vocab` on a dictionary that is not UTF-8 says so instead of showing a traceback.
+
+### Fixed — a failed re-enrollment could destroy the saved voiceprint
+
+- `yazses enroll-voice` and participant enrollment truncated the voiceprint file before writing the new one, so a full disk or a crash left an unreadable file and speaker recognition stopped. The new file is now written beside it, owner-only, and renamed over it.
+- The learning corpus's mark-wrong operation no longer reports success for an event id that does not exist. The `yazses mark-wrong` command always targets the last dictation and was not affected in normal use.
+
+### Fixed — one damaged audio clip stopped `yazses tune` re-transcribing the rest
+
+- A corpus clip cut short by a crash or power loss fails to decrypt, and that error ended the whole re-transcription pass. The clip is now skipped with a warning.
+
+### Fixed — a damaged or BOM-prefixed data file was emptied by the next write
+
+- The acronym glossary, clipboard history, outline, review deck and word goal load a file they cannot read as empty, so the next write replaced its whole content. A UTF-8 byte-order mark, which several Windows editors add, was enough. The mark is now accepted, and an unreadable file is first copied to `<name>.damaged` beside it. Delete that copy if you do not need it.
+- Clipboard history, outline and review deck are now replaced atomically, so a full disk leaves the old file.
+
+### Fixed — a damaged scratch-notes file could not be read or cleared
+
+- One line of `scratch.jsonl` that was valid JSON but not a note, or one invalid byte, made listing and clearing the notes fail, so they stayed on disk. Damaged lines are now skipped and clearing removes the file.
+- A note added after a half-written line was joined to it and lost. It now starts on its own line.
+### Fixed — spoken "close the window" destroyed the window instead of asking it to close
+
+- With `[windowctl]` enabled, "close the window" ran `xdotool windowclose`, which destroys the X window, so an editor with unsaved work could not prompt. It now sends the same close request as gaze "close this" (`xdotool windowquit`, or `_NET_CLOSE_WINDOW` through python-xlib where xdotool is older than 3.20210804). If that fails, nothing is closed and a warning is logged.
+
+### Fixed — gaze "close this" destroyed the window instead of asking it to close
+
+- "close this" ran `xdotool windowclose`, which destroys the X window, so an editor with unsaved work could not prompt. It now sends a close request (`xdotool windowquit`, or the same `_NET_CLOSE_WINDOW` message through python-xlib where xdotool is older than 3.20210804). If that fails, nothing is closed and a warning is logged.
+
+### Fixed — an unplugged or missing biosignal device was reported as running
+
+- A biosignal source that could not open its device (busy, unplugged, missing optional package), or lost it mid-stream, records the reason and reports itself unavailable without raising. The runner did not read that: it logged "Biosignal source streaming", stayed `running` with an empty `last_error` for the rest of the daemon's life, and never said the switches were dead. It now stops, releases any held squeeze and puts the source's reason in `last_error` and the log. No config, IPC or CLI change.
+### Fixed — spoken or model-written text could change the structure of the notes (#803)
+
+- Meeting minutes (`notes.md`), Markdown transcripts (`-f md`, including after `meeting relabel` and from the Settings export) and `live-transcript.md` wrote transcript and model text verbatim, so something said in a meeting could add a heading, raw HTML or a remote image that is fetched when the file is previewed. That text is now escaped; ordinary names, technical terms and punctuation read as before, and the other formats are unchanged. Bare URLs are left as they are. `summary.md` can no longer be broken out of its code block by a speaker name. Files already on disk are not rewritten until they are re-rendered.
+
+### Fixed — `meeting relabel --rename` with an unknown speaker said nothing
+
+- A mistyped speaker id (`speaker_9`, `Speaker_0`) renamed nobody while the command reported a normal re-render. It now names the ids that matched nothing and lists the ones the meeting has, as `yazses transcribe` does.
+
+### Fixed — `yazses transcribe --language ""` did not auto-detect
+
+- The empty value was treated as "not given", so the configured `[recimport] language` (default `en`) was used and other languages were decoded as that one. It now auto-detects, as the flag's help says.
+
+### Fixed — `meeting list` and `meeting summary` ignored a later relabel or notes run
+
+- `yazses meeting relabel` re-rendered the transcript but left `meeting.json` and `summary.md` as they were, so merged or renamed speakers still showed under their old names and count. `yazses meeting notes` wrote `notes.md` but the meeting still read as having no notes. Both now update the meeting's record.
+
+### Fixed — on Windows and macOS, "copied to the clipboard" always failed
+
+- When YazSes could not type a dictation (no text field, a window running as administrator, a re-ask that timed out, a failed correction), it tried to copy the text with Linux tools only. On Windows and macOS the copy always failed, the notice said so, and the words were lost. They are now copied with the native clipboard.
+- The copy is marked: on Windows it is kept out of clipboard history and cloud sync; on macOS it stays on this Mac and carries the `org.nspasteboard.ConcealedType` hint, which a clipboard manager may ignore.
+- On macOS these notices now name Cmd+V instead of Ctrl+V.
+
+### Fixed — dictated text on the clipboard was not marked as sensitive
+
+- Windows, `[injection] backend = "clipboard"`: the dictation is now written with `ExcludeClipboardContentFromMonitorProcessing`, `CanIncludeInClipboardHistory` = 0 and `CanUploadToCloudClipboard` = 0, so it stays out of clipboard history (Win+V) and is not synced to your other devices. Restoring your previous text keeps whichever of these it already had and adds none.
+- Linux on Wayland: text YazSes copies (clipboard paste, and the copy-instead-of-type fallbacks) is written with `wl-copy --sensitive` when wl-clipboard is 2.3.0 or later, which KDE's clipboard history honours. Older versions copy as before.
+- Not covered: X11 (`xclip`, `xsel`, including the standalone remote agent) and older `wl-copy` cannot mark a write, so a clipboard manager may keep it. Clipboard managers that ignore the KDE hint keep it too.
+### Fixed — small opt-in text transforms
+
+- `[sembr]` no longer removes line breaks that were already in the text, such as a spoken "new line" or "new paragraph".
+- `[temporal]` no longer loses a whole utterance on an offset past the calendar ("in 3000000 days"); the words are typed as said.
+- `[redaction]` now masks a card number dictated next to other digits (an expiry or a CVV), which could get through partly unmasked, and no longer swallows the space after a masked card. A card written in Persian or Arabic-Indic digits is now recognised too. So is a card read out digit by digit before a CVV or expiry, which the phone rule masked only in part, and one written with dots or commas between its groups.
+- `[autopair]` no longer appends a stray `'` after "'90s", "'em", "'cause" and similar.
+### Fixed
+
+- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+  people's speech cannot be returned to an agent. Only one spoken question or Punch-In
+  re-speak uses the microphone at a time; a second is told to try again, instead of being
+  spoken into the first one's recording.
+
+### Fixed — `ask_human` listened after a question that was never spoken
+
+- With `[tts]` enabled but the voice unavailable, or with playback failing, the question was silent, yet YazSes opened the microphone and returned whatever it heard to the calling agent as the answer, and charged the hourly budget. It now refuses with the reason, records nothing and charges nothing. A read-back playback failure is now logged as a warning instead of only at debug level.
+### Fixed — a spoken question cancelled before any sound still opened the microphone
+
+- A hotkey press that cancelled an `ask_human` question before any of it played left `ask_human` listening for an answer to a question nobody heard. With Kokoro, such a question is now refused as deferred: the microphone is not opened and it does not count toward the hourly limit. A cancel that lands while the first sentence is being synthesised now also stops it from playing.
+- A hold still in progress when the question stops playing now defers it too. Before, `ask_human` restarted the recorder under the hold and discarded what was being dictated.
+### Fixed — some of what you said could reach the log at the default level
+
+- Vocabulary correction logged each heard and corrected word; the log now holds the count, and the words only at `DEBUG`.
+- A failed check digit logged its message, which can repeat the dictated number; it is now shown only.
+- Where notifications are written to the log (Windows, macOS, no `notify-send`), the re-ask question, bookmark names and Voice Pilot labels are withheld from it.
+- A skipped `macros.toml` entry is described by its keys, not its contents.
+- `yazses-agent` running without the full injector no longer returns the typed text in its error when a keystroke tool fails.
+
+### Fixed — the default filler filter deleted words that carried the sentence
+
+- "Do you know him", "before you know it", "what i mean", "is that okay so far" and all-caps "ER" / "AH" are now typed as spoken.
+- "We need your okay so we can order parts" keeps "okay so": after an article or possessive, "okay" is a noun.
+- The words "er" and "um" are kept when the dictation language is German, Dutch, Portuguese or a Scandinavian language: the `[stt] language` setting or, when that is empty (auto-detect), the language Whisper detected. The Android filter has the same guards.
+
+### Fixed — default text clean-up dropped repeated number words
+
+- The repeated-phrase filter no longer drops repeated English number words above ten ("twenty five twenty five", "nineteen eighty nineteen eighty", "one hundred one hundred"). Number words in other languages are still not protected. The Android port has the same change, not compiled or tested.
+
+### Fixed — semantic line breaks split a sentence after "Dr." or "p.m."
+
+- With `[sembr]` on, a full stop belonging to an abbreviation ("Dr.", "e.g.", "No. 5", initials) no longer ends the
+  line. After one that can also close a sentence ("p.m.", "etc."), the line breaks only before a clear sentence
+  opener such as "The" or "It". `[stt] language` picks the abbreviations for `de`, `fr`, `es`, `tr` and `ar`;
+  other values use the English ones.
+
+### Fixed
+
+- A spoken address after "email me at" (or a similar contact cue) is now written as an
+  address, so redaction can mask it; "underscore", "dash" and "hyphen" before the "at" are
+  kept in the address. Redaction also masks phone numbers written with brackets or dots.
+
+### Fixed — removing a filler changed punctuation elsewhere in the sentence
+
+- When the disfluency filter removed any filler, it also deleted the space before every `,` `;` `:` in the burst, so "um add a :hover rule" was typed as "add a:hover rule" and "uh type :wq" as "type:wq". A filler at the start could also take the dot of the next word ("um .env" became "env"). The punctuation repair now acts only where a filler was removed.
+
+### Fixed — Windows: blocked keyboard input was reported as typed
+
+- When Windows accepted only part of the keystrokes, or none (another program blocking input, or the secure desktop), the typing backend logged a warning and reported success: the words were recorded as typed and no notice was shown, and a voice edit could type its new text over words that had not been erased. Typing, backspaces and key commands now fail, so the usual notice and recovery run. Tested with a fake `SendInput`; not checked on Windows.
+
+### Security — the APT repository takes packages only from this repository's own release builds
+
+- The job that signs and publishes the APT repository started after any successful workflow named "Release", including one run by a pull request from a fork, and would have signed that run's `.deb` files. It now accepts only this repository's own tag pushes and manual re-publishes of a tag. No past release run came from a pull request.
+- Release automation no longer treats a failed GitHub or Snap Store query as success: a checksum or channel job keeps waiting, and a forced snap upload fails if it adds no new revision, or if the store cannot be queried for the previous one before uploading.
+
 ### Changed — hands-free stop lists say what a lost camera leaves you (#1018)
 
 - `yazses handsfree explain` and the Settings hands-free panel's "Ways to stop without pointing" now say, whenever a camera-driven input is on, that if the camera is lost stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or another person. Wording only: no behaviour, config key, IPC method or flag changed. The gap itself stays open for the co-design work (#814).

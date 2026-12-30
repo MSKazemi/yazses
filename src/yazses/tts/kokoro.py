@@ -27,6 +27,9 @@ class KokoroTtsBackend:
     # Class-level default so instances built without `__init__` (the tests' fakes)
     # and every existing caller see "no listener".
     _playback_listener: PlaybackListener | None = None
+    #: Why the latest `speak` could not play, or None. `speak` never raises, so a
+    #: caller that must know the text was heard (`ask_human`) reads this.
+    last_speak_error: Exception | None = None
 
     def __init__(self, config) -> None:
         from kokoro_onnx import Kokoro  # optional `tts` extra; raises if absent
@@ -136,11 +139,15 @@ class KokoroTtsBackend:
             yield np.asarray(samples, dtype="float32").tobytes()
 
     def speak(self, text: str) -> None:
+        # Whether any of this utterance reached the speaker; read by `ask_human`.
+        self.last_speak_played = False
+
         import sounddevice as sd
 
         from yazses.audio.devices import portaudio_in_use
 
         self._take_claim()
+        self.last_speak_error = None
         # Read-back plays while the daemon is idle: hold PortAudio so the device monitor
         # does not re-initialise it under the playback.
         with portaudio_in_use():
@@ -151,18 +158,26 @@ class KokoroTtsBackend:
                     samples, sr = self._kokoro.create(
                         chunk, voice=self._voice, speed=self._speed
                     )
-                    sd.play(samples, sr)
+                    # Synthesis takes long enough for a barge-in to land during it,
+                    # when there is no playback yet for `cancel` to stop.
+                    with self._claim_lock:
+                        if self._cancel.is_set():
+                            break
+                        sd.play(samples, sr)
+                    self.last_speak_played = True
                     self._report_chunk(chunk, samples, sr, time.monotonic())
                     sd.wait()
                 except Exception as exc:  # never let a playback error break the daemon
-                    log.debug("Kokoro speak error: %s", exc)
+                    self.last_speak_error = exc
+                    log.warning("Kokoro could not speak: %s", exc)
                     break
 
     def cancel(self) -> None:
-        self._cancel.set()
-        try:
-            import sounddevice as sd
+        with self._claim_lock:
+            self._cancel.set()
+            try:
+                import sounddevice as sd
 
-            sd.stop()
-        except Exception:
-            pass
+                sd.stop()
+            except Exception:
+                pass

@@ -12,6 +12,7 @@ from __future__ import annotations
 import json as _json
 
 from yazses.diarize.labels import SpeakerLabelMap, render_attributed_markdown
+from yazses.postprocess.mdescape import escape_block
 from yazses.recimport.subtitles import merge_word_timestamps, write_srt, write_vtt
 
 VALID_FORMATS = ("txt", "md", "srt", "vtt", "json")
@@ -47,7 +48,7 @@ def _render_txt(result) -> str:
 
 def _render_md(result) -> str:
     if not result.diarized:
-        return (result.text or "").strip() + "\n" if result.text else ""
+        return escape_block((result.text or "").strip()) + "\n" if result.text else ""
     label_map = SpeakerLabelMap()
     for canonical, name in result.speaker_names.items():
         label_map.rename(canonical, name)
