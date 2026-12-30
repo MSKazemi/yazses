@@ -32,12 +32,12 @@ def _run(script: str, action: str, tmp_path: Path) -> tuple[Path, str]:
     for d in (run_user / "1000", usr_bin, fakes):
         d.mkdir(parents=True, exist_ok=True)
     log = tmp_path / "calls"
-    (fakes / "runuser").write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n')
-    (fakes / "id").write_text("#!/bin/sh\necho someone\n")
+    (fakes / "runuser").write_text(f'#!/bin/sh\necho "$@" >> "{log}"\n', encoding="utf-8")
+    (fakes / "id").write_text("#!/bin/sh\necho someone\n", encoding="utf-8")
     for f in fakes.iterdir():
         f.chmod(0o755)
     (usr_bin / "yazses").symlink_to("/home/someone/.local/bin/yazses")
-    (usr_bin / "yazses-daemon").write_text("a real file, not ours")
+    (usr_bin / "yazses-daemon").write_text("a real file, not ours", encoding="utf-8")
     script = script.replace("/run/user", str(run_user)).replace("/usr/bin/", f"{usr_bin}/")
     sock = socket.socket(socket.AF_UNIX)
     cwd = os.getcwd()
@@ -54,7 +54,7 @@ def _run(script: str, action: str, tmp_path: Path) -> tuple[Path, str]:
         )
     finally:
         sock.close()
-    return usr_bin, log.read_text() if log.exists() else ""
+    return usr_bin, log.read_text(encoding="utf-8") if log.exists() else ""
 
 
 @pytest.mark.parametrize("script", [_built_prerm, _packaged_prerm])

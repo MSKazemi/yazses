@@ -1072,6 +1072,11 @@ def test_iter_device_sets_pyserial_line_flags_and_restores_them(baud):
     import pty
     import termios
 
+    if baud != reader.DEFAULT_BAUD:
+        # A rate termios has no constant for can only be set by pyserial; without it the
+        # reader refuses (see test_a_baud_rate_that_cannot_be_set_is_an_error_not_silence).
+        pytest.importorskip("serial")
+
     master, slave = pty.openpty()
     try:
         # Start from a line with the flags the reader sets cleared, so the test shows the

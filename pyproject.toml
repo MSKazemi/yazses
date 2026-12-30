@@ -588,7 +588,7 @@ files = ["src"]
 module = [
     "bleak.*", "cv2.*", "df.*", "faster_whisper.*", "jeepney.*", "kokoro_onnx.*", "l2cs.*",
     "brainflow.*", "pylsl.*", "pyxdf.*", "llama_cpp.*", "mediapipe.*", "moonshine_onnx.*", "noisereduce.*",
-    "opencc.*",
+    "onnxruntime.*", "opencc.*",
     "pyannote.*", "pyatspi.*", "pynvim.*",
     "pywintypes.*", "resemblyzer.*", "sherpa_onnx.*", "silero_vad.*", "sounddevice.*",
     "speechbrain.*", "tomli_w.*", "torch.*", "win32file.*", "win32pipe.*", "Xlib.*",

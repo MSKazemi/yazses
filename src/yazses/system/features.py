@@ -1965,6 +1965,16 @@ def _gaze_session_caveat(*, preset: bool) -> str | None:
     return advice
 
 
+def _preset_selects_gaze(cfg) -> bool:
+    """Whether ``[handsfree]`` as written turns the gaze part on (a status read)."""
+    from yazses.config import handsfree_preset
+
+    try:
+        return bool(getattr(handsfree_preset(cfg), "gaze", False))
+    except AttributeError:  # a config double with no [handsfree] section
+        return False
+
+
 def enable_caveat(slug: str, cfg) -> str | None:
     """A measured reason this capability may not do what the user expects *here*.
 
@@ -1978,9 +1988,7 @@ def enable_caveat(slug: str, cfg) -> str | None:
     reason, and the honest move is to hand them the number, not the veto.
     """
     slug = (slug or "").strip().lower()
-    if slug == "gaze" or (
-        slug == PRESET_SLUG and getattr(getattr(cfg, "handsfree", None), "gaze", False)
-    ):
+    if slug == "gaze" or (slug == PRESET_SLUG and _preset_selects_gaze(cfg)):
         advice = _gaze_session_caveat(preset=slug == PRESET_SLUG)
         if advice:
             return advice
