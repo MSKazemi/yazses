@@ -3,11 +3,17 @@
 from __future__ import annotations
 
 import itertools
+import logging
 import socket
 from pathlib import Path
 from typing import Any
 
+from yazses.ipc.ownership import peer_problem, socket_dir_problem
 from yazses.ipc.protocol import INTERNAL_ERROR, NOT_REACHABLE, Request, Response, RpcError
+
+log = logging.getLogger(__name__)
+# The tray polls every second or so; say each refusal once per process.
+_warned: set[str] = set()
 
 
 class IpcCallError(RuntimeError):
@@ -46,6 +52,19 @@ class IpcTimeoutError(IpcUnreachableError):
     timeout_s: float | None = None
 
 
+class IpcUntrustedError(IpcUnreachableError):
+    """The socket, or the directory it is in, could be another user's. Nothing was sent."""
+
+    def __init__(self, socket_path: Path | str, reason: str) -> None:
+        super().__init__(socket_path)
+        message = f"Not connecting to {socket_path}: {reason}"
+        self.error = RpcError(code=NOT_REACHABLE, message=message)
+        self.args = (f"[{NOT_REACHABLE}] {message}",)
+        if message not in _warned:
+            _warned.add(message)
+            log.warning(message)
+
+
 class JsonRpcClient:
     """Synchronous JSON-RPC client.
 
@@ -68,7 +87,7 @@ class JsonRpcClient:
         try:
             with self._connect():
                 return True
-        except OSError:
+        except (OSError, IpcUntrustedError):
             return False
 
     def call(self, method: str, *, wait_s: float | None = None, **params: Any) -> Any:
@@ -107,6 +126,9 @@ class JsonRpcClient:
     # ------------------------------------------------------------------
 
     def _connect(self, timeout_s: float | None = None) -> socket.socket:
+        problem = socket_dir_problem(self._socket_path)
+        if problem is not None:
+            raise IpcUntrustedError(self._socket_path, problem)
         sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
         sock.settimeout(self._timeout_s if timeout_s is None else timeout_s)
         try:
@@ -114,6 +136,10 @@ class JsonRpcClient:
         except BaseException:
             sock.close()
             raise
+        problem = peer_problem(sock)
+        if problem is not None:
+            sock.close()
+            raise IpcUntrustedError(self._socket_path, problem)
         return sock
 
     @staticmethod

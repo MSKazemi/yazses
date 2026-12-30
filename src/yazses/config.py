@@ -448,6 +448,9 @@ class DisfluencyConfig:
     # Ollama's own compatibility route). Either way the endpoint must be loopback
     # unless `llm_allow_remote_endpoint` is set; this key does not change that.
     llm_api: str = "ollama"
+    # The default asks for paragraph breaks, but line breaks the model adds under it
+    # are typed as spaces, because a typed newline is Return. Only an edited prompt
+    # (or an app-profile prompt) that asks for lines lets the model add them.
     llm_system_prompt: str = (
         "Reformat only. Do not add facts and do not remove information. "
         "Preserve every proper noun, number, code identifier, and URL exactly "
@@ -546,6 +549,7 @@ class CommandsConfig:
     # "make this shorter" rewrites it in place using the LOCAL model configured
     # under [filters.disfluency]. OFF by default — it replaces text the user
     # already wrote, which is not something to switch on for them.
+    # Linux only: Windows and macOS cannot read the selection, so it is refused there.
     rewrite: bool = False
     # Seconds a local rewrite may take before it is abandoned and the selection
     # left alone. A stalled model must not hold the dictation pipeline.
@@ -1431,7 +1435,7 @@ class SnippetsConfig:
     ``entries`` maps a spoken trigger phrase to a template string. OFF by default.
     """
     enabled: bool = False
-    entries: dict = field(default_factory=dict)
+    entries: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -2752,7 +2756,8 @@ def load_config_checked(path: Path | None = None) -> LoadedConfig:
     from yazses.handsfree.preset import resolve_raw
 
     data, preset = resolve_raw(data)
-    if preset.refusal:
+    # The refusal is computed whether or not the preset was asked for.
+    if preset.requested and preset.refusal:
         problems.append(ConfigProblem("handsfree", "enabled", f"preset not applied: {preset.refusal}", False))
 
     hints = typing.get_type_hints(Config)

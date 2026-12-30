@@ -14,7 +14,7 @@ from __future__ import annotations
 import json
 import logging
 from pathlib import Path
-from typing import TYPE_CHECKING, Any
+from typing import TYPE_CHECKING, Any, Callable
 
 from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.commands.slm_schema import (
@@ -49,6 +49,25 @@ Examples:
 Utterance: "{transcript}"
 Classification:"""
 
+#: Context window. The fixed prompt is about a third of 1024 tokens; the rest holds
+#: the learned examples, the utterance and the answer.
+_N_CTX = 1024
+#: Most characters of learned examples put into the prompt. `few_shots.toml` only
+#: grows, and a prompt larger than the context window fails on every utterance.
+_MAX_EXAMPLE_CHARS = 1200
+
+
+def _newest_that_fit(examples: list[str]) -> list[str]:
+    """The newest (last) lines of *examples* that fit in `_MAX_EXAMPLE_CHARS`."""
+    kept: list[str] = []
+    used = 0
+    for line in reversed(examples):
+        used += len(line) + 1
+        if used > _MAX_EXAMPLE_CHARS:
+            break
+        kept.append(line)
+    return kept[::-1]
+
 class SLMRouter:
     """Tier 2 intent classifier backed by a local GGUF language model.
 
@@ -56,6 +75,9 @@ class SLMRouter:
     :meth:`classify` returns ``None`` so the caller falls back to the Tier 1
     regex result transparently.
     """
+
+    #: When set, replaces ``extra_examples`` at each inference.
+    examples_loader: Callable[[], list[str]] | None = None
 
     def __init__(
         self,
@@ -104,7 +126,7 @@ class SLMRouter:
             return
 
         try:
-            self._model = Llama(model_path=model_path, n_ctx=512, verbose=False)
+            self._model = Llama(model_path=model_path, n_ctx=_N_CTX, verbose=False)
             self._enabled = True
             logger.info("SLMRouter loaded model from %r (threshold=%.2f)", model_path, threshold)
         except Exception:
@@ -168,8 +190,11 @@ class SLMRouter:
         # Escape any embedded quotes so the model receives well-formed text.
         safe = transcript.replace('"', '\\"')
         prompt = _PROMPT_TEMPLATE.format(transcript=safe, catalogue=prompt_catalogue())
-        if self._extra_examples:
-            extra = "\n".join(self._extra_examples) + "\n"
+        if self.examples_loader is not None:
+            self._extra_examples = self.examples_loader()
+        examples = _newest_that_fit(self._extra_examples)
+        if examples:
+            extra = "\n".join(examples) + "\n"
             # Insert learned examples right before the utterance under test.
             prompt = prompt.replace("Utterance:", extra + "Utterance:", 1)
         return prompt
@@ -242,6 +267,7 @@ class SLMRouter:
             action=decision.action,
             args=decision.args,
             raw_text=original_transcript,
+            guessed=True,
         )
 
 

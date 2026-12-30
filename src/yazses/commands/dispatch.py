@@ -244,6 +244,32 @@ def dispatch(intent: CommandIntent, injector: InjectorBackend, notify_fn=None,
         injector.inject(intent.raw_text)
 
 
+#: Actions that type content (a name, a number, a shell command) as well as keys.
+_TYPING = frozenset({
+    "go_to_line", "go_to_function", "go_to_class", "go_to_file",
+    "new_function", "new_class", "new_file", "run_tests", "run_build",
+})
+
+
+def types_text(intent: CommandIntent, macro_table=None) -> bool:
+    """Whether `dispatch` would type content for ``intent``, not only press keys. Pure."""
+    if intent.intent == IntentType.DICTATE:
+        return True
+    if intent.intent == IntentType.MACRO:
+        trigger = intent.args.get("trigger", "")
+        macro = macro_table.get(trigger) if macro_table is not None else None
+        return macro is None or macro.type != "actions"
+    action = intent.action
+    if action in _TYPING:
+        return True
+    if action == "rename_symbol":
+        return bool(intent.args.get("name"))
+    if action == "run_command":
+        return bool(intent.args.get("cmd"))
+    # An action no table names is typed as its own words.
+    return action != "run_last" and action not in DEFAULT_KEYMAP
+
+
 def _execute(intent: CommandIntent, injector: InjectorBackend,
              macro_table=None, macro_context=None,
              keymap: Mapping[str, Sequence[str] | None] | None = None,

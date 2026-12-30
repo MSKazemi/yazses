@@ -36,3 +36,10 @@ def test_slotfill_unknown_kind_exits_nonzero():
     r = runner.invoke(cli.app, ["slotfill", "text", "--slot", "x:regex=foo"])
     assert r.exit_code == 1
     assert "unknown slot kind" in r.output.lower()
+
+
+def test_slotfill_equals_before_colon_is_a_bad_spec():
+    r = runner.invoke(cli.app, ["slotfill", "text", "--slot", "a=b:c"])
+    assert r.exit_code == 1, r.output
+    assert isinstance(r.exception, SystemExit), r.exception
+    assert "bad --slot" in r.output.lower()

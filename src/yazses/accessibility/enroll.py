@@ -46,7 +46,8 @@ def run_wizard(
     recorder_factory=None,
     output_fn=print,
 ) -> dict:
-    """Run the enrollment wizard. Returns the derived config values.
+    """Run the enrollment wizard. Returns the derived config values, or ``{}``
+    when the recordings cannot be used and nothing was written.
 
     Args:
         config_path: Path to config.toml. If None, uses platform default.
@@ -56,7 +57,15 @@ def run_wizard(
     """
     if recorder_factory is None:
         from yazses.audio.recorder import AudioRecorder
-        recorder_factory = lambda: AudioRecorder(sample_rate=16000, max_seconds=5)  # noqa: E731
+        device = None
+        if config_path is not None:
+            from yazses.config import load_config
+
+            # Calibrate the microphone dictation uses, not the OS default.
+            device = load_config(config_path).audio.device or None
+        recorder_factory = lambda: AudioRecorder(  # noqa: E731
+            sample_rate=16000, max_seconds=5, device=device
+        )
 
     output_fn("\nYazSes Accessibility Enrollment")
     output_fn("=" * 40)
@@ -105,13 +114,27 @@ def run_wizard(
         output_fn(f"  ✓ noise={nf:.4f}  speech={sp:.4f}")
 
     if len(noise_floors) < 5:
-        output_fn("\nWarning: fewer than 5 valid recordings. Using default values.")
-        return {"vad_threshold": 0.01, "min_silence_ms": 500}
+        output_fn(
+            "\nFewer than 5 valid recordings; nothing was written. Check the microphone "
+            "with `yazses audio devices`."
+        )
+        return {}
 
     vad_threshold = float(np.percentile(noise_floors, 95) * 3.0)
     vad_threshold = max(0.001, min(vad_threshold, 0.1))  # clamp to sane range
     min_silence_ms = int(max(500, np.percentile(pause_durations, 95)))
     min_silence_ms = min(min_silence_ms, 5000)  # max 5 s
+
+    # The daemon discards a clip quieter than the threshold. A silent microphone, or
+    # speaking during the first half second (read as room noise), lands here.
+    if float(np.median(speech_rms_values)) <= vad_threshold:
+        output_fn(
+            "\nNothing was written: your speech was not louder than the threshold these "
+            "recordings give, so dictation would discard it.\n"
+            "Check the microphone, wait a moment after \"Recording...\" before speaking, "
+            "and run it again."
+        )
+        return {}
 
     output_fn("\nDerived settings:")
     output_fn(f"  vad_threshold   = {vad_threshold:.4f}")

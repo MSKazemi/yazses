@@ -433,7 +433,9 @@ The rules behind it:
   `yazses-cli.exe --cli packs probe <name>`, which mounts the staged tree and imports
   `entry_modules`, with a 120 s timeout. A native crash kills only the child. If every step
   passes: `os.replace` into `packs/<build-id>/<name>/`, write `COMPLETE`, update
-  `packs/state.json`, delete the archive. If any step fails: delete staging and the
+  `packs/state.json`, delete the archive. A running install refreshes the lock's mtime every
+  60 s, because the download's deadline can exceed the 2 h after which a lock is stale. If any
+  step fails: delete staging and the
   download, leave config unchanged, and report the step that failed.
 - **Extraction is defensive** even though the archive is hash-verified. Every entry name is
   checked against an allowlist: relative, no drive or UNC prefix, no `..`, no symlink or

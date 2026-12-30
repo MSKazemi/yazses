@@ -12,6 +12,7 @@ from __future__ import annotations
 import json as _json
 
 from yazses.diarize.labels import SpeakerLabelMap, render_attributed_markdown
+from yazses.postprocess.cleaner import clean_text
 from yazses.postprocess.mdescape import escape_block
 from yazses.recimport.subtitles import merge_word_timestamps, write_srt, write_vtt
 
@@ -73,9 +74,15 @@ def _render_subtitles(result, fmt: str) -> str:
     Segments are built per contiguous speaker run, so a caption can never straddle a
     speaker change, and each is prefixed with the display name when the recording is
     diarized. An undiarized transcript is unchanged.
+
+    A word no speaker turn covers stays in the current speaker's caption, as
+    ``merge_utterances`` does for txt and md. A caption holding only what ``clean_text``
+    drops (``. . .`` over room noise) is left out, as it is from those formats.
     """
     runs: list[tuple[str, list]] = []
     for spk, start, end, text in result.assigned or ():
+        if result.diarized and not spk and runs:
+            spk = runs[-1][0]
         if runs and runs[-1][0] == spk:
             runs[-1][1].append((text, start, end))
         else:
@@ -85,7 +92,8 @@ def _render_subtitles(result, fmt: str) -> str:
     for spk, triples in runs:
         name = _display(result, spk) if result.diarized else ""
         for seg_start, seg_end, text in merge_word_timestamps(triples):
-            segments.append((seg_start, seg_end, f"{name}: {text}" if name else text))
+            if clean_text(text):
+                segments.append((seg_start, seg_end, f"{name}: {text}" if name else text))
     return write_srt(segments) if fmt == "srt" else write_vtt(segments)
 
 

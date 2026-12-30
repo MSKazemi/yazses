@@ -1024,3 +1024,24 @@ def test_a_narrow_smooth_bump_does_not_fire(fs):
 @pytest.mark.parametrize("ms", [50.0, 80.0, 120.0])
 def test_a_smooth_bump_as_wide_as_the_minimum_burst_does_not_fire(ms):
     assert sum(_fires(500.0, s, shape="hann", amp=1000.0, ms=ms) for s in range(12)) == 0
+
+
+@pytest.mark.parametrize("mvc_ratio", [4.0, 6.0])
+def test_a_flat_stretch_does_not_make_the_returning_noise_a_squeeze(mvc_ratio):
+    """A dead input must not drag the baseline, and with it the on level, under the noise."""
+    fs = 1000.0
+    base, _ = _calibration(fs)
+    det = EmgOnsetDetector(OnsetThresholds.from_calibration(base, mvc_ratio * base))
+    x = _noise_segments(fs, [(5.0, 1.0), (60.0, 0.0), (30.0, 1.0)], seed=25)
+    assert _feed(det, x, fs, size=50) == []
+
+
+def test_the_baseline_follows_a_sensor_that_became_much_quieter():
+    """Quiet is not flat: real noise well under the floor still pulls the baseline down to it."""
+    fs = 1000.0
+    base, mvc = _calibration(fs)
+    th = OnsetThresholds.from_calibration(base, mvc)
+    det = EmgOnsetDetector(th)
+    x = _noise_segments(fs, [(65.0, 0.2)], seed=26)
+    assert _feed(det, x, fs, size=50) == []
+    assert det.baseline == pytest.approx(0.25 * th.baseline, rel=0.05)

@@ -115,13 +115,14 @@ guard doing its job.)
 request and never carries dictation — a distinction kept in writing because "it only runs
 git" is the reasoning that would wave through a later change piping a transcript into it.
 
-Two more modules import `socket` and **cannot reach the network at all**, because
+Three more modules import `socket` and **cannot reach the network at all**, because
 `AF_UNIX` is a filesystem object rather than an address:
 
 | Module | What it is |
 |---|---|
 | `ipc/client.py` | `AF_UNIX` stream socket to the daemon's socket path |
 | `ipc/server.py` | `AF_UNIX` stream socket, bound to that path |
+| `ipc/ownership.py` | reads the peer's user id from the client's `AF_UNIX` socket; opens none |
 | `remote/agent.py` | `asyncio.start_server` bound to **127.0.0.1** — the far end of the user's own SSH tunnel |
 | `platform/emg/ble_backend.py` | `asyncio` driving a Bluetooth LE sensor; a radio, not an IP network |
 | `biosignal/myo.py` | `asyncio` running bleak for a Myo armband's raw EMG over Bluetooth LE; the same radio-not-network case |

@@ -233,11 +233,15 @@ by the time you say it, the wrong text is already in your shell.
 
 ```bash
 yazses features enable staged   # off by default
-yazses staged status            # what is waiting, and how much
+yazses staged status            # everything waiting, and how much
 yazses staged commit            # type it into the focused app
 yazses staged undo              # drop the last burst ("scratch that" does this too)
 yazses staged discard           # drop everything pending
 ```
+
+While text is pending, "undo that" drops the last burst, and spoken commands that
+would edit or submit in the focused app ("new line", "press enter", "run the tests")
+are not performed. Hold the command key to run one anyway.
 
 **Commit is a deliberate action, not a spoken word.** A spoken commit inside a buffer
 whose purpose is catching mis-recognition can be triggered by the very
@@ -1251,7 +1255,7 @@ options:
 |---|---|
 | `yazses camera status` | Whether the camera is ON or OFF, which YazSes features hold the device right now, which camera looks covered (or looked covered and can no longer be read), and why a reopen failed, if it did. |
 | `yazses camera off` | Release the camera for every camera feature (face switch, gaze, Head-Pointer) so a video-call app can open it. Dictation keeps working. |
-| `yazses camera on` | Let the enabled camera features reopen the camera, and say why if one could not. Run it again to retry a camera another app was holding. Also takes a covered camera back at once for another look. |
+| `yazses camera on` | Let the enabled camera features reopen the camera, and say why if one could not. Run it again to retry a camera another app was holding. Also takes a covered camera back at once for another look. A face switch or gaze stopped by `yazses handsfree pause` stays stopped until `yazses handsfree resume`; `status` says so. |
 | `yazses camera list` | Every camera with its index, name and stable `/dev/v4l/by-id/...` path. Works without the daemon. |
 | `yazses camera use <name-or-path>` | Move every camera feature to that camera now (name, part of a name, index or by-id path); not saved. A missing or ambiguous name changes nothing and lists the cameras. |
 | `yazses camera use <name-or-path> --save` | The same, and also remember it in the config file (`[camera]`) so it applies after a restart. With no daemon running it only saves. |
@@ -1357,9 +1361,10 @@ with a `[[facegesture.switches]]` entry. `select` acts only while the Head-Point
 tracking, not paused, not clutched, and the hands-free gate is open, and at most once per second;
 otherwise it does nothing and `status` says why. `confirm` / `cancel` answer a command the daemon is
 holding for confirmation (the same hold the spoken "confirm" answers) and do nothing when none is
-waiting. `pause_pointer` pauses every hands-free input when `[handsfree_safety]` is on; with it off it
-pauses a running Head-Pointer only, as `yazses handsfree pause` does, and `yazses headpointer resume`
-undoes it. With neither, it does nothing and the daemon log says which setting to turn on.
+waiting. `pause_pointer` pauses every hands-free input when `[handsfree_safety]` is on. With it off it
+pauses a running Head-Pointer only, and `yazses headpointer resume` undoes it; with no Head-Pointer
+running it does what `yazses handsfree pause` does (stops the face switch itself, gaze and the
+microphone inputs), and `yazses handsfree resume` undoes it; there is no spoken or camera resume.
 
 ### `yazses eye-eval` — scripted eye-control evaluation
 
@@ -1754,8 +1759,8 @@ Stop, re-arm and inspect every camera-driven hands-free input at once (the same 
 | Command | What it does |
 |---|---|
 | `yazses handsfree status` | State (active, paused or faulted), health of the camera, pointer, calibration and face switch, and what to do next. States, flags and ages only. |
-| `yazses handsfree pause` | Stop all hands-free input. With `[handsfree_safety]` off it stops the Head-Pointer only, and says so. |
-| `yazses handsfree resume` | Explicit re-arm after a pause or a fault. Refused, with the reason, while a source is stale or faulted. With `[handsfree_safety]` on and no input source registered (a Voice Mouse Grid or microphone-only setup), it lifts the pause. When sources exist and none can re-arm, the pause stays in force: the reply says so, names the refused sources and the inputs still paused, and exits with status 1. |
+| `yazses handsfree pause` | Stop all hands-free input. With `[handsfree_safety]` off there is no shared pause, so it stops each input that is running on its own (the Head-Pointer, the face switch, gaze and the microphone inputs; not gesture chords) and names each one. It releases the face switch's and gaze's camera without switching the camera off: `yazses camera on` does not undo it. A paused gaze chooses no window, so dictation goes to the focused one and "close this" can still act on it unless `[gaze] refuse_destructive_fallback` is on. |
+| `yazses handsfree resume` | Explicit re-arm after a pause or a fault. Refused, with the reason, while a source is stale or faulted. With `[handsfree_safety]` on and no input source registered (a Voice Mouse Grid or microphone-only setup), it lifts the pause. When sources exist and none can re-arm, the pause stays in force: the reply says so, names the refused sources and the inputs still paused, and exits with status 1. It never reopens a camera you switched off with `yazses camera off`. |
 | `yazses handsfree enable` | Turn the hands-free preset on: writes only `[handsfree] enabled = true`; the per-feature settings are filled in when the config loads. Needs `--force` (it turns on experimental camera features); refused, naming the key, if your config weakens the safety floor. Installs missing packages first unless you pass `--no-install`. |
 | `yazses handsfree explain` | Print the exact per-feature settings the preset sets, and which are yours, without applying anything. Works whether or not the preset is on. |
 | `yazses handsfree disable` | Turn the preset off: stops hands-free input now and says what `yazses restart` releases (the camera). Your calibration and your own settings are kept. |
@@ -2117,7 +2122,10 @@ has no cursor motion, and no YazSes VS Code extension is published.
 Hold the command key (or, with auto-detect, the dictation key) and say one of
 these. Phrases are matched case-insensitively and trailing punctuation is ignored,
 so "Save file." works the same as "save". Spelled-out numbers ("delete the last
-**three** words") are accepted.
+**three** words") are accepted
+where a count or line number is expected. A command after "run" and a file, class,
+function or symbol name are kept as spoken: only the sentence punctuation is removed,
+so "run cd .." stays `cd ..` and "run echo one" types `echo one`.
 
 | Say | Does |
 |---|---|
@@ -2148,7 +2156,9 @@ so "Save file." works the same as "save". Spelled-out numbers ("delete the last
     Friday" would have executed it in whatever window had focus.
 
     So the open-ended form only fires while the **command key** is held
-    (`[hotkey] command_key`). Without it, the words are typed like any other
+    (`[hotkey] command_key`), or in command mode entered another way (a face switch
+    or muscle squeeze set to command, or a whisper with Whisper-Aware Mode's command
+    channel). Otherwise the words are typed like any other
     dictation. The closed-vocabulary forms — "run the tests", "run the build",
     "run that" — are unambiguous whole utterances and still work without it.
 
@@ -2160,7 +2170,9 @@ Natural-language commands beyond this fixed list go through the Tier 2 SLM route
 which is **off unless you point `[commands] slm_model_path` at a local GGUF model** and
 have `llama-cpp-python` installed. It is consulted only when the Tier 1 grammar decides
 an utterance is plain dictation, and its answer is taken only above
-`[commands] slm_confidence_threshold`.
+`[commands] slm_confidence_threshold`. A terminal command guessed by the router (including
+"run the tests" in other words) runs only while the command key is held; otherwise the words
+are typed.
 
 ### Voice punctuation (opt-in)
 
@@ -2263,6 +2275,10 @@ Point an MCP client at it:
 | `transcribe(path, diarize)` | Turn an audio or video file into text, entirely on this machine. Nothing is uploaded. Leave `diarize` out to follow your `[recimport] diarize` setting (off by default). | always |
 | `ask_human(question, timeout_s)` | Ask **you** a question out loud (at most 2000 characters) and return your spoken answer. | `[mcp] ask_human = true` |
 
+`transcribe` puts a bracketed warning line above the text when the audio carried
+no signal or no speech (the text is then likely invented, not heard), when speaker
+labelling failed, or when the speaker labels look unreliable.
+
 `ask_human` is the reason this exists. An agent stuck on a decision only a person
 can make otherwise has to put text on a screen and wait to be noticed; speaking is
 the cheapest interrupt you can service, because it needs neither your eyes nor your
@@ -2273,7 +2289,9 @@ offered and always refuses teaches a model to stop calling it. When on:
 
 - **`[mcp] ask_human_per_hour`** (default 3) is a budget shared by every caller, so
   it limits interruptions to *you* rather than per agent. Nothing a caller does
-  earns another slot.
+  earns another slot. A question counts once it has been spoken, whether or not
+  you answer; one that never reached you (no working voice or audio output) does
+  not count.
 - Nothing is spoken **while you are dictating**; the question waits, and costs the
   agent nothing.
 - The caller is **named** in what is spoken.
@@ -2409,7 +2427,7 @@ Inspect or clear the local learning corpus.
 |---|---|
 | `yazses corpus status` | Show corpus location, event/discard/flag counts, size, and date range. |
 | `yazses corpus forget --minutes N` / `-m N` | Delete events captured in the last `N` minutes (e.g. after dictating something private). |
-| `yazses corpus destroy --i-mean-it` | Irreversibly delete the corpus database (`corpus.db`) and its audio clips (`clips/`). Leaves `corpus.key` and the rest of the data directory. `--i-mean-it` is required. |
+| `yazses corpus destroy --i-mean-it` | Irreversibly delete the corpus database (`corpus.db`), its audio clips (`clips/`) and `few_shots.toml`. Leaves `corpus.key` and the rest of the data directory. `--i-mean-it` is required. |
 
 ```bash
 yazses corpus status                 # location, counts, size, date range

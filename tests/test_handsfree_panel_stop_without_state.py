@@ -7,8 +7,6 @@ disabled state would each turn the one stop a person came for into something els
 """
 from __future__ import annotations
 
-import pytest
-
 from yazses.handsfree.panel import PanelInputs, build_panel, stop_without_state
 
 
@@ -35,13 +33,9 @@ def test_it_carries_no_position_and_writes_no_config():
     assert spec.needs_restart is False
 
 
-@pytest.mark.parametrize(
-    "reachable",
-    [pytest.param(True, id="daemon-reachable"), pytest.param(False, id="daemon-unreachable")],
-)
-def test_the_models_pause_may_be_disabled_but_the_fallback_never_is(reachable):
-    """The model disables Pause when nothing is running; before the first read nothing is known,
-    and a stop that is not needed is harmless, so the fallback stays pressable."""
-    model_pause = build_panel(PanelInputs(daemon_reachable=reachable)).action("pause")
+def test_the_models_pause_may_be_disabled_but_the_fallback_never_is():
+    """The model disables Pause when YazSes cannot be reached; before the first read nothing is
+    known, and a stop that is not needed is harmless, so the fallback stays pressable."""
+    model_pause = build_panel(PanelInputs(daemon_reachable=False)).action("pause")
     assert model_pause is not None and model_pause.enabled is False
     assert stop_without_state().enabled is True

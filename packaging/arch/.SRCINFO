@@ -17,6 +17,7 @@ pkgbase = yazses
 	depends = python-cryptography
 	depends = python-evdev
 	depends = python-xlib
+	depends = python-jeepney
 	depends = pyside6
 	depends = portaudio
 	depends = python-faster-whisper

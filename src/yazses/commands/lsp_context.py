@@ -12,9 +12,15 @@ import os
 import threading
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, Protocol
+from typing import Any, Callable, Protocol, TypeVar
 
 log = logging.getLogger(__name__)
+
+_T = TypeVar("_T")
+
+# pynvim has no request timeout, and Neovim holds back most requests while it sits at a
+# prompt or waits for a key. Above the 1 s the documentSymbol query may take itself.
+_RPC_TIMEOUT_S = 3.0
 
 
 @dataclass
@@ -91,13 +97,59 @@ class NeovimBridge:
         self._socket_path = socket_path
         self._nvim: Any = None
         self._available: bool = True
+        self._guard = threading.Lock()  # one RPC at a time: the session is not thread-safe
+        self._worker: threading.Thread | None = None
 
         try:
             import pynvim  # noqa: F401 — probe import only
         except ImportError:
             self._available = False
 
+    def _bounded(self, call: Callable[[], _T], default: _T) -> _T:
+        """Run one editor round trip, giving up after ``_RPC_TIMEOUT_S``.
+
+        A stuck call is abandoned on its daemon thread, and every later call returns
+        *default* at once until it finishes, so threads never pile up behind it.
+        """
+        with self._guard:
+            if self._worker is not None and self._worker.is_alive():
+                return default
+            result = [default]
+
+            def _run() -> None:
+                result[0] = call()
+
+            self._worker = threading.Thread(target=_run, daemon=True)
+            self._worker.start()
+            self._worker.join(_RPC_TIMEOUT_S)
+            if self._worker.is_alive():
+                log.debug("NeovimBridge: no answer in %.0f s; giving up", _RPC_TIMEOUT_S)
+                self._nvim = None
+                return default
+            return result[0]
+
     def connect(self) -> bool:
+        return self._bounded(self._attach, False)
+
+    def read_cursor_line(self) -> str | None:
+        """Return the text of the line the cursor is on, or ``None`` on failure.
+
+        Used by the learning loop's EditWatcher to read back what the user typed
+        after a dictation. Never raises.
+        """
+        return self._bounded(self._read_cursor_line, None)
+
+    def get_context(self) -> CodeContext | None:
+        return self._bounded(self._read_context, None)
+
+    def get_symbols(self) -> dict[str, int]:
+        empty: dict[str, int] = {}
+        return self._bounded(self._read_symbols, empty)
+
+    def apply_motion(self, kind: str, payload: object) -> bool:
+        return self._bounded(lambda: self._move(kind, payload), False)
+
+    def _attach(self) -> bool:
         if not self._available:
             return False
         if not self._socket_path or not os.path.exists(self._socket_path):
@@ -112,13 +164,8 @@ class NeovimBridge:
             self._nvim = None
             return False
 
-    def read_cursor_line(self) -> str | None:
-        """Return the text of the line the cursor is on, or ``None`` on failure.
-
-        Used by the learning loop's EditWatcher to read back what the user typed
-        after a dictation. Never raises.
-        """
-        if self._nvim is None and not self.connect():
+    def _read_cursor_line(self) -> str | None:
+        if self._nvim is None and not self._attach():
             return None
         try:
             nvim = self._nvim  # type: ignore[assignment]
@@ -130,10 +177,9 @@ class NeovimBridge:
             self._nvim = None
             return None
 
-    def get_context(self) -> CodeContext | None:
-        if self._nvim is None:
-            if not self.connect():
-                return None
+    def _read_context(self) -> CodeContext | None:
+        if self._nvim is None and not self._attach():
+            return None
 
         try:
             nvim = self._nvim  # type: ignore[assignment]
@@ -168,8 +214,8 @@ class NeovimBridge:
             self._nvim = None
             return None
 
-    def get_symbols(self) -> dict[str, int]:
-        if self._nvim is None and not self.connect():
+    def _read_symbols(self) -> dict[str, int]:
+        if self._nvim is None and not self._attach():
             return {}
         try:
             nvim = self._nvim  # type: ignore[assignment]
@@ -209,8 +255,8 @@ return symbols
             self._nvim = None
             return {}
 
-    def apply_motion(self, kind: str, payload: object) -> bool:
-        if self._nvim is None and not self.connect():
+    def _move(self, kind: str, payload: object) -> bool:
+        if self._nvim is None and not self._attach():
             return False
         try:
             nvim = self._nvim  # type: ignore[assignment]
@@ -232,7 +278,10 @@ return symbols
                 # `search()` returns the line it landed on, or 0 for no match, so a target
                 # that is not in the buffer is a failure the caller can see rather than a
                 # silent no-op that claims success.
-                line = nvim.funcs.search(r"\V" + str(payload), "w")
+                # `\c`: spoken targets arrive lower-cased, the buffer's names do not.
+                # A backslash is the one character `\V` still treats as special.
+                pattern = str(payload).replace("\\", "\\\\")
+                line = nvim.funcs.search(r"\V\c" + pattern, "w")
                 return bool(line)
             return False
         except Exception:

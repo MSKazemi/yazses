@@ -1,7 +1,8 @@
 """Streaming partials must be taken back when a burst does not type (#796).
 
-With ``[streaming] enabled`` the hold start types live partial text before any
-gate has seen the utterance. Every path out of ``_on_hold_end`` that consumes the
+Staged mode types no partials at all; its cancel tests below cover the fallback in
+``_on_hold_end``. With ``[streaming] enabled`` the hold start types live partial
+text before any gate has seen the utterance. Every path out of ``_on_hold_end`` that consumes the
 burst without typing it has to cancel those partials, or they stay in the editor
 and a later commit types the staged buffer on top of them (duplicated text).
 
@@ -18,6 +19,7 @@ from yazses.config import Config
 from yazses.core.daemon import Daemon
 from yazses.inject.streaming import StreamingInjector
 from yazses.platform import get_platform
+from yazses.stt.streaming import StreamingEngine
 
 PARTIAL = "hello "
 
@@ -120,6 +122,30 @@ def test_ordinary_dictation_without_staged_leaves_the_text_typed(mocker):
     d._injector.inject_key_sequence.assert_called()
     typed = [c.args[0] for c in d._injector.inject.call_args_list]
     assert any("world" in t for t in typed)
+
+
+def test_a_staged_hold_never_starts_live_partials(mocker, sandbox_paths):
+    d = _daemon(mocker, staged=True)
+    d._stream_injector = None  # a real hold start, not the pre-seeded partial
+    d._injector.reset_mock()
+    d._recorder.start = mocker.MagicMock()
+    d._earcon = mocker.MagicMock()
+    d._stream_engine = mocker.MagicMock(spec=StreamingEngine)
+    d._state.ready = True
+
+    d._on_hold_start(0)
+    d._recorder.start.assert_called_once()
+    assert d._stream_injector is None
+    assert not d._streaming_active
+    d._stream_engine.start.assert_not_called()
+
+    d._on_hold_end()
+    assert d._staged.chunks, "the burst should still be staged, from the batch decode"
+    d._engine.transcribe.assert_called_once()
+    d._stream_engine.commit.assert_not_called()
+    d._injector.inject.assert_not_called()
+    d._injector.inject_backspaces.assert_not_called()
+    d._injector.inject_key_sequence.assert_not_called()
 
 
 # ---- the four other early returns in the dictation branch --------------------

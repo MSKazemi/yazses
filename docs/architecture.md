@@ -155,10 +155,19 @@ has.** Getting it wrong is not a worse suggestion, it is lost text. So each
 instruction carries its own plausibility band — "make this shorter" returning
 something longer has not followed the instruction, and "fix the grammar" that
 halves the text has deleted content — and a model that answers with a preamble
-("Sure, here is…") is refused as having treated the prompt as chat. **Every
+("Sure, here is…") is refused as having treated the prompt as chat. A result
+with more lines than the selection is refused too, unless the instruction asked
+for a list or lines, because a typed newline is Return. **Every
 rejection leaves the selection untouched**, and the original is put on the
 clipboard *before* the model runs, so the undo path exists before the risky step
 rather than after it. Off by default under `[commands] rewrite`.
+
+**Linux only for now.** Windows and macOS have no way here to read the selection, and
+an empty read would send the rewrite to the last-dictation fallback, which types over
+whatever is selected. `platform.factory.get_selection_unavailable_reason()` names that
+case, and the daemon refuses the command with a notification before it runs the model
+or touches the clipboard. `[context]` reads with the same Linux tools and stays empty
+on those systems; `yazses features enable` says so for both.
 
 **A squeeze can now carry which mode, not just when.** `platform/emg/pressure.py`
 turns raw EMG into a level — relaxed / light / hard — using the Teager–Kaiser

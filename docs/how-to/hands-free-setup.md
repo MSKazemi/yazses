@@ -217,7 +217,7 @@ Every one of these needs neither a precise pointer nor the camera, except the ch
 | the **Pause** button on the Hands-free page of the settings window (keyboard letter **P** on Windows and Linux) | the settings window |
 | saying the stop phrase as a whole utterance, see [Stop hands-free input by voice](hands-free-voice-stop.md) | a dictation burst; it only pauses |
 | the chord brow-raise + shake | the camera, so it cannot help once the camera is lost |
-| a face switch you bound to `pause_pointer` (`[[facegesture.switches]]`) | the camera; with the global stop off it pauses the Head-Pointer only |
+| a face switch you bound to `pause_pointer` (`[[facegesture.switches]]`) | the camera; with the global stop off it pauses a running Head-Pointer only, or, with no Head-Pointer, does what `yazses handsfree pause` does |
 | `yazses handsfree disable` | pauses everything now; `yazses restart` then releases the camera |
 
 If the camera is lost, stopping needs a keyboard, a terminal (`yazses stop`, `yazses handsfree pause`) or

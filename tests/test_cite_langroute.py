@@ -1,6 +1,8 @@
 """Citation-by-Voice (ADR-v2-071) + Per-Language Auto Switching (ADR-v2-072) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.cite.library import Entry, format_citation, parse_bibtex, resolve_citation
 from yazses.langroute.route import LangRegistry, ModelChoice, route_language
 
@@ -98,3 +100,9 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "cite" in slugs and "langroute" in slugs
     assert Config().cite.enabled is False and Config().langroute.enabled is False
+
+
+@pytest.mark.parametrize("author", ["van der Berg, Jan", "Jan van der Berg"])
+def test_surname_particles_are_kept(author):
+    entry = Entry(key="berg2020", authors=author, year="2020")
+    assert format_citation(entry, "apa") == "van der Berg (2020)"

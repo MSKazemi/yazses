@@ -59,6 +59,7 @@ WM_KEYUP = 0x0101
 WM_SYSKEYDOWN = 0x0104
 WM_SYSKEYUP = 0x0105
 WM_QUIT = 0x0012
+PM_NOREMOVE = 0x0000
 
 # Virtual key codes (subset; see Microsoft "Virtual-Key Codes" docs).
 VK_BACK = 0x08
@@ -150,6 +151,11 @@ def _load_user32():
     user32.GetMessageW.argtypes = [
         ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT
     ]
+    user32.PeekMessageW.restype = wintypes.BOOL
+    user32.PeekMessageW.argtypes = [
+        ctypes.POINTER(wintypes.MSG), wintypes.HWND, wintypes.UINT, wintypes.UINT,
+        wintypes.UINT,
+    ]
     user32.PostThreadMessageW.restype = wintypes.BOOL
     user32.PostThreadMessageW.argtypes = [
         wintypes.DWORD, wintypes.UINT, wintypes.WPARAM, wintypes.LPARAM
@@ -199,6 +205,8 @@ class WindowsHotkey:
         self._hook_handle: int | None = None
         self._hook_thread_id: int | None = None
         self._hook_proc = None  # Strong ref so the C callback isn't GC'd.
+        # A stop() that lands before run() has a message queue has nothing to post to.
+        self._stop_requested = threading.Event()
 
     # ------------------------------------------------------------------
 
@@ -209,7 +217,16 @@ class WindowsHotkey:
         user32 = self._user32 = _load_user32()
         kernel32 = _load_kernel32()
 
+        # PostThreadMessageW fails for a thread that has no message queue, and Windows
+        # creates one only at the thread's first User/GDI call. Make that call before
+        # publishing the thread id, so a stop() that sees the id can always post to it.
+        # A stop() that did not see it has set the event checked just below.
+        msg = wintypes.MSG()
+        user32.PeekMessageW(ctypes.byref(msg), None, 0, 0, PM_NOREMOVE)
         self._hook_thread_id = kernel32.GetCurrentThreadId()
+        if self._stop_requested.is_set():
+            self._teardown()
+            return
 
         # Build and pin the callback.
         self._hook_proc = _LowLevelKeyboardProc(self._on_hook)
@@ -229,7 +246,6 @@ class WindowsHotkey:
         log.info("WH_KEYBOARD_LL installed for key_id=%s (vk=0x%x)", self._key_id, self._vk)
 
         try:
-            msg = wintypes.MSG()
             while True:
                 rv = user32.GetMessageW(ctypes.byref(msg), None, 0, 0)
                 if rv == 0:  # WM_QUIT
@@ -243,6 +259,7 @@ class WindowsHotkey:
             self._teardown()
 
     def stop(self) -> None:
+        self._stop_requested.set()
         self._cancel_timer()
         if self._hook_thread_id is None:
             return

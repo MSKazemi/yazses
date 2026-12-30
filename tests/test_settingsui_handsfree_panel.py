@@ -338,26 +338,18 @@ def test_dwell_off_is_its_own_button(qapp):
     assert dict(rig.performed[-1].ipc.params) == {"action": "dwell", "enabled": False}
 
 
-def test_mapping_choices_that_do_nothing_are_disabled_and_explained(qapp):
-    # No global stop and no running Head-Pointer: pause_pointer has nothing to pause (#407).
-    rig = _Rig(qapp, _inputs(face_on=True, safety_cfg=False, hp_on=False))
-    combo = rig.panel._map_widgets["smile"][1]
-    items = {combo.itemData(i): combo.model().item(i) for i in range(combo.count())}
-    assert items["hold_to_command"].isEnabled()
-    for key in ("select", "confirm", "cancel"):
-        assert items[key].isEnabled(), key
-    assert not items["pause_pointer"].isEnabled()
-    assert items["pause_pointer"].toolTip()
-
-    # With the global stop off but a Head-Pointer running, pause_pointer pauses that
-    # pointer, as `handsfree pause` does, so the panel offers it (#407).
-    rig = _Rig(qapp, _inputs(face_on=True, safety_cfg=False))
-    combo = rig.panel._map_widgets["smile"][1]
-    items = {combo.itemData(i): combo.model().item(i) for i in range(combo.count())}
-    assert items["pause_pointer"].isEnabled()
+def test_every_mapping_choice_is_enabled_even_without_the_gate_or_a_pointer(qapp):
+    # #1017: with no global stop and no running Head-Pointer, pause_pointer runs `handsfree
+    # pause` (which stops the face switch itself), so it is offered in every configuration.
+    for hp_on in (False, True):
+        rig = _Rig(qapp, _inputs(face_on=True, safety_cfg=False, hp_on=hp_on))
+        combo = rig.panel._map_widgets["smile"][1]
+        items = {combo.itemData(i): combo.model().item(i) for i in range(combo.count())}
+        for key in ("hold_to_command", "select", "confirm", "cancel", "pause_pointer"):
+            assert items[key].isEnabled(), (key, hp_on)
 
 
-def test_saving_a_valid_mapping_writes_a_table_and_an_invalid_one_writes_nothing(qapp):
+def test_saving_a_mapping_writes_a_table(qapp):
     rig = _Rig(qapp, _inputs(face_on=True))
     combo = rig.panel._map_widgets["smile"][1]
     combo.setCurrentIndex(combo.findData("hold_to_command"))
@@ -366,12 +358,14 @@ def test_saving_a_valid_mapping_writes_a_table_and_an_invalid_one_writes_nothing
     assert isinstance(spec.config[0], ConfigTableArray)
     assert spec.config[0].entries == ((("gesture", "smile"), ("intent", "hold_to_command")),)
 
+    # pause_pointer with no gate and no Head-Pointer is wired since #1017: it is saved too.
     rig = _Rig(qapp, _inputs(face_on=True, safety_cfg=False, hp_on=False))
     combo = rig.panel._map_widgets["smile"][1]
-    combo.setCurrentIndex(combo.findData("pause_pointer"))  # programmatic: a disabled item
+    combo.setCurrentIndex(combo.findData("pause_pointer"))
     rig.button("map_smile").click()
-    assert rig.performed == []
-    assert rig.panel._result.text().startswith("Not saved:")
+    assert rig.performed[-1].config[0].entries == (
+        (("gesture", "smile"), ("intent", "pause_pointer")),
+    )
 
 
 def test_the_saved_mapping_is_shown_without_overwriting_a_combo_being_edited(qapp):

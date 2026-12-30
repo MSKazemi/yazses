@@ -29,6 +29,7 @@ from yazses.packs.manifest import (
 )
 from yazses.packs.policy import Capability, capability
 from yazses.packs.state import TreeFact, claimed_dirs, empty_state, parse_state
+from yazses.system.private_files import replace_file
 
 if TYPE_CHECKING:
     from yazses.platform.base import PackRuntime
@@ -108,7 +109,7 @@ def write_state(layout: PackLayout, doc: Mapping[str, Any]) -> None:
     layout.root.mkdir(parents=True, exist_ok=True)
     tmp = layout.state_file.with_name(f"{layout.state_file.name}.{os.getpid()}.tmp")
     tmp.write_text(dump_state(doc), encoding="utf-8")
-    os.replace(tmp, layout.state_file)
+    replace_file(tmp, layout.state_file)
 
 
 def read_complete(tree: Path) -> str | None:

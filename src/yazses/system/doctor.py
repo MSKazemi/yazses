@@ -66,8 +66,48 @@ def _binary_runs(cmd: list[str]) -> bool:
     return r.returncode == 0
 
 
+def _clipboard_injection_check(is_wayland: bool) -> _Check:
+    """The verdict for a forced ``[injection] backend = clipboard``.
+
+    `ClipboardInjector` copies and then presses Ctrl+V, with one tool for each half:
+    ``wl-copy`` and then ydotool or wtype on Wayland, ``xclip`` and then ``xdotool``
+    otherwise. A copy tool alone leaves every dictation on the clipboard, untyped.
+    """
+    from yazses.inject.auto import ydotool_ready
+
+    copy_tool = "wl-copy" if is_wayland else "xclip"
+    if not shutil.which(copy_tool):
+        return ("Injection", "FAIL",
+                f"`[injection] backend = clipboard` but {copy_tool} is not installed "
+                "(wl-copy on Wayland, xclip on X11) — run `yazses setup`")
+    if is_wayland:
+        desktop = os.environ.get("XDG_CURRENT_DESKTOP", "").lower()
+        wtype_works = shutil.which("wtype") and not any(
+            d in desktop for d in _UINPUT_ONLY_DESKTOPS
+        )
+        can_paste = ydotool_ready() or bool(wtype_works)
+    else:
+        can_paste = bool(shutil.which("xdotool"))
+    if not can_paste:
+        return ("Injection", "FAIL",
+                "`[injection] backend = clipboard` copies your words but nothing here can "
+                "press Ctrl+V, so you have to paste them yourself — run `yazses setup`")
+    return ("Injection", "OK",
+            "clipboard paste — forced by `[injection] backend = clipboard`; "
+            "a no-op in terminals, where Ctrl+V is literal")
+
+
+def _portal_consented(configured: str, consent: str) -> bool:
+    """Whether `get_injector` may take the RemoteDesktop portal, by its own rule."""
+    from yazses.inject import registry
+
+    backend = registry.by_value("portal")
+    assert backend is not None  # the table always carries it
+    return registry.has_consent(backend, registry.Env.detect(configured, consent=consent))
+
+
 def _injection_readiness(
-    is_wayland: bool, is_x11: bool, configured: str = "auto"
+    is_wayland: bool, is_x11: bool, configured: str = "auto", consent: str = "ask"
 ) -> list[_Check]:
     """Report whether keystroke injection will actually work, with the fix.
 
@@ -125,17 +165,34 @@ def _injection_readiness(
             out.append(("Injection", "FAIL", status.message))
         return out
 
+    if configured in ("clipboard", "portal") and not (is_wayland or is_x11):
+        # Over SSH or from a service the desktop's tools and portal cannot be judged;
+        # "Session type" already warns, and a FAIL here would fail a healthy machine.
+        return out
+
     if configured == "clipboard":
         # get_injector returns ClipboardInjector before it looks at anything else, so
         # the session probes below would describe a backend that is not going to run.
-        if shutil.which("wl-copy") or shutil.which("xclip") or shutil.which("xsel"):
+        out.append(_clipboard_injection_check(is_wayland))
+        return out
+
+    if configured == "portal":
+        # Naming the portal forces it in every session, ahead of everything below.
+        if portal_available():
             out.append(("Injection", "OK",
-                        "clipboard paste — forced by `[injection] backend = clipboard`; "
-                        "a no-op in terminals, where Ctrl+V is literal"))
+                        "xdg-desktop-portal RemoteDesktop — forced by "
+                        "`[injection] backend = portal`"))
         else:
             out.append(("Injection", "FAIL",
-                        "`[injection] backend = clipboard` but no clipboard tool "
-                        "(wl-copy/xclip/xsel) is installed — run `yazses setup`"))
+                        "`[injection] backend = portal` but this session has no "
+                        "xdg-desktop-portal RemoteDesktop — unset `[injection] backend`"))
+        return out
+
+    if is_wayland and configured in ("ydotool", "type") and not ydotool_ready():
+        # Forced: get_injector builds it anyway, so no other backend below is used.
+        out.append(("Injection", "FAIL",
+                    f"`[injection] backend = {configured}` but ydotool is not ready "
+                    "(not installed, or ydotoold is not running) — run `yazses setup`"))
         return out
 
     if configured == "wtype" and not is_wayland:
@@ -168,6 +225,15 @@ def _injection_readiness(
         # backend from the one the daemon will choose is worse than no doctor:
         # it certifies a path that is not taken.
         portal_ok = portal_available()
+        allow_portal = ""
+        if portal_ok and not _portal_consented(configured, consent):
+            # `get_injector` skips an unconsented portal, so it is not a working backend.
+            portal_ok = False
+            if consent != "deny":
+                allow_portal = (
+                    ". Or allow the desktop portal (it shows a sharing indicator): "
+                    "`yazses inject-backend --allow-portal`, then `yazses restart`"
+                )
         if ydotool_ready():
             # The path it is ACTUALLY listening on, not the one we asked for.
             # ydotoold 0.1.8 ignores `--socket-path` and binds /tmp/.ydotool_socket
@@ -201,19 +267,23 @@ def _injection_readiness(
                         f"not running (no socket at {sock}) — run `yazses setup`"))
             if gnome_like:
                 out.append(("Injection", "FAIL",
-                            "GNOME/KDE Wayland needs ydotool+ydotoold (wtype is blocked) — run `yazses setup`"))
+                            "GNOME/KDE Wayland needs ydotool+ydotoold (wtype is blocked) — run `yazses setup` "
+                            f"(Debian 13: ydotool is only in trixie-backports){allow_portal}"))
             elif shutil.which("wtype"):
                 out.append(("Injection", "OK", "wtype — ydotoold off but fine on wlroots compositors"))
             else:
-                out.append(("Injection", "FAIL", "no working backend — run `yazses setup`"))
+                out.append(("Injection", "FAIL",
+                            f"no working backend — run `yazses setup`{allow_portal}"))
         elif shutil.which("wtype"):
             if gnome_like:
                 out.append(("Injection", "FAIL",
-                            "wtype does not work on GNOME/KDE Wayland — run `yazses setup` (installs ydotool+ydotoold)"))
+                            "wtype does not work on GNOME/KDE Wayland — run `yazses setup` for ydotool+ydotoold "
+                            f"(Debian 13: ydotool is only in trixie-backports){allow_portal}"))
             else:
                 out.append(("Injection", "OK", "wtype (wlroots)"))
         else:
-            out.append(("Injection", "FAIL", "no Wayland injector installed — run `yazses setup`"))
+            out.append(("Injection", "FAIL",
+                        f"no Wayland injector installed — run `yazses setup`{allow_portal}"))
     elif is_x11:
         if shutil.which("xdotool"):
             # Presence isn't enough: a snap that bundles the xdotool binary but
@@ -221,16 +291,15 @@ def _injection_readiness(
             # silently fails. Actually invoke it so a broken bundle is caught here.
             if _binary_runs(["xdotool", "getdisplaygeometry"]):
                 out.append(("Injection", "OK", "xdotool (X11)"))
-            elif shutil.which("xclip") and _binary_runs(["xclip", "-version"]):
-                out.append(("Injection", "WARN",
-                            "xdotool present but not runnable (missing libxdo.so.3?); "
-                            "using clipboard paste"))
             else:
                 out.append(("Injection", "FAIL",
                             "xdotool installed but fails to run — missing shared library "
                             "(libxdo.so.3). Reinstall/upgrade the package."))
         elif shutil.which("xclip"):
-            out.append(("Injection", "WARN", "clipboard paste only (install xdotool for direct typing)"))
+            # The clipboard fallback presses Ctrl+V with xdotool too.
+            out.append(("Injection", "FAIL",
+                        "xdotool is not installed, so your words are only copied to the "
+                        "clipboard, never typed — run `yazses setup`"))
         else:
             out.append(("Injection", "FAIL", "no X11 injector — run `yazses setup`"))
     return out
@@ -1559,11 +1628,12 @@ def _config_summary(
     guard = getattr(cfg.injection, "target_guard", "off")
     if guard != "off":
         try:
-            from yazses.inject.target import AtspiFocusTracker
+            from yazses.inject.target import AtspiFocusTracker, atspi_bus_reachable
 
             precise = AtspiFocusTracker.available()
+            no_bus = precise and atspi_bus_reachable() is False
         except Exception:
-            precise = False
+            precise = no_bus = False
         # The remedy is Linux-only, and so is the thing it buys. `AtspiFocusTracker`
         # needs pyatspi and an accessibility bus, so on Windows and macOS precision is
         # not merely absent, it is unreachable -- yet this row told a real Windows host
@@ -1571,7 +1641,9 @@ def _config_summary(
         # `yazses doctor` output from that machine). Same rule as the "Input device" row
         # above and as `system/backends.py`: never send the user after a fix that cannot
         # apply here. Off Linux the row says the guard is best-effort and stops there.
-        if precise:
+        if no_bus:
+            detail = f"{guard} (best-effort; no AT-SPI accessibility bus answers)"
+        elif precise:
             detail = f"{guard} (AT-SPI precise)"
         elif sys.platform == "linux":
             detail = (
@@ -1581,6 +1653,16 @@ def _config_summary(
         else:
             detail = f"{guard} (best-effort; AT-SPI precision is Linux-only)"
         out.append(("Text-target guard", "OK", detail))
+    if getattr(getattr(cfg, "fieldaware", None), "enabled", False):
+        from yazses.inject.target import field_role_blocker
+
+        reason = field_role_blocker()
+        out.append((
+            "Field-Aware Dictation",
+            "WARN" if reason else "OK",
+            f"password fields are NOT refused: {reason}" if reason
+            else "password fields are refused where the app reports them over AT-SPI",
+        ))
     # Every source `core/daemon.py::_effective_initial_prompt` merges, not just the
     # config key -- this row read "app name only" on a machine with 24 words in its
     # personal dictionary, all of them in use on every burst.
@@ -2866,7 +2948,8 @@ def run_doctor(
         checks.append(_tool("wl-copy", required=False))
 
         configured = getattr(getattr(cfg, "injection", None), "backend", "auto")
-        checks.extend(_injection_readiness(is_wayland, is_x11, configured))
+        consent = getattr(getattr(cfg, "injection", None), "portal_consent", "ask")
+        checks.extend(_injection_readiness(is_wayland, is_x11, configured, consent))
         checks.append(_injection_layout_check(cfg))
 
         # Whether "focus the browser" can work here. Wayland cannot, by design.

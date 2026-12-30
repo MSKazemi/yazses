@@ -715,3 +715,11 @@ def test_idle_report_text_with_no_events_says_none():
         IdleReport(duration_s=36.0, n_blocks=1, counts=(), phantom_activations=0, seed=None))
     assert "events seen: none" in text
     assert "seed" not in text
+
+
+def test_evaluate_does_not_count_a_gap_between_blocks_as_signal():
+    """An hour with no samples must not lower the false-positive rate."""
+    first, second = make_blocks(2)
+    late = SampleBlock(data=second.data, fs=second.fs, channels=second.channels, t0=3600.0)
+    report = evaluate([first, late], FakeDetector([]), [])
+    assert report.duration_s == pytest.approx(2.0)

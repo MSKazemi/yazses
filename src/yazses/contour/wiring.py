@@ -27,6 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from yazses.contour.burst import burst_to_command
+from yazses.inject.erase import backspace_count
 
 #: The commands the daemon can run for a hum. A gesture mapped to anything else falls through.
 DISPATCHABLE: frozenset[str] = frozenset({"confirm", "cancel", "undo"})
@@ -63,8 +64,9 @@ def scratch_last_burst(ledger, injector, *, target_ok: bool | None) -> str:
     """
     if target_ok is False:
         return "not applied: no editable target, the backspaces would go to another window"
-    n = len(ledger.last_text())
+    last = ledger.last_text()
+    n = len(last)
     if n > 0:
-        injector.inject_key_sequence(["BackSpace"] * n)
+        injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
         ledger.scratch_last()
     return f"scratched {n} chars"

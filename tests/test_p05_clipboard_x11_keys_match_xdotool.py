@@ -31,7 +31,8 @@ def x11_calls(monkeypatch: pytest.MonkeyPatch) -> list[list[str]]:
     calls: list[list[str]] = []
 
     def fake_run(cmd: list[str], *args: Any, **kwargs: Any) -> subprocess.CompletedProcess[bytes]:
-        calls.append(list(cmd))
+        if list(cmd[:2]) != ["xdotool", "keyup"]:  # the modifier release before each send
+            calls.append(list(cmd))
         return subprocess.CompletedProcess(cmd, 0)
 
     monkeypatch.setattr("yazses.inject.clipboard.subprocess.run", fake_run)

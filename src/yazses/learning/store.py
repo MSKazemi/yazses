@@ -13,6 +13,7 @@ import logging
 import re
 import sqlite3
 import time
+import uuid
 import wave
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -20,8 +21,13 @@ from pathlib import Path
 
 import numpy as np
 
-from yazses.learning.crypto import BadKeyError, Cipher
-from yazses.system.private_files import ensure_private_file, private_dir, write_private_bytes
+from yazses.learning.crypto import BadKeyError, Cipher, MissingKeyError
+from yazses.system.private_files import (
+    ensure_private_file,
+    private_dir,
+    write_private_bytes,
+    write_private_text,
+)
 
 log = logging.getLogger(__name__)
 
@@ -221,28 +227,73 @@ def corpus_disk_bytes(data_dir) -> int:
 
 
 _DB_FILES = ("corpus.db", "corpus.db-journal", "corpus.db-wal", "corpus.db-shm")
+#: Utterances `yazses tune` copied out of the corpus, in plain text.
+FEW_SHOTS_FILE = "few_shots.toml"
+_FORGET_MARKER = "corpus.forgotten"
 
 
 def has_corpus(data_dir: Path) -> bool:
-    """True when any database file or recorded clip is on disk."""
-    if any((data_dir / name).exists() for name in _DB_FILES):
+    """True when any database file, recorded clip or derived few-shot file is on disk."""
+    if any((data_dir / name).exists() for name in (*_DB_FILES, FEW_SHOTS_FILE)):
         return True
     return any((data_dir / "clips").glob("*.wav.enc"))
 
 
 def destroy_files(data_dir: Path) -> None:
-    """Delete the database and audio clips without opening either.
+    """Delete the database, audio clips and few-shot file without opening any of them.
 
     A damaged database or key must not keep the recordings on disk.
     """
+    # Marked before and after: a daemon writing while this runs then sees the token
+    # differ and takes its event back out (`CorpusWriter._run`).
+    mark_forgotten(data_dir)
     clips = data_dir / "clips"
     for clip in clips.glob("*.wav.enc"):
         clip.unlink(missing_ok=True)
     # A symlinked clips/ keeps the link: it is the user's, and rmdir() refuses it.
     if clips.is_dir() and not clips.is_symlink() and not any(clips.iterdir()):
         clips.rmdir()
-    for name in _DB_FILES:
-        (data_dir / name).unlink(missing_ok=True)
+    for name in (*_DB_FILES, FEW_SHOTS_FILE):
+        _unlink_when_free(data_dir / name)
+    mark_forgotten(data_dir)
+
+
+def _unlink_when_free(path: Path, attempts: int = 20) -> None:
+    """Delete *path*, waiting out the daemon's brief open of it (Windows refuses)."""
+    for attempt in range(1, attempts + 1):
+        try:
+            path.unlink(missing_ok=True)
+            return
+        except PermissionError:
+            if attempt == attempts:
+                raise
+            time.sleep(0.1)
+
+
+def mark_forgotten(data_dir: Path) -> None:
+    """Record that events were deleted, so a running daemon drops what it mined."""
+    if not data_dir.is_dir():
+        return
+    try:
+        write_private_text(data_dir / _FORGET_MARKER, uuid.uuid4().hex)
+    except OSError:
+        log.warning(
+            "Could not write %s; restart YazSes to drop what it learned from the "
+            "deleted events.", _FORGET_MARKER, exc_info=True,
+        )
+
+
+def forget_token(data_dir: Path) -> str:
+    """A value that changes when events are deleted on request."""
+    try:
+        return (data_dir / _FORGET_MARKER).read_text(encoding="utf-8")
+    except (OSError, UnicodeError):
+        return ""
+
+
+def forget_generation(data_dir: Path) -> str:
+    """A value that changes when events are deleted on request, or the database goes."""
+    return f"{forget_token(data_dir)}:{(data_dir / 'corpus.db').exists()}"
 
 
 class UnreadableCorpusError(RuntimeError):
@@ -271,6 +322,8 @@ def damage_advice(exc: BaseException) -> str | None:
             "damaged. Nothing was deleted: restore corpus.key from a backup to read them. "
             "`yazses corpus destroy --i-mean-it` deletes them and the audio clips."
         )
+    if isinstance(exc, MissingKeyError):
+        return str(exc)
     if isinstance(exc, BadKeyError):
         return (
             f"corpus.key is unusable ({exc}). Restore it from a backup. Deleting it makes "
@@ -415,7 +468,7 @@ class CorpusStore:
     def mark_wrong(self, event_id: int | None = None, correction: str | None = None) -> bool:
         """Flag an event as a misrecognition. Defaults to the most recent event."""
         if event_id is None:
-            event_id = self.last_event_id()
+            event_id = self._last_spoken_event_id()
         if event_id is None:
             return False
         cur = self._conn.execute(
@@ -440,7 +493,7 @@ class CorpusStore:
                 final_text = self._dec(r["final_text_enc"])
             except unreadable:
                 continue  # left as it is; `events()` reports these
-            if final_text == injected_text:
+            if final_text.strip() == injected_text.strip():
                 self._conn.execute(
                     "UPDATE events SET correction_text_enc = ?, edit_signal = ? WHERE id = ?",
                     (self._enc(corrected_text), signal, int(r["id"])),
@@ -469,6 +522,24 @@ class CorpusStore:
     def last_event_id(self) -> int | None:
         row = self._conn.execute("SELECT MAX(id) AS m FROM events").fetchone()
         return int(row["m"]) if row and row["m"] is not None else None
+
+    def _last_spoken_event_id(self) -> int | None:
+        """The newest event with a transcript, else the newest event.
+
+        An accidental tap of the hotkey writes a silent event, and a correction filed
+        against it is never read.
+        """
+        rows = self._conn.execute(
+            "SELECT id, raw_text_enc FROM events ORDER BY id DESC LIMIT 20"
+        ).fetchall()
+        unreadable = _decrypt_errors()
+        for r in rows:
+            try:
+                if self._dec(r["raw_text_enc"]).strip():
+                    return int(r["id"])
+            except unreadable:
+                break  # the newest may be this one; do not reach past it
+        return self.last_event_id()
 
     def events(self) -> list[EventRecord]:
         """Every event that can be decrypted, oldest first.
@@ -536,16 +607,30 @@ class CorpusStore:
     def forget(self, minutes: float) -> int:
         """Delete events captured within the last ``minutes``. Returns count removed.
 
-        Also deletes audio clips written in that window that no event names.
+        Also deletes audio clips written in that window that no event names, and
+        ``few_shots.toml`` if it was written in that window.
         """
         cutoff = time.time() - minutes * 60.0
+        mark_forgotten(self._dir)  # before and after, as in `destroy_files`
         removed = self._delete_where("ts >= ?", (cutoff,))
         self._delete_orphan_clips(lambda mtime: mtime >= cutoff)
+        # An example copied from an event in the window was written after it, so the
+        # file is at least that new. It has no per-line times: the whole file goes.
+        few_shots = self._dir / FEW_SHOTS_FILE
+        if few_shots.exists() and few_shots.stat().st_mtime >= cutoff:
+            few_shots.unlink(missing_ok=True)
+        mark_forgotten(self._dir)
         if removed:
             # Also reclaim what earlier deletes left behind: this is the one command
             # whose whole promise is that the thing is gone "now".
             self._conn.execute("VACUUM")
         return removed
+
+    def delete_event(self, event_id: int) -> None:
+        """Remove one event and its clip."""
+        # The clip first: deleting the row fails if the database was unlinked meanwhile.
+        (self._clips / f"{event_id}.wav.enc").unlink(missing_ok=True)
+        self._delete_where("id = ?", (event_id,))
 
     def prune(self, retention_days: int, max_mb: int) -> int:
         """Evict events older than ``retention_days``, then trim to ``max_mb``.

@@ -181,12 +181,12 @@ def hand_off(
                         "`yazses staged discard` once it has arrived.")
         return HandoffResult(ok=True, target=plan.target.slug, label=label,
                              chars=plan.chars, message=message, pending=True)
-    log.info("Send to %s: handed off %d character(s), pre-filled and not sent.",
+    log.info("Send to %s: handed off %d character(s), not sent.",
              plan.target.slug, plan.chars)
     return HandoffResult(
         ok=True, target=plan.target.slug, label=label, chars=plan.chars,
-        message=(f"Opened {label} with {plan.chars:,} characters pre-filled. Review it "
-                 "there and press Enter yourself — YazSes did not send it."),
+        message=(f"Asked {label} to open with {plan.chars:,} characters. Check they are "
+                 "in its prompt box and press Enter yourself — YazSes did not send it."),
     )
 
 

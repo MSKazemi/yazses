@@ -644,6 +644,8 @@ def _load_csv(path: Path, fs_override: float | None) -> _Recording:
         raise ValueError(f"{path}: sampling rate unknown or invalid — add a '# fs=250' line, "
                          f"a time column, or pass fs=")
     t0 = float(meta["t0"]) if "t0" in meta else (float(times[0]) if times is not None and times.size else 0.0)
+    if not math.isfinite(t0):
+        raise ValueError(f"{path}: t0 must be a finite number of seconds")
     return _Recording(np.ascontiguousarray(data), float(fs), channels, t0)
 
 
@@ -693,6 +695,8 @@ def _read_npz(path: Path, fs_override: float | None) -> _Recording:
                          f"{len(channels)} channel names")
     if fs is None or not math.isfinite(fs) or fs <= 0:
         raise ValueError(f"{path}: sampling rate unknown or invalid — store 'fs' or pass fs=")
+    if not math.isfinite(t0):
+        raise ValueError(f"{path}: t0 must be a finite number of seconds")
     return _Recording(np.ascontiguousarray(_finite(data, str(path))), float(fs), channels, t0)
 
 

@@ -312,3 +312,11 @@ def test_the_package_imports_no_network_primitive_and_spawns_nothing():
                 names = [node.module]
             for name in names:
                 assert name.split(".")[0] not in forbidden, f"{path.name} imports {name}"
+
+
+def test_success_message_does_not_claim_the_client_filled_its_prompt_box():
+    result = hand_off("codex", "hello", opener=lambda url: True)
+    assert result.ok
+    assert "pre-filled" not in result.message
+    assert "Check they are in its prompt box" in result.message
+    assert "did not send it" in result.message
