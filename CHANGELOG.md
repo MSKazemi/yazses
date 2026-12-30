@@ -14,6 +14,20 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 - A suite-wide guard (`tests/_host_guard.py`) refuses, during tests, any write to YazSes's real directories or the runtime directory (or removal of a directory holding them), the real daemon and desktop sockets, and starting programs that type, use the clipboard, notify or change services. Test-only; no product change.
 
+### Fixed — `transcribe` printed nothing when a transcript could not be encoded
+
+A transcript the output file's encoding could not hold now reaches the same recovery as any other
+write failure: it is printed to the terminal as UTF-8 bytes instead of being lost.
+
+### Fixed — `yazses start` and `autostart disable` no longer interrupt a meeting write-up
+
+Both stop a running daemon, so they now refuse while a meeting write-up is running, as `stop` and
+`restart` already did.
+
+### Fixed — the privacy statement left out the disabled macOS login item
+
+`launch-agent-disabled.plist`, the copy kept when the login item is turned off, is now listed.
+
 ### Fixed — a sandbox could silently use the real runtime directory
 
 - platformdirs rejects an `XDG_RUNTIME_DIR` that is not a private (0700) directory and uses the real `/run/user/<uid>`, where a running daemon's socket is. The new `scripts/check-sandbox-paths.py ROOT` fails unless every path YazSes actually resolves is inside `ROOT`, and the test sandbox fixture now checks every directory, the socket and the pid file.
