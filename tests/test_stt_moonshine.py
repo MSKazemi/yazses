@@ -62,6 +62,8 @@ def fake_moonshine(monkeypatch):
     module.MoonshineOnnxModel = MoonshineOnnxModel
     module.transcribe = transcribe
     monkeypatch.setitem(sys.modules, "moonshine_onnx", module)
+    # The pinned fetch is upstream's job replaced; `test_model_pins.py` covers it.
+    monkeypatch.setattr("yazses.system.model_pins.revision_for", lambda *a, **k: None)
     return calls
 
 

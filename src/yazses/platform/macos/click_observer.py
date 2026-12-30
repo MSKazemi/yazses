@@ -132,6 +132,7 @@ class MacClickObserver:
         self._mouse_down_types: frozenset[int] = frozenset()
         self._disabled_types: frozenset[int] = frozenset()
         self._callback_failures = 0
+        self._attach_error: str | None = None
 
     # -- the Protocol ------------------------------------------------------ #
 
@@ -182,6 +183,7 @@ class MacClickObserver:
             self._on_click = on_click
             self._stop_requested = False
             self._callback_failures = 0
+            self._attach_error = None
             self._source = quartz.CFMachPortCreateRunLoopSource(None, tap, 0)
             ready = threading.Event()
             thread = threading.Thread(
@@ -193,6 +195,9 @@ class MacClickObserver:
         # racing this start must be able to take the lock.
         if not ready.wait(timeout=JOIN_TIMEOUT_S):
             log.warning("macOS click observer: the run-loop thread did not report ready")
+        elif self._attach_error is not None:
+            self.stop()  # release the tap, and let a later start() try again
+            raise ClickObserverError(self._attach_error)
         else:
             log.info("macOS click observer: listen-only mouse-down tap enabled")
 
@@ -246,8 +251,9 @@ class MacClickObserver:
                 source, tap = self._source, self._tap
             quartz.CFRunLoopAddSource(runloop, source, quartz.kCFRunLoopCommonModes)
             quartz.CGEventTapEnable(tap, True)
-        except Exception:
+        except Exception as exc:
             log.exception("macOS click observer: could not attach the tap to a run loop")
+            self._attach_error = f"could not attach the click tap to a run loop: {exc}"
             ready.set()
             return
         ready.set()

@@ -28,6 +28,48 @@ _KEY_SYM_MAP: dict[str, str] = {
 
 _CHARACTER_KEYS: frozenset[str] = frozenset({"space"})
 
+# X11 keysym of AltGr. Spelled as a number because python-xlib does not load the
+# "xkb" keysym group by default.
+_ISO_LEVEL3_SHIFT = 0xFE03
+# The physical right Alt key: evdev keycodes, then the old `kbd` driver's.
+_RIGHT_ALT_KEYCODES = (108, 113)
+
+
+def resolve_grab_keycode(
+    key_id: str,
+    keysym: int,
+    keysym_to_keycode: Callable[[int], int],
+    keycode_to_keysym: Callable[[int, int], int],
+) -> int:
+    """The keycode to grab for *key_id*. Pure. Never returns 0.
+
+    ``keysym_to_keycode`` returns 0 for a keysym the layout does not bind, and 0
+    handed to ``XGrabKey`` is ``AnyKey``: the grab would take the whole keyboard
+    from every application, or fail against the window manager's grabs and leave
+    no hotkey. German, French and most other AltGr layouts have no ``Alt_R`` --
+    their right Alt is ``ISO_Level3_Shift``, the same physical key. That keysym
+    cannot be looked up by ``keysym_to_keycode``: standard XKB also binds it to
+    the virtual ``<LVL3>`` key (92), which has the lower keycode and which no
+    keyboard sends. So the physical key is asked what it is bound to.
+    """
+    keycode = keysym_to_keycode(keysym)
+    if keycode:
+        return keycode
+    if key_id in ("right_alt", "right_option"):
+        for keycode in _RIGHT_ALT_KEYCODES:
+            if keycode_to_keysym(keycode, 0) != _ISO_LEVEL3_SHIFT:
+                continue
+            log.warning(
+                "This keyboard layout's right Alt is AltGr. It is the dictation key, so "
+                "AltGr characters are unavailable while YazSes runs; to keep them, run "
+                "`yazses hotkey set right_ctrl` and `yazses restart`."
+            )
+            return keycode
+    raise RuntimeError(
+        f"The keyboard layout has no {key_id!r} key, so it cannot be the hotkey. "
+        "Choose another, e.g. `yazses hotkey set right_ctrl`."
+    )
+
 
 class X11GrabHotkey:
     """Global hotkey via XGrabKey — works inside strict snap under x11 interface."""
@@ -77,7 +119,13 @@ class X11GrabHotkey:
         d = xdisplay.Display()
         root = d.screen().root
         keysym = XK.string_to_keysym(self._key_sym_str)
-        keycode = d.keysym_to_keycode(keysym)
+        try:
+            keycode = resolve_grab_keycode(
+                self._key_id, keysym, d.keysym_to_keycode, d.keycode_to_keysym
+            )
+        except RuntimeError:
+            d.close()
+            raise
         root.grab_key(keycode, X.AnyModifier, True, X.GrabModeAsync, X.GrabModeAsync)
         root.change_attributes(event_mask=X.KeyPressMask | X.KeyReleaseMask)
         d.flush()

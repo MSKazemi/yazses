@@ -15,6 +15,9 @@ and an ASR pause mark (``,`` ``;`` ``:``, or the very symbol being inserted)
 directly before the phrase is replaced. A different sentence mark before the
 phrase (``"Mr. comma"``, ``"Really? comma"``) is kept — it may be meaningful.
 
+A phrase that is part of a hyphenated compound ("comma-separated",
+"period-correct") is an ordinary word and is left alone.
+
 All attach-left phrases are replaced in **one** pass, so a symbol this module
 has just inserted is never mistaken for decoder punctuation and absorbed by the
 next phrase ("a comma period" → "a,.").
@@ -55,7 +58,7 @@ _SYMBOL_FOR = {phrase.lower(): sym for phrase, sym in _ATTACH_LEFT}
 
 _ATTACH_RE = re.compile(
     rf"(?P<pre>[{re.escape(_ASR_MARKS)}])?\s*"
-    rf"\b(?P<phrase>{'|'.join(re.escape(p) for p, _ in _ATTACH_LEFT)})\b"
+    rf"(?<![\w-])(?P<phrase>{'|'.join(re.escape(p) for p, _ in _ATTACH_LEFT)})(?![\w-])"
     rf"[{re.escape(_ASR_MARKS)}]*",
     flags=re.IGNORECASE,
 )
@@ -63,7 +66,7 @@ _ATTACH_RE = re.compile(
 _FORMATTING_RES: list[tuple[re.Pattern[str], str]] = [
     (
         re.compile(
-            rf"\s*\b{re.escape(phrase)}\b[{re.escape(_ASR_MARKS)}]*\s*",
+            rf"\s*(?<![\w-]){re.escape(phrase)}(?![\w-])[{re.escape(_ASR_MARKS)}]*\s*",
             flags=re.IGNORECASE,
         ),
         repl,

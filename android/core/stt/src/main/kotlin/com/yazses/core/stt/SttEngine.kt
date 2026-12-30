@@ -20,7 +20,7 @@ public interface SttEngine {
 
     /**
      * Stable engine id, the key an [SttEngineFactory] registers this engine under:
-     * `"whisper-cpp"` or `"sherpa-onnx"` for the planned engines.
+     * [SttEngineIds.WHISPER_CPP] or [SttEngineIds.SHERPA_ONNX] for the planned engines.
      */
     public val id: String
 

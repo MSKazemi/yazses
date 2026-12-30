@@ -157,6 +157,16 @@ _BACKEND_ACTIONS: dict[str, tuple[str, ...]] = {
     "focus": ("focus",),
 }
 
+#: Roles of a button whose whole purpose is to open a menu. Qt gives such a button no
+#: "press", only the show-menu action, and for it that action is what a click does. The
+#: role is what makes this safe: on any other control "show menu" opens a *context* menu
+#: (a right click), which is not what "click" means. AT-SPI's own name for the role is
+#: "push button menu"; "button menu" is the name Qt gives it.
+_MENU_BUTTON_ROLES = frozenset({"push button menu", "button menu"})
+
+#: The show-menu action as Qt spells it: "ShowMenu" (6.8) or "Show Menu" (later).
+_SHOW_MENU_ACTIONS = ("showmenu", "show menu")
+
 #: Label words that make activating a control hard to undo from the keyboard: a sent
 #: message, a deleted file, a purchase, an ended session. A closed list matched as whole
 #: words, because ADR-021 holds a guard only on a specific, checkable signal. Words that
@@ -182,22 +192,52 @@ _DESTRUCTIVE_PAIRS = frozenset({
 _EXACT = 1.0 - 1e-9
 
 
-def resolve_action_name(action: str, available) -> str | None:
+def _role_name(role: str) -> str:
+    return " ".join((role or "").replace("_", " ").lower().split())
+
+
+def resolve_action_name(action: str, available, role: str = "") -> str | None:
     """The backend action that carries out canonical *action* on a node, or ``None``. Pure.
 
     ``None`` when the node offers none of them -- a node that cannot be clicked is not a
     candidate for "click", however well its label matches.
+
+    Two controls get one more name for "click", chosen by *role* and only when none of
+    the usual ones is offered. A Qt radio button offers only "toggle"; on a radio that
+    selects it (:func:`decide` leaves an already selected one alone, so it is never
+    toggled off). A Qt menu button offers only show-menu, which opens its menu.
     """
     offered = {str(a).strip().lower() for a in (available or ()) if a}
-    for name in _BACKEND_ACTIONS.get(action, ()):
+    names = _BACKEND_ACTIONS.get(action, ())
+    if action == "activate":
+        if is_radio_role(role):
+            names = (*names, "toggle")
+        elif _role_name(role) in _MENU_BUTTON_ROLES:
+            names = (*names, *_SHOW_MENU_ACTIONS)
+    for name in names:
         if name in offered:
             return name
     return None
 
 
+def _action_for(cmd: PilotCommand, elem: Element) -> str | None:
+    return resolve_action_name(cmd.action, elem.actions, elem.role)
+
+
+def _asked_state(cmd: PilotCommand, elem: Element) -> bool | None:
+    """The checked state *cmd* asks of *elem*, or ``None`` when it asks for none.
+
+    "check"/"uncheck" say it. "click" on a radio button that can only be toggled asks
+    for "checked" too: toggling a selected radio could clear it, which no click does.
+    """
+    if cmd.want_checked is None and cmd.action == "activate" and _action_for(cmd, elem) == "toggle":
+        return True
+    return cmd.want_checked
+
+
 def is_radio_role(role: str) -> bool:
     """Whether *role* names a radio button or radio menu item. Pure."""
-    return " ".join((role or "").replace("_", " ").lower().split()) in _RADIO_ROLES
+    return _role_name(role) in _RADIO_ROLES
 
 
 def is_destructive_label(label: str) -> bool:
@@ -213,7 +253,9 @@ class PilotDecision:
     """What to do with one spoken pilot command, and why. Pure data.
 
     ``reason`` is one of ``exact``, ``ordinal``, ``destructive``, ``ambiguous``,
-    ``weak``, ``no_match``, ``ordinal_out_of_range``, ``state_unknown`` (a "check" or
+    ``weak``, ``no_match``, ``no_action`` (a label matches but its control offers nothing
+    that can carry out the verb; ``element`` is that control),
+    ``ordinal_out_of_range``, ``state_unknown`` (a "check" or
     "uncheck" whose control's checked state could not be read), and -- with verdict
     ALREADY -- ``already_checked`` / ``already_unchecked``, and -- with verdict REFUSED --
     ``radio_uncheck`` ("uncheck" on a radio button). :func:`redecide_held` adds
@@ -244,7 +286,9 @@ def decide(phrase, elements, *, threshold: float = 0.5,
       on screen), when several elements match equally (the first, in reading order, is
       the one offered), or when the label is destructive. With
       ``confirm_ambiguous=False`` a tie is refused (NO_MATCH) instead of offered.
-    * **NO_MATCH** when no actionable element reaches *threshold*.
+    * **NO_MATCH** when no actionable element reaches *threshold*. When an element that
+      cannot carry out the verb does reach it, the reason is ``no_action``, so the user is
+      not told that a control they can see is not there.
 
     Only elements that offer an action able to carry out the verb are considered, so a
     static label that happens to read "Save" is never picked over the button. Focusing
@@ -266,26 +310,34 @@ def decide(phrase, elements, *, threshold: float = 0.5,
     cmd = parse_command(phrase)
     if cmd is None:
         return None
-    usable = [e for e in elements if resolve_action_name(cmd.action, e.actions)]
+    elements = list(elements)
+    usable = [e for e in elements if _action_for(cmd, e)]
     cands = match_elements(cmd.target, usable, threshold=threshold)
     if not cands:
-        return PilotDecision(NO_MATCH, "no_match", cmd)
+        seen = [e for e, _ in match_elements(cmd.target, elements, threshold=threshold)]
+        if not seen:
+            return PilotDecision(NO_MATCH, "no_match", cmd)
+        # Name the check box or radio button rather than, say, a heading beside it.
+        blocked = next((e for e in seen if _role_name(e.role) in ("check box", "radio button")),
+                       seen[0])
+        return PilotDecision(NO_MATCH, "no_action", cmd, blocked, matches=len(seen))
     exact = [(e, s) for e, s in cands if s >= _EXACT]
 
     def outcome(elem: Element, score: float, verdict: str, reason: str) -> PilotDecision:
         if cmd.want_checked is False and is_radio_role(elem.role):
             return PilotDecision(REFUSED, "radio_uncheck", cmd, elem, None, score, len(cands))
-        if cmd.want_checked is not None:
-            if elem.checked is cmd.want_checked:
+        want = _asked_state(cmd, elem)
+        if want is not None:
+            if elem.checked is want:
                 return PilotDecision(
-                    ALREADY, "already_checked" if cmd.want_checked else "already_unchecked",
+                    ALREADY, "already_checked" if want else "already_unchecked",
                     cmd, elem, None, score, len(cands))
             if elem.checked is None and verdict == ACT:
                 verdict, reason = CONFIRM, "state_unknown"
         if verdict == ACT and cmd.action != "focus" and is_destructive_label(elem.label):
             verdict, reason = CONFIRM, "destructive"
         return PilotDecision(verdict, reason, cmd, elem,
-                             resolve_action_name(cmd.action, elem.actions),
+                             _action_for(cmd, elem),
                              score, len(cands))
 
     if cmd.ordinal is not None:
@@ -366,7 +418,7 @@ class HeldTarget:
 
 def _same_controls(cmd: PilotCommand, ident: tuple[str, str], elements) -> list[Element]:
     return [e for e in elements
-            if _identity(e) == ident and resolve_action_name(cmd.action, e.actions)]
+            if _identity(e) == ident and _action_for(cmd, e)]
 
 
 def held_target(decision: PilotDecision, elements) -> HeldTarget | None:
@@ -417,7 +469,6 @@ def redecide_held(held: HeldTarget, elements) -> PilotDecision:
     confirm can never land on a different control.
     """
     cmd = held.command
-    want = cmd.want_checked
     ident = _identity(Element(label=held.label, role=held.role))
     same = _same_controls(cmd, ident, elements)
     if not same:
@@ -425,6 +476,7 @@ def redecide_held(held: HeldTarget, elements) -> PilotDecision:
     if len(same) != held.occurrences or not 0 <= held.occurrence < len(same):
         return PilotDecision(NO_MATCH, HELD_AMBIGUOUS, cmd, matches=len(same))
     elem = same[held.occurrence]
+    want = _asked_state(cmd, elem)
     if want is not None:
         if want is False and is_radio_role(elem.role):
             return PilotDecision(REFUSED, "radio_uncheck", cmd, elem, None, 1.0, len(same))
@@ -434,4 +486,4 @@ def redecide_held(held: HeldTarget, elements) -> PilotDecision:
         if elem.checked is None and held.checked is not None:
             return PilotDecision(NO_MATCH, HELD_STATE_LOST, cmd, elem, None, 1.0, len(same))
     return PilotDecision(ACT, "confirmed", cmd, elem,
-                         resolve_action_name(cmd.action, elem.actions), 1.0, len(same))
+                         _action_for(cmd, elem), 1.0, len(same))

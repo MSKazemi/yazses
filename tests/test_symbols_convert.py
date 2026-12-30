@@ -68,3 +68,24 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "symbols" in slugs and "convert" in slugs
     assert Config().commands.symbols is False and Config().convert.enabled is False
+
+
+def test_convert_reads_the_whole_number():
+    assert apply_conversions("1,500 meters to kilometers") == "1.5 kilometers"
+    assert apply_conversions("-40 celsius to fahrenheit") == "-40 fahrenheit"
+
+
+def test_convert_leaves_a_number_it_can_only_partly_read():
+    for said in (
+        "twenty five miles to kilometers",
+        "one hundred and five meters to feet",
+        "minus 10 celsius to fahrenheit",
+        "three point five miles to km",
+        "10-20 miles to km",
+    ):
+        assert apply_conversions(said) == said
+
+
+def test_convert_small_and_large_results_stay_readable():
+    assert apply_conversions("5 mm to km") == "0.000005 km"
+    assert apply_conversions("1000.5 miles to meters") == "1610148.67 meters"

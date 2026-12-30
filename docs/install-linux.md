@@ -61,7 +61,7 @@ finishes:
 
 ```bash
 # 1. Log out and back in  (once — so the `input` group takes effect)
-yazses mic-level --set   # 2. tune the silence gate to your voice (~4 s)
+yazses mic-level --set   # 2. tune the silence gate to your voice (~6 s)
 yazses start             # 3. start dictating
 ```
 
@@ -474,7 +474,7 @@ If dictation does nothing and `yazses logs` shows `Silent audio -- discarding`,
 your speech is below the VAD gate. Measure and set it:
 
 ```bash
-yazses mic-level --set      # records ~4s; writes a fitting vad_threshold
+yazses mic-level --set      # records ~6s; writes a fitting vad_threshold
 yazses restart              # a running daemon ignores a changed threshold until restarted
 ```
 

@@ -24,7 +24,7 @@ import kotlin.test.fail
 class ActivationFuzzTest {
 
     private val loud = FloatArray(16) { 0.5f }
-    private val silent = FloatArray(16)
+    private val silent = FloatArray(16) { 0.0001f }
 
     @Test
     fun `hold driver keeps every invariant over seeded random sequences`() {

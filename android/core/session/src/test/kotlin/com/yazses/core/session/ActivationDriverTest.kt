@@ -8,7 +8,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private val LOUD_AUDIO = FloatArray(16) { 0.5f }
-private val SILENT_AUDIO = FloatArray(16)
+private val SILENT_AUDIO = FloatArray(16) { 0.0001f }
 
 class ActivationDriverTest {
 

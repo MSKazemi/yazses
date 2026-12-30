@@ -255,8 +255,10 @@ def test_xgrab_space_toggles_after_the_threshold(monkeypatch):
 def _mac(key_id, threshold_ms, on_down, on_up):
     from yazses.platform.macos.hotkey import MacosHotkey
 
-    return MacosHotkey(key_id=key_id, threshold_ms=threshold_ms,
-                       on_hold_start=on_down, on_hold_end=on_up)
+    hk = MacosHotkey(key_id=key_id, threshold_ms=threshold_ms,
+                     on_hold_start=on_down, on_hold_end=on_up)
+    hk._callbacks.submit = lambda fn, *args: fn(*args)  # inline, no worker thread
+    return hk
 
 
 def test_macos_two_quick_taps_of_a_modifier_start_then_stop(monkeypatch):
@@ -280,33 +282,25 @@ def test_macos_modifier_hold_starts_on_key_down():
     assert ends == [1]
 
 
-def test_macos_space_tap_types_and_starts_nothing(monkeypatch):
-    from yazses.platform.macos import hotkey as mac
-
-    clock = [100.0]
-    monkeypatch.setattr(mac.time, "monotonic", lambda: clock[0])
+def test_macos_space_tap_types_and_starts_nothing():
     starts: list[int] = []
-    hk = _mac("space", 500, starts.append, lambda: None)
+    hk = _mac("space", _LONG_MS, starts.append, lambda: None)
     hk._press()
-    clock[0] += 0.1
+    timer = hk._timer
     hk._release()
     assert starts == []
+    assert timer.finished.is_set()  # cancelled, so it cannot start later
 
 
-def test_macos_space_starts_on_a_repeat_past_the_threshold(monkeypatch):
-    from yazses.platform.macos import hotkey as mac
-
-    clock = [100.0]
-    monkeypatch.setattr(mac.time, "monotonic", lambda: clock[0])
+def test_macos_space_counts_the_repeats_before_the_threshold():
     starts: list[int] = []
-    hk = _mac("space", 500, starts.append, lambda: None)
+    hk = _mac("space", _LONG_MS, starts.append, lambda: None)
     hk._press()
-    clock[0] += 0.2
-    hk._press()  # auto-repeat, before the threshold
-    assert starts == []
-    clock[0] += 0.4
-    hk._press()  # auto-repeat past it
+    hk._press()  # auto-repeat
+    hk._press()
+    hk._fire_hold_start(hk._press_gen)  # what the timer does at the threshold
     assert starts == [3]  # three leaked spaces to clean up
+    hk._release()
 
 
 # Windows low-level hook ---------------------------------------------------------------

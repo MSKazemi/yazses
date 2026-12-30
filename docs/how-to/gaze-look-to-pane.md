@@ -1,6 +1,6 @@
 ---
 title: Aim dictation with your gaze (Glance-Type)
-description: Look at a window and hold-to-talk — your speech lands in whichever pane you glanced at, hands-free.
+description: Look at a window and hold-to-talk — your speech lands in the pane you glanced at. Experimental, X11 only.
 ---
 
 # Aim dictation with your gaze (Glance-Type look-to-pane)

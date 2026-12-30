@@ -137,12 +137,13 @@ def speaker_count_advice(config, remedy: str) -> str | None:
     old threshold*, which is to say the default change achieved more than the flag did,
     without asking the user for anything.
 
-    That is deliberately **not** the claim "supplying the count is now worse". This
-    docstring used to make it, and it does not follow: 29.42% was measured at `0.5` and
-    26.71% at `1.2`, so the two differ in the threshold as well as in the count.
-    Threshold `1.2` *with* a supplied count has not been measured. The hint therefore
-    stops recommending the flag rather than starting to warn against it — the honest
-    position when the deciding experiment has not been run.
+    Threshold `1.2` **with** a supplied count has also been measured, on the same split:
+    29.42% (`diarization-ami16_corpus-maxspk4.json`; `cluster_threshold` is inert under
+    a pinned count, so it matches the `0.5` run). So at the shipped threshold, on that
+    corpus, estimating the count scores better on DER than supplying it, 26.71% against
+    29.42%, while supplying it gets the number of speakers right (mean count error +0.06
+    against +2.06). The hint therefore does not recommend the flag as a DER improvement;
+    it offers it as the way to remove a wrong speaker count.
 
     What survives the change is that the estimate is still *wrong*, in both directions and
     without saying so: exact on 2 of 16 AMI meetings (+2.06 on average), and on VoxConverse

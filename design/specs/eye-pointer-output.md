@@ -141,6 +141,29 @@ Absolute motion stays unsupported on this backend: `NotifyPointerMotionAbsolute`
 ScreenCast stream node id, and acquiring a stream would turn a keyboard/pointer grant into
 screen capture. Changing that needs a design decision first, not an implementation change.
 
+Session closed by the desktop. The session handle's `org.freedesktop.portal.Session.Closed`
+signal is watched. The connection is read without blocking before each `Notify*` call, after
+each typed burst and on the idle reaper's tick, so a closure is noticed at the next use (or
+tick), not the instant it happens. The session is then dropped, the user is told once, and it
+is not re-negotiated until YazSes restarts. A burst with nothing sent goes to the clipboard
+fallback; one stopped part-way is not replayed. Tested with fakes only; no live session.
+A signal still in flight when a burst's last check runs is only seen at the next use, so
+that burst can be lost unreported.
+
+Open gaps (issue #403). Each needs a live GNOME or KDE Wayland session to settle, so none
+is implemented on inference:
+
+- **Scroll unit.** `scroll()` is sent as `NotifyPointerAxis`, a smooth axis. Callers such as
+  the Mouth-Sound Switch pass wheel notches (3), and the portal documentation gives no unit
+  for that call, so how far the page moves is unknown and may be barely visible.
+  `NotifyPointerAxisDiscrete` (axis `0` vertical, `1` horizontal, integer `steps`) is the
+  notch-shaped call, but the documentation states no sign for `steps`. The smoke report
+  should compare both.
+- **Scroll end.** `NotifyPointerAxis` is sent without the `finish` option (default false).
+  The documentation says it marks the last event of a series, with lifting the fingers off a
+  touchpad as the example. Whether a compositor or toolkit then adds kinetic scrolling to a
+  wheel-like YazSes scroll is not documented, so it stays unsent until tried live.
+
 ## macOS backend
 
 Use supported native synthetic pointer API. Imports are platform guarded and fakeable.

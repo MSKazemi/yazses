@@ -61,6 +61,22 @@ def test_only_this_installs_own_processes_are_touched() -> None:
     assert "--tray" in body
 
 
+def test_the_uninstaller_closes_the_tray_before_it_stops_the_daemon() -> None:
+    """A live tray relaunches the daemon [UninstallRun] has just stopped."""
+    body = _block("CurUninstallStepChanged")
+    assert body.index("usUninstall") < body.index("CloseWindowsBeforeUninstall")
+    close = _block("CloseWindowsBeforeUninstall")
+    assert "StartsWith($d" in close and "-notmatch ''--daemon''" in close
+
+
+def test_the_uninstaller_removes_a_sign_in_entry_written_by_the_app() -> None:
+    body = _block("RemoveAutostartEntry")
+    # Only an entry that starts a program of this install.
+    assert "Pos(Uppercase('\"' + Dir + '\\'), Uppercase(Command)) = 1" in body
+    assert "RegDeleteValue" in body
+    assert "RemoveAutostartEntry" in _block("CurUninstallStepChanged")
+
+
 def test_the_powershell_text_survives_being_one_quoted_argument() -> None:
     """The script travels inside ``-Command "..."``; a double quote in it would end that
     argument early and silently turn the whole step into a no-op."""

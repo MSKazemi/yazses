@@ -255,7 +255,11 @@ def redact_config(raw: dict) -> dict:
     out: dict = {}
     for section, values in raw.items():
         if not isinstance(values, dict):
-            out[section] = values
+            # A key above the first header, or `[[section]]` written for `[section]`:
+            # not a setting the loader reads, and as likely to be prose as anything else.
+            out[section] = (
+                values if isinstance(values, bool | int | float) else _summarise(values)
+            )
             continue
         clean: dict[str, object] = {}
         for key, value in values.items():
@@ -334,6 +338,9 @@ def redact_problem(problem: object, raw: dict | None = None) -> str:
             )
         if hidden:
             text = _QUOTED.sub(f'"{_REDACTED}"', text)
+    elif raw is not None and section in raw and not isinstance(raw[section], dict):
+        # "should be a table, got the text …" quotes what `redact_config` summarised.
+        text = _QUOTED.sub(f'"{_REDACTED}"', text)
     return redact_text(text)
 
 

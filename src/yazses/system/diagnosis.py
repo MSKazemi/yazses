@@ -229,6 +229,25 @@ _RULES: tuple[tuple[str, tuple[str, ...], str, str, str, str | None], ...] = (
     # Advice that cannot work is worse than the generic fallback, which at least
     # offers to collect a report.
     (
+        # Above `portal-consent-denied`, whose bare "portal" marker would claim both.
+        "portal-session-closed",
+        ("portalsessionclosed",),
+        "YazSes is no longer allowed to type",
+        'Your desktop ended the "Remote Desktop" session YazSes types through.',
+        "Run `yazses restart` to be able to approve it again.",
+        f"{_DOCS}/troubleshooting.html",
+    ),
+    (
+        "portal-session-interrupted",
+        ("portalsessioninterrupted",),
+        "YazSes stopped typing part-way",
+        'The "Remote Desktop" session failed while typing, so only part of the text '
+        "may have arrived. It was not typed a second time.",
+        "Check the text where you were typing. If typing stays off, run "
+        "`yazses restart`.",
+        f"{_DOCS}/troubleshooting.html",
+    ),
+    (
         # The user declined (or never answered) the desktop's consent dialog. Named
         # here because the wording they saw is "Remote Desktop", and a fix that does
         # not use their words is a fix they cannot follow.

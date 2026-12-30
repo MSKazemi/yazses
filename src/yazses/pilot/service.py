@@ -129,10 +129,28 @@ def _verb_now(cmd: PilotCommand, *, state_known: bool = True) -> str:
     return _VERB_NOW.get(cmd.action, "activate")
 
 
-def _verb_past(cmd: PilotCommand) -> str:
+def _verb_past(cmd: PilotCommand, action_name: str | None = None) -> str:
+    # "click" carried out by a toggle is a radio button being selected (plan.py).
+    if cmd.action == "activate" and action_name == "toggle":
+        return "Selected"
     if cmd.want_checked is not None:
         return "Checked" if cmd.want_checked else "Unchecked"
     return _VERB_PAST.get(cmd.action, "Activated")
+
+
+def _state_word(cmd: PilotCommand) -> str:
+    """The state that made a command a no-op. "click" asks only a radio to be selected."""
+    if cmd.want_checked is None:
+        return "selected"
+    return "checked" if cmd.want_checked else "unchecked"
+
+
+def _focus_refused(shown: str) -> str:
+    # GTK 4 answers every AT-SPI GrabFocus with NotSupported, so "did not respond" would
+    # suggest trying again. The toolkit is not read, hence "such as".
+    return (f"Could not focus {shown}: the app did not let accessibility tools move "
+            "keyboard focus there (GTK 4 apps, for example, never do). "
+            "Use the keyboard or pointer instead.")
 
 
 class PilotService:
@@ -213,7 +231,7 @@ class PilotService:
         """"check X" on a checked box, "uncheck X" on an unchecked one: touch nothing."""
         elem = decision.element
         assert elem is not None
-        state = "checked" if decision.command.want_checked else "unchecked"
+        state = _state_word(decision.command)
         return PilotOutcome("already", f"{_show(elem.label)} is already {state}; "
                                        "nothing was changed.")
 
@@ -222,7 +240,10 @@ class PilotService:
         assert elem is not None and decision.action_name is not None
         cmd = decision.command
         if self._reader.perform(elem.entity_id, decision.action_name):
-            return PilotOutcome("act", f"{_verb_past(cmd)} {_show(elem.label)}.")
+            past = _verb_past(cmd, decision.action_name)
+            return PilotOutcome("act", f"{past} {_show(elem.label)}.")
+        if cmd.action == "focus":
+            return PilotOutcome("failed", _focus_refused(_show(elem.label)))
         return PilotOutcome("failed", f"Could not {_verb_now(cmd)} "
                                       f"{_show(elem.label)}: the control did not respond.")
 
@@ -256,6 +277,15 @@ class PilotService:
         if decision.reason == "ambiguous":
             return (f"{decision.matches} controls match {target}; nothing was clicked. "
                     "Say an ordinal, e.g. “click the second ...”.")
+        if decision.reason == "no_action":
+            elem = decision.element
+            assert elem is not None
+            cmd = decision.command
+            hint = ""
+            if cmd.action == "toggle" and elem.role in ("check box", "radio button"):
+                hint = " (GTK 4 check boxes and radio buttons offer none)"
+            return (f"{_show(elem.label)} is on screen, but it offers no action to "
+                    f"{_verb_now(cmd)} it through accessibility{hint}; nothing was clicked.")
         if decision.reason == "ordinal_out_of_range":
             return f"There are not that many controls matching {target}; nothing was clicked."
         return f"No control on screen matches {target}; nothing was clicked."
@@ -302,7 +332,7 @@ class PilotService:
         if decision.verdict == REFUSED:
             return self._radio_uncheck(decision)
         if decision.verdict == ALREADY:
-            state = "checked" if target.command.want_checked else "unchecked"
+            state = _state_word(target.command)
             return PilotOutcome("already", f"{shown} is already {state} now; "
                                            "nothing was changed.")
         if decision.verdict == ACT:
@@ -317,6 +347,8 @@ class PilotService:
                 done = f"Done: {verb.lower()} {shown}."
             if self._reader.perform(elem.entity_id, decision.action_name):
                 return PilotOutcome("confirmed", done)
+            if target.command.action == "focus":
+                return PilotOutcome("failed", _focus_refused(shown))
             return PilotOutcome("failed", f"Could not act on {shown}: it did not respond.")
         if decision.reason == HELD_GONE:
             # Vanished, renamed, a different role, or no longer clickable: the prompt

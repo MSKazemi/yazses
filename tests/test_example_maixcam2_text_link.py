@@ -636,6 +636,22 @@ def test_pty_end_to_end():
     assert [json.loads(line) for line in out.getvalue().splitlines()] == want
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="pseudo-terminals are POSIX only")
+def test_a_baud_rate_that_cannot_be_set_is_an_error_not_silence(monkeypatch, capsys):
+    """Without pyserial the port would be read at its old rate, printing nothing."""
+    monkeypatch.setattr(reader, "_try_pyserial", lambda path, baud: None)
+    master, slave = os.openpty()
+    try:
+        code = reader.main([os.ttyname(slave), "--baud", "123457", "--idle-exit", "0.1"])
+    finally:
+        os.close(master)
+        os.close(slave)
+    captured = capsys.readouterr()
+    assert code == 2
+    assert "123457" in captured.err and "pyserial" in captured.err
+    assert captured.out == ""
+
+
 # -- the board script -----------------------------------------------------------------
 
 
@@ -1055,6 +1071,11 @@ def test_iter_device_restores_the_terminal_it_put_in_raw_mode():
 def test_iter_device_sets_pyserial_line_flags_and_restores_them(baud):
     import pty
     import termios
+
+    if baud != reader.DEFAULT_BAUD:
+        # A rate termios has no constant for can only be set by pyserial; without it the
+        # reader refuses (see test_a_baud_rate_that_cannot_be_set_is_an_error_not_silence).
+        pytest.importorskip("serial")
 
     master, slave = pty.openpty()
     try:

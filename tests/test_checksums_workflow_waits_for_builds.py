@@ -15,7 +15,8 @@ The two repairs are checked here because neither can be exercised without cuttin
 * a wait on the producer **workflow runs**, which is the only thing that knows whether an
   asset is still being written; and
 * a post-upload check that nothing was written *after* SHA256SUMS.txt -- the one signal
-  that makes no timing assumption at all.
+  that makes no timing assumption at all -- and that every attached artifact has a line in
+  it. The step runs `scripts/verify-release-assets.py`, so these tests run that too.
 
 Windows builds are unsigned, so this hash is the only integrity signal a Windows user has
 (`docs/code-signing.md` tells them to verify it), and Chocolatey and Scoop derive their
@@ -34,7 +35,8 @@ import pytest
 
 yaml = pytest.importorskip("yaml", reason="PyYAML ships with the docs group")
 
-_WORKFLOWS = Path(__file__).resolve().parents[1] / ".github" / "workflows"
+_ROOT = Path(__file__).resolve().parents[1]
+_WORKFLOWS = _ROOT / ".github" / "workflows"
 _CHECKSUMS = _WORKFLOWS / "checksums.yml"
 _ARTIFACT_SUFFIXES = (".exe", ".dmg", ".deb")
 
@@ -138,6 +140,7 @@ def _run(step_name: str, tmp_path: Path, **env: str) -> subprocess.CompletedProc
     script.write_text(_step(step_name)["run"], encoding="utf-8")
     return subprocess.run(
         ["bash", str(script)],
+        cwd=_ROOT,
         capture_output=True,
         text=True,
         timeout=60,
@@ -152,32 +155,75 @@ _ASSETS = """{{"assets":[
 ]}}"""
 
 
+def _fake_release(tmp_path: Path, assets: str, listed: tuple[str, ...]) -> None:
+    """A `gh` that serves the asset list and a SHA256SUMS.txt naming ``listed``."""
+    sums = "".join(f"{'0' * 64}  {name}\n" for name in listed)
+    (tmp_path / "sums").write_text(sums, encoding="utf-8")
+    (tmp_path / "assets.json").write_text(assets, encoding="utf-8")
+    _shim(
+        tmp_path,
+        "gh",
+        'if [ "$2" = view ]; then cat "$(dirname "$0")/assets.json"; exit; fi\n'
+        'while [ "$1" != -O ]; do shift; done\n'
+        'cp "$(dirname "$0")/sums" "$2"\n',
+    )
+
+
+_EXE = "YazSes-2.32.0-windows-x64.exe"
+_DEB = "yazses_2.32.0_amd64.deb"
+
+
 @_needs_the_workflow_runner
 def test_the_proof_fails_on_an_asset_written_after_the_checksum_file(tmp_path) -> None:
     """The exact v2.32.0 shape: the .exe was rewritten minutes after the hashing."""
-    _shim(tmp_path, "gh", f"cat <<'JSON'\n{_ASSETS.format(exe='2026-08-26T13:43:00Z')}\nJSON\n")
+    _fake_release(tmp_path, _ASSETS.format(exe="2026-08-26T13:43:00Z"), (_EXE, _DEB))
     out = _run("Prove SHA256SUMS", tmp_path, TAG="v2.32.0")
     assert out.returncode == 1, out.stdout + out.stderr
-    assert "YazSes-2.32.0-windows-x64.exe" in out.stdout
-    assert "yazses_2.32.0_amd64.deb" not in out.stdout, "flagged an asset that is older"
+    assert _EXE in out.stdout
+    assert _DEB not in out.stdout, "flagged an asset that is older"
 
 
 @_needs_the_workflow_runner
-def test_the_proof_passes_when_every_asset_predates_the_checksum_file(tmp_path) -> None:
+def test_the_proof_fails_on_an_artifact_with_no_line(tmp_path) -> None:
+    """Older than the checksum file and still not covered by it."""
+    _fake_release(tmp_path, _ASSETS.format(exe="2026-08-26T13:30:00Z"), (_DEB,))
+    out = _run("Prove SHA256SUMS", tmp_path, TAG="v2.32.0")
+    assert out.returncode == 1, out.stdout + out.stderr
+    assert _EXE in out.stdout
+    assert "::error::" in out.stdout
+
+
+@_needs_the_workflow_runner
+def test_the_proof_passes_when_every_asset_is_older_and_listed(tmp_path) -> None:
     """The other direction -- a check that always fails would be no check at all."""
-    _shim(tmp_path, "gh", f"cat <<'JSON'\n{_ASSETS.format(exe='2026-08-26T13:30:00Z')}\nJSON\n")
+    _fake_release(tmp_path, _ASSETS.format(exe="2026-08-26T13:30:00Z"), (_EXE, _DEB))
     out = _run("Prove SHA256SUMS", tmp_path, TAG="v2.32.0")
     assert out.returncode == 0, out.stdout + out.stderr
-    assert "ok:" in out.stdout
+    assert "ok " in out.stdout
 
 
 @_needs_the_workflow_runner
 def test_the_proof_fails_when_the_checksum_file_is_absent(tmp_path) -> None:
     """A missing SHA256SUMS.txt must not read as "nothing is newer than it"."""
-    _shim(tmp_path, "gh", 'cat <<\'JSON\'\n{"assets":[]}\nJSON\n')
+    _fake_release(tmp_path, '{"assets":[]}', ())
     out = _run("Prove SHA256SUMS", tmp_path, TAG="v2.32.0")
     assert out.returncode == 1, out.stdout + out.stderr
-    assert "not attached" in out.stdout
+    assert "no SHA256SUMS.txt asset" in out.stderr
+
+
+def test_the_verifier_is_checked_out_before_the_proof() -> None:
+    """The step runs a repository script, which this job does not otherwise have."""
+    steps = _steps()
+    proof = next(
+        i for i, s in enumerate(steps) if s.get("name", "").startswith("Prove SHA256SUMS")
+    )
+    checkout = next(
+        i for i, s in enumerate(steps) if str(s.get("uses", "")).startswith("actions/checkout@")
+    )
+    assert checkout < proof
+    options = steps[checkout]["with"]
+    assert options["sparse-checkout"] == "scripts/verify-release-assets.py"
+    assert options["persist-credentials"] is False
 
 
 @_needs_the_workflow_runner

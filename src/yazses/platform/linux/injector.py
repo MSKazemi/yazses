@@ -9,6 +9,7 @@ import subprocess
 from yazses.inject.auto import get_injector
 from yazses.inject.base import BaseInjector
 from yazses.inject.clipboard import ClipboardInjector
+from yazses.inject.portal import PortalSessionInterrupted
 from yazses.pointer.base import PointerSink, PointerUnsupportedError
 
 log = logging.getLogger(__name__)
@@ -64,6 +65,9 @@ class LinuxInjector:
     def inject(self, text: str) -> None:
         try:
             self._primary.inject(text)
+        except PortalSessionInterrupted:
+            # Part of the text may be on screen; pasting all of it would duplicate it.
+            raise
         except Exception as exc:
             if self._fallback is None:
                 raise
@@ -75,7 +79,7 @@ class LinuxInjector:
             return
         try:
             self._primary.inject_backspaces(count)
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, PortalSessionInterrupted):
             # Part of the run may already have been sent. Replaying all of it would
             # delete that many characters again -- the user's own text.
             raise
@@ -97,7 +101,7 @@ class LinuxInjector:
             return
         try:
             self._primary.inject_key_sequence(keys)
-        except subprocess.TimeoutExpired:
+        except (subprocess.TimeoutExpired, PortalSessionInterrupted):
             # As in `inject_backspaces`: a replayed selection or delete over-reaches.
             raise
         except Exception as exc:

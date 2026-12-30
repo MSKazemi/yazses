@@ -30,7 +30,8 @@ class SttConfig:
     #
     # So small.en removes 36% of base.en's errors on clean audio and 41% on hard
     # audio, for about twice the decode time (RTF 0.104 against 0.049) -- still
-    # ~10x realtime, so a five-second burst costs roughly half a second more.
+    # ~10x realtime: at those RTFs a five-second burst takes about 0.5 s instead
+    # of 0.25 s, roughly 0.3 s more.
     # That is the real trade: if you notice word errors more than you notice the
     # wait, set small.en. medium.en costs 2.6x small.en for 0.08 of a point and
     # is not worth it. large-v3 is *worse* than both on hard audio (7.69%) and
@@ -53,11 +54,12 @@ class SttConfig:
     # Moonshine models are English-only too. Ignored on the translate path
     # (ADR-v2-014), which auto-detects the source by design.
     language: str = "en"
-    # Where CTranslate2 runs the decode: "cpu" (default) | "cuda" | "auto". YazSes is
+    # Where the speech model runs: "cpu" (default) | "cuda" | "auto". YazSes is
     # a CPU-first project — every published benchmark, latency target and model
     # recommendation on this page assumes int8 on CPU — so "cuda" is supported but
-    # unmeasured, and needs a CTranslate2 built against your CUDA runtime. Ignored by
-    # engines that do not decode through CTranslate2 (Parakeet, Moonshine).
+    # unmeasured, and needs a CTranslate2 built against your CUDA runtime. Parakeet
+    # runs on ONNX Runtime instead: "cpu" keeps it on the CPU, and "cuda" or "auto"
+    # let it use the GPU providers of the installed onnxruntime. Ignored by Moonshine.
     device: str = "cpu"
     # Decode precision. "int8" (default) is the CPU-first choice and what everything
     # here is measured at; "int8_float32", "float32" and (on GPU) "float16" also
@@ -370,6 +372,12 @@ class StreamingConfig:
     # decode cannot keep up with the audio, so LocalAgreement confirmed no prefix
     # at all before release in 9 of 15 utterances (0 % visible at release, vs 72 %
     # on tiny.en). Streaming is only a win on tiny.en.
+    #
+    # Those figures have no public artifact. huggingface/benchmarks/data/
+    # streaming_latency.csv is a different run (2026-08-23, load average 24):
+    # median 1.38 s -> 2.37 s on tiny.en and 4.02 s -> 7.61 s on base.en, no
+    # partial before release in 12 of 15 base.en utterances, 59 % visible on
+    # tiny.en. Same direction, different numbers.
     #
     # Opt back in with [streaming] enabled = true.
     enabled: bool = False

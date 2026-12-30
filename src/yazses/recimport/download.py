@@ -9,6 +9,7 @@ from the k2-fsa GitHub releases into the diarization model dir, under the filena
 from __future__ import annotations
 
 import bz2
+import hashlib
 import io
 import logging
 import tarfile
@@ -16,6 +17,7 @@ import urllib.request
 from pathlib import Path
 
 from yazses.recimport.diarizer import _EMB_MODEL, _SEG_MODEL, model_dir
+from yazses.system.partfile import part_file
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +29,12 @@ _EMB_URL = (
     "https://github.com/k2-fsa/sherpa-onnx/releases/download/"
     "speaker-recongition-models/3dspeaker_speech_eres2net_base_sv_zh-cn_3dspeaker_16k.onnx"
 )
+#: From that release's ``checksum.txt`` and asset digest (2026-12-25). The segmentation
+#: release publishes neither, so its tarball is taken by release tag alone.
+_EMB_SHA256 = "f1ee61be04000b50392a63442e5dd9feaea7e81dddd494d3647cf1c3d88a1498"
+
+#: Seconds allowed for the connection and for each socket read.
+TIMEOUT_S = 30.0
 
 
 def download_models(config, *, echo=print) -> Path:
@@ -44,7 +52,10 @@ def download_models(config, *, echo=print) -> Path:
     emb = dest / _EMB_MODEL
     if not emb.exists():
         echo(f"Downloading embedding model → {emb} …")
-        emb.write_bytes(_get(_EMB_URL))
+        data = _get(_EMB_URL)
+        if hashlib.sha256(data).hexdigest() != _EMB_SHA256:
+            raise RuntimeError(f"checksum mismatch for {_EMB_URL}; not installed")
+        _install(emb, data)
     else:
         echo(f"Embedding model present: {emb}")
 
@@ -53,7 +64,7 @@ def download_models(config, *, echo=print) -> Path:
 
 
 def _get(url: str) -> bytes:
-    with urllib.request.urlopen(url) as resp:  # noqa: S310 - fixed https release URLs
+    with urllib.request.urlopen(url, timeout=TIMEOUT_S) as resp:  # noqa: S310 - fixed https release URLs
         return resp.read()
 
 
@@ -67,4 +78,11 @@ def _fetch_seg_from_tarball(url: str, out_path: Path) -> None:
         extracted = tar.extractfile(member)
         if extracted is None:
             raise RuntimeError("could not read model.onnx from segmentation tarball")
-        out_path.write_bytes(extracted.read())
+        _install(out_path, extracted.read())
+
+
+def _install(dest: Path, data: bytes) -> None:
+    """Write *data* to *dest* whole or not at all. A half-written model is never retried:
+    the next run finds the file and calls it present."""
+    with part_file(dest) as tmp:
+        tmp.write_bytes(data)

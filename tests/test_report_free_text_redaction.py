@@ -202,5 +202,5 @@ def test_a_real_config_round_trips_without_raising():
         "not_a_section": "a bare string at top level",
     }
     out = redact_config(messy)
-    assert out["not_a_section"] == "a bare string at top level"
+    assert out["not_a_section"] == "<redacted> (26 chars)"
     assert isinstance(Config(), Config)

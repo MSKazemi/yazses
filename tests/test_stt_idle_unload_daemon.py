@@ -238,6 +238,19 @@ def test_a_value_too_large_for_a_float_is_capped_instead_of_failing_start_up() -
 # ---- the tick ------------------------------------------------------------------------
 
 
+def test_the_tick_never_releases_during_a_side_recording(sd) -> None:
+    """`ask_human` and Punch-In record while the state stays IDLE."""
+    rig = _Rig(60)
+    token = rig.d._start_side_recording()
+    assert token is not None and rig.d._state.state is TrayState.IDLE
+    assert rig.at(10_000.0)._stt_idle_unload_tick() is False
+    assert rig.engine.is_resident
+    rig.d._stop_side_recording(token)
+    # The take counted as use, so the keep-alive runs from the last tick that saw it.
+    assert rig.at(10_059.0)._stt_idle_unload_tick() is False
+    assert rig.at(10_060.0)._stt_idle_unload_tick() is True
+
+
 def test_the_tick_releases_the_model_only_at_the_keep_alive() -> None:
     rig = _Rig(60)
     assert rig.at(59.0)._stt_idle_unload_tick() is False

@@ -73,7 +73,7 @@ between utterances.
 
 ```bash
 # While the daemon is running:
-ps -o rss=,comm= -C python3 | sort -rn | head -3     # resident KB
+ps -eo rss=,args= | grep -E '[y]azses(-daemon|\.main)'   # daemon's resident KB
 free -m                                              # is `swap used` climbing?
 ```
 
@@ -104,8 +104,8 @@ speech model. The next time you press the key it loads the model again:
 - **Short values cost more than they save.** Below a few minutes, most presses pay for a
   reload. Start at 300–600 seconds.
 
-The daemon only releases the model when it is idle or paused. A dictation, a meeting or a
-file transcription in progress is never cut short.
+The daemon only releases the model when it is idle or paused. A dictation, a meeting, a
+file transcription, a spoken answer or a re-speak in progress is never cut short.
 
 **To see which state you are in,** run `yazses status`. With `idle_unload_s` set it prints
 one more line under the model:

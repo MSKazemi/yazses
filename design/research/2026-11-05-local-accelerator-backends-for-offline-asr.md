@@ -1,6 +1,7 @@
 # Research: local accelerator backends (CPU, CUDA, ROCm, OpenVINO, Apple, QNN, DirectML, Vulkan) for offline ASR
 
 **Status:** Research note (not a decision). ADR-030 freeze unchanged; no default is changed.
+**Updated 2026-12-25:** read [section 11](#11-update-2026-12-25) first. It supersedes parts of sections 3, 4, 5 and 9.
 **Issue:** [NEXT-ASR-04 #795](https://github.com/MSKazemi/yazses/issues/795); parent [#787](https://github.com/MSKazemi/yazses/issues/787); siblings [#792](https://github.com/MSKazemi/yazses/issues/792), [#793](https://github.com/MSKazemi/yazses/issues/793), [#794](https://github.com/MSKazemi/yazses/issues/794), [#797](https://github.com/MSKazemi/yazses/issues/797); synthesis [#798](https://github.com/MSKazemi/yazses/issues/798).
 **Snapshot:** YazSes `main` at `a241a77b6c59d65fb9265a0475d42f1a97fdfe6a`; upstream pages read 2026-11-05.
 **Reuses vocabulary from:** [runtime/provenance snapshot](state-of-the-art/2026-11-03-local-asr-runtime-provenance.md), [pinned evaluation protocol](2026-11-03-pinned-offline-asr-evaluation-protocol.md), Proposed [ADR-033](../adr/adr-033-reproducible-asr-evaluation-gate.md) ("resolved engine", "system comparison" vs "runtime comparison", "negative result"). Binding policy: [ADR-030](../adr/adr-030-agent-era-direction.md), [ADR-019](../adr/adr-019-egress-inventory-and-escalation.md).
@@ -151,3 +152,79 @@ Cell = what the cited page says; "unknown" = the page(s) read are silent. "Speec
 ## 10. Checklist against #795
 
 - [x] Current implementation audited (section 4). [x] Upstream docs consulted, dated, with fetch limits stated (sections 2-3). [ ] Repeatable method: delegated to #793/ADR-033, applied in section 8. [x] Costs/egress/licences recorded where read; licences of redistributed libraries NOT read. [x] Adopt/defer/reject given (section 7). No ADR text proposed: ADR-033 already carries the gate.
+
+## 11. Update 2026-12-25
+
+**Snapshot:** `main` at `ad0420a7`. Documentation, package metadata and source reading only: no benchmark, no weights or wheels downloaded, no GPU/NPU run, no `src/` change. Pages were read as fetched text or summaries unless a source file is named. Package versions current on this date are not what `uv.lock` resolves (see the [#792](https://github.com/MSKazemi/yazses/issues/792) provenance work).
+
+**Recommendation unchanged:** keep the CPU int8 default; **defer** every accelerator backend; **reject** mandatory, default or auto-enabled acceleration. No new ADR text: Proposed [ADR-033](../adr/adr-033-reproducible-asr-evaluation-gate.md) already gates promotion.
+
+### 11.1 What changed or was wrong
+
+| Topic | Earlier text | Now |
+|---|---|---|
+| Apple GPU through CTranslate2 | Sections 3 and 3.1: no Metal path | [CTranslate2 4.9.0](https://github.com/OpenNMT/CTranslate2/releases/tag/v4.9.0) (2026-11-10) added an **experimental** `device="mps"` backend, in Apple silicon wheels; [hardware docs at v4.9.5](https://github.com/OpenNMT/CTranslate2/blob/v4.9.5/docs/hardware_support.md): macOS 11+, `auto` still picks CPU, `int8` resolves to FP16 |
+| Parakeet and the installed ORT wheel | Section 4: "decided by the installed wheel" | More precisely, onnx-asr 0.12.0 passes **every available provider** (dropping a leading Azure) when the caller names none ([loader.py](https://github.com/istupakov/onnx-asr/blob/v0.12.0/src/onnx_asr/loader.py)); YazSes names none. NeMo models exclude CoreML and TensorRT ([nemo.py](https://github.com/istupakov/onnx-asr/blob/v0.12.0/src/onnx_asr/models/nemo.py)). So with a CUDA or DirectML ORT wheel installed, Parakeet ASR can be expected to use it **even when `[stt] device = "cpu"`** (read from source, not run). On macOS the CoreML exclusion keeps the NeMo graphs off CoreML |
+| Gap 2 (device failure reported as missing model) | Open | Partly fixed: `DeviceUnavailableError` and `looks_like_a_device_failure` (`a739fed9`). Still no CPU fallback |
+| Gap 1 (`[stt] device` not validated) | Open | Still open |
+| Gap 3 (`status` omits device and compute type) | Open | Still open (`_active_engine_fields`) |
+| ORT wheel coexistence | Unknown | [ORT's Python page](https://onnxruntime.ai/docs/get-started/with-python.html): "Only one of these packages should be installed at a time in any one environment." A GPU extra cannot simply be added beside the CPU `onnxruntime` that base dependencies require |
+| OpenVINO with ORT | `onnxruntime-openvino` | The [EP page](https://onnxruntime.ai/docs/execution-providers/OpenVINO-ExecutionProvider.html) marks the in-tree EP deprecated in favour of the [`onnxruntime-ep-openvino`](https://pypi.org/project/onnxruntime-ep-openvino/) plugin (1.9.0, 2026-12-15, MIT, ORT >= 1.23 installed separately) |
+| Whisper on Intel NPU | Unknown | [openvino.genai documents it](https://openvinotoolkit.github.io/openvino.genai/docs/use-cases/speech-recognition/) through `ASRPipeline`: static chunk shapes, compile takes "tens of seconds" (use `CACHE_DIR`), some score outputs unsupported. **Upstream support statement, not a YazSes result**; driver minimum not stated on that page |
+| ORT CUDA generation | CUDA 13 default from 1.27 | Still so on the [CUDA EP page](https://onnxruntime.ai/docs/execution-providers/CUDA-ExecutionProvider.html); the install page still says 12.x. faster-whisper 1.2.1 documents CUDA 12 + cuDNN 9, so a two-engine GPU install may need two CUDA generations (unverified) |
+
+**Consequence for MPS (from source, untested).** `[stt] device` is passed through unchecked, so a fresh install that resolves CTranslate2 >= 4.9.0 may accept `"mps"`; `uv.lock` holds 4.8.1. `_DEVICE_MARKERS` in `stt/errors.py` contains no "mps" or "metal", so a Metal failure whose text names neither a GPU nor an unsupported device would be reported as a missing model. Nothing shows that Whisper through faster-whisper on MPS works or is faster. **Defer**; do not document it as supported.
+
+### 11.2 Version and licence pins
+
+| Component | Version (date) | Licence | Note |
+|---|---|---|---|
+| CTranslate2 | 4.9.5 (2026-12-24) | MIT | lock: 4.8.1 |
+| faster-whisper | 1.2.1 (2025-10-31) | MIT | |
+| onnxruntime / onnxruntime-gpu | 1.32.0 (2026-11-13) | MIT | Linux x86-64 cp312 wheel 28 MB / 251 MB |
+| OpenVINO | 2026.5.1 (2026-12-09) | Apache-2.0 | cp312 wheel 61 MB; GPU/NPU drivers not included |
+| Intel compute-runtime / linux-npu-driver | 26.44.40734.8 (2026-11-26) / 1.39.1 (2026-11-19) | MIT (repository licence) | NPU driver's verified configurations: Ubuntu 24.04/26.04. Firmware and other redistributed blobs not reviewed |
+| whisper.cpp | 1.9.6 (2026-11-23) | MIT | |
+| `nvidia-cublas-cu12` | 12.9.3.13 | NVIDIA proprietary | wheel 581 MB |
+| `nvidia-cudnn-cu12` | 9.29.0.40 | licence field empty; text **not read** | wheel 722 MB |
+| CUDA Toolkit | EULA 13.5 (2026-01-26) | proprietary | [EULA](https://docs.nvidia.com/cuda/eula) limits use to NVIDIA GPUs, bars stand-alone redistribution, lists distributable parts |
+
+The two NVIDIA wheels alone are about **1.3 GB compressed**. This settles section 5's assumption: a CUDA extra is a large, separately licensed download. YazSes should not bundle these libraries without a licence review. QNN SDK and Apple framework terms remain unread.
+
+### 11.3 Compatibility by hardware
+
+"Path" means upstream documents one. No row has YazSes performance, power or reliability evidence.
+
+| Hardware | faster-whisper (CTranslate2) | Parakeet (onnx-asr / ORT) | Other documented path | Verdict |
+|---|---|---|---|---|
+| Any x86-64 or Arm64 CPU | int8, shipped | CPU provider, shipped option | whisper.cpp | Keep |
+| NVIDIA, Linux/Windows | `cuda` | replaces the ORT wheel | whisper.cpp CUDA/Vulkan | Defer |
+| AMD GPU | ROCm builds, RDNA 2/3 | MIGraphX | whisper.cpp Vulkan/HIP | Defer |
+| Intel GPU, Linux/Windows | none | OpenVINO plugin EP | openvino.genai, whisper.cpp | Defer |
+| Intel NPU, Linux/Windows | none | OpenVINO plugin EP (ASR support unknown) | openvino.genai Whisper | Defer |
+| Apple silicon | `mps`, experimental | CoreML excluded for NeMo models | MLX; whisper.cpp Metal/Core ML | Defer |
+| Snapdragon X | none | QNN, static quantized graphs | none read | Defer |
+
+Moonshine passes through its own library; which ORT provider it selects with a non-CPU wheel was not read.
+
+### 11.4 Design sketch for optional, isolated acceleration (not authorized)
+
+1. **Explicit opt-in only.** CPU remains the default, and `cpu` must mean CPU for every engine: pass `providers=["CPUExecutionProvider"]` to onnx-asr. This is a small fix candidate for the owner that needs no accelerator.
+2. **One backend per optional extra**, lazily imported. Prefer additive plugin providers over wheels that replace `onnxruntime`.
+3. **Worker process** for any vendor runtime: the daemon keeps the microphone, state machine and injection; the worker receives PCM over a local pipe (no network socket) and returns text. A load failure, crash or deadline overrun kills it, and the same buffered utterance is decoded once on CPU. Inject only one final result, never both.
+4. **Visible fallback.** `status` reports requested device, resolved provider and compute type, and why they differ. Repeated failures keep the session on CPU instead of retrying every hold.
+5. **Cost to accept:** a resident CPU fallback model adds memory; loading it only after failure adds delay. Which is tolerable is unknown.
+6. **Security and footprint.** A worker contains crashes, not a malicious library: it runs with the same user rights, and kernel drivers are outside it. Pin and hash wheels; keep compile caches in a user-private directory, since a tampered blob is loaded code and a cache may encode model details. Register any runtime download in ADR-019 before it exists.
+
+### 11.5 Power and thermal test (protocol only)
+
+- **Inputs:** synthetic or licence-cleared fixtures at 2, 5, 10 and 30 s; same checkpoint and, where possible, same precision on both arms.
+- **Arms:** CPU int8 control and one accelerator, order alternated, fixed power profile, separate AC and battery runs.
+- **Phases:** idle baseline with the model loaded (an awake GPU costs idle power), cold start including compile, 30 holds at a fixed cadence, and a 20-minute file transcription to reach thermal steady state.
+- **Record:** wall meter or battery discharge rate, joules per audio minute above idle, package and GPU temperature, clock throttling, p50/p95 release-to-text for the first and last tenth of the run.
+- **Failure cases:** driver missing or mismatched, device busy, out of device memory, unplug or suspend mid-hold, eGPU removed, read-only compile cache, egress blocked. Each must end in one CPU result or one clear error, never silence or duplicate text.
+- **Negative result:** no repeatable gain beyond run-to-run spread, higher idle drain, or a throttled p95 worse than CPU means reject that hardware row. Numeric thresholds are the owner's to set before the run.
+
+### 11.6 Still unverified
+
+Everything about speed, accuracy drift, energy and thermals; MPS with faster-whisper; CUDA/cuDNN versions of CTranslate2 4.9.5 wheels; OpenVINO GPU/NPU driver minima; Parakeet on OpenVINO or QNN; cuDNN, QNN SDK and Apple terms; Moonshine provider selection; whether any ORT provider can transmit unprompted.

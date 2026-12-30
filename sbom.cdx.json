@@ -1667,14 +1667,14 @@
     {
       "type": "library",
       "name": "onnx-asr",
-      "version": "0.12.0",
-      "purl": "pkg:pypi/onnx-asr@0.12.0",
-      "bom-ref": "pkg:pypi/onnx-asr@0.12.0",
+      "version": "0.13.0",
+      "purl": "pkg:pypi/onnx-asr@0.13.0",
+      "bom-ref": "pkg:pypi/onnx-asr@0.13.0",
       "scope": "optional",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "c1fcacddbced392f9f769ed5c6223f4ce739a6e4549346de33b9b520d4ead713"
+          "content": "e095c2c4c45ed6f910e50a2d98ee40f2d99a1e7bdeb4a2355e83c14a19083fd1"
         }
       ]
     },

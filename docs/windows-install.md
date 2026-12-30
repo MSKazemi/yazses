@@ -150,8 +150,8 @@ The first transcription downloads the Whisper model (about 150 MB for the defaul
 into `%USERPROFILE%\.cache\huggingface\hub\`. Subsequent dictations are fully
 offline.
 
-> **Behind a firewall?** That one download is the only time YazSes needs the
-> network, and a personal firewall will block it. Fetch it deliberately instead —
+> **Behind a firewall?** With the default settings, that one download is the only time
+> dictation needs the network, and a personal firewall will block it. Fetch it deliberately instead —
 > `yazses model download base.en` — or see
 > [Choosing a model → Installing a model without network access](models.md#installing-a-model-without-network-access).
 

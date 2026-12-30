@@ -33,6 +33,7 @@ Parakeet. Personal vocabulary is recovered afterwards instead — see
 from __future__ import annotations
 
 import logging
+import os
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -145,7 +146,9 @@ class MoonshineEngine:
             from yazses.system.hfcache import load_cache_first
 
             self._model = load_cache_first(
-                lambda: moonshine_onnx.MoonshineOnnxModel(model_name=self._model_name),
+                lambda: moonshine_onnx.MoonshineOnnxModel(
+                    model_name=self._model_name, **_pinned_files(self._model_name)
+                ),
                 what=f"the Moonshine model {self._model_name!r}",
             )
             log.info("Moonshine model %r loaded.", self._model_name)
@@ -220,3 +223,30 @@ def _first_text(result) -> str:
     if isinstance(result, (list, tuple)):
         return str(result[0]).strip() if result else ""
     return str(result).strip()
+
+
+def _pinned_files(model_name: str) -> dict[str, str]:
+    """``models_dir=`` for the pinned revision, or nothing to let upstream fetch ``main``.
+
+    ``MoonshineOnnxModel`` takes no revision, so the two files it would fetch are
+    fetched here (the same paths, ``float`` precision) and handed to it.
+    """
+    from yazses.system.model_pins import MOONSHINE_REPO, MOONSHINE_REVISION, revision_for
+
+    subfolder = f"onnx/merged/{model_name.split('/')[-1]}/float"
+    names = ("encoder_model.onnx", "decoder_model_merged.onnx")
+    revision = revision_for(
+        MOONSHINE_REPO,
+        MOONSHINE_REVISION,
+        lambda snapshot: all((snapshot / subfolder / n).is_file() for n in names),
+    )
+    if revision is None:
+        return {}
+
+    from huggingface_hub import hf_hub_download
+
+    paths = [
+        hf_hub_download(MOONSHINE_REPO, n, subfolder=subfolder, revision=revision)
+        for n in names
+    ]
+    return {"models_dir": os.path.dirname(paths[0])}

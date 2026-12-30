@@ -185,6 +185,21 @@ class StagedBuffer:
         self.chunks.clear()
         return text
 
+    def discard_sent(self, sent: list[str]) -> None:
+        """Drop the chunks of *sent* (an earlier copy of :attr:`chunks`), nothing newer.
+
+        For a delivery slow enough that the buffer can change under it. Only the
+        leading chunks that are still the very objects in *sent* are removed; where
+        the buffer changed, the rest stays, so a doubt keeps text rather than
+        losing it.
+        """
+        count = 0
+        for current, gone in zip(self.chunks, sent):
+            if current is not gone:
+                break
+            count += 1
+        del self.chunks[:count]
+
     def commit(self) -> CommitResult:
         """Take the pending text and clear the buffer.
 

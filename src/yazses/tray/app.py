@@ -253,25 +253,32 @@ def _restart_command() -> list[str]:
     return detached_argv(settings_command("restart"))
 
 
-def _launch_restart(argv: list[str]) -> None:
+def _launch_restart(argv: list[str], report=None) -> None:  # noqa: ANN001
     """Start the restart in its own session, so it outlives this tray.
 
     A daemon terminates the tray it launched when it shuts down, and the restart is what
-    shuts it down -- a child left in this tray's session could go with it.
+    shuts it down -- a child left in this tray's session could go with it. *report*,
+    when given, hears of a restart that exits with an error (see ``tray/fix.py``).
     """
     import subprocess
+
+    from yazses.tray.fix import launch_restart
 
     # Unlike the menu's Restart, nobody clicked anything: a console must not flash up on
     # its own where the OS would open one for a console program (Windows). Elsewhere the
     # attribute is absent and 0 is the only value Popen accepts.
-    subprocess.Popen(
-        argv,
-        start_new_session=True,
-        stdin=subprocess.DEVNULL,
-        stdout=subprocess.DEVNULL,
-        stderr=subprocess.DEVNULL,
-        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0),
-    )
+    def _spawn(argv: list[str], **options: object) -> object:
+        kwargs: dict = {
+            "start_new_session": True,
+            "stdin": subprocess.DEVNULL,
+            "stdout": subprocess.DEVNULL,
+            "stderr": subprocess.DEVNULL,
+            "creationflags": getattr(subprocess, "CREATE_NO_WINDOW", 0),
+        }
+        kwargs.update(options)
+        return subprocess.Popen(argv, **kwargs)
+
+    launch_restart(_spawn, argv, report)
 
 
 class StaleDaemonReplacer:
@@ -370,7 +377,12 @@ class StaleDaemonReplacer:
         record[reason] = now
         toast_memory.save(path, record, now=now)
         argv = (self._command or _restart_command)()
-        (self._launcher or _launch_restart)(argv)
+        if self._launcher is not None:
+            self._launcher(argv)
+        else:
+            # A refused restart (a meeting still being written up) is said too, not
+            # only the "Restarting" below.
+            _launch_restart(argv, self._notify)
         if self._notify is not None:
             body = (
                 "Restarting YazSes so it uses the permission you granted."

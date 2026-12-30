@@ -12,6 +12,8 @@ import logging
 import urllib.request
 from pathlib import Path
 
+from yazses.system.partfile import part_file
+
 log = logging.getLogger(__name__)
 
 _MODEL_FILE = "kokoro-v1.0.onnx"
@@ -22,6 +24,10 @@ _RELEASE = (
 )
 _MODEL_URL = f"{_RELEASE}/{_MODEL_FILE}"
 _VOICES_URL = f"{_RELEASE}/{_VOICES_FILE}"
+
+#: Seconds allowed for the connection and for each socket read. Without one a stalled
+#: server holds daemon start forever.
+TIMEOUT_S = 30.0
 
 
 def model_dir() -> Path:
@@ -43,18 +49,28 @@ def models_present() -> bool:
     return model.exists() and voices.exists()
 
 
-def download_models(*, echo=print) -> tuple[Path, Path]:
-    """Ensure both Kokoro files exist locally; return their (model, voices) paths."""
+def download_models(
+    *, echo=print, want_model: bool = True, want_voices: bool = True
+) -> tuple[Path, Path]:
+    """Ensure the wanted Kokoro files exist locally; return the (model, voices) paths.
+
+    ``want_model`` / ``want_voices`` are False for a file the user supplies through a
+    configured path, so it is not fetched a second time into the cache.
+    """
     model, voices = model_paths()
     model.parent.mkdir(parents=True, exist_ok=True)
 
-    if not model.exists():
+    if not want_model:
+        pass
+    elif not model.exists():
         echo(f"Downloading Kokoro model → {model} (~310 MB) …")
         _fetch(_MODEL_URL, model)
     else:
         echo(f"Kokoro model present: {model}")
 
-    if not voices.exists():
+    if not want_voices:
+        pass
+    elif not voices.exists():
         echo(f"Downloading Kokoro voices → {voices} (~27 MB) …")
         _fetch(_VOICES_URL, voices)
     else:
@@ -67,7 +83,6 @@ def download_models(*, echo=print) -> tuple[Path, Path]:
 def _fetch(url: str, out_path: Path) -> None:
     """Download *url* to *out_path* via a temp file so a partial download never
     leaves a truncated model in place."""
-    tmp = out_path.with_suffix(out_path.suffix + ".part")
-    with urllib.request.urlopen(url) as resp:  # noqa: S310 - fixed https release URL
-        tmp.write_bytes(resp.read())
-    tmp.replace(out_path)
+    with part_file(out_path) as tmp:
+        with urllib.request.urlopen(url, timeout=TIMEOUT_S) as resp:  # noqa: S310 - fixed https release URL
+            tmp.write_bytes(resp.read())

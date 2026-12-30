@@ -14,12 +14,30 @@ public enum class CaptureStopReason {
     /** The microphone permission is missing, or went away mid-session. */
     PERMISSION_LOST,
 
-    /** Another app took the microphone. */
+    /**
+     * The recorder would not start because another app has the microphone. Only reported
+     * before Android 10, see [refusedStartReason]; from Android 10 the recorder runs and
+     * is silenced instead, which [CaptureLoop] reports through `onSilenced`.
+     */
     PREEMPTED,
 
     /** The recorder could not be opened or started, or reading from it failed. */
     ERROR,
 }
+
+/** The first Android version (API level) that silences a second recorder instead of refusing it. */
+private const val CONCURRENT_CAPTURE_SDK = 29
+
+/**
+ * What it means that an initialised recorder would not start, on Android API level [sdkInt].
+ *
+ * Android documents that before Android 10 only one app could capture at a time, and that
+ * `startRecording()` failed for a second one. It does not say that nothing else can make
+ * it fail, so below API 29 [CaptureStopReason.PREEMPTED] is the likely cause rather than a
+ * proven one. From API 29 a refusal does not point to another app.
+ */
+public fun refusedStartReason(sdkInt: Int): CaptureStopReason =
+    if (sdkInt < CONCURRENT_CAPTURE_SDK) CaptureStopReason.PREEMPTED else CaptureStopReason.ERROR
 
 /**
  * One open microphone stream. The platform implements it; tests fake it.
@@ -32,13 +50,26 @@ public interface PcmStream {
     /** How many samples to ask for in one [read]. Positive. */
     public val bufferSamples: Int
 
-    /** Starts recording. False when the device did not enter the recording state. */
+    /**
+     * Starts recording. False, or an `IllegalStateException`, when the device did not enter
+     * the recording state; the capture then ends with [startRefusalReason].
+     */
     public fun start(): Boolean
+
+    /** Why a capture ends when [start] is refused. */
+    public val startRefusalReason: CaptureStopReason
+        get() = CaptureStopReason.ERROR
+
+    /**
+     * True while the system is handing this stream silence in place of the microphone.
+     * Asked on the capture thread after each successful [read].
+     */
+    public val isSilenced: Boolean
+        get() = false
 
     /**
      * Blocks until audio is available and copies it into [into]. Returns the number of
-     * samples read (0 or more), or a negative code: [READ_DEAD] when the session is gone,
-     * any other negative value for a failed read.
+     * samples read (0 or more), or a negative value for a failed read.
      */
     public fun read(into: ShortArray): Int
 
@@ -48,9 +79,6 @@ public interface PcmStream {
     public companion object {
         /** A read failed. */
         public const val READ_FAILED: Int = -1
-
-        /** The stream is dead: another owner took the microphone. */
-        public const val READ_DEAD: Int = -2
     }
 }
 
@@ -73,12 +101,16 @@ public interface PcmStream {
  *   throws a runtime exception the capture ends with [CaptureStopReason.ERROR].
  * @param onStopped told why a capture ended, after its stream was released.
  * @param stopTimeoutMs how long [stop] waits for the capture thread. Positive.
+ * @param onSilenced told, at most once per capture, that the system is silencing the
+ *   stream ([PcmStream.isSilenced]), so the audio is missing what was said meanwhile. The
+ *   capture goes on. Runs on the capture thread, under the same rules as [onChunk].
  */
 public class CaptureLoop(
     private val open: () -> PcmStream,
     private val onChunk: (FloatArray) -> Unit,
     private val onStopped: (CaptureStopReason) -> Unit = {},
     private val stopTimeoutMs: Long = DEFAULT_STOP_TIMEOUT_MS,
+    private val onSilenced: () -> Unit = {},
 ) {
     init {
         // Thread.join(0) waits forever.
@@ -114,7 +146,12 @@ public class CaptureLoop(
         val failure: CaptureStopReason? = try {
             val opened = open()
             stream = opened
-            if (opened.start()) null else CaptureStopReason.ERROR
+            val started = try {
+                opened.start()
+            } catch (_: IllegalStateException) {
+                false
+            }
+            if (started) null else opened.startRefusalReason
         } catch (_: SecurityException) {
             CaptureStopReason.PERMISSION_LOST
         } catch (_: RuntimeException) {
@@ -156,6 +193,7 @@ public class CaptureLoop(
 
     private fun capture(session: Session, stream: PcmStream) {
         var reason = CaptureStopReason.REQUESTED
+        var silencedReported = false
         try {
             val pcm = ShortArray(stream.bufferSamples)
             while (!session.stopRequested) {
@@ -163,17 +201,17 @@ public class CaptureLoop(
                 if (read < 0) {
                     // An error that follows a stop request is the stop, not a fault.
                     if (!session.stopRequested) {
-                        reason = if (read == PcmStream.READ_DEAD) {
-                            CaptureStopReason.PREEMPTED
-                        } else {
-                            CaptureStopReason.ERROR
-                        }
+                        reason = CaptureStopReason.ERROR
                     }
                     break
                 }
                 // The chunk in flight when stop() was called is still delivered: it is the
                 // end of the utterance. Audio from a replaced session is not.
                 if (read > 0 && isCurrent(session)) onChunk(toFloats(pcm, read))
+                if (!silencedReported && stream.isSilenced && isCurrent(session)) {
+                    silencedReported = true
+                    onSilenced()
+                }
             }
         } catch (_: SecurityException) {
             reason = CaptureStopReason.PERMISSION_LOST
