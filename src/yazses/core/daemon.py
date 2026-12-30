@@ -5352,7 +5352,7 @@ class Daemon:
             try:
                 self._tts.cancel()
             except Exception:
-                pass
+                pass  # best effort: a failed cancel must not break the hold
         elif proofback is not None:
             proofback.disarm()
         with self._lock:
@@ -6119,7 +6119,7 @@ class Daemon:
                     decode_audio, self._config.denoise, self._config.audio.sample_rate
                 )
             except Exception:
-                pass
+                pass  # best effort: no denoised copy, the original audio is used
 
             audio_secs = padded.size / self._config.audio.sample_rate
             # Prosody Ink (batch only) needs per-word timestamps; capture them on
@@ -7212,7 +7212,7 @@ class Daemon:
                 try:
                     stream_injector.cancel()
                 except Exception:
-                    pass
+                    pass  # best effort: the failure is already reported above
         finally:
             # A burst that was discarded never reached an injector, so nothing has
             # waited for the overlapped hotkey release yet: wait here, so a hold-end
@@ -9656,7 +9656,7 @@ class Daemon:
         event["field_role"] = role
         if shaped is None:
             event["discard_reason"] = "fieldaware_refused"
-            log.info("Field-aware guard refused injection into a %r field.", role)
+            log.info("Field-aware guard refused injection into a field that does not take dictation.")
             self._notify_spoken(
                 f"Not typed: the focused {role} field does not take dictation."
             )
@@ -10717,7 +10717,7 @@ class Daemon:
                     try:
                         wav_path.unlink()
                     except OSError:
-                        pass
+                        pass  # best effort: an undeletable recording must not fail the result
                 else:
                     log.info("Recording KEPT at %s (retry: `yazses meeting recover %s`)",
                              wav_path, info["id"])
