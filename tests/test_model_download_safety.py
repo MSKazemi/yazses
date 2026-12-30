@@ -26,9 +26,14 @@ def test_part_file_installs_on_success(tmp_path):
 def test_part_file_keeps_the_old_file_on_failure(tmp_path):
     dest = tmp_path / "m.bin"
     dest.write_bytes(b"old")
-    with pytest.raises(OSError), part_file(dest) as part:
-        part.write_bytes(b"ha")
-        raise OSError("disk full")
+
+    def fail_midway() -> None:
+        with part_file(dest) as part:
+            part.write_bytes(b"ha")
+            raise OSError("disk full")
+
+    with pytest.raises(OSError):
+        fail_midway()
     assert dest.read_bytes() == b"old"
     assert not list(tmp_path.glob("*.part"))
 

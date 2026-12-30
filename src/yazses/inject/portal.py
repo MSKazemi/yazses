@@ -532,7 +532,7 @@ class _PortalSession:
             while not queue:
                 conn.recv_messages(timeout=0)
         except TimeoutError:
-            pass
+            pass  # nothing more is waiting on the bus: the normal end of this read
         except Exception:  # noqa: BLE001 - a dead bus shows itself at the next send
             logger.debug("portal: could not read the session bus", exc_info=True)
         return bool(queue)

@@ -199,6 +199,7 @@ class ParakeetEngine:
 
             def _open_at(revision: dict[str, str]):
                 """Preferred precision if the checkpoint publishes it, else default."""
+                reason: Exception | None = None
                 if self._quantization:
                     try:
                         return onnx_asr.load_model(
@@ -209,8 +210,6 @@ class ParakeetEngine:
                         # Not every checkpoint publishes quantized weights; precision is
                         # a preference, not a reason to lose the engine.
                         reason = exc
-                    else:
-                        reason = None
                 model = onnx_asr.load_model(
                     self._model_name, providers=providers, **revision
                 )
