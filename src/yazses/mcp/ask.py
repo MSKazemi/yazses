@@ -167,6 +167,14 @@ class AskHumanService:
                         "not count toward this hour's limit; try again shortly.",
                         deferred=True,
                     )
+                # A hold that cut the question off part way is still recording on the
+                # same recorder: starting it again would discard what the user said.
+                if self._is_holding():
+                    raise Refusal(
+                        "The user started talking while the question was being asked. It "
+                        "does not count toward this hour's limit; try again shortly.",
+                        deferred=True,
+                    )
                 heard = True
                 answer = self._listener(wait)
             except Refusal:

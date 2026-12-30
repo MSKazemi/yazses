@@ -133,6 +133,9 @@ def test_a_readback_requested_after_the_barge_in_is_still_spoken(monkeypatch) ->
     d, tts = _daemon(monkeypatch)
 
     d._on_hold_start(0)          # an earlier burst cancelled whatever was playing
+    # The burst has ended: while the key is down the microphone is in use and a
+    # read-back is refused outright (`_speech_blocked`), which is a different rule.
+    d._state.state = d._resting_state()
     d._speak_readback("the sentence just dictated")
     _DeferredThread.pending[0]()
 

@@ -21,9 +21,9 @@ def test_a_cancel_during_synthesis_plays_nothing_and_does_not_listen(monkeypatch
     monkeypatch.setitem(sys.modules, "sounddevice", fake_sd)
 
     tts = KokoroTtsBackend.__new__(KokoroTtsBackend)
-    tts._cancel = threading.Event()
-    tts._claim_lock = threading.Lock()
-    tts._claimed = False
+    tts._generation = 0
+    tts._claim = threading.local()
+    tts._lock = threading.Lock()
     tts._playback_listener = None
     tts._voice, tts._speed = "v", 1.0
 
