@@ -43,7 +43,7 @@ YazSes ابزاری رایگان و متن‌باز برای تایپ صوتی �
 
 سیستم‌عامل خود را انتخاب کنید. هر روش نصب با یک دستور آغاز می‌شود و پس از آن، تنظیم اولیهٔ کوتاهی لازم دارد.
 
-**🐧 Linux** (سیستم‌عاملی که بیشترین میزان آزمایش روی آن انجام شده است)
+**🐧 Linux** (بیشترین تعداد گزارش‌های آزمایش روی دستگاه‌های واقعی مربوط به Linux است)
 
 ```bash
 bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install.sh)
@@ -77,13 +77,14 @@ brew tap MSKazemi/yazses && brew trust MSKazemi/yazses && brew install --cask ya
 winget install MSKazemi.YazSes
 ```
 
+https://github.com/MSKazemi/yazses/releases/latest
 ممکن است نسخهٔ موجود در winget با کمی تأخیر نسبت به آخرین انتشار به‌روزرسانی شود. نصب‌کنندهٔ مستقیم، Scoop و Chocolatey نسخه‌های منتشرشده را دنبال می‌کنند.
 
 نصب‌کننده هنوز امضای دیجیتال ندارد. اگر Windows SmartScreen هشدار داد، روی More info → Run anyway کلیک کنید. سپس YazSes را از منوی Start اجرا کنید.
 
-[راهنمای کامل نصب Windows](https://mskazemi.com/yazses/windows-install.html)
+[راهنمای کامل نصب Windows](https://github.com/MSKazemi/yazses/releases/tag/v2.53.0)
 
-https://github.com/MSKazemi/yazses/releases/tag/v2.53.0
+
 ### شروع صحبت
 
 کلید میانبر را نگه دارید، صحبت کنید و رها کنید. متن در برنامهٔ فعالی که با آن کار می‌کنید وارد می‌شود.
