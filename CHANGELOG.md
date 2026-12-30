@@ -106,6 +106,18 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   people's speech cannot be returned to an agent. Only one spoken question or Punch-In
   re-speak uses the microphone at a time; a second is told to try again, instead of being
   spoken into the first one's recording.
+- Windows: uninstalling now closes the tray first. It used to restart the daemon the
+  uninstaller had just stopped, leaving both running. The sign-in entry written by
+  `yazses start` is removed too.
+- `.deb`: `apt remove` now stops and disables each logged-in user's service (it ran
+  `systemctl --user` where it reached nothing) and removes the `/usr/bin` links; an
+  upgrade no longer disables the service, and a dangling link no longer fails it.
+- AUR: the post-install note no longer says to enable a `ydotoold.service` the package
+  does not ship.
+- Re-running `install.sh` no longer removes the packages of optional features from an
+  existing uv install. Set `YAZSES_KEEP_EXTRAS=0` to install without them.
+- macOS: `yazses autostart enable` and `yazses start` now report a login item that
+  `launchctl bootstrap` refused, instead of saying it was enabled.
 
 ### Fixed — `ask_human` listened after a question that was never spoken
 
@@ -381,6 +393,350 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 - The macOS validation report warns that a `log_level = "DEBUG"` daemon log holds dictated text, so it must not be posted publicly.
 - The ThinkGear report template drops three limitations the code has removed (the 8-cue cap, the `uv_scale` absence, the calibrate contact guard) and points at the public Poisson function.
 - `huggingface/README.md` states that the offline page check is a text scan that does not see run-time-built addresses.
+
+### Fixed — a failed commit or final decode could lose dictated text (#796)
+
+- A spoken staged commit cleared the buffer before typing it. If the commit then failed (the injector raised, the focused field refused dictation, or there was no text target and the clipboard copy failed), the reviewed text was gone. It now stays staged, burst by burst, and a notification says so. A failure part-way through typing can leave part of it in the window, so check before committing again. `yazses send-to` already cleared the buffer only after a successful hand-off.
+- With `[streaming] enabled`, a decoder error on the final decode was treated as an empty transcription: the live partials were erased, nothing was said, and it counted as a silent clip. It is now reported as a failure, and in plain dictation the partials stay where they were typed. They are still removed in staged mode, for a command-key burst and with `[cmdsafety]` on.
+
+### Fixed — voice punctuation rewrote words inside hyphenated compounds
+
+- With `[commands] voice_punctuation` on, "comma-separated list" was typed as ",-separated list", "period-correct" as ".-correct" and "newline-delimited" with a line break in the middle. A punctuation name joined to another word by a hyphen is now left as written.
+
+### Fixed — spoken "change X to Y" failed on backslashes and on names like C++
+
+- A replacement containing a backslash (`C:\Users`) raised an error or was turned into a line break, and a target ending in a symbol (`C++`) was never found. The replacement is now literal and both work.
+
+### Fixed — Remote Desktop portal: the "comment" voice command did nothing
+
+- On the `portal` typing backend, the "comment" command (Ctrl+/) was skipped without an error, because the key name `slash` was not known. It and the other named punctuation keys are now sent. Tested with a fake session; not checked on a real compositor.
+
+### Fixed — Unicode typing backend: "page up" and "page down" were unknown keys
+
+- With `[injection] backend = "unicode"`, "page up" and "page down" failed as unknown keys. They worked only through the clipboard fallback's key tools, and not at all with `fallback_to_clipboard` off. The backend now presses them itself. Tested with a fake keyboard; not checked on a real desktop.
+
+### Fixed — Android: filler removal and voice punctuation changed text they should not
+
+- The Android port had both faults described below: removing a filler deleted spaces before `,` `;` `:` elsewhere (and a leading dot), and voice punctuation rewrote words inside hyphenated compounds. It now behaves like the desktop.
+
+### Fixed — `send to` could discard staged text that never arrived
+
+- Bursts staged while a hand-off was still in progress were discarded with the ones handed over. Only the handed-over bursts are now removed.
+- On Linux and the BSDs, a hand-off the desktop had not confirmed (no portal answer within 5 seconds, for example with an app chooser open, or `xdg-open` still running) cleared the staged buffer, so a later cancel or failure lost the text. The buffer is now kept and the notification says the hand-off is unconfirmed; run `yazses staged discard` once it has arrived. Nothing is ever sent automatically.
+
+### Fixed — changing one setting could leave `config.toml` unparseable
+
+- `yazses hotkey set`, `audio use`, the Settings window and the other one-key writers could produce a file that no longer parsed, after which every setting fell back to its default: a section header with a comment, indented or spaced (`[hotkey]  # mine`) was not found and a second one was appended, and replacing a value written over several lines left its remaining lines behind. Both are now edited in place, and an edit that would still break a working file is refused with the file unchanged.
+
+### Fixed — the Cocktail Filter could cut off the end of a sentence
+
+- With `[cocktail] enabled`, the recording was judged in `window_ms` pieces and the last, shorter piece was judged on its own, even when it was a few milliseconds long. That is too little to recognise a voice, so your own last word could be dropped. A short last piece is now judged on the final `window_ms` of the recording.
+
+### Fixed — "Re-calibrate the mic" was typed instead of answering the microphone question
+
+- The spoken answers to the microphone-change notification accepted "Re-calibrate", but not "Re-calibrate the mic" or "Re-calibrate the microphone" when the transcript kept the hyphen. Those were typed into the focused window. They now press the button.
+
+### Fixed — `yazses report` copied misplaced config values verbatim
+
+- A value written above the first `[section]` header (`initial_prompt = "…"`), or a table written as `[[snippets]]`, went into the diagnostic bundle unredacted, and a config problem quoted it again. Such entries are now described by size only.
+
+### Fixed — `yazses update` could report success after an upgrade that changed nothing
+
+- The installed version was read from the last word of `yazses --version`'s output and error streams joined, so any warning on stderr was taken as a new version. The error stream is now read only when there is no other output.
+
+### Fixed — X11 hotkey on a layout without the configured key
+
+- Where the keyboard layout had no keysym for the hotkey (the default `right_alt` on German, French and other AltGr layouts), the X11 grab was requested for keycode 0, which X reads as "any key": it could take the whole keyboard, or fail and leave a hotkey that did nothing. `right_alt` now grabs the AltGr key and logs that AltGr characters are unavailable while it is the hotkey; any other missing key stops with an error naming the fix.
+
+### Fixed — a Linux key release lost to a full input buffer left the recording open
+
+- If the kernel's input buffer overflowed (for example, typing while a long transcription kept the listener busy) and the hotkey's release was among the dropped events, the recording stayed open until the key was pressed and released again. The listener now reads the key state after an overflow and ends the hold if the key is up.
+
+### Fixed — Windows `space` hotkey released at the hold threshold could leave the recording open
+
+- With `space` as the hotkey, a release landing just as the hold threshold elapsed could queue "hold ended" before "hold started", leaving the microphone open. The two are now queued in order, and a threshold timer left over from an earlier press no longer starts the next one early.
+
+### Fixed — `mic-level` measured another microphone without saying so
+
+- When the pinned `[audio] device` was missing, `yazses mic-level`, `doctor`, `verify` and the re-calibrate action measured the system default input silently; it is now logged as a warning, as dictation already does.
+- `yazses mic-level --set` and re-calibrate could leave `config.toml` unparseable when the `[accessibility]` header carried a comment or was indented; they now use the same editor as the other settings writers.
+
+### Fixed — macOS: `restart` could signal an unrelated process after a crash
+
+- The macOS lifecycle read only `daemon.pid`, not the daemon's instance lock as Linux and Windows do. After a crash or power cut the file kept a PID that macOS could give to another program, and `yazses restart` sent that program SIGTERM. With the file missing, a running daemon was reported as not running. The lock now decides.
+
+### Fixed — Windows: a refused `stop` was reported as stopped
+
+- When the daemon did not take the shutdown request and Windows refused to terminate it (for example a daemon run as administrator), `yazses stop` printed "YazSes stopped." while it kept running. `yazses stop` now exits 1 with a message naming the process.
+
+### Fixed — Android: a cancelled recording's text could replace the next one
+
+- In the Android session logic, a decode that was cancelled and reported late, while the next recording was decoding, was delivered as that recording's text, and the real text was then refused. A late failure dropped the next recording in the same way. Each decode is now numbered and an earlier one is ignored when the caller passes the number back.
+
+### Fixed — macOS: the click observer reported success when its tap never attached
+
+- If the listen-only tap could not be added to its run loop, `start()` still returned and logged the tap as enabled, so implicit gaze calibration looked active and received no clicks. It now raises the reason and releases the tap.
+
+### Fixed — new Parakeet downloads are pinned to one upstream revision
+
+- `[stt] engine = "parakeet"` downloaded the newest files of the Hugging Face repository `istupakov/parakeet-tdt-0.6b-v2-onnx`. From 2026-12-16 upstream replaced the INT8 weights several times, so two installs could run different weights under one model name. A new download of the v2 checkpoint now takes revision `5ac8d5d6b28c87dea37b33896e08e89bf2d352cb`, the last one before that change.
+- A model already in the cache is loaded as it is, including offline, and is not downloaded again. An install that first downloaded it on or after 2026-12-16 therefore keeps the newer files.
+- The `parakeet` extra now needs `onnx-asr>=0.13`. With an older onnx-asr the engine still loads, unpinned, and logs a warning. Other models are covered by the next entry.
+
+### Fixed — macOS hotkey could leave the recording open, and `space` needed key auto-repeat
+
+- Hold start and end ran on the keyboard tap's thread, so a long transcription kept the tap from reading events. If macOS disabled the tap, a key release could be lost and the microphone stayed open. The two now run on a separate thread, and after the tap is disabled the key state is read back so a hold whose key is up is ended.
+- With `space` as the hotkey, recording started only on a key repeat past the hold threshold, so with Key repeat turned off it never started. A timer now starts it at the threshold. Not yet tried on a Mac.
+
+### Fixed — Settings: the Custom / advanced language profile could not be applied
+
+- After you switched the language profile to **Custom / advanced** and clicked Apply, the Speech page stayed marked as having unapplied changes (and closing the window kept asking about them). Choosing the previous profile again was then treated as no change: Apply said "Nothing to apply." and the config kept the custom language.
+
+### Fixed — tray: a slow meeting start or stop was reported as "daemon not reachable"
+
+- **Start meeting** and **Stop meeting** in the tray wait two seconds for an answer. Starting loads models and stopping waits for the current decode, so a meeting could start while the tray said it could not reach YazSes. The tray now says YazSes has not answered yet and points at `yazses meeting status`.
+
+### Fixed — Settings: the two no-text-target controls could disagree after Apply
+
+- The **Nowhere to type** box and the **Text-target guard** capability write the same setting. Turning one off and clicking Apply left the other showing it on, and choosing that shown value again wrote nothing. Both now show what was saved.
+
+### Fixed — self-repair deleted words around "make that" used as a verb
+
+- With `[selfrepair]` on, "can you make that work" was typed as "can work" and "please make that change" as "change". After a subject, a modal, a negation, "to" or "please", "make that" is now left as spoken; "at three make that four" still becomes "at four".
+
+### Fixed — spoken unit conversion typed wrong numbers
+
+- With `[convert]` on, "1,500 meters to kilometers" was typed as "1,0.5 kilometers", "-40 celsius to fahrenheit" as "-104 fahrenheit", and "twenty five miles to km" as "twenty 8.05 km". Thousands separators and a minus sign are now read; a number that can only be partly read ("twenty five", "minus 10", "three point five") is left as spoken. Small results no longer round to 0 and large ones no longer use exponent notation.
+
+### Fixed — voice timer set the wrong duration
+
+- "set a timer for twenty five minutes" set 5 minutes, and "one and a half hours" set 30 minutes. Compound numbers, "and a half" or "and a quarter", thousands separators and the number words eleven to ninety are now read. A duration with "hundred" or "thousand" in words is refused rather than cut to its last part.
+
+### Fixed — commands reported a saved setting that an unreadable `config.toml` discards
+
+- With a `config.toml` that does not parse, `features enable`/`disable`, `hotkey set`/`command`, `audio use`, `inject-backend` and `handsfree enable`/`disable` wrote into it and reported success, although YazSes uses defaults for the whole file, and `camera use --save`/`--clear` ended in a traceback. All of them now name the problem, change nothing and exit 1. `handsfree disable` still pauses the running inputs first.
+
+### Fixed — `acronyms remove` reported removing an entry that was not there
+
+- A mistyped acronym printed "Removed" and exited 0 while the glossary kept the entry. It now says nothing was removed, leaves the file alone and exits 1. `acronyms add` with a blank acronym or full form (`acronyms add - x`) now says so instead of printing a traceback.
+
+### Fixed — `hotkey set` accepted the command key as the dictation key
+
+- Setting the dictation key to the key already used for commands reported success, and the daemon then turned the command key off. It is now refused, as `hotkey command` already refuses the same clash.
+
+### Fixed — re-running the pipx installer or upgrading the `.deb` left the old YazSes in place
+
+- `install-pipx.sh` and the `.deb` postinst ran `pipx install ... || pipx upgrade`. `pipx install` exits 0 without changing anything when YazSes is already installed, so the upgrade never ran and the install reported success. Both now run the upgrade after it. If that upgrade fails (for example offline), the install carries on with the installed version and a warning names the command to run.
+
+### Fixed — a rate limit or server error could demote a complete release
+
+- `scripts/check-release-channels.py` reported HTTP 429 and 5xx (and a GitHub API 403 rate limit) as "not published". Those are now "could not check", and `--core-only`, which decides whether a release is marked pre-release, fails only on a definite absence. The full report still fails on anything it cannot verify.
+
+### Fixed — the `.deb`'s bundled `install.sh` removed a working YazSes and then failed
+
+- The `.deb` shipped `scripts/install-local.sh`, a source-checkout installer, as `/usr/share/yazses/install.sh`. Run from there it disabled the user service, uninstalled the uv tool and then failed to build from `/usr/share`. The script now changes nothing outside a YazSes checkout, and the `.deb` no longer ships it.
+
+### Fixed — the TextLink example reader ignored a baud rate it could not set
+
+- `examples/maixcam2-text-link/host_reader.py --baud N` with a rate termios has no constant for, and without pyserial, read the serial port at its old rate and printed nothing, with no message. It now says that pyserial is needed and exits 2. Research example only; YazSes itself is unchanged.
+
+### Fixed — the system-wide bash completion command failed with "Permission denied"
+
+- `contrib/completion/README.md` redirected `sudo curl` output into `/etc/bash_completion.d/`. The redirect runs as your own user, so the write was refused. The command now uses `curl -o`, which writes the file under `sudo`.
+
+### Fixed — "version twenty one" was typed as "v20 one"
+
+- With `[itn]` on, compound numbers in a spoken version are now read whole ("v21", "v2.35"). A version followed by "hundred" or "thousand" is left as spoken rather than read in part.
+
+### Fixed — `ask_human` and Punch-In could take a dictation's microphone
+
+- Both record with the same recorder as hold-to-talk. Holding the hotkey while one of them was listening let it stop that recording: the microphone closed mid-sentence, nothing was typed, and what you said went to the asking agent (or was applied as a correction). A hold now takes the microphone over and the question or correction gets no answer; neither starts listening while a hold is in progress, including the moment after release before the recording has been collected (starting then discarded the dictation). A release with no hold behind it (a face switch whose press was refused) no longer types what they were recording.
+
+### Fixed — the release asset check passed an artifact that had no checksum
+
+- `scripts/verify-release-assets.py` only compared timestamps and, with `--deep`, hashed the files `SHA256SUMS.txt` names, so an installer with no line in that file passed. Both modes now fail and name it. The default mode now downloads `SHA256SUMS.txt`.
+
+### Fixed — APT publish commits did not say what they published
+
+- `scripts/update-apt-repo.sh` named an undefined variable in its commit message. Publishing still worked, but each commit read `apt: publish yazses` with no version and the job log showed `DEB_FILE: unbound variable`. The message now names the published package, version and architecture.
+
+### Fixed — `yazses remote` during a recording could leave the microphone open
+
+- Starting a remote session, or the tunnel coming up, overwrote the "recording" state. A toggle or hands-free recording then stopped watching for its end and `max_record_seconds` no longer applied, so the microphone stayed open and the next press discarded what had been said. A recording, transcription or meeting in progress now keeps its state.
+
+### Fixed — turning streaming off during a hold typed the text twice
+
+- `streaming_disable` received while the key was held left the live partials on screen and then typed the whole dictation again after them. That burst now finishes as a streaming one; the change applies from the next hold.
+
+### Fixed — a refused config edit or `stop` ended in a traceback
+
+- A settings command whose edit would have left `config.toml` unparseable now prints why the file was not changed and exits 1. Multi-key writers name `config.toml`, not their temporary copy.
+- On Windows, `yazses stop` that cannot terminate the daemon now says it was not stopped, exits 1, and removes its stop note so a running tray still recovers that daemon after a later crash.
+
+### Fixed — a Bluetooth microphone was not found behind the `default` alias
+
+- With WirePlumber 0.5, `wpctl status` lists a Bluetooth headset microphone under "Filters:" rather than "Sources:", which YazSes did not read. `yazses audio status` and `yazses doctor` showed only the alias, and the microphone-change watcher could not see a switch to or from the headset. It is now found and shown by its description, without a volume, which that list does not give.
+
+### Fixed — the checksum workflow passed an artifact that had no checksum
+
+- The last step of `checksums.yml` only compared timestamps, so an installer attached while the checksum file was being made, or one whose download failed, could be missing from `SHA256SUMS.txt` in a green run. The step now runs `scripts/verify-release-assets.py`, which also fails and names it.
+
+### Fixed — Android: app data was not excluded from backup, and a muted microphone looked like silence
+
+- The `:app` manifest now turns backup off and carries exclusion rules for Android 11 and lower and for Android 12 and higher (cloud backup and device-to-device transfer), as ADR-MOB-006 and ADR-MOB-007 require. Every data domain is excluded.
+- A recording whose samples are all exactly zero now ends as `MicrophoneSilenced` instead of `NothingHeard`, so the keyboard can say the microphone may be muted or in use. There is no Android app yet, so no message is shown for it.
+
+### Fixed — code mode glued a standalone "dot" to the shell command before it
+
+- "code git add dot" typed `git add.`, "code docker build dot" `docker build.`, "code cat dot env" `cat.env` and "code cd dot dot" `cd..`. They now type `git add .`, `docker build .`, `cat .env` and `cd ..`.
+- The rule is deliberately narrow: it applies only when the phrase starts with `cd`, `ls`, `cat`, `find`, `git add`, `docker build` or `pip install` and the dot comes next. Attribute access (`os.path`) is unchanged. Still glued as before: a dot after any other command or after an option or argument (`cp a dot`). A variable literally named `cat`, `cd`, `ls` or `find` now gets a space before its dot.
+
+### Fixed — Voice Pilot on Qt radio and menu buttons, and clearer refusals on GTK 4
+
+- "click X" / "press X" now selects a Qt radio button (which offers only "toggle") and opens a Qt menu button (which offers only "show menu"). An already selected radio button is left alone, and a destructive label is still held for "confirm". Selecting a Qt radio this way sets its state but does not emit Qt's `clicked` signal, as "check X" already did. A menu button is recognised by its role, so on older AT-SPI, where Qt reports it as a plain push button, it is still not clicked.
+- A control whose label matches but which offers no way to do what was asked (a GTK 4 check box, for one) is now reported as such, instead of "No control on screen matches". Nothing is clicked.
+- GTK 4 refuses to move keyboard focus through accessibility, so "focus X" there cannot work; the message now says so instead of "the control did not respond".
+
+### Fixed — Parakeet runs where `[stt] device` says
+
+- `[stt] engine = "parakeet"` did not pass `[stt] device` to onnx-asr. With onnx-asr 0.12 and a CUDA or DirectML build of ONNX Runtime installed, `device = "cpu"` (the default) still ran on the GPU. With onnx-asr 0.13, `device = "cuda"` ran on the CPU.
+- `device = "cpu"` now keeps Parakeet on the CPU. `"cuda"` and `"auto"` use the GPU providers of the installed ONNX Runtime. If you relied on a GPU without setting `device`, set `[stt] device = "cuda"`.
+
+### Fixed — Android: losing the microphone to another app was reported wrongly or not at all
+
+- A dead `AudioRecord` (`ERROR_DEAD_OBJECT`) ended a capture as "another app took the microphone", although it only means the recorder is no longer valid. It is now reported as an error.
+- From Android 10, a capture that another app silences went on unnoticed and its audio was delivered with words missing. The capture now reports it through `onSilenced`. There is no Android app yet, so no message is shown for it.
+- Before Android 10, a recorder that would not start because another app had the microphone was reported as a generic error. It is now reported as the microphone being taken; on those versions Android gives no way to prove that this was the cause.
+
+### Fixed — Android: the model catalogue named an engine the engine factory would refuse
+
+- `models.json` gave the engine of both models as `whisper.cpp`, but the engine id (ADR-MOB-005) is `whisper-cpp`, so creating the engine for either model would have failed. Nothing calls this yet. A test now checks every bundled engine name against the factory.
+
+### Fixed — two Android build hardening gaps
+
+- The dependency gate (`checkDependencyPolicy`) now bans `com.google.android.gms` (Google Play Services) in every module, `:model` included, as ADR-MOB-007 and ADR-MOB-009 already require. Before, such a library passed the gate.
+- `gradle-wrapper.properties` now sets `distributionSha256Sum`, so the wrapper rejects a downloaded Gradle 8.10.2 distribution that does not match Gradle's published checksum. A Gradle upgrade must update both lines together.
+
+### Fixed — Android: installing the benchmark app would have replaced the YazSes app
+
+- `:bench` used the same application id as `:app` (`com.yazses.android`), so Android treated the two as one app: installing one would replace the other or fail on a signature mismatch. The benchmark app is now `com.yazses.bench`. It is still a placeholder.
+
+### Fixed — Android build hardening gaps
+
+- The same gate now bans every `com.google.firebase` library in every module, `:model` included, as ADR-MOB-002 and ADR-MOB-007 already require. Before, only Analytics and Crashlytics were banned everywhere, and any other Firebase library passed in `:model`.
+
+### Fixed — Android: a corrected model checksum would have stayed blocked
+
+- The download policy remembered a checksum mismatch by model id only, so if a release shipped a wrong checksum, the model would still be refused after a later release corrected it. The block now applies to the model id together with the checksum that was expected. There is no Android app yet and no mismatch has been stored anywhere, so nothing needs migrating.
+
+### Fixed — "set a five-minute timer" and "timer 5min" set nothing
+
+- The voice timer now reads a unit joined to its number by a hyphen ("five-minute", "one-and-a-half-hour") or written against digits ("5min").
+
+### Fixed — Smart-Paste broke an existing Markdown link
+
+- In Markdown and rich-text apps, `[https://a.com](https://a.com)` had `<…>` inserted inside it. Markdown links are now left as written; bare URLs beside them are still autolinked.
+
+### Fixed — "Just make that the default" was typed as "the default"
+
+- With `[selfrepair]` on, "make that" after "just" is now left as spoken.
+
+### Fixed — `yazses restart` did not say why a daemon could not be stopped
+
+- On Windows, a `restart` refused because the running daemon could not be terminated now repeats the reason `yazses stop` gives, including the hint to use an elevated terminal, and still exits 1 without starting a second daemon.
+
+### Fixed — tray: a refused or failed restart was never shown
+
+- **Restart daemon** and the tray's restart fix sent `yazses restart`'s output nowhere, so a refusal (a meeting still being written up, a daemon that could not be stopped) or a daemon that failed to start left only "Restarting…". The tray now shows a second notification with the reason when the command exits with an error; on macOS and Windows this includes the restart it makes by itself for an out-of-date daemon. A tray that the daemon itself launched is closed when that daemon stops, so a failure after that point (the new daemon not starting) is shown only by a tray that was started on its own.
+
+### Fixed — Smart-Paste put the full stop inside the link
+
+- In Markdown and rich-text apps, "see https://x.com." became `see <https://x.com.>`. Trailing punctuation, quotes and unpaired closing brackets now stay outside the `<…>`.
+
+### Fixed — case transform dropped accented letters and split apostrophes
+
+- The case transform turned "naïve café don't" into `na_ve_caf_don_t`. Letters and combining marks of any script are now kept, and an apostrophe no longer splits a word: it is removed in identifiers (`naïve_café_dont`) and kept in title and sentence case.
+
+### Fixed — "one and three quarter hour timer" set 15 minutes
+
+- The voice timer now reads "N and a half", "N and a quarter" and "N and three quarters" the same way for hours, minutes and seconds, including hyphenated forms. A fraction it cannot place ("an hour and a third", "1 1/2 hours") sets no timer instead of a wrong one.
+
+### Fixed — `[stt] idle_unload_s` could release the model while `ask_human` or Punch-In was recording
+
+- Those two record without leaving the idle state, so a take longer than the remaining keep-alive lost the model mid-sentence and then waited for a reload. Such a recording now counts as use. Only affects installs that set `idle_unload_s`.
+
+### Documentation — which models download when (#935)
+
+- `docs/models.md` now lists every model, when it is downloaded, where it is kept and its size, and mentions `[stt] idle_unload_s`. Statements that the speech model is the only download, or that the network is never needed, now say this holds for the default settings once the model is on disk. No behaviour change.
+
+### Fixed — optional model downloads could hang, half-install or disable later downloads (#932)
+
+- The Read-Back voice and `yazses transcribe --download-models` downloads now time out after 30 s without data. Before, a stalled server could hold daemon start forever.
+- A diarization model is installed only when the whole file has arrived. Before, an interrupted write left a truncated file that was treated as present from then on. If you have one, delete it (`yazses model remove diarization:sherpa`) and download again.
+- Two downloads of the same model (Read-Back voice, face model, intent-routing GGUF, diarization) no longer write into one shared `.part` file.
+- A `[tts]` model or voices path that does not exist no longer starts a download that could not repair it; the log names the missing path. Only the files you have not supplied are fetched.
+- Two optional models loading at the same moment (Parakeet, Moonshine, speaker recognition, pyannote) could leave the process in Hugging Face offline mode until restart. Their loads are now serialised.
+
+### Fixed — enabling Glance-Type on Wayland did not say it cannot pick a window (#418)
+
+- `yazses features enable gaze`, `yazses handsfree enable` and the Settings window now say, on a session with no gaze target (Wayland, Windows, macOS, X11 without `xdotool`), that Glance-Type cannot pick a window there, with the reason and, where one exists, what would change it. Advice only: the feature is still enabled and nothing is refused. The comparison page and the gaze how-to description now say X11 only. No config key, flag or IPC method changed.
+
+### Fixed — eye-control analysis: two inputs could be counted wrongly or relabelled ([#426](https://github.com/MSKazemi/yazses/issues/426))
+
+- `scripts/analyze_eye_eval.py` with a links file now refuses two result files that have the same name (for example `result.json` from two folders). Both took the same links row, so two people's runs could be counted as one participant and session.
+- A trial or event count, latency or exposure time that is present but not a number (or a negative latency or exposure) is now refused. It was reported as `not_measured`, or a negative latency was listed as a measurement. Only synthetic test records were used.
+
+### Changed
+
+- The release workflow's MCP registry job, still off until the owner enables it, now pins
+  `mcp-publisher` v1.8.42 and publishes with `--skip-existing`, so re-running the job after
+  the registry accepted the entry no longer fails (#639).
+
+### Fixed — benchmark figures that did not match the published data
+
+- AMI diarization with four speakers supplied gets the count right in 15 of 16 recordings, not 16 (docs/benchmarks.md; dated correction in ADR-v2-133).
+- `docs/benchmarks.md`: the onset `p` value at the shipped 300 ms is 0.375; the clean-audio greedy-beam `p` against beam 5 is 0.019; the beam 8 paragraph now says which pairs were tested; FLEURS exact match is 0.6 % against 0.0 %; the memory baseline was measured on 2026-07-30 (also `docs/models.md`).
+- The streaming figures now say they have no public artifact and how the published `streaming_latency.csv` run differs from them.
+- `[stt] model` reference: `small.en` costs about 0.3 s more than `base.en` on a five-second burst, not half a second.
+- The speaker-count section of `docs/benchmarks.md` no longer calls a supplied count a maximum or a cap: on the sherpa backend it pins the exact count, and took ES2004a from 2 speakers found to 4. Free clustering finds 2 to 9 clusters on the AMI test split, not 6 to 9, and eleven (not nine) of the over-split recordings get 6 to 9 labels (also a dated correction in ADR-v2-133, and the column description in `huggingface/benchmarks/README.md`).
+
+### Documented — open gaps on the Wayland portal pointer (#403)
+
+- `design/specs/eye-pointer-output.md` now records two things that only a live GNOME or KDE session can settle: how far a `NotifyPointerAxis` scroll moves (it may be barely visible for the three units the Mouth-Sound Switch sends) and the unsent `finish` flag. No behaviour changed.
+
+### Fixed — Remote Desktop portal: a session closed by the desktop went unnoticed
+
+- If the desktop ended the session (for example from the sharing indicator), typing and pointer events kept going to it and nothing said so. YazSes now notices at the next use, tells you, and does not ask for permission again until you restart it. Text not yet sent goes to the clipboard fallback; a burst stopped part-way is not typed again. Tested with fakes only (not run here); not checked on a real desktop.
+
+### Fixed — one unreadable corpus event broke recall, coach and tune
+
+- A single learning-corpus event that could not be decrypted made `yazses recall`, `coach` and `tune` fail, and silently turned off corpus-based biasing and the correction dictionary. Such events are now skipped with a warning that gives their number, and are not deleted by being skipped; `corpus forget`, retention and the size limit still apply to them. When no event can be decrypted, for example with a different `corpus.key`, the commands say so instead of showing an empty history or a traceback.
+
+### Documentation
+
+- How-to guides and the README now match the code: `yazses jump` is a command you run (it is
+  not triggered by speech) and finds Neovim through `$NVIM` only; a dedicated command key does
+  not stop the dictation key from recognising commands; "go to function" sends the editor's
+  symbol-search keys; and smaller corrections (mouse grid and power-command phrases, the daemon
+  memory command, the Settings **Models** page name, `yazses model`, mic calibration time).
+
+### Changed — other model downloads are pinned too
+
+- New downloads of the Whisper sizes (including `[latency] light_model`), Parakeet v3, Moonshine, the ECAPA speaker encoder and the two intent-routing GGUF files now take one fixed Hugging Face commit. The GGUF files are also checked against their SHA-256.
+- The sherpa speaker-embedding download is checked against its SHA-256.
+- A model already in the cache is loaded as before, including offline, and is not downloaded again. `yazses model download` of an already cached Whisper size no longer asks the hub for newer files.
+- Not pinned: pyannote (its sub-models are named by the upstream config without a revision), the Kokoro voice and the sherpa segmentation model (release tag only; no published SHA-256), the face model (versioned URL; no published SHA-256), and any custom model repository.
+- A later change of pin does not force a new download either: a complete copy of a previously pinned commit keeps loading, including offline. An incomplete copy is not used.
+
+### Fixed — `yazses jump` and `yazses model` help text
+
+- `yazses jump`'s error message and the `jump` feature entry said that starting Neovim with `nvim --listen` was enough. YazSes reads `$NVIM` only, so run the command from a terminal inside Neovim or set `NVIM` to the listen address. The feature entry no longer suggests speech triggers it, and the example targets are ones the parser accepts (bare `main` and `function tokenize` were not).
+- `yazses model --help` no longer says it manages only intent-routing models; it covers speech models too.
+
+### Fixed — Android: undo could delete characters in a password field, and dictated text could reach a log through a state's string form
+
+- The session kept the last insert undoable after focus moved to a password field, so an undo there would have deleted characters of the password. Any secure-field report now forgets it, including one that arrives while the text is still being inserted.
+- `SessionState.Delivering`, `Transcript` and `Transcript.Segment` printed the dictated text from `toString()`. They now print only its length. Nothing logs them today. There is no Android app yet, so neither problem has been seen by a user.
 
 ## [2.53.0] - 2026-11-28
 
