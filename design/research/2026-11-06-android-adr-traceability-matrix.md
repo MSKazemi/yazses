@@ -2,6 +2,7 @@
 
 **Issue:** [#812](https://github.com/MSKazemi/yazses/issues/812) (parent [#789](https://github.com/MSKazemi/yazses/issues/789); epic [#81](https://github.com/MSKazemi/yazses/issues/81); relates to the M0 design review [#98](https://github.com/MSKazemi/yazses/issues/98) and to [#807](https://github.com/MSKazemi/yazses/issues/807))  
 **Snapshot:** YazSes `main` at `1698395d`, inspected 2026-11-06. Issue states checked with `gh issue view` on the same day (section 6).  
+**Update 2026-12-25:** section 7 records what newer findings change in sections 2, 4 and 5; where they differ, section 7 is newer.  
 **Status:** Research note, not a decision. ADR-030 freeze unchanged. Evergreen research per the [milestone policy](../milestone-policy.md) (no milestone).  
 **Scope:** documentation only. No `android/` change, no ADR edited, no APK, **no device was used and no device result is claimed**. Every "verified" label below means "the ADR text was read at the cited line" or "the #807 note states it from a primary source as summarised by a fetch tool"; none means "observed on a phone".
 
@@ -97,3 +98,36 @@ ADR line citations were read in this worktree at the snapshot above. The #88 acc
 **Limits.** No device, emulator, Gradle build or Android test was run. The #807 sources were summaries, two truncated. Rows 13-15 rest on absence of evidence. Row 7's Play dates are from S22 as summarised, and should be re-read from the primary page before anyone schedules a bump.
 
 Related: [#807 note](2026-11-05-android-api-levels-and-oem-ime-microphone-restrictions.md), [ADR-030](../adr/adr-030-agent-era-direction.md), [milestone policy](../milestone-policy.md), [mobile programme](../../docs/mobile/index.md).
+
+## 7. Update, 2026-12-25
+
+**Baseline:** `main` at `ad0420a7`. Inputs are the December re-checks for [#806](https://github.com/MSKazemi/yazses/issues/806) (branch `docs/806-android-first-use`, `8a430413`), [#808](https://github.com/MSKazemi/yazses/issues/808) (`docs/808-android-asr-memory-policy`, `95333a72`) and [#810](https://github.com/MSKazemi/yazses/issues/810) (`docs/810-android-distribution-trust`, `7c198a9b`), and code fixes on `fix/android-engine-name` (`198448a4`, which contains the earlier app, backup and capture fixes) and `fix/android-build-hardening` (`2ef9b2cf`). **All of these were unmerged when read, and the fix commits say tests were not run.** Platform statements are taken from those notes; their pages were not re-fetched here. No build, test, emulator or device was run.
+
+### 7.1 Changes to the matrix
+
+| Row | New finding | Effect |
+|---|---|---|
+| 1 (IME capture premise) | The #806 re-check read the audio-sharing page. Whether an IME window counts as "UI on top" is still unknown. | **No change.** Still unverified; T1 is still first. |
+| 4 (notification) | The notification-permission page confirms new installs on Android 13+ post nothing until `POST_NOTIFICATIONS` is granted, which also affects the model-download notification at MOB-007:43. | **Extend the #90/#91 change:** show download progress in the app, and do not block the download on a denial. A3 stands. |
+| 5 (stolen microphone) | `77b2a040` polls `isClientSilenced` after each read (no `AudioRecordingCallback`), treats every negative read as an error, and reports `PREEMPTED` below API 29 when the recorder will not start. `f2d3ea0f` reports an all-zero capture as silenced. | **Revise A4:** name the signal (the platform's client-silenced state on API 29+), not the mechanism, so polling or a callback both satisfy it. A refused start below 29 may have other causes. A call or second recorder still needs a device test. |
+| 7 and 8 (target SDK) | The #810 re-check found that Accrescent follows Play's target-SDK rule (API 36, no extensions) and removes apps that miss it. MOB-009:53 puts Accrescent in the M2 step. `targetSdk` is 34. | **Changes the earlier "irrelevant until Play" reading:** moving to target and compile SDK 36 is a prerequisite of the Accrescent submission. minSdk: still no change. |
+| 10 (memory lifecycle) | Official pages: `onLowMemory()` is not called since API 34 and most trim levels are no longer delivered; `ApplicationExitInfo` (API 30+) can report a low-memory kill on some devices. | **Extend the #92/#87 change:** the load policy must not depend on a low-memory callback. Still no ADR amendment. |
+| 12 (onboarding) | The direct "is this keyboard selected" call is API 34+; the repo's `minSdk` is 26. | **Add to #91:** choose and device-test a method for API 26-33. |
+
+### 7.2 Gaps between accepted ADR text and code
+
+None of these needs an ADR amendment. Each is implementation work.
+
+| ADR requirement | On `main` | Unmerged fix |
+|---|---|---|
+| Backup exclusions (MOB-006 section 5; MOB-007 section E). Missed by the November matrix. | `:app` sets no backup rules. | `f2d3ea0f`: `allowBackup="false"` plus exclusion rules for cloud backup and device transfer. Behaviour on a device is unverified. |
+| No Google library in the dependency allow-list (MOB-009 decision 1) | Play Services is not banned by the gate. | `2ef9b2cf` adds it and pins the Gradle distribution checksum. |
+| Engine id `whisper-cpp` (MOB-005:51) | `models.json` says `whisper.cpp`, which the factory would reject. | `198448a4`. |
+
+The A1, A2, A5 and A6 drafts are unchanged and remain **PROPOSED**. A2's source was not re-read.
+
+### 7.3 Priority changes to section 5
+
+- Items 1-5 keep their order.
+- Item 6: the wording amendments can still be batched. The target-SDK deferral now ends **before M2 submission**, not before Play work, and needs its own behaviour-change test pass.
+- Before any of this is treated as closed, the fix branches in 7.2 need their tests run and a maintainer review.

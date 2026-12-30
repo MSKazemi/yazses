@@ -173,3 +173,99 @@ All are landing pages or source views, never a file download. "Summary" means a 
 * S22 NixOS Discourse on wl-copy, <https://discourse.nixos.org/t/wl-copy-not-working/44557> (**snippet only**). The wl-clipboard README, <https://github.com/bugaevc/wl-clipboard>, states no compositor requirements.
 
 Not examined: Flatpak or snap confinement of AT-SPI, Xwayland apps under AT-SPI beyond bug 493054's title, GlobalShortcuts, InputCapture, Hyprland/COSMIC/Sway portal backends, and any non-Ubuntu distro.
+
+## 8. Addendum 2026-12-25: semantic targeting per toolkit, compatibility plan, decision
+
+Sections 1 to 7 are unchanged and keep their own date and base. This addendum adds what #818 also
+asked for: a mocked target-selection compatibility plan, the unsupported cases and a decision.
+Base: `MSKazemi/yazses@ad0420a7`. **Still nothing run on any compositor or toolkit, and no test run.**
+Unlike section 7, the upstream files named here were downloaded and the cited lines read directly
+(not a fetch summary). They are development branches, so a released GTK or Qt may differ.
+
+### 8.1 What the upstream source says (documented behaviour)
+
+| # | Statement | Source |
+|---|---|---|
+| D1 | GTK 4 answers `GrabFocus` with `G_DBUS_ERROR_NOT_SUPPORTED`. | T1 |
+| D2 | GTK 4 translates a screen-relative coordinate request to origin `(0, 0)`. | T2 |
+| D3 | GTK 4 `GtkButton` and `GtkModelButton` expose the action `click`. `GtkSwitch` has its own action table. A widget matched by no special case lists only its action-muxer entries. `GtkCheckButton` derives from `GtkWidget`, not `GtkButton`. | T3, T4 |
+| D4 | Qt's `GrabFocus` runs the `SetFocus` action when the object offers it, else returns false. `QAccessibleWidget` offers it when the focus policy is not `NoFocus`. | T5, T6 |
+| D5 | Qt radio buttons offer `toggle` and no `press`. Menu buttons offer the show-menu action and no `press`. Check boxes offer `toggle` then `press`. | T7 |
+| D6 | On Wayland with XDG Shell, Qt reports a top-level window position as `QPoint(0, 0)`. | T8 |
+| D7 | Qt's AT-SPI extents come from `QAccessibleInterface::rect()`, which for widgets uses `mapToGlobal`. | T5, T6 |
+
+Inference from D6 and D7: a Qt widget's "screen" extents on Wayland are window-relative, so they
+cannot place it on the desktop. This fills the Qt `UNK` in matrix row C1 for QtWidgets on paper only.
+Qt Quick was not examined.
+
+User reports: none were collected for this addendum. The S18 and S20 snippets above remain the only
+ones, and they are still unopened.
+
+### 8.2 Voice Pilot defects found by reading (report only, nothing changed)
+
+The pilot keeps a control only if it offers a name in `_BACKEND_ACTIONS` (`pilot/plan.py`).
+
+| # | Spoken case | Code and source | Expected result (untested) |
+|---|---|---|---|
+| P1 | "focus X" or "select X" in a GTK 4 app | `platform/linux/atspi_tree.py` adds `focus` to every `STATE_FOCUSABLE` node; `perform` calls `grabFocus()`; D1 | The control matches, then "Could not focus: the control did not respond". It can never succeed. |
+| P2 | "click X" or "press X" on a Qt radio button | `activate` has no `toggle`; D5 | "No control on screen matches", although the radio is visible. "check X" should work. |
+| P3 | "click X" on a Qt menu button | the show-menu action is not in `activate`; D5 | Same false "no control". |
+| P4 | "check X" or "uncheck X" on a GTK 4 check box | D3 | Probably the same, **inference**: muxer entries are namespaced action names, which match none of `toggle`, `click`, `press`, `activate`. What the list holds for a real check button was not observed. |
+
+All four fail closed: nothing wrong is clicked. The message is misleading in P2 to P4.
+`tests/test_atspi_accessibility.py` uses fake nodes, so it cannot see any of them.
+
+### 8.3 Mocked target-selection compatibility plan (not written, not run)
+
+Extend the fake `pyatspi` module in `tests/test_atspi_accessibility.py` with one node profile per
+toolkit, built from the table above. Synthetic labels only. Each row also needs a hardware record
+(section 6.2) before it says anything about a real app.
+
+| Profile | Fake behaviour | Required outcome |
+|---|---|---|
+| GTK 4 button | action `click`; `grabFocus` raises not-supported | click acts once; focus reports failure, never success |
+| GTK 4 check box | role `check box`; only a namespaced action | abstain with a truthful reason |
+| Qt radio button | actions `toggle`, `SetFocus` | "check" acts once; "uncheck" refused; "click" is P2 |
+| Qt menu button | show-menu action only | P3; no other control is clicked |
+| Accessibility off | application node with no children | "could not be read" or "no control", zero actions |
+| No window `ACTIVE` | every top-level inactive | zero actions, no fallback to another window |
+| Decoys | two identical labels; one destructive label | hold for confirm; wrong-target count is 0 |
+| Window changes during hold | held control removed or duplicated | zero actions |
+
+Metrics are those of [the #817 protocol](2026-11-06-hands-free-measurement-protocol.md) (S3 target
+precision: correct, wrong, ambiguous, no target) and its R4 replay row. Stop and recovery follow
+[the #816 threat model](2026-11-05-emergency-stop-and-unintended-activation-threat-model.md)
+(no replay after a stop). Privacy: labels are user content and are not logged; a shared report
+carries counts only.
+
+### 8.4 Unsupported cases
+
+State these as unsupported, not as "not yet tested":
+
+* A gaze or screen-coordinate target on any Wayland session ([#418 spec](../specs/eye-wayland-gaze-target.md)).
+* Listing, raising or focusing another application's window on GNOME or KDE Wayland without
+  compositor-private interfaces.
+* Keyboard focus through AT-SPI in GTK 4 (D1).
+* Reading or acting on any window but the active one (`AtspiAccessibility.snapshot` refuses).
+* An application that exposes no accessibility tree. No image or OCR fallback is proposed.
+
+### 8.5 Decision
+
+**No-go for a new ADR or runtime capability.** The existing decisions (ADR-v2-151 abstention, the
+#418 spec) already give the right answer for what is unknown. P1 to P4 are ordinary defects for the
+maintainer to triage, not a reason to widen targeting. #818 still needs the section 6.2 hardware
+records from one GNOME and one KDE session.
+
+### 8.6 Addendum sources (read 2026-12-25)
+
+GTK at `9fae511e`, Qt base at `9e6872a9` (branch heads that day; the GTK files were fetched from
+`main`, the Qt ones from `dev`).
+
+* T1 <https://github.com/GNOME/gtk/blob/main/gtk/a11y/gtkatspicomponent.c>
+* T2 <https://github.com/GNOME/gtk/blob/main/gtk/a11y/gtkatspiutils.c>
+* T3 <https://github.com/GNOME/gtk/blob/main/gtk/a11y/gtkatspiaction.c>
+* T4 <https://github.com/GNOME/gtk/blob/main/gtk/gtkcheckbutton.c>
+* T5 <https://github.com/qt/qtbase/blob/dev/src/gui/accessible/linux/atspiadaptor.cpp>
+* T6 <https://github.com/qt/qtbase/blob/dev/src/widgets/accessible/qaccessiblewidget.cpp>
+* T7 <https://github.com/qt/qtbase/blob/dev/src/widgets/accessible/simplewidgets.cpp>
+* T8 <https://doc.qt.io/qt-6/application-windows.html>

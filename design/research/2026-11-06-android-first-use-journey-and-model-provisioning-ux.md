@@ -3,6 +3,7 @@
 **Issues:** [#806](https://github.com/MSKazemi/yazses/issues/806) (first-use journey) and [#809](https://github.com/MSKazemi/yazses/issues/809) (model download, sideload and provenance UX), parent [#789](https://github.com/MSKazemi/yazses/issues/789); feeds the implementation issues [#91](https://github.com/MSKazemi/yazses/issues/91) (onboarding), [#90](https://github.com/MSKazemi/yazses/issues/90) (`:model`) and [#89](https://github.com/MSKazemi/yazses/issues/89) (`:feature:ime`), epic [#81](https://github.com/MSKazemi/yazses/issues/81)  
 **Snapshot:** YazSes `main` at `4695e49a`, inspected 2026-11-06. Issue states checked with `gh issue view` the same day (section 8).  
 **Status:** Research note, not a decision. ADR-030 freeze unchanged. Evergreen research (no milestone).  
+**Update 2026-12-25 (#806):** section 9 audits this note against current `main` and adds platform evidence. Where sections 1-8 and section 9 differ, section 9 is newer.  
 **Scope:** documentation only. No `android/` change, no ADR edited, no APK, no emulator or device run, **no user testing and no participant data**. Nothing here says a step works on a phone. It describes what the code and ADRs already commit to, where the journey can fail, and how a later test could measure that.
 
 This note does not repeat the ADR-by-ADR findings of the [traceability matrix](2026-11-06-android-adr-traceability-matrix.md) (#812) or the platform constraints of the [#807 note](2026-11-05-android-api-levels-and-oem-ime-microphone-restrictions.md). It cites their row, constraint (`C#`) and device-test (`T#`) numbers instead.
@@ -201,3 +202,63 @@ Read in this worktree at `4695e49a`: the `:core:model` sources and test files ci
 **Limits.** No Gradle build, Android test, emulator or device was run for this note. No user was observed. All Android platform behaviour is cited from the #807 note, whose sources were tool summaries.
 
 Related: [#807 note](2026-11-05-android-api-levels-and-oem-ime-microphone-restrictions.md), [#812 traceability matrix](2026-11-06-android-adr-traceability-matrix.md), [ADR-MOB-006](../../docs/mobile/adr/adr-mob-006-model-distribution.md), [ADR-MOB-007](../../docs/mobile/adr/adr-mob-007-privacy-permissions-lifecycle.md), [mobile programme](../../docs/mobile/index.md), [ADR-030](../adr/adr-030-agent-era-direction.md).
+
+## 9. Audit and extension, 2026-12-25 (#806)
+
+**Snapshot:** `main` at `ad0420a7`. External pages were fetched that day as HTML and the relevant article text was read; "updated" is the page's own "Last updated" date. No build, test, emulator, device or participant was involved.
+
+### 9.1 What changed since section 2
+
+- [#674](https://github.com/MSKazemi/yazses/issues/674) is closed. PR [#1008](https://github.com/MSKazemi/yazses/pull/1008) added a device-level verifier test under `android/model/src/androidTest/`. This audit did not run it and saw no run result.
+- Capture threading and `CaptureStopReason` moved to `android/core/audio/src/main/kotlin/com/yazses/core/audio/CaptureLoop.kt:10-22`, so the `MicrophoneCapture.kt:10-28` references above are stale. `PREEMPTED` now comes only from a dead-object read (`CaptureLoop.kt:165-167`, `MicrophoneCapture.kt:102`).
+- `:app`, `:feature:ime` and `:model` still have no first-run code. The `:app` and `:feature:ime` manifests are empty, so no IME service or launcher activity is declared and no step of the journey can run yet.
+
+### 9.2 Additions to the journey
+
+| Step | Finding | Failure to count | Recovery / owner |
+|---|---|---|---|
+| J1, restore or new phone | [Primary, P6] `android:allowBackup` defaults to `true`, and for target 31+ some manufacturers still allow device-to-device transfer when it is `false`. [Code] the `:app` manifest sets neither it nor backup rules, and `privacy.gradle.kts` does not mention `allowBackup`. MOB-006 section 5 and MOB-007 section E require exclusions. | Model or future personal data in a backup; restored settings that name a model which is not there | #90/#91: declare backup rules (`noBackupFilesDir` covers models) and treat "configured, model missing" as a first-run state |
+| J2, detecting success | [Primary, P2] the user must explicitly enable an IME in Settings before switching to it; `getEnabledInputMethodList()` answers "enabled". `getCurrentInputMethodInfo()`, the direct answer to "selected", is API 34+. [Code] `minSdk` is 26. | "Selected" wrongly reported on API 26-33 | #91: choose and device-test a method for API 26-33. None was verified here. The pages read (P1, P2) do not give the wording of the system warning, so J2's quotation stays unverified against a primary source |
+| J3, device mic toggle | [Primary, P4] on supported Android 12+ devices the toggle gives the app **silent audio**, and the system reminds the user that the toggle is off. [Code] a silent buffer ends as `NothingHeard` (`HoldSession.kt:307-311`). | Muted microphone presented as "nothing heard" | #89: separate "all samples zero" from "below the voice gate" and word it as a possible mute |
+| J3/J8, another app recording | [Primary, P5] Android 10+ generally leaves the displaced capturer running and feeds it silence. Ordinary apps cannot capture at the same time, a privacy-sensitive source (`CAMCORDER`, `VOICE_COMMUNICATION`) wins, and a voice call always gets the audio. [Code] the source is `VOICE_RECOGNITION` (`MicrophoneCapture.kt:72`) and no silencing callback is registered. So, by inference, `PREEMPTED` does not cover MOB-007 section D's "another app taking the mic". | Dictation during a call reported as "nothing heard" | #89: observe the silencing signal (#812 row 5); device test during a call |
+| J3, revocation | [Primary, P3] a second "Deny" for a permission means no further dialog; revoking a one-time grant terminates the app process. [Assumption] an in-session `PERMISSION_LOST` handler therefore cannot be the only recovery. | Keyboard disappears or restarts with no explanation | #89/#91: re-check the grant each time the keyboard is shown |
+| J5, download notification | [Primary, P7] on Android 13+ notifications from a new install are off until `POST_NOTIFICATIONS` is granted. MOB-007 lists it for download status (`adr-mob-007-privacy-permissions-lifecycle.md:43`); sections 3 and 5 above omit this second prompt. | Unexplained extra prompt; download progress invisible after denial | #90/#91: show progress in the app; ask only when the download starts; denial must not block it |
+| J8/J9, stale result | [Code] on `main`, `onDecoded` carries no burst identity (`HoldSession.kt:181`). After `cancel()` during a decode, an older result arriving while a newer burst decodes is accepted as the newer one. | Earlier words delivered into the current field | Unmerged commit `53adf2bb` on `origin/fix/android-app-bugs` adds a burst number (its message says tests not run) |
+| First output | [Code] the filler-punctuation and hyphen-compound defects fixed on the same branch would affect text a first user sees once the pipeline is wired. | Damaged punctuation in the first sentence | Unmerged commit `6aa04cca`, tests not run |
+
+The other commits on that branch (`4cb56ebe`, `2cfb80f7`, `1ccbe301`) change desktop Python only. The branch addresses none of the other rows in this table.
+
+**Install (J0).** The [#810 note](2026-11-06-android-distribution-and-trust-signals.md) owns signing and sideload friction. [Primary, P8] developer verification starts 2026-09-30 for apps from participating stores in Brazil, Indonesia, Singapore and Thailand, with global expansion in 2027; re-read it before a first APK.
+
+**Native libraries (J0/J8).** Once `whisper.cpp` is packaged, include a 16 KB page-size environment in the device matrix and check `.so` alignment ([P9]). The build uses AGP 8.7.2; no NDK version was checked.
+
+**Battery, thermal, storage.** No first-use measurement exists ([#92](https://github.com/MSKazemi/yazses/issues/92)). A later device run should record download size, free space before and after, decode time of the first and tenth synthetic burst, and the thermal status if the device reports one. Do not state a figure before then.
+
+**ADR amendment:** still not justified. The backup row is an unimplemented accepted requirement, and the silence rows are implementation work under MOB-007 section D.
+
+### 9.3 Extra script rows for section 5
+
+| # | Task | Inject | Pass signal | Failure to count |
+|---|---|---|---|---|
+| S11 | "Dictate while the microphone is taken" | Device mic toggle off; a call or second recorder | Message says the mic is muted or in use | "Nothing heard" |
+| S12 | "Download with notifications refused" | API 33+, deny the prompt | Progress and result visible in the app | Download blocked or invisible |
+| S13 | "Cancel, then dictate again at once" | Hide the keyboard during a slow decode | Only the second text is delivered | First text delivered |
+| S14 | "Open the app after a restore" | Settings present, model file absent | Returns to model choice | Keyboard fails with no next step |
+
+S11 and part of S12 need a device or emulator with the app built. S13 is a pure JVM case against `HoldSession`.
+
+### 9.4 Still unverified
+
+Everything in section 6 except that a verifier test now exists for the API 26-33 SHA-256 path (no run observed). Also: the IME-enable warning text, "selected" detection below API 34, whether an IME window counts as "UI on top" under P5, and which confusion points real users hit. Only observation with people can answer the last one; this note has none.
+
+### 9.5 Sources (read 2026-12-25)
+
+- P1 [Create an input method](https://developer.android.com/develop/ui/views/touch-and-input/creating-input-method), updated 2026-12-22
+- P2 [InputMethodManager](https://developer.android.com/reference/android/view/inputmethod/InputMethodManager), updated 2026-12-17
+- P3 [Request runtime permissions](https://developer.android.com/training/permissions/requesting), updated 2026-12-22
+- P4 [Explain access to more sensitive information](https://developer.android.com/training/permissions/explaining-access), updated 2026-12-23
+- P5 [Sharing audio input](https://developer.android.com/media/platform/sharing-audio-input), updated 2026-12-22
+- P6 [Back up user data with Auto Backup](https://developer.android.com/identity/data/autobackup), updated 2026-12-15
+- P7 [Notification runtime permission](https://developer.android.com/develop/ui/views/notifications/notification-permission), updated 2026-12-22
+- P8 [Android developer verification](https://developer.android.com/developer-verification), no update date found
+- P9 [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes), updated 2026-12-09

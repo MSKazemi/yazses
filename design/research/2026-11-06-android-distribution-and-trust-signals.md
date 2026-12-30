@@ -4,6 +4,8 @@
 
 **Snapshot:** YazSes `main` at `8a72bbc6`, inspected 2026-11-06; external pages read 2026-11-06
 
+**Re-check:** 2026-12-25, `main` at `ad0420a7`, see §10; it replaces the Accrescent and Play-timing statements below
+
 **Status:** Research draft, review pending. Not a decision. ADR-030 freeze unchanged. No ADR edited.
 
 **Scope:** documentation research only. No `android/` change, no APK, no submission, no account created, no device measured. Android is not an installable product (`android/README.md:3-11`), so every "go" below is a go *to prepare*, never a go to publish.
@@ -45,7 +47,7 @@ Three findings fall out of this table before any external source is read:
 
 - **G1 — The "no Google library" rule is not enforced.** ADR-MOB-009 `:38-41` says no Google library may enter the dependency allow-list, but `bannedArtefacts` (`privacy.gradle.kts:122-127`) names only two Firebase artefacts, and `com.google.firebase` appears otherwise only in `networkArtefacts` (`:118`), which blocks it from modules *other than* `:model`. `com.google.android.gms` (Play Services) is not named anywhere. A Play Services library would therefore pass today's gate in any module, and Firebase would pass in `:model`. F-Droid rejects both (S1). [Repo + Primary]
 - **G2 — Reproducibility is promised but has no build hook yet.** Nothing to fix before an APK exists, but each of the items in §4 is a one-time setting that is cheaper to add with the first `assembleRelease` than to retrofit. [Repo]
-- **G3 — `targetSdk 34` is already below Play's floor.** See §2, row "Play". Irrelevant until M3 under ADR-MOB-009, but it means the "Play later" step now starts with a two-level bump (34 → 36), each level carrying behaviour changes the #807 note tracks. [Repo + Primary]
+- **G3 — `targetSdk 34` is already below Play's floor.** See §2, row "Play". Relevant from M2, not only M3 (Accrescent follows Play's target-SDK rule, §10); it also means the "Play later" step now starts with a two-level bump (34 → 36), each level carrying behaviour changes the #807 note tracks. [Repo + Primary]
 
 ## 2. Distribution decision matrix
 
@@ -56,7 +58,7 @@ Rows are channels; the last column is the go/no-go **for preparation work**. Pub
 | **GitHub Releases APK** (M1, ADR-MOB-009 `:52`) | None from GitHub. From Android: on certified devices, **unregistered** apps install only via ADB or after the user enables the one-time "advanced flow" (developer mode, coaching check, restart, 24-hour wait, biometric/PIN), and updates to unregistered apps fail once the flow is disabled (S5, answers dated 2026-03-23/25). Enforcement starts 2026-09-30 only for *participating stores* in Brazil, Indonesia, Singapore, Thailand; sideloads are not yet affected; global expansion "in 2027" (S4, S5 answer dated 2026-07-15). [Primary] | Release-asset SHA-256 + signing-certificate fingerprint published in the release notes and in-repo; build provenance attestation from the release workflow [Assumption: mirrors the desktop release practice; not checked here]; reproducible-build claim once §4 holds | Lowest process cost. **New risk not in ADR-MOB-009:** from 2027 an unregistered GitHub APK puts every non-ADB user through a 24-hour friction flow. Registration requires identity verification (government ID for a full account, $25 fee for a Full Distribution ADC account; S5) — a personal-data decision for the owner | **Go** (prepare signing, checksums, reproducibility). **Owner decision O1** on registration before the first public APK, see §7 |
 | **F-Droid main repo** (M2) | FLOSS licence; 100% FLOSS toolchain; dependencies built from source or from a trusted Maven repo (Maven Central, Google Maven, …); proprietary ad/tracking SDKs, Firebase, Crashlytics, Play Services banned; "must not download additional executable binary files" without explicit opt-in consent (S1) | Built from source by F-Droid; anti-feature labels shown to users (S2); with reproducible builds, F-Droid can publish the **developer-signed** APK only after its rebuild matches (`Binaries:` + `AllowedAPKSigningKeys`), so one signing key exists across GitHub and F-Droid (S3) | Model download: S1 does not address data files fetched at runtime [Unknown]; weights are not executables, but whether reviewers apply **NonFreeAssets** or **NonFreeNetworkServices**/**TetheredNetworkServices** (S2) to an upstream-hosted model is a reviewer call. ADR-MOB-006 sideload path (`:45-49`) is the strongest counter: the app works with no YazSes-chosen host | **Go** for #96 preparation (recipe draft, scanner dry run on a fork) once a `foss` flavour and native build exist; **no-go** for submission until M2 and a device-tested M1 |
 | **IzzyOnDroid** | [Unknown] — not read in this pass | Reproducible-build badge [Press/Unknown] | Same APK as GitHub | **Defer**; read its inclusion rules before M2 |
-| **Accrescent** (M2) | [Unknown] — requirements page returned 404 on 2026-11-06 (S10) | ADR-MOB-009 `:28-29` cites Accrescent as a neighbour's channel; not verified here | [Unknown] | **Defer**; re-read when M2 is planned |
+| **Accrescent** (M2) | APK set at most 1 GiB; Play's target-SDK rule with no extensions; `RECORD_AUDIO` triggers manual review; no self-updater, root or ADB use (S11, §10) | Manual review of sensitive permissions | An app below the target floor is removed | **No-go** to submit until the target SDK meets the floor; re-read when M2 is planned |
 | **Google Play** (M3+) | New apps/updates must target **API 36** from 2026-08-31 (extension to 2026-11-01 on request); existing apps must target 35 to stay visible to new users on newer Android (S6). Data safety form mandatory, privacy-policy link mandatory; data "only processed locally on the user's device and not sent off device" is not "collected"; "Voice or sound recordings" is an audio data type (S8). Play adds encrypted dependency metadata to the signing block unless disabled (S7) | Data safety "No data collected"; Play App Signing auto-registers the package for developer verification (S5) | Highest process cost; keyboard + `RECORD_AUDIO` scrutiny (ADR-MOB-009 `:26-27`); a Play-only build artefact (dependency block, Play App Signing key) diverges from the F-Droid byte-for-byte story unless kept in the `full` flavour only | **No-go** until M3 (unchanged). G3 recorded |
 | **OEM stores, Huawei/Galaxy, Aptoide** | Not researched | — | — | Out of scope |
 
@@ -147,3 +149,30 @@ Costs: none of T-D1–T-D4 records audio or needs a model download. T-D5 needs P
 - S10 Accrescent requirements — https://accrescent.app/docs/guide/publish/requirements.html returned HTTP 404 [no content]
 
 Issue states checked with `gh issue view` on 2026-11-06: #810, #96, #81, #789 OPEN. Issue bodies were read as task descriptions only.
+
+## 10. Re-check, 2026-12-25
+
+Pages were read again through the same summarising fetch tool (see the method caveat). `android/app/build.gradle.kts`, `gradle/privacy.gradle.kts`, `libs.versions.toml` and the wrapper properties were re-read at `ad0420a7`.
+
+**Changed**
+
+- **Accrescent is readable** at a different URL (S11; S10 was the wrong path). [Primary]
+  - The uploaded APK set is at most 1 GiB. Signing is v2, v3 or v3.1, with one signer and no debug certificate. 32-bit native code needs its 64-bit counterpart. `debuggable` and `testOnly` must not be true.
+  - Target SDK follows Google Play's rules, "there are no formal timeline extension requests", and apps that miss it "will be removed".
+  - `RECORD_AUDIO` is among the permissions that trigger manual review. Self-updaters, root access and ADB use are forbidden.
+  - **Consequence:** `targetSdk = "34"` is below Play's API 36 floor (S6), so the move to 36 is a prerequisite of the M2 Accrescent step, not only of M3. `compileSdk = "34"` has to move with it.
+
+**Checked, unchanged**
+
+- Developer verification: enforcement from 2026-09-30 in Brazil, Indonesia, Singapore and Thailand for participating stores, on certified devices with Android 8+; global rollout "in 2027"; ADB installs need no registration; $25 full account; the limited account is free, needs no government ID and is capped at 50 devices (S4, S5). The limited account does not cover a public release, so O1 stands. Some FAQ wording still describes past events in the future tense.
+- Play: API 36 for new apps and updates from 2026-08-31 (S6). The 2026-11-01 extension date has passed.
+- F-Droid: Play Services, Firebase and Crashlytics are forbidden; downloading executables needs opt-in consent; no anti-feature names model weights (S1, S2).
+- Repo: G1, G2 and G3 still hold. `bannedArtefacts` does not name `com.google.android.gms`, there is no product flavour, and the wrapper has no `distributionSha256Sum`.
+
+**Still unverified**
+
+- §3 item 9: the F-Droid reproducible-builds page does not mention `dependenciesInfo`, and Google's page recommends keeping it (S7). Disabling it in `foss` remains an assumption.
+- IzzyOnDroid's inclusion rules: the host did not resolve from this machine.
+- Whether fdroidserver accepts the committed `gradle-wrapper.jar`. Nothing was built and no device was used.
+
+- S11 Accrescent publishing requirements, https://accrescent.app/docs/guide/appendix/requirements.html (no revision date printed) [Primary]
