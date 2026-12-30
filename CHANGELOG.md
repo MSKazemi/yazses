@@ -118,6 +118,7 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
   existing uv install. Set `YAZSES_KEEP_EXTRAS=0` to install without them.
 - macOS: `yazses autostart enable` and `yazses start` now report a login item that
   `launchctl bootstrap` refused, instead of saying it was enabled.
+- Stopping the offline voice while it is still preparing a sentence now keeps that sentence from playing. A newer read-back also no longer lets a stopped one carry on.
 
 ### Fixed — `ask_human` listened after a question that was never spoken
 
@@ -737,6 +738,388 @@ Which events are accepted or held has not changed. Tested with a fake serial por
 
 - The session kept the last insert undoable after focus moved to a password field, so an undo there would have deleted characters of the password. Any secure-field report now forgets it, including one that arrives while the text is still being inserted.
 - `SessionState.Delivering`, `Transcript` and `Transcript.Segment` printed the dictated text from `toString()`. They now print only its length. Nothing logs them today. There is no Android app yet, so neither problem has been seen by a user.
+
+### Fixed — `handsfree pause` did not reach a face switch or gaze without the global stop (#1017)
+
+- With `[handsfree_safety]` off (the default) and a face switch or gaze running with nothing else, `yazses handsfree pause` refused with "nothing hands-free is running", and so did the Settings Pause button and the spoken stop phrase. It now stops the face switch and gaze too, and names them ("Paused: Face switch, Gaze."). A face-switch hold that is open ends at once. `yazses handsfree resume` starts them again.
+- The pause releases their camera through the camera switch, as `yazses camera off` does, but on its own account: `yazses camera on` does not undo it (`yazses camera status` says why), and `yazses handsfree resume` does not reopen a camera you switched off.
+- With the global stop on nothing changes.
+- A paused gaze no longer chooses a window: dictation goes to the focused window, as with `yazses camera off`. A deixis command ("close this") can then still act on the focused window, unless `[gaze] refuse_destructive_fallback` is on.
+- **A face switch bound to `pause_pointer` now acts without the global stop.** With no Head-Pointer running it used to do nothing; it now does what `yazses handsfree pause` does, which pauses the face switch itself. There is no spoken or camera resume: run `yazses handsfree resume` (or Resume on the Hands-free page). With a running Head-Pointer it still pauses the Head-Pointer only. The start-up warning that the gesture had nothing to pause is gone.
+- `yazses handsfree disable` sends the same pause, so without the global stop it now also stops the face switch and gaze until `yazses restart` (or `yazses handsfree resume`).
+- `yazses camera off` now ends an open face-switch hold at once on the shared camera too; before, the hold ended only when the shared camera's frames went stale.
+- Without the global stop, the reply names a paused Head-Pointer "Head-Pointer" (it was "Head-Pointer only"). The Hands-free page shows a face switch or gaze running alone as running and offers Pause; it shows "Paused" only when nothing Pause could still stop is running, and offers Resume while anything is paused. The `status` reply's hands-free facts carry a new `paused_inputs` list for that.
+
+### Fixed — the Settings Pause button stays enabled with the global stop off (#1036)
+
+- With `[handsfree_safety]` off the hands-free page cannot see the microphone inputs (Vocal Joystick, Mouth-Sound Switch, Vocal Morse), so it could disable Pause while one of them was still running. With the gate off, Pause now stays enabled whenever YazSes is running; at worst it finds nothing to stop. With the global stop on, Pause also stays enabled while a source resumed by name can act during a pause. No config key, IPC method or flag changed.
+
+### Fixed — local LLM cleanup or rewrite could drop the end of your text
+
+- When the model reached `[filters.disfluency] llm_max_tokens` (default 256) before finishing, the partial answer could pass the length and token checks and be typed in place of the whole dictation or selection. A cut-off answer is now discarded, the original text is kept and a warning is logged.
+
+### Fixed — `yazses slotfill --slot 'a=b:c'` ended in a traceback
+
+- A `--slot` spec with its only `=` before its `:` raised `ValueError`. It now gets the same "Bad --slot" message and exit code 1 as other malformed specs.
+
+### Fixed — `yazses chords` named the page keys in a way injectors reject
+
+- "page up" and "page down" printed `Prior` and `Next`, which the ydotool and unicode injectors do not know. They now print `Page_Up` and `Page_Down`, the names the voice commands already use. A script matching the old output needs updating.
+
+### Fixed — the `send to` success message claimed more than is known
+
+- It said the client opened with the text "pre-filled". YazSes only knows the desktop accepted the hand-off, not what the client shows, so the message now asks you to check the prompt box before pressing Enter.
+
+### Fixed — text from outside could add a Return to a rewrite, or reach the decoder or an agent unfiltered (#803)
+
+- A voice rewrite whose result has more lines than the selection is now refused and the selection is left as it was, because a typed newline is Return and can submit in a terminal or chat box. Adding lines is still allowed for "turn this into a bulleted list" and for "rewrite/reword/rephrase this as or into" a list, checklist, steps, lines, paragraphs, poem, haiku or limerick. Any other wording that expects new lines is now refused too.
+- With `[context] use_git`, the directory name and branch now have control and format characters removed (zero-width joiners are kept) and are each cut to 64 characters before they reach the decoder prompt.
+- When `ask_human` fails while speaking or listening, the agent now gets a fixed message instead of the exception text. The exception type is logged as a warning and the detail at DEBUG.
+
+### Fixed — local LLM cleanup of dictation could add a Return
+
+- Line breaks the cleanup model adds are now typed as spaces, because a typed newline is Return and can submit in a terminal or chat box. The rest of the cleanup, such as punctuation and capitals, is kept, as are the line breaks the dictated text already had. This includes the paragraph breaks the built-in prompt asks for. An app-profile prompt, or an edited `llm_system_prompt`, that asks for lines (a list, one item per line, paragraphs) may still add them; a negated request such as "no line breaks" does not count.
+
+### Fixed — staged mode: commit guards, commands and undo while text is pending
+
+- **`yazses staged commit` applies the same guards as a spoken commit.** It now checks the focused window, honours Field-Aware Dictation and Suggestion-Mode, and can be undone with "scratch that". A refused commit keeps the text staged.
+- **Two staged commits no longer run together.** The second one gets the same separating space as two ordinary dictations.
+- **Spoken commands no longer act on the app while staged text is pending.** "undo that" drops the last staged burst, and "new line", "press enter" and other commands that would edit or submit are not performed. Scrolling and caret movement still work, and the command key runs everything as before.
+- **With `[timeline]` on, "undo the last word" no longer backspaces committed text while staged text is pending.** A burst-sized undo edits the buffer; a smaller one, or "redo", does nothing and says so.
+- **"new paragraph" said on its own is no longer lost in staged mode.** With `voice_punctuation` on it separates the bursts around it; a break at the very start or end is still left out, so a commit never ends by pressing Enter.
+- **`yazses staged status` shows everything pending**, not only the last 240 characters.
+
+### Fixed — staged mode (review before commit)
+
+- **`yazses staged commit` waits up to a minute for a long buffer to be typed**, instead of reporting after 2 s that the daemon did not answer.
+- **With `[streaming]` on, staged mode no longer types live partials into the focused app.** They were typed during the hold and backspaced on release, which is too late for a terminal. A staged burst is now decoded once, on release.
+- **Text held by staged mode is no longer recorded as typed.** The learning corpus marks staged bursts, held commands, buffer undo/discard and undelivered spoken commits as not injected, and the edit watcher no longer reads them back.
+- **A burst staged while `yazses staged commit` was running can no longer be lost.** The buffer is now locked between the CLI and the hotkey.
+
+### Fixed — `handsfree pause` did not stop gaze routing or "close this" with the global stop on
+
+- With `[handsfree_safety]` on, a pause stopped the camera-driven pointer and switches but not gaze: the next key hold could still move focus to the window you looked at, and "close this", "focus that" or "minimize that" could still act. While paused, a hold now takes no gaze sample and changes no focus, and those phrases are refused with a notification (they are not typed). A "Close it" button shown before the pause no longer acts during it. `yazses handsfree resume` restores both. With the global stop off nothing changes here (#1017). No config key, IPC method or flag changed.
+
+### Fixed — "close this" could act on a window chosen during an earlier hold
+
+- If reading the window list failed at the start of a hold (for example `xdotool` timing out), the previous hold's gaze target was kept, and "close this", "focus that" or "minimize that" could act on it. The target is now dropped at the start of every hold, so after a failure those phrases find no target and do nothing.
+
+### Fixed — the MCP `transcribe` tool passed invented text to an agent unmarked
+
+- `yazses transcribe` warns when the audio carried no signal, when a speech detector found no speech, and when speaker labels look unreliable. The MCP tool returned the text without any of these. It now puts a warning line above the text in the same result; a clean transcript is returned unchanged.
+
+### Changed — a spoken `ask_human` question counts even if nobody answers
+
+- An unanswered question was refunded, so an agent could keep speaking questions past `[mcp] ask_human_per_hour`. A question now counts once it has been spoken, including when listening or transcription then fails. It is still refunded when nothing reached you (no working voice, or playback failed or was cancelled before any sound); a cancelled question also no longer opens the microphone.
+
+### Fixed — a malformed reply from the cleanup model logged a traceback
+
+- When the first entry of the model's `choices` list was not an object, LLM cleanup now treats the reply as unexpected and keeps your text, without logging an "unexpected" error with a traceback.
+
+### Fixed — utterances that typed nothing were recorded as typed
+
+- A burst that YazSes consumed or refused ("scratch that", "send to Claude", "dictate verbatim", a held dangerous command, a number or word waiting for confirmation, the answer to a toast, a voice edit, or dictation with no text field focused) was still marked as typed. The learning corpus now records it as not typed, and the edit watcher no longer reads the focused field back for it. Delivered dictation and commands are recorded as before.
+
+### Tests — the suite can no longer write your real clipboard
+
+With the native Windows and macOS clipboard writers, a test that reached `set_clipboard` without faking it replaced the clipboard of whoever ran it. A suite-wide fixture in `tests/conftest.py` now refuses the real Windows clipboard, the real macOS pasteboard, and starting `wl-copy` or `xclip`/`xsel` in write mode. Test-only; no product change.
+
+### Fixed — on macOS a refused keyboard hook ended the daemon (#562)
+
+- If macOS refused the keyboard event tap, the daemon exited with a traceback. The permission notices, which wait for the menu-bar icon to show them, were lost with it, and the login item did not start it again. The daemon now stays running in the error state with the reason in `yazses status`. If Accessibility or Input Monitoring is granted afterwards, the menu-bar icon restarts it, as it already did for Input Monitoring. Tested with simulated permissions only, not on a Mac.
+
+### Fixed — on Windows and macOS, a spoken rewrite could replace your selection with other text
+
+- With `[commands] rewrite` on, YazSes could not read the selected text on Windows or macOS, took that as "nothing is selected", rewrote your last dictation instead and typed it over the selection. The command is now refused with a notification, and nothing is typed, copied or sent to the model.
+- `yazses features enable rewrite` and `enable context` now say that these do not work on Windows or macOS.
+
+### Fixed — enabling a command-mode feature did not always say that `[hotkey] command_key` is unset
+
+- `yazses features enable rewrite`, `enable spoken-edit` and `enable windowctl` now warn, as the other command-mode capabilities do, that they run only in command mode and that no command key is set. The same advice appears in Settings.
+- The warning is no longer shown when another configured input already enters command mode: a face-gesture switch set to command, an EMG or biosignal squeeze mapped to command, or the Whisper-Aware Mode command channel.
+
+### Fixed — the camera/gaze comparison split check ignored the device
+
+- `check_split` in `scripts/hci_gaze_compare.py` now also rejects a device that appears in both the development and evaluation partitions, as section 7 of the comparison protocol requires (#695). Every record must name its `device`.
+
+### Fixed — a recording stayed open when an EMG device was lost mid-hold
+
+- If an `[emg]` device was unplugged, or its Bluetooth link dropped, between `HOLD_START` and `HOLD_END`, the recording stayed open until `[audio] max_record_seconds` (or indefinitely with it set to 0). Losing the device now ends the hold, and what was captured is transcribed as on a release. A dropped Bluetooth link is now also noticed and logged.
+
+### Fixed — a short sound could enter Vocal Morse after a resume
+
+- If the microphone was closed (`handsfree pause`, a device re-scan) while a long entry hum was partly heard, that partial hum was kept, and a much shorter sound after reopening could enter Morse mode. Closing the stream now discards it.
+
+### Fixed — gaze could open a camera another feature already owned
+
+- With its own capture, gaze (`[gaze] backend = "mediapipe"` or `"l2cs"`) opened the camera even when the Head-Pointer, Gesture Chords or the face switch used the same camera index, giving one camera two owners (ADR-v2-145). For `mediapipe` this happened when `[gaze] camera_index` differed from `[perception] camera_index` and `yazses camera use` then moved every feature to one camera, or with `[perception]` off and the face switch on the same camera. Gaze now stays off such a camera: dictation goes to the focused window, and the daemon log and `yazses camera status` say why. To use gaze and the face switch on one camera, enable `[perception]` with the same `camera_index` in `[gaze]`, `[perception]` and `[facegesture]`, and restart; the `l2cs` backend cannot share a camera. No config key, IPC method or flag changed.
+
+### Fixed — `handsfree pause` did not stop an `[emg]` device
+
+- After `yazses handsfree pause` (or the spoken stop phrase), a muscle squeeze could still start a recording, with the global stop on or off. A pause now ends a held squeeze at once, transcribing what was captured, and ignores further squeezes until `yazses handsfree resume`; the device's later release does nothing. A pause from a chord or face switch does the same with the global stop on. With the global stop off, pause and resume now answer for an `[emg]`-only setup ("EMG switch") instead of "nothing hands-free is running". An EMG release with nothing held no longer ends a recording started from the keyboard. No config key, IPC method or flag changed.
+- An EMG hold that reaches `[audio] max_record_seconds` is now transcribed and typed at once, as for a face switch, instead of waiting for a key release (#1020).
+
+### Fixed — pausing hands-free input could leave a mouth scan lit or stop a freshly resumed microphone
+
+- Closing the Mouth-Sound Switch while it was handling a sound could start the scan again with the microphone closed.
+- A pause and a resume arriving together could end the new worker of the Mouth-Sound Switch or Vocal Joystick, leaving the microphone open with nothing reading it.
+
+### Fixed — the Neovim bridge could hang, and spoken searches missed capitals
+
+- A Neovim that does not answer (waiting at a prompt, or frozen) no longer hangs
+  `yazses jump` or daemon start-up with edit capture: each editor request now gives
+  up after 3 seconds.
+- `yazses jump "find ..."` now ignores case, so a lower-cased spoken target finds
+  `CamelCase` names, and a backslash in the target is searched for literally.
+
+### Added — a collector for the semantic-coverage study (#444)
+
+- `scripts/measure_semantic_coverage.py` reads the active window over AT-SPI once and prints counts only: labelled and actionable controls, how many have usable bounds, standard role names, and, for a region size you state, how many controls fall inside it. It records no label, window title or coordinate, and it does not change the daemon. No measurement on a real desktop has been made with it yet.
+
+### Fixed — confirming or cancelling a held command or number
+
+- **"confirm" now types a number held by `[checkdigit]`.** It was checked again and held again, and with `[cmdsafety]` off the word "confirm" was typed instead of the number.
+- **"cancel that" and "scratch that" cancel what is held.** With mid-thought undo on (the default) they deleted the previous dictation and left the held command waiting for a "confirm".
+- **A command spoken on the dictation key discards a held command,** as other speech already did.
+- **The command safety gate no longer holds prose that mentions a reboot, shutdown or halt.** It holds them where a shell would run them ("reboot", "sudo reboot", "shutdown -h now").
+
+### Fixed — "run" commands and names are kept as spoken
+
+- **`run` no longer loses shell arguments.** "run cd .." ran `cd`, and `git add .` lost its dot; only sentence punctuation is removed now.
+- **Number words in a command or a name stay words.** "run echo one" ran `echo 1`. Counts and line numbers still accept spelled-out numbers.
+- **More spoken power commands are held by the command safety gate,** among them "please reboot", "sudo reboot --force", "sudo -u root reboot" and `/sbin/reboot`.
+
+### Fixed — learned corrections could damage later dictation
+
+- The correction dictionary applied its entries one after another, so two opposite ones ("affect" and "effect") turned both words into one. It now makes a single pass, leaves "can't" alone for an entry about "can", and no longer learns punctuation or one- and two-letter words.
+- `yazses tune` no longer treats a "scratch that" follow-up as the corrected version of the line before it (its missing words could be proposed as fillers), counts silent clips towards a model upgrade, splits accented words into fragments, or appends the same few-shot example twice.
+- `yazses mark-wrong` no longer files the correction against a silent tap made after the dictation. Editor capture no longer records the rest of the editor line as a correction.
+- `yazses coach` counts words in non-Latin and accented text.
+
+### Fixed — first-run setup
+
+- `yazses setup` installed nothing, PortAudio included, on a release without one of the package names (`ydotoold` on Ubuntu 26.04). It now retries one package at a time.
+- `yazses setup` listed "Join the `input` group" as still to do right after doing it.
+- `install-apt.sh` did not install `ydotoold`, so Wayland typing was not set up on releases where it is a separate package.
+- `yazses enroll` recorded from the OS default microphone instead of the pinned one, and could write a threshold that discards your own speech. It now writes nothing in that case, and says so when there are too few recordings.
+- On Debian 13, where `ydotool` is only in `trixie-backports`, `yazses setup` said `ydotoold` probably needed a fresh login. It now says the daemon is not installed and how to get it; `doctor`, `install-apt.sh` and the Linux docs say the same.
+
+### Fixed — forgotten dictations lived on in data derived from them
+
+- `yazses corpus forget` and `destroy` now take effect in a running daemon: the mined correction table and personal bias terms are dropped at their next use instead of at the next restart.
+- `few_shots.toml`, which holds dictated utterances in plain text, is deleted by `destroy`, and by `forget` when it was written in the forgotten time range. The Tier 2 router reads it again at each use. `yazses tune` no longer proposes writing it when no router model (`[commands] slm_model_path`) is configured.
+- The `yazses tune` vocabulary proposal keeps the casing you typed instead of lowercasing every term.
+
+### Fixed — captures were lost after `corpus destroy` until a restart
+
+- The running daemon kept writing to the database `yazses corpus destroy` had deleted, so later dictations were silently lost. Its corpus writer now opens the database and key for each operation. The next capture starts a new corpus if `[learning] enabled` is still on in the config file, a dictation still queued when you ran `forget` or `destroy` is not written, and no open handle is left to stop Windows deleting the files. An entry written while `forget` or `destroy` runs is removed again, a missing `corpus.key` is not replaced under an existing corpus, and Spoken Recall no longer creates an empty corpus after `destroy`.
+
+### Fixed — reading the focused window and the clipboard
+
+- Voice Pilot: a held click is now refused if another window has focus when you say "confirm". Before, a "Send" or "Delete" held in one window could click the same-named button in another.
+- `[context] use_clipboard`: a copy that a password manager marked as secret (`x-kde-passwordManagerHint`) is no longer read into the decoder prompt.
+- Session Bookmarks: the AT-SPI search for the focused element is bounded and abandoned if an application hangs, so it can no longer stall dictation, and it looks in the active window first.
+- Text-target guard and Field-Aware Dictation: after you switch from an accessible window to an application that sends no accessibility events, the previous field's state is no longer applied there. The focus is now unknown, which never diverts or refuses dictation.
+- The focused field's role and application are cleared at the start of every burst, so a burst no longer inherits them (a password field's refusal, a per-app profile) from the one before.
+- `[context]`: on Wayland the highlighted text is read with `wl-paste` rather than `xclip`, which could return stale XWayland content; on X11 the clipboard is read with `xclip` even when `wl-paste` is installed.
+- Field-Aware Dictation: a password field still refuses dictation when you come back to its window and the application does not announce the field again, and a command-key burst sees the focused field's role.
+
+### Fixed — Tier 2 router guesses could run or delete what was not said
+
+- Without the command key, a terminal command guessed by the router (a sentence about the tests taken as run-the-tests or re-run-last) is now typed, not executed. The exact phrases "run the tests", "run the build" and "run that" work as before.
+- A guessed `run` command can no longer take letters from inside other words ("rm" from "alarm") or add shell syntax such as `;`, `|`, `>`, `*`, `~` or `/` that the utterance does not contain.
+- A guessed repeat count above one ("get rid of those lines" answered with 99) is refused unless the number was spoken.
+- Learned few-shot examples can no longer grow past the model's context window, which silently disabled the router; only the newest are sent, and the window is now 1024 tokens.
+
+### Fixed — a missing `corpus.key` was replaced with a new one
+
+- Starting the daemon or opening the corpus, or a voiceprint command, made a new `corpus.key` when the old one was missing, leaving the earlier dictations and voiceprints unreadable and putting a new key where a backup had to go. A key is now made only when nothing is encrypted yet. Otherwise the daemon and CLI say what is still there and what to do; dictation is unaffected, and `yazses corpus status` and `forget` still work.
+- `yazses corpus destroy` waits briefly for the daemon to close the database (Windows refuses to delete an open file) and reports a file it cannot delete without a traceback.
+
+### Fixed — small spoken-feature commands changed or dropped words
+
+- `yazses reflow` cut a marker out of the middle of a word ("Likewise" became "wise", "Errors" became "rors") and made "I want to download it" an action item.
+- `spell` dropped every word Whisper followed with a comma, and "X-ray".
+- `regex` skipped punctuated words and numerals, so "3 digits, dash" lost the digits.
+- Snippet triggers in a non-Latin script never matched.
+- `diagram` merged non-Latin node names into one Mermaid node, broke Mermaid on a node named "end", and did not escape quotes in DOT.
+- `yazses shellpipe` lower-cased the grep pattern.
+- `yazses cite` added "et al." to a single author with a multi-word surname.
+- Grammar repair turned "plan A is" into "plan An is".
+- The FAQ page's structured data removed underscores from names such as `max_record_seconds` and kept the content of fenced code blocks.
+- Spoken lists, tables and rows split "1,000" in two; `yazses table` now quotes a cell that holds the separator.
+
+### Fixed — verbatim mode swallowed sentences that mentioned a mode phrase
+
+- With `[verbatim]` on (part of the first-run recommended set), a sentence containing "normal mode", "format mode", "raw mode", "stop formatting" or another mode phrase switched mode and typed nothing. A phrase now switches mode only when it is the whole utterance; punctuation and a leading "okay" or "please" are ignored. Everything else is typed.
+
+### Fixed — two add-on pack failure paths
+
+- A pack reinstall that failed while writing its completion marker left the previous tree moved aside and reported that nothing had changed. The previous tree is now put back.
+- `yazses packs remove` now ignores a name that is not a pack name, so `..` or a path can no longer point the delete outside the add-on's own folder.
+
+### Fixed — Field-Aware Dictation did not guard commands that type
+
+- With `[fieldaware]` on, only dictation refused a password field. Spoken snippets, spelling and code, macros, commands that type a name, number or shell command (including a held one you confirm), "rewrite", voice edits, timeline redo, Punch-In and Vocal Morse now refuse it too; "rewrite" does not read the selection there. Key-only commands run as before.
+
+### Fixed — live streaming partials were typed into password fields
+
+- With `[fieldaware]` and `[streaming]` both on, partial text was typed into a password field while you were still holding the key, and only erased on release. No partials are typed once the field is known to be a password field, including one focused partway through the hold. An unknown field behaves as before.
+
+### Fixed — a flat EMG stretch could make the returning signal read as a squeeze
+
+- `yazses.eyeeval.gaze_field.report_problems` crashed on a report whose `protocol` was not an object. It now lists it as a problem.
+- The EMG onset detector learned its baseline from a flat or disconnected input too. With a low calibrated contraction, the ordinary noise that came back could then count as a squeeze, last until the 20 s hold limit and leave the switch stuck. Samples far below the calibrated floor (under a hundredth of it) are no longer learned.
+
+### Fixed — a password field focused after the hold began was typed into
+
+- With `[injection] target_guard = "off"`, `[fieldaware]` did nothing. It now reads the field role itself without turning the target guard on, and logs a warning when AT-SPI is unavailable and it cannot protect password fields.
+- With `[fieldaware]` on, the field focused when you started speaking was the only one checked, so moving into a password field before the text was typed sent it there. Every typing path now checks the focused field again just before typing (including between paced clauses, after a "rewrite", and Vocal Morse), and refuses if either field is a password field. Live partials already typed elsewhere are left in place instead of being erased with keys sent to the password field, and "scratch that" does not reach back past them. A refused "rewrite" and a run of refused Vocal Morse letters each notify once.
+
+### Fixed — small biosignal and eye-evaluation input errors
+
+- `yazses biosignal record` refuses a `--truth-out` that names the same file as `--out`; the truth file used to replace the recording.
+- A CSV or `.npz` recording whose `t0` is not a finite number is refused.
+- A calibration profile holding an integer too large for a float is ignored like any other bad profile instead of crashing.
+- The biosignal evaluation counts only the signal its blocks hold, so a gap in the source no longer lowers the per-hour rates.
+- The eye-evaluation task validator lists a `task_id` or `records` entry of the wrong type as a problem instead of crashing.
+
+### Fixed — `yazses cite` dropped surname particles
+
+- `--style apa` and `plain` printed "Berg (2020)" for "van der Berg, Jan". The whole family name is now printed, in both the "Family, Given" and "Given Family" forms.
+
+### Fixed — stopping a meeting
+
+- When the live transcript was far behind, `meeting stop` gave up waiting after 30 s and left it decoding beside the post-pass. It was missing from the transcript quality check and could still write into the meeting folder after it was reported finished. The post-pass now waits for it.
+- A meeting that could not be stopped cleanly (an unreadable recording, out of memory) sent no notification, so an automatic stop at `max_minutes` failed silently. It now says the recording was kept and how to recover it.
+- A `meeting start` that failed (the microphone would not open) left an empty folder that `meeting list` showed as an unfinished meeting. It is now removed, unless it holds recorded audio or a transcript.
+- An automatic stop at `max_minutes` that ran late, after its meeting had already been stopped, could stop the next meeting. It now stops only the meeting that reached the limit.
+
+### Fixed — Field-Aware Dictation was silently inert when it could not read the field
+
+- With `[fieldaware]` on, password fields are recognised through AT-SPI only. With the pyatspi bindings missing (and the target guard on), with no accessibility bus, or on macOS and Windows, nothing said that password fields were not refused. The daemon now logs this once at start (no desktop notification), `yazses doctor` has a "Field-Aware Dictation" row, `yazses features enable fieldaware` warns, and the "Text-target guard" row no longer reports "AT-SPI precise" with no bus.
+- The bus check uses its own session-bus connection and closes it, so a session bus that goes away no longer takes the daemon down with SIGTERM. On X11 it also reads the root window's `AT_SPI_BUS` property, as libatspi does, to avoid a false warning.
+
+### Fixed — recommitting a partly typed staged commit repeated the typed text
+
+- With `[srpace]` on, a `commit` refused or failing between clauses kept the whole text staged. Only the part not yet typed is kept now.
+
+### Fixed — stopping or restarting during a meeting ended it without a word
+
+- `yazses stop`, `yazses restart` (and `start` or `lang` when they restart a running daemon) now warn when a meeting was recording: it has ended without notes, the recording is kept, and `yazses meeting list` then `yazses meeting recover <id>` writes it up. Nothing is refused and the exit status is unchanged. The tray's **Restart daemon**, **Stop daemon** and restart fix say the same in their notification. **Quit** on macOS and Windows still says nothing: the tray is closing, and it would have to block to be seen.
+
+### Fixed — "delete the last sentence" could delete everything
+
+- A closing quote or bracket after the full stop (`He said "go." Then left`), Chinese and Japanese punctuation, the danda and the Urdu full stop, and a dictated line break are now sentence boundaries. Before, the whole dictation was removed.
+
+### Fixed — "No, I mean it." was typed as "it."
+
+- With `[selfrepair]` on, "no" at the start of a sentence followed by "I mean" or "make that" is left as spoken.
+
+### Fixed — `yazses reflow` split numbers, and `yazses braille` crashed on "x²"
+
+- `yazses reflow` turned "Version 3.5 is out" into two bullets. A dot inside a number or address no longer ends a sentence.
+- `yazses braille` raised `KeyError` on superscripts and non-ASCII digits. They now pass through unchanged.
+
+### Fixed — "delete the last word" removed a whole Chinese, Japanese or Thai dictation
+
+- Spoken Edit counted a word as text between spaces, so in a script written without spaces the whole run went. Such a run (Chinese, Japanese, Thai, Lao, Myanmar, Khmer) is now deleted one character per "word", keeping combining marks and emoji sequences whole; a Latin word or number inside it is still one word. There is no dictionary segmentation, so say "delete the last three words" to remove three characters. Command Mode's "delete last word" is unchanged: it sends ctrl+BackSpace (Option+Delete on a Mac) once per word, and the application you are typing in decides what a word is.
+
+### Fixed — voice punctuation slowed down on long runs of spaces
+
+- With `[commands] voice_punctuation` on, the time taken grew with the square of the length of a run of spaces. Output is unchanged.
+
+### Fixed — add-on installs and removals that overlapped or only half worked
+
+- A second install of an add-on, refused because one was already running, deleted the first one's download. It now leaves it alone, and `yazses packs clean` no longer deletes downloads or half-unpacked trees while an install is running.
+- An install wrote back the `state.json` it had read before downloading, dropping the record of another add-on installed meanwhile; that add-on was then not downloaded again after an update. The file is now re-read before each write.
+- `yazses packs remove` and `verify` reported success when files in use could not be deleted or moved. They now say so, and a partly deleted add-on is no longer loaded.
+- A damaged `state.json` naming a build folder such as `..` can no longer make old-build cleanup delete outside the add-on folder.
+- An add-on download may take longer than the two hours after which its lock counted as abandoned, so a second install could start beside it. A running install now refreshes its lock every minute.
+
+### Fixed — erasing emoji could delete text typed before the dictation
+
+- Erasing a burst ("scratch that", timeline undo, Punch-In, spoken edit, proofreading
+  replacement, streaming cancel) now sends one BackSpace per emoji sequence or accented
+  letter instead of one per code point, which could delete text typed before the burst.
+  Editors that delete code point by code point now keep part of such a character.
+
+### Fixed — the daemon could create its socket directory with loose permissions
+
+- When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700).
+
+### Fixed — the daemon and the CLI did not check who owned the socket directory
+
+- Without `XDG_RUNTIME_DIR` the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. Unix only; no IPC method changed.
+
+### Fixed — `yazses stop` during a model download waited for the whole download
+
+- A stop (SIGTERM, `yazses stop`, `systemctl stop`) that arrived while the speech model was loading or downloading only took effect once the load had finished. The daemon kept running and kept its instance lock, and `systemctl stop` could end it with SIGKILL at its stop timeout. It now releases the socket, pid file and lock and exits within about a second. An interrupted file is downloaded again from the start next time; files already complete are reused.
+
+### Fixed — stopping YazSes dropped a dictation still being transcribed
+
+- A dictation ended by the command key, a toggle or hands-free auto-stop, the recording cap or a switch is transcribed and typed on a background thread, and on Windows so is every ordinary one. Stopping or restarting the daemon during that time killed the thread and the text was lost. Shutdown now waits up to 8 seconds for it to finish, and `yazses restart` no longer force-kills a daemon that is still exiting after one second. No new recording starts once shutdown has begun.
+- **Windows: a stop requested while the hotkey listener was starting is no longer forgotten**, which left the daemon running after `yazses stop` or a tray quit had asked it to exit.
+
+### Fixed — config values that stopped loading, were misread, or were damaged on save
+
+- An integer too large for TOML (for example a very long `0x...` value) raised out of the config loader, so the daemon did not start. It now costs only its own key.
+- A closed-set value written in another case was accepted but not obeyed: `[redaction] mode = "Mask"` did not mask. It is now read as the documented spelling.
+- `[snippets] entries` that was not a table was accepted as written. It now falls back with a message, and a non-text entry in a text table (`[snippets.entries]`, `[profiles.app]`, `[emg] command_map` and the like) is converted or ignored on its own.
+- Changing a setting removed the comment on that line.
+- Saving face-gesture switches kept old entries written as `[[ facegesture.switches ]]`, cut a `[[facegesture.switches]]` line out of a multi-line string, and refused a file whose entry had a multi-line value.
+- Saving to a file with CRLF line endings rewrote them as the platform's own.
+- A sub-table written as something else (`[filters] disfluency = 5`) was kept as written, and `yazses features` and `yazses handsfree status` crashed on it. It is now reported and replaced by the default.
+- With the hands-free preset off, a config that set a safety key such as `[cmdsafety] enabled = false` was warned that the preset was "not applied". The warning now appears only when the preset is on.
+
+### Fixed — `yazses stop` said "stopped" while the daemon was still running
+
+- On Linux and macOS `yazses stop` only sent the signal before printing "YazSes stopped", while the daemon could still be transcribing and typing the last dictation for several seconds. It now waits up to 10 seconds for the process to exit; if it has not, it says the daemon is still stopping and names the process. Exit status is unchanged.
+
+### Fixed — macOS typing: line breaks, tabs and held modifier keys
+
+- A line break or tab in dictated text or a snippet is now pressed as Return or Tab. It was sent as text on keycode 0, which is the "a" key, and Apple documents that an application may use the keycode and ignore the text.
+- Typed text, BackSpace and command keys no longer inherit a modifier you are still holding, such as the hold-to-talk key while live partials are typed (Option + BackSpace deletes a whole word). Not tested on a Mac.
+
+### Fixed — `yazses transcribe` output files and subtitles
+
+- An interrupted write or a full disk could leave an existing transcript truncated. The new file is now written beside it and renamed into place, keeping its permissions.
+- In a diarized `srt`/`vtt` file, a short word that no speaker turn covered became an unlabelled caption in the middle of a speaker's sentence. It now stays with that speaker, as in `txt` and `md`.
+- `srt`/`vtt` files (from `transcribe` and Meeting Mode) no longer get captions holding only punctuation or `[BLANK_AUDIO]`, which the other formats already dropped.
+
+### Fixed — Settings: closing during an update or install, and a stalled daemon
+
+- Closing the Settings window while **Check for updates**, an upgrade or **Install now** was running ended the program under that work, which could leave a package install half done. The window now closes and the process waits for the job to finish.
+- When the daemon stopped answering, the microphone level meter froze the whole window, again every 150 ms. The meter now asks off the window's own thread.
+- Pressing **Start** or **Restart** on the Overview page while the setup guide's start was still running left that button greyed out until the window was reopened.
+
+### Fixed — X11: a modifier could stay stuck after live typing
+
+`xdotool --clearmodifiers` releases the held modifiers, types, then presses them again even if you have let go meanwhile. With streaming partials, typed while the hold-to-talk key (Right Alt by default) is down, releasing the key during a partial could leave Alt logically held, turning later keys into shortcuts. YazSes now releases Shift, Ctrl, Alt and Super before each xdotool command, so there is nothing to press back. A modifier you are physically holding at that moment reads as released until you press it again. Where the hotkey is an X11 key grab (the snap on X11), the hotkey itself is not released this way, because the grab would take that for you letting go and end the recording; the old behaviour, including this problem, remains for that key there. Found by reading the xdotool and X server sources; not reproduced on a real X11 session.
+
+### Fixed — the AUR package lacked a dependency, the `ydotoold` unit and a menu entry
+
+- The PKGBUILD did not depend on `python-jeepney`, a base Linux dependency that Wayland injection through the desktop portal imports.
+- Its post-install text says to run `systemctl --user enable --now ydotoold.service`, but the package did not install that unit (Arch's `ydotool` names its own `ydotool.service`). It now does.
+- It now installs the Settings application-menu entry and icons, as the `.deb` does.
+
+### Fixed — speech while the microphone is open
+
+- `yazses say` and read-back no longer speak while the microphone is in use (a held or
+  latched dictation, enrolment, a Punch-In re-speak or a spoken question). Before, the
+  speech was recorded and the tray state was overwritten, which could leave a latched
+  recording open. A new utterance now replaces the one playing instead of the two
+  cutting each other off, and a spoken question or re-speak stops read-back first.
+
+### Fixed — `yazses doctor` and `yazses quickstart` verdicts
+
+- `doctor` no longer reports the desktop portal as the working typing backend before you
+  have allowed it: the daemon does not use it until then.
+- `doctor` now fails, instead of passing or warning, when words can only reach the
+  clipboard: X11 without a working `xdotool`, or `[injection] backend = clipboard` with no
+  tool for this session that can copy and press Ctrl+V.
+- `doctor` describes a forced `[injection] backend = portal` or `ydotool` as such.
+- `quickstart` no longer asks a fully set up Wayland machine to run `yazses setup` again.
 
 ## [2.53.0] - 2026-11-28
 
