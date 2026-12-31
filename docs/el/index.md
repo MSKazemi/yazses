@@ -126,6 +126,8 @@ yazses start
     <tr>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/alphan3231"><img src="https://avatars.githubusercontent.com/u/72256566?v=4&size=100" width="100px" height="100px" alt="Alphan Özcan"/><br /><sub><b>Alphan Özcan</b></sub></a><br /><a href="https://github.com/MSKazemi/yazses/commits?author=alphan3231" title="Tests">⚠️</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/bferanmi806-sketch"><img src="https://avatars.githubusercontent.com/u/277080233?v=4&size=100" width="100px" height="100px" alt="Enoch"/><br /><sub><b>Enoch</b></sub></a><br /><a href="https://github.com/MSKazemi/yazses/commits?author=bferanmi806-sketch" title="Code">💻</a> <a href="https://github.com/MSKazemi/yazses/commits?author=bferanmi806-sketch" title="Tests">⚠️</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/yama5869"><img src="https://avatars.githubusercontent.com/u/110462916?v=4&size=100" width="100px" height="100px" alt="yama5869"/><br /><sub><b>yama5869</b></sub></a><br /><a href="#translation-yama5869" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/matinkalanigha-pixel"><img src="https://avatars.githubusercontent.com/u/227975923?v=4&size=100" width="100px" height="100px" alt="matinkalanigha-pixel"/><br /><sub><b>matinkalanigha-pixel</b></sub></a><br /><a href="#translation-matinkalanigha-pixel" title="Translation">🌍</a></td>
     </tr>
   </tbody>
 </table>

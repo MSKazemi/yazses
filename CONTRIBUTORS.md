@@ -231,6 +231,8 @@ found defects that no amount of reading the code here would have surfaced.
   toward *more* validation, with guards that fail when a new top-level tree or a new
   path-filtered workflow has no classification decision
   ([#534](https://github.com/MSKazemi/yazses/issues/534) → [#594](https://github.com/MSKazemi/yazses/pull/594))
+- [@matinkalanigha-pixel](https://github.com/matinkalanigha-pixel) — native-speaker review of the
+  Persian page, adding the per-operating-system install steps and first-launch warnings.
 - [@mercael91](https://github.com/mercael91) — went after the FreeBSD CI job nobody had looked
   at, which is how we learned the BSD backend had never once been executed
   ([#306](https://github.com/MSKazemi/yazses/issues/306)); and brought the Logseq app
@@ -304,6 +306,8 @@ found defects that no amount of reading the code here would have surfaced.
   ([#353](https://github.com/MSKazemi/yazses/issues/353) →
   [#665](https://github.com/MSKazemi/yazses/pull/665))
 - [@waterlemonnn](https://github.com/MSKazemi/yazses/commits?author=waterlemonnn)
+- [@yama5869](https://github.com/yama5869) — native-speaker review of the Japanese page,
+  rewording ten strings that read as machine translation.
 - [@yangjie-AE](https://github.com/yangjie-AE) — completed the sentence that stopped at
   "那么" ("then") in the Chinese page's description, checking the wording against the English
   "When not to use it" section ([#589](https://github.com/MSKazemi/yazses/pull/589))
