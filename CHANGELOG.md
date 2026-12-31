@@ -6,6 +6,11 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Docs — the Italian page says the default model is English-only
+
+- The line on voice commands now adds that `base.en`, the default model, recognises English only, in the wording
+  @mrCabez suggested on #764.
+
 ### Docs — the Japanese, Persian and Dutch pages are reviewed by native speakers
 
 - The Japanese page was reworded where it read as machine translation (#1044, thanks to @yama5869), and the
