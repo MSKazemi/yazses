@@ -6,6 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+### Docs — the Japanese and Persian pages are reviewed by native speakers
+
+- The Japanese page was reworded where it read as machine translation (#1044, thanks to @yama5869), and the
+  Persian page gained per-operating-system install steps and first-launch warnings (#1039, thanks to
+  @matinkalanigha-pixel). Both are now marked reviewed instead of draft.
+
 ### Added — contract 7.1.1: six hand-written meaning cases
 
 - Three minimal pairs pin that a double negation is delivered as spoken, that a stutter collapses while an intended doubled word survives, and that a self-correction rolls back only the clause it corrects (#1023, #1027, #1024). No expectation changed. New tests also check home-path redaction in `yazses report` and that `daemon.log` holds no transcript at the default level (#1026, #1028). Thanks to @alphan3231.
