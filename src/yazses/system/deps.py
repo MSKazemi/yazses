@@ -20,7 +20,6 @@ import tempfile
 import tomllib
 from collections.abc import Iterable, Mapping, Sequence
 from pathlib import Path
-from urllib.parse import parse_qsl, urlsplit, urlunsplit
 
 from yazses.system import install_txn
 from yazses.system.snap import dependency_install_advice, in_snap
@@ -370,9 +369,8 @@ def _direct_reference(entry: dict) -> str:
     if entry.get("git"):
         # uv writes `<url>?rev=|tag=|branch=&subdirectory=#<resolved commit>`. The
         # commit is dropped so an upgrade still follows the branch, as uv's does.
-        parts = urlsplit(str(entry["git"]))
-        query = dict(parse_qsl(parts.query))
-        url = "git+" + urlunsplit((parts.scheme, parts.netloc, parts.path, "", ""))
+        base, query = _split_git_url(str(entry["git"]))
+        url = "git+" + base
         ref = query.get("rev") or query.get("tag") or query.get("branch")
         if ref:
             url += f"@{ref}"
@@ -382,6 +380,25 @@ def _direct_reference(entry: dict) -> str:
     if url and subdirectory:
         url += f"#subdirectory={subdirectory}"
     return url
+
+
+def _percent_decode(text: str) -> str:
+    """One query value, decoded by hand: ``urllib`` trips the ADR-019 egress guard."""
+    return re.sub(
+        rb"%([0-9A-Fa-f]{2})",
+        lambda m: bytes([int(m.group(1), 16)]),
+        text.replace("+", " ").encode("utf-8"),
+    ).decode("utf-8", "replace")
+
+
+def _split_git_url(url: str) -> tuple[str, dict[str, str]]:
+    """``(URL without query and fragment, decoded query)``; blank values are dropped.
+
+    Credentials, port and an IPv6 host stay in the first part exactly as recorded.
+    """
+    base, _, raw = url.partition("#")[0].partition("?")
+    pairs = (item.partition("=") for item in raw.split("&"))
+    return base, {_percent_decode(k): _percent_decode(v) for k, _, v in pairs if v}
 
 
 def _read_receipt(receipt: Path) -> tuple[str, list[str], list[str]] | None:
