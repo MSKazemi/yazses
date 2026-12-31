@@ -34,7 +34,9 @@ def vocab(tmp_path):
 
 def _fake_platform(tmp_path):
     return types.SimpleNamespace(
-        paths=types.SimpleNamespace(config_file=tmp_path / "config.toml")
+        paths=types.SimpleNamespace(
+            config_file=tmp_path / "config.toml", data_dir=tmp_path / "data"
+        )
     )
 
 
