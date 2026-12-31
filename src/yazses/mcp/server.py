@@ -284,6 +284,8 @@ def serve(config, stdin: TextIO | None = None, stdout: TextIO | None = None) -> 
     # answered promptly even during a long `transcribe`, and a queued `ask_human`
     # question the client has already withdrawn must not be asked.
     if stdin is None:
+        # Opened for the life of the process: the reader thread can still be blocked in
+        # a read when this function returns, and closing under it could deadlock.
         source = _private_stdin() or source
     # Two threads write (this one, and the reader for pings): one lock, whole frames.
     write_lock = threading.Lock()

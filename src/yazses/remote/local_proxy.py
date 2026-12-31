@@ -164,7 +164,7 @@ class RemoteInjectorProxy:
         try:
             await writer.wait_closed()
         except Exception:
-            pass
+            pass  # the connection is being dropped anyway; the original error stands
 
         if response is None:
             raise _failed(

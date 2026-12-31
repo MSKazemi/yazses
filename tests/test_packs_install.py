@@ -482,12 +482,16 @@ def test_remove_all_keeps_a_running_installs_files(tmp_path) -> None:
     layout.staging.mkdir()
     layout.pack_dir("b-x", "parakeet").mkdir(parents=True)
     layout.lock("parakeet").write_text("1 0\n", encoding="utf-8")
-    assert manage.remove(_ctx(layout), None) == ["b-x"]
-    assert manage.leftovers(_ctx(layout), None) == []
+    removed = manage.remove(_ctx(layout), None)
+    left = manage.leftovers(_ctx(layout), None)
+    assert removed == ["b-x"]
+    assert left == []
     assert layout.downloads.is_dir() and layout.staging.is_dir()
-    assert manage.kept_for_install(_ctx(layout)) == [layout.staging, layout.downloads]
+    kept = manage.kept_for_install(_ctx(layout))
+    assert kept == [layout.staging, layout.downloads]
     layout.lock("parakeet").unlink()
-    assert manage.remove(_ctx(layout), None) == ["downloads", "staging"]
+    removed_after = manage.remove(_ctx(layout), None)
+    assert removed_after == ["downloads", "staging"]
 
 
 def test_the_commands_say_an_install_is_running(tmp_path, monkeypatch) -> None:
