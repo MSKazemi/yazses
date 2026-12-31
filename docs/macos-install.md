@@ -264,6 +264,14 @@ model = "base.en"   # the default; "tiny.en" is faster and less accurate, "small
 The first start downloads the default Whisper model (`base.en`, ~147 MB)
 into `~/.cache/huggingface/hub/` (the shared Hugging Face cache). Subsequent dictations are fully offline.
 
+### Limits to know on macOS
+
+- A line break in dictated text or a snippet is pressed as **Return**, and a tab as
+  **Tab**. In a terminal or a chat box, Return can submit what is there.
+- The spoken "rewrite" command is refused, because YazSes cannot read the selected text.
+- [Field-Aware Dictation](v2-features.md) cannot recognise password fields here, so do not
+  rely on it to keep dictation out of them.
+
 ### The menu-bar menu
 
 The menu-bar icon is a glyph for the current state (🎤 ready, 🔴 recording, ⚠️ a

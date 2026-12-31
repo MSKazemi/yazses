@@ -1,6 +1,8 @@
 """Style-Consistency Enforcer (ADR-v2-109) + Suggestion-Mode Dictation (ADR-v2-113) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.config import load_config
 from yazses.styleguard.loader import build_style_rules, load_rules_file
 from yazses.styleguard.rules import Change, apply_style, load_stylerules
@@ -187,3 +189,12 @@ def test_config_loads_styleguard_section(tmp_path):
     cfg = load_config(p)
     assert cfg.styleguard.enabled is True
     assert cfg.styleguard.path == "house-style.toml"
+
+
+@pytest.mark.parametrize("variant", ["c++", ".net"])
+def test_a_variant_with_punctuation_at_an_edge_matches(variant):
+    from yazses.styleguard.rules import Rule, apply_style
+
+    out, changes = apply_style(f"I like {variant} a lot", [Rule(variant, "X")])
+    assert out == "I like X a lot"
+    assert len(changes) == 1

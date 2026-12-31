@@ -77,7 +77,7 @@ class EvdevHoldListener:
         self._keyboards: dict[int, evdev.InputDevice] = {}
         self._full: set[int] = set()  # fds of devices that look like full keyboards
         self._rejected: dict[str, int] = {}  # path -> inode of a node judged and refused
-        self._held_on: int | None = None  # fd the hotkey went down on
+        self._down: set[int] = set()  # fds of devices holding the hotkey down
 
     def _find_keyboards(self) -> list[evdev.InputDevice]:
         """Every real keyboard that exposes the hotkey.
@@ -86,7 +86,8 @@ class EvdevHoldListener:
         which keyboard the user types on — a laptop with its built-in keyboard
         *and* an external USB keyboard is a normal setup, and a single physical
         key press only ever emits on the one device it came from, so there is no
-        double-fire. Virtual injector devices (ydotool/wtype uinput) are excluded
+        double-fire. The same key held on two of them is one hold, which ends when
+        the last one lets go. Virtual injector devices (ydotool/wtype uinput) are excluded
         because they only carry synthetic events, never real keypresses.
         """
         devices = []
@@ -150,19 +151,54 @@ class EvdevHoldListener:
                     leaked = self._detector.leaked_count
                     self._recording = True
                     log.debug("Hold detected, leaked count: %d", leaked)
-                    self._on_hold_start(leaked)
+                    self._call(self._on_hold_start, leaked)
             elif value == 1:
                 # Modifier key: start on key-down so voice onset isn't clipped.
                 self._recording = True
                 log.debug("Hold start (modifier key, no leaked chars)")
-                self._on_hold_start(0)
+                self._call(self._on_hold_start, 0)
 
         elif value == 0:  # release
             was_recording = self._recording
             self._recording = False
             self._detector.reset()
             if was_recording:
-                self._on_hold_end()
+                self._call(self._on_hold_end)
+
+    def _call(self, callback: Callable[..., None], *args: int) -> None:
+        """Run a hold callback; one that raises must not end the listener thread."""
+        try:
+            callback(*args)
+        except Exception:
+            log.exception("Hotkey callback raised")
+
+    def _handle_key(self, fd: int, value: int, t: float) -> None:
+        """A hotkey event from one device. The hold ends only when none holds it."""
+        if value in (1, 2):
+            self._down.add(fd)
+        elif value == 0:
+            self._down.discard(fd)
+            self._forget_released()
+            if self._down:
+                return
+        self._handle_event(value, t)
+
+    def _forget_released(self) -> None:
+        """Drop holders whose key is up although no release arrived from them.
+
+        A remapper (keyd, kanata) that grabs a keyboard while the hotkey is down
+        takes the release with it: it arrives from the remapper's own device, and
+        the grabbed one would be counted as holding for ever.
+        """
+        for fd in list(self._down):
+            dev = self._keyboards.get(fd)
+            if dev is None:
+                continue
+            try:
+                if self._key_code not in dev.active_keys():
+                    self._down.discard(fd)
+            except OSError:
+                pass  # the device is going; the next read drops it
 
     def run(self) -> None:
         for kb in self._find_keyboards():
@@ -184,6 +220,10 @@ class EvdevHoldListener:
                     continue
                 try:
                     events = list(dev.read())
+                except BlockingIOError:
+                    # Asking for the key state discards that device's queued key
+                    # events, so one that was readable may have nothing left.
+                    continue
                 except OSError:
                     if self._stopping:
                         return
@@ -197,9 +237,7 @@ class EvdevHoldListener:
                         continue
                     if event.type != ecodes.EV_KEY or event.code != self._key_code:
                         continue
-                    if event.value == 1:
-                        self._held_on = fd
-                    self._handle_event(event.value, time.monotonic())
+                    self._handle_key(fd, event.value, time.monotonic())
             now = time.monotonic()
             if now >= next_scan:
                 self._rescan()
@@ -213,15 +251,14 @@ class EvdevHoldListener:
         is then emptied and replaced by ``SYN_DROPPED``. The key state is still
         readable, so ask it whether the hotkey is up.
         """
-        if self._held_on != fd:
+        if fd not in self._down:
             return
         try:
             held = self._key_code in dev.active_keys()
         except OSError:
             return  # the device is going; the next read drops it
         if not held:
-            self._held_on = None
-            self._handle_event(0, time.monotonic())
+            self._handle_key(fd, 0, time.monotonic())
 
     def _add(self, dev: evdev.InputDevice) -> None:
         self._keyboards[dev.fd] = dev
@@ -285,12 +322,10 @@ class EvdevHoldListener:
         # A device refused because a full keyboard was held may be the best one
         # left now; judge every node again on the next scan.
         self._rejected.clear()
-        if self._held_on == fd:
-            self._held_on = None
-            if self._recording:
-                # The key can never come up on a device that is gone: end the
-                # recording now rather than leave it running.
-                self._handle_event(0, time.monotonic())
+        if fd in self._down:
+            # The key can never come up on a device that is gone: count it as
+            # released now rather than leave the recording running.
+            self._handle_key(fd, 0, time.monotonic())
         if not self._keyboards:
             log.warning(
                 "No keyboard with the hotkey is connected; waiting for one to be "
@@ -306,3 +341,4 @@ class EvdevHoldListener:
                 pass
         self._keyboards = {}
         self._full = set()
+        self._down = set()

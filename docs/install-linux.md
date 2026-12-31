@@ -52,6 +52,9 @@ Already installed and want the newest release?
 pipx upgrade yazses          # or: yazses update
 ```
 
+Re-running the universal script on a `uv` install keeps the packages of the optional features
+you added. Set `YAZSES_KEEP_EXTRAS=0` to install without them.
+
 </details>
 
 ## 2. Finish setup

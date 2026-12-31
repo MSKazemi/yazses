@@ -146,25 +146,27 @@ DISCUSSION_QUERY = """
 """
 
 
+def _login(node: dict) -> str:
+    """GraphQL gives a null author for a deleted account."""
+    return (node.get("author") or {}).get("login", "ghost")
+
+
 def collect_discussions(repo: str, me: str, include_bots: bool) -> list[Thread]:
     owner, name = repo.split("/", 1)
-    try:
-        data = gh("api", "graphql", "-f", "query=" + DISCUSSION_QUERY % (owner, name))
-    except RuntimeError:
-        return []  # discussions may be disabled; that is not an error worth failing on
+    data = gh("api", "graphql", "-f", "query=" + DISCUSSION_QUERY % (owner, name))
     nodes = data["data"]["repository"]["discussions"]["nodes"] if data else []
     found: list[Thread] = []
     for d in nodes:
         said: list[tuple[str, str]] = []
         for c in d["comments"]["nodes"]:
-            said.append((c["author"]["login"], c["createdAt"]))
-            said.extend((r["author"]["login"], r["createdAt"]) for r in c["replies"]["nodes"])
+            said.append((_login(c), c["createdAt"]))
+            said.extend((_login(r), r["createdAt"]) for r in c["replies"]["nodes"])
         said = [(w, t) for w, t in said if include_bots or not is_bot(w)]
         if not said:
             continue  # an unanswered discussion you opened yourself is not a task
         said.sort(key=lambda p: p[1])
         who, when = said[-1]
-        if waiting(d["author"]["login"], who, me):
+        if waiting(_login(d), who, me):
             found.append(Thread("discussion", d["number"], d["title"], who, when))
     return found
 
@@ -201,8 +203,14 @@ def main() -> int:
     threads = (
         collect_issues_and_prs(repo, me, args.all)
         + collect_pr_reviews(repo, me, args.all)
-        + collect_discussions(repo, me, args.all)
     )
+    try:
+        threads += collect_discussions(repo, me, args.all)
+    except RuntimeError as exc:
+        if threads:
+            print(render(threads, repo))
+        print(f"  ✗  Discussions were NOT checked: {exc}", file=sys.stderr)
+        return 1
     print(render(threads, repo))
     return 0
 

@@ -78,6 +78,8 @@ Restart=on-failure
 RestartSec=5
 StandardOutput=journal
 StandardError=journal
+# Same as contrib/yazses.service: the X11 display, for text injection.
+PassEnvironment=DISPLAY XAUTHORITY
 
 [Install]
 WantedBy=graphical-session.target

@@ -100,6 +100,7 @@ def plan_update(status, offer) -> UpdateView:
     can. An all-users install is ``Offer(ok=True, all_users=True)``: the hand-off asks
     for one UAC prompt and runs the installer from an Administrators-only copy.
     """
+    from yazses.system.remedy import render_command
     from yazses.system.updater import GITHUB_METHODS, MSIX_METHODS
     from yazses.tray.about import needs_terminal, update_message
 
@@ -129,7 +130,7 @@ def plan_update(status, offer) -> UpdateView:
 
     if status.command and not needs_terminal(status):
         return UpdateView(
-            f"{versions}\nUpdate available. Installing runs:  {' '.join(status.command)}",
+            f"{versions}\nUpdate available. Installing runs:  {render_command(status.command)}",
             UpdateAction.UPGRADE,
             INSTALL_LABEL,
         )
@@ -153,7 +154,9 @@ def plan_update(status, offer) -> UpdateView:
 
 def upgrade_confirmation(status) -> tuple[str, str]:
     """``(title, text)`` asked before a pip-family upgrade runs."""
-    command = " ".join(status.command or [])
+    from yazses.system.remedy import render_command
+
+    command = render_command(status.command or [])
     return (
         "Install the YazSes update?",
         f"YazSes {status.current} → {status.latest}\n\nRun  {command}  now?\n\n"

@@ -265,7 +265,7 @@ def collect_service_state(run: Runner = subprocess.run, unit: str = "yazses.serv
     kv = dict(line.partition("=")[::2] for line in shown.stdout.splitlines() if "=" in line)
     if kv.get("LoadState") in (None, "not-found"):
         return None
-    path_match = re.search(r"path=([^\s;]+)", kv.get("ExecStart", ""))
+    path_match = re.search(r"path=([^;\n]+?)\s*(?:;|$)", kv.get("ExecStart", ""))
     exec_path = path_match.group(1) if path_match else None
     try:
         journal = run(

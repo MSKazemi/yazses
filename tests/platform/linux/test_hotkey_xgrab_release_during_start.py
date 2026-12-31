@@ -213,6 +213,7 @@ def _install_fake_xlib(monkeypatch, events: queue.Queue):
         def keysym_to_keycode(self, keysym): return 50
         def keycode_to_keysym(self, keycode, index): return 0
         def flush(self): pass
+        def sync(self): pass
         def close(self): pass
         def pending_events(self): return events.qsize()
         def next_event(self): return events.get_nowait()

@@ -175,8 +175,8 @@ All OFF by default. Pure logic ships now; heavy models load only when you enable
 | Feature | `features` name | What it does |
 |---|---|---|
 | **Entity ITN** | `itn` | Spoken emails/versions → written form, no command words ("john dot doe at gmail dot com"). |
-| **Redaction Ink** | `redaction` | Masks spoken secrets (cards via Luhn, SSNs, keys) before they're typed, in verbatim mode too. |
-| **Field-Aware Dictation** | `fieldaware` | Shapes output by the focused field; refuses to type into password fields. |
+| **Redaction Ink** | `redaction` | Masks spoken secrets (cards via Luhn, SSNs, keys) before they're typed, in verbatim mode too. A card read out digit by digit, or written with dots or commas, is also masked when its prefix and length match a known card issuer. It is pattern matching, so check what was typed. |
+| **Field-Aware Dictation** | `fieldaware` | Shapes output by the focused field; refuses to type into password fields. It finds them through AT-SPI only, so not on macOS or Windows; `yazses doctor` says when it cannot. |
 | **Corpus Voiceprint Scrub** | `corpus_scrub` | Speaker-anonymizes stored learning audio (keeps content, not voice). |
 | **Grammar Repair** | `gec` | Minimal-edit article/agreement fixes for non-native dictation. |
 | **Screen-Grounded Dictation** | `screengrounded` | Primes STT with names visible in the focused window so they transcribe right. The window's labels are read through AT-SPI when you press the key, used for that one burst, and never stored or logged. Linux with `python3-pyatspi`; no OCR yet; experimental, untested on real hardware. |

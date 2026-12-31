@@ -1138,6 +1138,219 @@ With the native Windows and macOS clipboard writers, a test that reached `set_cl
 - `doctor` describes a forced `[injection] backend = portal` or `ydotool` as such.
 - `quickstart` no longer asks a fully set up Wayland machine to run `yazses setup` again.
 
+### Fixed — `yazses cite` could print another entry's key
+
+- An entry closed on its last field line (`year={2017}}`), or written on one line, was merged with the entry after it, so a match printed the wrong `\\cite{}` key or found nothing.
+- A bare value (`year = 2015`) was ignored, and a value with inner braces (`M{\\"u}ller`) was cut at the first one.
+- LaTeX accents are now read as letters, and a surname matches with or without its accent. Letter commands (`\o`, `\ss`, `\l`) and `~` ties are read too. A braced name such as `{World Health Organization}` is printed whole.
+
+### Fixed — one damaged `meeting.json` stopped `yazses meeting list`
+
+- A file holding valid JSON that is not an object raised a traceback. That meeting is now listed like one with no metadata.
+
+### Fixed — add-on installs and removals that overlapped or only half worked
+
+- `yazses packs remove --all` deleted a running install's download and half-unpacked tree. It now leaves them and says so, and `yazses packs clean` no longer answers "Nothing to clean." when it left them.
+
+### Fixed — `yazses transcribe --rename` without `=` was ignored
+
+- `--rename speaker_0 Alice` or `--rename speaker_0` was silently dropped. It is now an error, as in `yazses meeting relabel`.
+
+### Fixed — a refused daemon socket was reported as "starting up" or "not running"
+
+- When a command refused the socket because of who owns it, `status`, `staged`, `send-to`, `camera` and `meeting stop` said the daemon was starting or not running, and the reason could print twice. They now print the reason once.
+
+### Fixed — confirming held text in command mode typed nothing, and a half-run command typed its own words
+
+- With `[cmdsafety]` on, saying `confirm` with the command key for held text (a snippet, `spell ...`, `code ...`) said "Confirmed" and discarded it. It is typed now.
+- When a macro or command failed part-way (the text typed, then a key failed), the spoken trigger was typed after it. It is typed only if nothing had been sent.
+
+### Fixed — confirming held dictation typed it past staged mode and suggestion mode
+
+- With `[staged]` on, a held dictation confirmed with the command key, a face switch or a hum was typed at once. It now goes into the staged buffer, as a spoken `confirm` on the dictation key does.
+- With `[suggestmode]` on, the same confirms typed it without the suggestion markup. It is wrapped now, and "scratch that" can remove it.
+- With `[checkdigit]` and `[cmdsafety]` both on, saying `confirm` on the dictation key held the failing number again. It is delivered now.
+
+### Fixed — an older `wl-copy` was asked for `--sensitive` on every paste
+
+- With wl-clipboard older than 2.3.0, every clipboard write ran a command that failed before the one that worked. Once `wl-copy --help` confirms the option is missing, the running process no longer tries it.
+
+### Fixed — a refused spoken question stopped read-back
+
+- An `ask_human` request refused for an empty or too long question, or for the hourly limit, still cut off a read-back that was playing. Read-back is now stopped only when the question is about to be spoken.
+
+### Fixed — `yazses cite` printed an `@string` macro's name instead of its value
+
+- `author = acm`, with `@string{acm = "..."}` defined earlier in the file, is now read as the macro's value.
+
+### Changed — the `install-pipx.sh` service unit passes `DISPLAY` and `XAUTHORITY`
+
+- It now has the same `PassEnvironment` line as `contrib/yazses.service`.
+
+### Fixed — with `[checkdigit]` on alone, saying "confirm" typed the word
+
+- With `[cmdsafety]` off, a number held by `[checkdigit]` could not be released by voice: `confirm` was typed and the number stayed held. It releases the number now, on the dictation key and the command key, and `cancel` or other speech discards it.
+
+### Fixed — releasing held text said it was running a command
+
+- Confirming, cancelling or discarding held dictation or a held number no longer says a command was run or not run. The notification says command only when the held item is one.
+
+### Fixed — maintainer scripts that reported success after a failure
+
+- `scripts/gen-feature-sizes.py` wrote the download-size table with features at or near 0 MB when `uv` could not resolve a feature or PyPI did not answer. It now exits non-zero and leaves the table unchanged.
+- `make research-watch` with arXiv unreachable wrote a "nothing new" digest and exited 0; it now writes nothing and exits 1. A second run on the same day no longer overwrites the first digest.
+- `scripts/download-sample.py` left a truncated file after an interrupted download and treated it as complete on the next run.
+- `make inbox` said nothing was waiting when the discussions query had failed, and crashed on a comment from a deleted account.
+
+### Fixed — gaze could route a dictation by where you looked last time
+
+- With its own capture (`[gaze] backend = "mediapipe"` or `"l2cs"`, not the shared `[perception]` camera), gaze holds the camera open and reads one frame per hold. The driver queues frames for a reader that pauses and returns the oldest first, so a hold could be judged on a picture taken just after the previous one, and `yazses gaze calibrate` could pair a point with frames of the point before it. Queued frames are now discarded before a read that follows a pause. Recalibrate if look-to-pane was calibrated on this path and picks the wrong window. Not verified on a physical camera.
+
+### Fixed — a renamed meeting folder kept its old id
+
+- `meeting list` showed the id recorded in `meeting.json`, which the other `meeting` commands could not find once the folder had been renamed, and `meeting summary` tried to write to the old folder. The folder name is now the id.
+
+### Fixed — half an answer was used after the microphone dropped out
+
+- If the input device was unplugged or switched while an `ask_human` answer or a Punch-In re-speak was being recorded, the truncated audio was still transcribed: an agent could get the first half of an answer, and a correction could be applied from the first half of a phrase. Such a take is now discarded and announced by a notification and the error sound, as a dictation already is.
+
+### Fixed — the undo timeline grew for as long as the daemon ran
+
+- With `[timeline]` on, every dictation was kept in memory until something cleared the
+  history. It now keeps the newest 500 bursts; undo reaches no further back than that.
+
+### Fixed — X11 hotkey could start a recording from another key, or be refused without saying so
+
+- With the X11 grab backend, a key press queued right behind the hotkey's release was taken as a new hotkey press, so a recording could start with the hotkey up and stay open until the hotkey was used again.
+- If another program already held the key (for example a window-manager shortcut on `space` with a modifier), X refused the grab, YazSes logged that it was listening, and the hotkey did nothing. It now logs an error that names the fix.
+
+### Fixed — Linux hotkey with two keyboards, and a hotkey callback that raises
+
+- With the hotkey held on two keyboards, releasing it on one ended the recording while the other still held it. The hold now ends when no connected keyboard holds the key; a keyboard unplugged while holding it counts as released.
+- An error while starting or ending a recording stopped the hotkey listener until YazSes was restarted. The error is now logged and the listener keeps running.
+
+### Fixed — local LLM cleanup and spoken rewrite
+
+- "Make this shorter", "make this longer" and most other spoken rewrites were refused as
+  "unchanged": the model's answer went through the reformatting guards. Rewrite now keeps
+  its own per-instruction checks, plus the rule that numbers must survive.
+- Control characters in model output (Escape, backspace, an added Tab) are no longer typed.
+- A rewrite or cleanup that turned "100" into "100,000" or "100.5" passed the number guard.
+
+### Fixed — a cancelled spoken question was still asked
+
+- `yazses mcp-server` did not read its input while a tool was running, so an `ask_human` call that the client cancelled while it waited behind another call was still spoken aloud and opened the microphone. A cancelled call that has not started is now skipped, and no reply is sent for a cancelled one. A question already being asked still runs until it is answered or times out. The thread that reads ahead takes the client's pipe off standard input first, so that on Windows its pending read cannot stall a library that `transcribe` loads on first use.
+
+### Fixed — Windows: typing with AltGr triggered a `left_ctrl` hotkey
+
+- On layouts with AltGr (German, French and others), Windows reports a left Ctrl press of its own each time AltGr is pressed, so with `left_ctrl` as the hotkey, typing `@` or `€` started a recording. That synthetic press is now ignored. Not yet tried on Windows.
+
+### Fixed — MCP batches were rejected, and `ping` waited for a running tool
+
+- `yazses mcp-server` accepted protocol 2025-03-26 and then rejected JSON-RPC batches, which that revision requires a server to receive. A session negotiated as 2025-03-26 now gets one array of replies for a batch; other revisions still refuse an array.
+- A `ping` sent while a tool call was running was answered only after the call ended, so a client could take the server for dead. It is now answered at once. A `ping` inside a batch is answered with the rest of the batch.
+
+### Fixed — hands-free inputs heard a spoken question and its answer
+
+- While an agent's `ask_human` question was read out and answered, or a Punch-In re-speak was recorded, the Vocal Joystick, Mouth-Sound Switch and Vocal Morse kept listening: the answer could move the pointer, make a selection or type characters. All three now stand down for the whole exchange, as they do for dictation.
+- Pausing and resuming hands-free input in quick succession could leave Vocal Morse with its microphone open and nothing reading it.
+
+### Fixed — a negative or NaN duration was acted on
+
+- `yazses corpus forget --minutes -5` (or `nan`) reported "Forgot 0 event(s)" and exited 0, so a mistyped request to delete private dictation looked successful. `verify` and `mic-level` reported a bad `--seconds` as a broken microphone. All three now refuse a value that is not positive.
+
+### Fixed
+
+- A dictation lost because decoding or a text filter failed is now announced every time,
+  and the notice says the text was not typed. Before, it did not say so, and a repeat
+  within five minutes showed nothing.
+- Field-Aware Dictation no longer drops the decimal point or minus sign in a number field
+  ("3.5" was typed as 35, "-5" as 5).
+- Echo playback no longer replays the last or first word when the requested word only
+  contains "last", "first" or "that" ("play the word thatched").
+- The check-digit guard no longer holds a dictated IPv4 address such as 192.168.100.200.
+
+### Fixed — remote mode dropped a very long take without saying so
+
+- `yazses-agent` refused any request over 64 KiB, about 11,000 characters of a non-Latin script, and the dictating machine logged nothing. The limit is now 1 MiB, and `yazses` warns when the agent closes a connection without answering. Upgrade the remote host to get the higher limit.
+
+### Fixed — a failed remote injection was treated as typed
+
+- When the tunnel was down, or `yazses-agent` did not answer or reported an error, `yazses` only logged a warning: the take counted as typed, no notice was shown, and "scratch that" and undo recorded it. These are now injection failures, with a notice that says whether the text was not typed or may not have been fully typed. A request is never sent twice, and after an uncertain one the "scratch that" and undo history is dropped. A command that fails in remote mode no longer falls back to typing its own words.
+- The wait for the agent's answer now grows with the length of the request, and the agent's error message is no longer logged, because it can quote the dictated text. The wire protocol is unchanged.
+
+### Fixed — an output path could overwrite YazSes's own files
+
+- `report -o`, `vocab export -o`, `transcribe --out`, `gaze measure --out` and `eye-eval --out` now refuse to write over your settings or YazSes's data files, and `eye-eval` over its `--outcomes` file. Other files are overwritten as before.
+
+### Fixed — a second overlay, and a stale model or language check in Settings
+
+- If the model or spoken language was changed outside an open Settings window (CLI or editor), changing the other one there was checked against the old value and could save an English-only model with another language. The window now checks against the config as it is.
+- A daemon that crashed or was killed left its voice-activity overlay running, and the next one started another on top of it. Only one overlay now runs at a time: the newest one takes over, so a left-over overlay does not keep old settings.
+
+### Fixed — Prosody Ink removed line breaks; "second to last" copy gave the newest one
+
+- With `[prosody]` enabled, every line break made earlier in the pipeline ("new line", "new paragraph", spoken lists) was replaced by a space, and a burst that was only "new line" typed nothing. Line breaks are now kept, as are the tabs made by "tab key".
+- `yazses cliphistory` answered "second to last", "third last" or "second most recent" with the newest entry, because "last" and "most recent" were matched first. A time such as "a second ago" does not count as an ordinal.
+
+### Fixed — config values that stopped loading, were misread, or were damaged on save
+
+- `yazses features` called safety keys you had not set "your own" when it explained a refused hands-free preset. It now names only the keys your file sets.
+
+### Fixed — a house-style variant starting or ending in punctuation never matched
+
+A `style-rules.toml` variant such as `c++` or `.net` was silently never applied.
+
+### Fixed — enabling a feature could replace a from-source `uv tool` install with the PyPI release
+
+- On a `uv tool` install made from a local folder, a wheel, a URL or git, `yazses features enable` (and the update command that keeps enabled features) re-issued `uv tool install yazses` by name only, which fetched the published release over the installed source. The source recorded in `uv-receipt.toml`, including an editable install, is now kept. The update notification and the Settings update text now quote that command so it can be pasted.
+
+### Fixed — a command-key sentence containing a layout word acted on the window
+
+With `windowctl` enabled, any command-key utterance containing a layout word moved or closed
+the active window: "change minimize to reduce" minimised it instead of editing the text. A
+window command must now be the whole utterance (an optional "please" is allowed).
+
+### Fixed — clipboard recall ordinals, and Prosody Ink pauses after a removed word
+
+- `yazses cliphistory recall` now applies an ordinal within a filter ("second to last link" and "oldest link" returned the newest link), counts "second oldest" from the oldest end, and reads "last but one" and "next to last" as the second newest entry instead of the newest. A filtered ordinal with no such entry now reports no match.
+- Prosody Ink matched word timings to the typed text by position, so after a spoken "new line", a removed filler or a rewritten number, a paragraph break, period or bold could land on a later word. Timings are now matched by the word itself.
+
+### Fixed — find/replace, screenplay quotes and Echo playback matched words inside what you said
+
+- `yazses findreplace` split at the first "with", "to", "for" or "by", so "replace thank you for coming with goodbye" looked for "thank you". It now prefers the verb's own separator, and "substitute butter for margarine" puts butter in place of margarine.
+- `yazses screenplay` turned every "quote" into an opening quotation mark. It now does so only for a "quote ... unquote" pair.
+- Echo playback treated "plastic" as "last": "last" and "first" now match whole words only.
+
+### Fixed — "change 5 minute break to 10 minute break" set a timer
+
+- With `[voicetimer]` on, a timer command now has to open the utterance ("set a timer for …", "remind me in …", "cancel the timer", "a half-hour break"; "please" and "can you" are fine). Spoken edits and sentences that only mention a timer, alarm or break reach the handlers they were meant for.
+
+### Fixed — a paused face switch could end a keyboard dictation
+
+- With `[facegesture]` hold-to-talk and hands-free input paused, the face switch refused the press but still delivered the release when the face relaxed. If you were dictating with the hotkey at that moment (talking moves the jaw), your recording ended early. A release is now dropped when its press was refused, or when the hold had already been closed.
+
+### Fixed — a voice rewrite dropped the selection's indentation
+
+- Rewriting a selection typed the result without the selection's leading indentation or trailing spaces, and the undo copy put on the clipboard was trimmed too. Both are now preserved, including in Suggestion Mode's tracked changes. Line breaks at the start or end of the selection are still not typed back, since typing one presses Enter; the clipboard copy keeps them.
+
+### Fixed — Linux autostart could point systemd at a Python without YazSes
+
+- From a virtual environment (whose `python` is a symlink), the generated `yazses.service` followed the link to the system interpreter: the `yazses-daemon` beside the venv was missed, so the unit ran another install's script from `PATH`, or `/usr/bin/python3 -m yazses.main`, which fails at login. The venv's own script and interpreter are used now.
+- A path containing spaces or `%` is now quoted and escaped in `ExecStart`, and `doctor` and the service health check read such a path whole.
+
+### Fixed — macOS could report a running daemon as not running
+
+- The check that a recorded PID is still YazSes read a `ps` line that can be cut at the terminal's width. With a long interpreter path (a Homebrew or framework Python) the name at the end was lost, so `yazses status` and `stop` could miss a running daemon. `ps` is now asked for the whole line (`-ww`). Not verified on a Mac.
+
+### Fixed — a second switch or key could restart and end another one's recording
+
+- While you were dictating with the hotkey, a face switch, `[emg]` squeeze, biosignal switch or the command key restarted the recording, losing what you had said, and its release ended your dictation. The reverse happened too. A hold now belongs to whatever started it: a press or release from any other source is ignored until it ends. A tapped auto-stop turn, with nothing held down, can still be stopped from another source, and a toggle dictation is still stopped by the hotkey. No config key, IPC method or flag changed.
+
+### Fixed — eye-evaluation results refused for some login names
+
+- `yazses eye-eval` refused to write every result on an account whose login or host name is part of an ordinary word in the file (`mac` in `machine`, `tim` in `timestamp`, `con` in `config`). The privacy sweep now matches a login or host name as a whole word; home directories and email addresses are caught as before.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking

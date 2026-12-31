@@ -102,7 +102,8 @@ def _decode_ffmpeg(path, sample_rate):
         "ffmpeg", "-nostdin", "-threads", "0", "-i", local_media_url(path),
         "-f", "f32le", "-ac", "1", "-ar", str(sample_rate), "-",
     ]
-    proc = subprocess.run(cmd, capture_output=True, check=True)
+    # stdin closed: `mcp-server` may have a thread blocked reading its own.
+    proc = subprocess.run(cmd, stdin=subprocess.DEVNULL, capture_output=True, check=True)
     return np.frombuffer(proc.stdout, dtype="float32").copy()
 
 

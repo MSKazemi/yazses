@@ -354,9 +354,11 @@ def read_meta(meeting_dir: str | Path) -> dict:
     if not p.exists():
         return {}
     try:
-        return json.loads(p.read_text(encoding="utf-8"))
+        meta = json.loads(p.read_text(encoding="utf-8"))
     except (ValueError, OSError):
         return {}
+    # Valid JSON that is not an object is as unreadable as a torn file.
+    return meta if isinstance(meta, dict) else {}
 
 
 def list_meetings(config) -> list[dict]:
@@ -369,7 +371,10 @@ def list_meetings(config) -> list[dict]:
         if not d.is_dir():
             continue
         meta = read_meta(d)
-        meta.setdefault("id", d.name)
+        # The folder name is the id: every command resolves an id to that folder. The
+        # one recorded in meeting.json goes stale when a folder is renamed, and using it
+        # as a path component would point somewhere else.
+        meta["id"] = d.name
         meta["dir"] = str(d)
         # A meeting that never reached a clean finalize leaves one or both of two
         # artefacts, and they are not equally good. `live.jsonl` is the rolling
@@ -612,6 +617,7 @@ def record_edit(meeting_dir: str | Path, changes: dict) -> None:
     if not meta:
         return
     meta.update(changes)
+    meta["id"] = d.name  # summary.md names it in `meeting recover <id>`
     try:
         write_meta(d, meta)
     except OSError:

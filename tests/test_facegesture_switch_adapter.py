@@ -420,6 +420,28 @@ def test_release_all_ends_a_freeze_and_every_hold():
     assert calls.log.count("talk:release") == 1
 
 
+def test_the_release_of_a_refused_press_is_not_delivered():
+    calls = _Calls()
+    gate, _ = _armed_gate()
+    m = _mapper({"jaw_open": "hold_to_talk"}, calls, gate=gate)
+    gate.pause("test")
+    m.handle(_intent("jaw_open", PRESS))
+    m.handle(_intent("jaw_open", RELEASE))
+    assert calls.log == []  # a keyboard dictation must not be ended by the user's jaw
+
+
+def test_a_hold_closed_by_release_all_is_not_released_again():
+    calls = _Calls()
+    m = _mapper({"jaw_open": "hold_to_talk"}, calls)
+    m.handle(_intent("jaw_open", PRESS))
+    m.release_all()
+    m.handle(_intent("jaw_open", RELEASE))
+    assert calls.log == ["talk:press", "talk:release"]
+    m.handle(_intent("jaw_open", PRESS))
+    m.handle(_intent("jaw_open", RELEASE))
+    assert calls.log[2:] == ["talk:press", "talk:release"]
+
+
 def test_a_freeze_callback_that_raises_does_not_break_the_mapper():
     def boom(_):
         raise RuntimeError("pointer gone")

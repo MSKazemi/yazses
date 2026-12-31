@@ -123,3 +123,14 @@ def test_cite_empty_query_says_the_query_is_empty(tmp_path):
     assert r.exit_code == 1
     assert "query is empty" in r.output
     assert "No confident citation match" not in r.output
+
+
+def test_a_string_macro_is_expanded():
+    from yazses.cite.library import parse_bibtex
+
+    entry = parse_bibtex(
+        '@string{who = "{World Health Organization}"}\n'
+        "@misc{k, author = WHO, year = 2020, title = who # { report}}"
+    )[0]
+    assert entry.authors == "{World Health Organization}"
+    assert entry.title == "World Health Organization report"

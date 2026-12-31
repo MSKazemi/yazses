@@ -30,7 +30,7 @@ Dictate something destructive and nothing is typed:
 
 ```
 you say:   "rm dash rf slash home slash work"
-YazSes:    ⚠ Held: recursive/forced delete. Say "confirm" to run it.
+YazSes:    ⚠ Held: recursive/forced delete. Say "confirm" to type it.
 you say:   "confirm"
 YazSes:    types  rm -rf /home/work
 ```
@@ -44,6 +44,11 @@ said is typed as normal dictation. You never have to remember a magic word to es
 | `confirm` | The held command is typed. |
 | `cancel` | The held command is discarded. Nothing is typed. |
 | anything else | The held command is discarded, and your words are typed normally. |
+
+A confirmed dictation is delivered the way it would have been without the hold: with
+staged mode on it goes into the staged buffer until you commit it, and with suggestion
+mode on it is typed as a suggestion. This is the same for the command key, a face switch
+or a hum.
 
 ## What it catches
 
@@ -108,6 +113,16 @@ by hand, what a script runs, or what a command does once confirmed.
 
 **It holds one command at a time.** A second dangerous command replaces the first,
 which is discarded rather than queued.
+
+## Confirming and cancelling
+
+Saying "confirm" releases what is held, including a number held by the check-digit guard.
+"Cancel that" or "scratch that" cancels what is held instead of deleting the previous
+dictation. Saying anything else on the dictation key discards a held command. A sentence
+that only mentions a reboot or shutdown is typed as usual.
+
+With [staged mode](../use-cases/voice-input-for-ai-agents.md) on, confirming a held dictation
+adds it to the staged text instead of typing it; it is typed when you commit.
 
 ## Change the words
 
