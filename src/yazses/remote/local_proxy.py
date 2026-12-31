@@ -17,6 +17,39 @@ log = logging.getLogger(__name__)
 # module on every start, remote mode is off by default, and asyncio costs ~11 ms of
 # cold start that a local-only user would pay for nothing.
 
+#: Extra time to wait for the answer, per character or backspace and per key press. The
+#: agent answers only after it has typed, so a long take must not read as a failure.
+_SECONDS_PER_CHAR = 0.02
+_SECONDS_PER_KEY = 0.05
+
+#: Errors the agent returns before it touches the keyboard: bad JSON, unknown method,
+#: wrong token.
+_NOTHING_TYPED_CODES = frozenset({-32700, -32601, -32001})
+
+
+class RemoteInjectionError(RuntimeError):
+    """The remote agent did not confirm a keyboard call.
+
+    ``maybe_typed`` is True when the request may have reached the agent, so some or all
+    of it may be on the remote screen; such a call must not be sent again. The message
+    never carries the text that was sent.
+    """
+
+    def __init__(self, message: str, *, maybe_typed: bool) -> None:
+        super().__init__(message)
+        self.maybe_typed = maybe_typed
+
+
+def _failed(message: str, *, maybe_typed: bool) -> RemoteInjectionError:
+    log.warning("%s", message)
+    return RemoteInjectionError(message, maybe_typed=maybe_typed)
+
+
+def _answer_budget(params: dict[str, Any]) -> float:
+    """Seconds the agent may need to carry out *params*, on top of the base timeout."""
+    chars = len(params.get("text", "")) + int(params.get("count", 0))
+    return chars * _SECONDS_PER_CHAR + len(params.get("keys", ())) * _SECONDS_PER_KEY
+
 
 class RemoteInjectorProxy:
     """InjectorBackend-compatible class that forwards calls over TCP to the agent.
@@ -32,6 +65,7 @@ class RemoteInjectorProxy:
         *,
         token: str = "",
         is_alive: Callable[[], bool] | None = None,
+        on_uncertain: Callable[[], None] | None = None,
     ) -> None:
         self._host = host
         self._port = port
@@ -41,13 +75,14 @@ class RemoteInjectorProxy:
         #: Whether our tunnel is still up (``RemoteForwarder.is_connected``). Once it is
         #: gone, any local program can take the port, so nothing may be sent to it.
         self._is_alive = is_alive
+        #: Called when a request may have typed but was not confirmed. The daemon drops
+        #: its "scratch that" and undo history there, whichever feature sent the call.
+        self._on_uncertain = on_uncertain
 
     def inject(self, text: str) -> None:
         if not text:
             return
-        import asyncio
-
-        asyncio.run(self._send_rpc("inject", {"text": text}))
+        self._call("inject", {"text": text})
 
     def inject_backspaces(self, count: int) -> None:
         """Forward a backspace run to the agent.
@@ -63,59 +98,89 @@ class RemoteInjectorProxy:
         """
         if count <= 0:
             return
-        import asyncio
-
-        asyncio.run(self._send_rpc("backspaces", {"count": int(count)}))
+        self._call("backspaces", {"count": int(count)})
 
     def inject_key_sequence(self, keys: list[str]) -> None:
         """Forward a key sequence to the agent. See :meth:`inject_backspaces`.
 
-        An older agent answers "Method not found", which `_send_rpc` already logs and
-        survives -- so a new client against an old remote degrades to today's behaviour
-        rather than failing.
+        An older agent answers "Method not found", which raises
+        :class:`RemoteInjectionError` like any other call that typed nothing.
         """
         if not keys:
             return
+        self._call("keys", {"keys": [str(k) for k in keys]})
+
+    def _call(self, method: str, params: dict[str, Any]) -> None:
         import asyncio
 
-        asyncio.run(self._send_rpc("keys", {"keys": [str(k) for k in keys]}))
+        try:
+            asyncio.run(self._send_rpc(method, params))
+        except RemoteInjectionError as exc:
+            if exc.maybe_typed and self._on_uncertain is not None:
+                self._on_uncertain()
+            raise
 
     async def _send_rpc(self, method: str, params: dict[str, Any]) -> Any:
+        """Send one request and return its result. It is sent once and never retried.
+
+        Raises :class:`RemoteInjectionError` unless the agent confirms the call.
+        """
         import asyncio
 
         if self._is_alive is not None and not self._is_alive():
-            log.warning(
+            raise _failed(
                 "remote tunnel is down; nothing was sent. Run `yazses remote --stop`, "
-                "then connect again."
+                "then connect again.",
+                maybe_typed=False,
             )
-            return None
         try:
             reader, writer = await asyncio.wait_for(
                 asyncio.open_connection(self._host, self._port),
                 timeout=self._timeout,
             )
-            body: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params, "id": 1}
-            if self._token:
-                body["auth"] = self._token
-            request = json.dumps(body)
-            writer.write((request + "\n").encode())
+        except (asyncio.TimeoutError, OSError) as exc:
+            raise _failed(
+                f"remote agent unreachable: {type(exc).__name__}", maybe_typed=False
+            ) from exc
+
+        body: dict[str, Any] = {"jsonrpc": "2.0", "method": method, "params": params, "id": 1}
+        if self._token:
+            body["auth"] = self._token
+        budget = self._timeout + _answer_budget(params)
+        # From the first byte written, a failure cannot tell whether the agent typed.
+        try:
+            writer.write((json.dumps(body) + "\n").encode())
             await writer.drain()
-            data = await asyncio.wait_for(reader.readline(), timeout=self._timeout)
+            data = await asyncio.wait_for(reader.readline(), timeout=budget)
+            response = json.loads(data.decode()) if data else None
+        except asyncio.TimeoutError as exc:
+            raise _failed(f"remote agent timeout after {budget:.1f}s", maybe_typed=True) from exc
+        except (OSError, ValueError) as exc:
+            raise _failed(
+                f"remote connection failed: {type(exc).__name__}", maybe_typed=True
+            ) from exc
+        finally:
             writer.close()
-            try:
-                await writer.wait_closed()
-            except Exception:
-                pass
-            if data:
-                response = json.loads(data.decode())
-                if "error" in response:
-                    log.warning("remote agent error: %s", response["error"])
-                return response.get("result")
-        except asyncio.TimeoutError:
-            log.warning("remote agent timeout after %.1fs", self._timeout)
-        except (ConnectionRefusedError, OSError) as exc:
-            log.warning("remote agent unreachable: %s", exc)
-        return None
+        try:
+            await writer.wait_closed()
+        except Exception:
+            pass
+
+        if response is None:
+            raise _failed(
+                "remote agent closed the connection without answering; "
+                "nothing may have been typed",
+                maybe_typed=True,
+            )
+        if not isinstance(response, dict) or "result" not in response:
+            error = response.get("error") if isinstance(response, dict) else None
+            code = error.get("code") if isinstance(error, dict) else None
+            # The code only: the agent's message can quote the command line, text included.
+            raise _failed(
+                f"remote agent error {code} for {method!r}",
+                maybe_typed=code not in _NOTHING_TYPED_CODES,
+            )
+        return response["result"]
 
     def is_reachable(self) -> bool:
         """Check if the remote agent is reachable."""

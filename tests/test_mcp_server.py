@@ -58,8 +58,8 @@ def test_unparseable_input_is_answered_not_fatal() -> None:
 
 
 def test_a_json_array_is_rejected_as_a_request() -> None:
-    """Batch requests are valid JSON-RPC and not part of MCP's stdio transport;
-    accepting one would half-work in a way that is worse than refusing."""
+    """Only a 2025-03-26 session has batches (see test_mcp_batch_ping.py); without
+    that handshake an array is not a request."""
     replies = _drive([json.dumps([{"jsonrpc": "2.0", "id": 1, "method": "tools/list"}])])
     assert replies[0]["error"]["code"] == -32600
 

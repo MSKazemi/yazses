@@ -17,9 +17,8 @@ JSON-RPC dispatch simply had no method for them, so there was no way to ask.
 
 ## Version skew
 
-An older agent answers ``Method not found`` to the new methods, which `_send_rpc` already
-logs and survives. A new client against an old remote therefore degrades to exactly
-today's behaviour rather than failing — which is why this needed no protocol version.
+An older agent answers ``Method not found`` to the new methods, which the proxy raises as
+an injection failure that typed nothing. No protocol version is needed for that.
 """
 
 from __future__ import annotations
@@ -31,7 +30,7 @@ import time
 import pytest
 
 from yazses.remote.agent import _handle_client
-from yazses.remote.local_proxy import RemoteInjectorProxy
+from yazses.remote.local_proxy import RemoteInjectionError, RemoteInjectorProxy
 
 
 class _Injector:
@@ -115,11 +114,10 @@ def test_an_empty_request_never_reaches_the_wire(agent, call, arg) -> None:
     assert injector.calls == []
 
 
-def test_an_old_agent_is_survived_not_crashed() -> None:
+def test_an_old_agent_is_reported_as_nothing_typed() -> None:
     """Version skew: the remote may predate these methods.
 
-    It answers "Method not found", which `_send_rpc` logs and swallows, so the client
-    degrades to the old behaviour instead of raising into the dictation path.
+    It answers "Method not found", so the daemon must hear that nothing was typed.
     """
     async def _old_handle(reader, writer):
         import json
@@ -134,12 +132,111 @@ def test_an_old_agent_is_survived_not_crashed() -> None:
         writer.close()
 
     port = _serve_in_thread(_old_handle)
-    RemoteInjectorProxy(port=port).inject_key_sequence(["ctrl+s"])  # must not raise
+    with pytest.raises(RemoteInjectionError) as caught:
+        RemoteInjectorProxy(port=port).inject_key_sequence(["ctrl+s"])
+    assert caught.value.maybe_typed is False
 
 
-def test_an_unreachable_agent_does_not_raise() -> None:
-    """Nothing is listening: the daemon must not take an exception on the hot path."""
-    proxy = RemoteInjectorProxy(port=9984, timeout=0.5)
-    proxy.inject_key_sequence(["ctrl+s"])
-    proxy.inject_backspaces(2)
-    proxy.inject("text")
+def test_an_unreachable_agent_raises_nothing_typed() -> None:
+    """Nothing is listening: the daemon must not count the words as typed."""
+    import socket
+
+    with socket.socket() as spare:
+        spare.bind(("127.0.0.1", 0))
+        port = spare.getsockname()[1]
+    proxy = RemoteInjectorProxy(port=port, timeout=0.5)
+    for call, arg in (
+        (proxy.inject_key_sequence, ["ctrl+s"]),
+        (proxy.inject_backspaces, 2),
+        (proxy.inject, "text"),
+    ):
+        with pytest.raises(RemoteInjectionError) as caught:
+            call(arg)
+        assert caught.value.maybe_typed is False
+
+
+@pytest.mark.parametrize(
+    "reply,maybe_typed",
+    [
+        (b"", True),
+        (b"not json\n", True),
+        (b'{"error": {"code": -32603, "message": "SECRET words"}}\n', True),
+        (b'{"error": {"code": -32001, "message": "Unauthorized"}}\n', False),
+    ],
+)
+def test_an_unconfirmed_call_raises_and_is_sent_once(reply, maybe_typed, caplog) -> None:
+    requests: list[bytes] = []
+
+    async def _handle(reader, writer):
+        requests.append(await reader.readline())
+        writer.write(reply)
+        await writer.drain()
+        writer.close()
+
+    port = _serve_in_thread(_handle)
+    with pytest.raises(RemoteInjectionError) as caught:
+        RemoteInjectorProxy(port=port).inject("SECRET words")
+    assert caught.value.maybe_typed is maybe_typed
+    assert len(requests) == 1
+    assert "SECRET" not in caplog.text + str(caught.value)
+
+
+def test_no_answer_in_time_may_have_typed() -> None:
+    async def _silent(reader, writer):
+        await reader.readline()
+        await asyncio.sleep(2)
+        writer.close()
+
+    port = _serve_in_thread(_silent)
+    with pytest.raises(RemoteInjectionError) as caught:
+        RemoteInjectorProxy(port=port, timeout=0.2).inject("x")
+    assert caught.value.maybe_typed is True
+
+
+@pytest.mark.parametrize("action", ["copy", "go_to_line"])
+def test_a_failed_remote_command_does_not_type_its_own_words(action) -> None:
+    from unittest.mock import MagicMock
+
+    from yazses.commands.dispatch import dispatch
+    from yazses.commands.grammar import CommandIntent, IntentType
+
+    injector = MagicMock()
+    injector.inject_key_sequence.side_effect = RemoteInjectionError("x", maybe_typed=True)
+    intent = CommandIntent(
+        intent=IntentType.EDIT, action=action, args={"n": "5"}, raw_text="spoken words"
+    )
+    with pytest.raises(RemoteInjectionError):
+        dispatch(intent, injector)
+    injector.inject.assert_not_called()
+
+
+def test_the_remote_failure_is_diagnosed_as_remote() -> None:
+    from yazses.system.diagnosis import INJECT, diagnose
+
+    error = RemoteInjectionError("remote agent error from xdotool", maybe_typed=True)
+    assert diagnose(error, where=INJECT).slug == "remote-not-typed"
+
+
+@pytest.mark.parametrize(
+    "reply,dropped",
+    [
+        (b"", 1),
+        (b'{"error": {"code": -32001, "message": "Unauthorized"}}\n', 0),
+    ],
+)
+def test_only_a_call_that_may_have_typed_drops_the_undo_history(reply, dropped) -> None:
+    """"scratch that" repeated after a lost answer would delete the user's own text."""
+
+    async def _handle(reader, writer):
+        await reader.readline()
+        writer.write(reply)
+        await writer.drain()
+        writer.close()
+
+    calls: list[None] = []
+    proxy = RemoteInjectorProxy(
+        port=_serve_in_thread(_handle), on_uncertain=lambda: calls.append(None)
+    )
+    with pytest.raises(RemoteInjectionError):
+        proxy.inject_key_sequence(["BackSpace"] * 3)
+    assert len(calls) == dropped

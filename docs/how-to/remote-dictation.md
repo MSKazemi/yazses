@@ -143,6 +143,12 @@ session is up.
 If the tunnel drops, nothing more is sent, and what you dictate is not typed on
 either machine. Run `yazses remote --stop`, then connect again.
 
+!!! warning "Password fields on the remote screen are not detected"
+
+    YazSes only looks at the focus on your own machine. With
+    [`[fieldaware]`](../v2-features.md) on, it does not know that a password field is
+    focused on the remote host, so check where the cursor is before you dictate.
+
 ## 3. Disconnect
 
 ```bash

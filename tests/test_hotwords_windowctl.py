@@ -1,6 +1,8 @@
 """Hard Contextual Biasing (ADR-v2-069) + Voice Window Management (ADR-v2-070) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.biasing.trie import build_hotword_trie, rescore_nbest
 from yazses.windowctl.commands import WmAction, parse_wm_command
 
@@ -70,3 +72,34 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "hotwords" in slugs and "windowctl" in slugs
     assert Config().hotwords.enabled is False and Config().windowctl.enabled is False
+
+
+@pytest.mark.parametrize("sentence", [
+    "We need to minimize costs this quarter.",
+    "Please center the discussion on users.",
+    "The last desktop app was slow.",
+    "Snap decisions are usually right.",
+    "Do not close the window until you are done.",
+    "Move the meeting to the top of the list.",
+    "change minimize to reduce",
+])
+def test_a_sentence_containing_a_layout_word_is_not_a_command(sentence):
+    assert parse_wm_command(sentence) is None
+
+
+def test_punctuation_and_please_are_still_commands():
+    assert parse_wm_command("Please maximize.") == WmAction("maximize")
+    assert parse_wm_command("Move window, left half.") == WmAction("snap", "left")
+    assert parse_wm_command("Full-screen") == WmAction("fullscreen")
+
+
+@pytest.mark.parametrize("said, action", [
+    ("Move window to the left side.", WmAction("snap", "left")),
+    ("Move the window to the top left of the screen.", WmAction("snap", "top-left")),
+    ("Maximize this.", WmAction("maximize")),
+    ("Snap this left.", WmAction("snap", "left")),
+    ("Exit full screen.", WmAction("fullscreen")),
+    ("Full screen mode.", WmAction("fullscreen")),
+])
+def test_natural_wordings_of_a_command_still_work(said, action):
+    assert parse_wm_command(said) == action

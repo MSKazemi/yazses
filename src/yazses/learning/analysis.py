@@ -16,7 +16,7 @@ from typing import Callable
 
 from yazses.config import Config
 from yazses.learning.store import CorpusStore, EventRecord
-from yazses.system.private_files import private_dir, write_private_text
+from yazses.system.private_files import private_dir, replace_private_text
 
 log = logging.getLogger(__name__)
 
@@ -723,7 +723,7 @@ def apply_proposal(proposal: Proposal, config_path: Path, few_shots_path: Path) 
                 seen.add(line)
                 new.append(line)
         if new:
-            write_private_text(
+            replace_private_text(
                 few_shots_path, existing.rstrip("\n") + "\n" + "\n".join(new) + "\n"
             )
         return (

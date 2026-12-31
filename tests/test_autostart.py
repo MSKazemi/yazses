@@ -82,6 +82,39 @@ def test_resolve_falls_back_to_the_module_when_no_console_script_exists(tmp_path
     assert str(env / "python") in command
 
 
+@pytest.mark.skipif(sys.platform == "win32", reason="systemd unit; needs symlinks")
+def test_resolve_stays_in_the_venv_whose_python_is_a_symlink(tmp_path, monkeypatch):
+    base = tmp_path / "usr" / "bin"
+    base.mkdir(parents=True)
+    (base / "python3").write_text("", encoding="utf-8")
+    env = tmp_path / "venv" / "bin"
+    env.mkdir(parents=True)
+    (env / "python").symlink_to(base / "python3")
+    monkeypatch.setattr(sys, "executable", str(env / "python"))
+    monkeypatch.setenv("PATH", str(tmp_path / "empty"))
+
+    assert autostart.resolve_daemon_command() == f"{env / 'python'} -m yazses.main"
+
+    (env / "yazses-daemon").write_text("", encoding="utf-8")
+    assert autostart.resolve_daemon_command() == str(env / "yazses-daemon")
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="systemd unit; POSIX paths")
+def test_resolve_quotes_a_path_systemd_would_split(tmp_path, monkeypatch):
+    env = tmp_path / "my 100% env"
+    env.mkdir()
+    (env / "yazses-daemon").write_text("", encoding="utf-8")
+    monkeypatch.setattr(sys, "executable", str(env / "python"))
+
+    expected = str(env / "yazses-daemon").replace("%", "%%")
+    assert autostart.resolve_daemon_command() == f'"{expected}"'
+
+
+def test_a_backslash_alone_does_not_quote_the_command():
+    """The tests above compare against ``str(path)`` on the Windows runner too."""
+    assert autostart._quote(r"C:\env\yazses-daemon") == r"C:\env\yazses-daemon"
+
+
 def test_needs_rewrite_detects_a_moved_binary():
     """The upgrade failure: unit still enabled, ExecStart now points at nothing."""
     old = autostart.unit_text("/old/path/yazses-daemon")

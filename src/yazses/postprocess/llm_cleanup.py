@@ -24,6 +24,7 @@ import ipaddress
 import json
 import logging
 import re
+import unicodedata
 import urllib.parse
 from pathlib import Path
 from typing import TYPE_CHECKING, Any
@@ -163,7 +164,8 @@ def _token_present(tok: str, output: str) -> bool:
         # the commonest thing this cleanup adds, and excluding it rejected
         # "deploy at 0900" -> "Deploy at 0900." -- a correct rewrite. The digit case it
         # was meant to catch ("v2.1" -> "v2.10") is already covered by \w.
-        return re.search(rf"(?<![\w.]){re.escape(tok)}(?!\w)", output) is not None
+        # A following ".5" or ",000" makes it another number, though ".", "," alone do not.
+        return re.search(rf"(?<![\w.]){re.escape(tok)}(?!\w|[.,]\d)", output) is not None
     return tok in output
 
 
@@ -259,6 +261,32 @@ def _strip_think(output: str) -> str:
     return output
 
 
+def _drop_control_chars(source: str, output: str) -> str:
+    """*output* without the control characters a model must not type. Pure.
+
+    Injected ESC, backspace or Ctrl-C are keys, not text: they act on the focused
+    window. A Tab is one too (completion, next field), so it becomes a space unless
+    *source* already had one. Line breaks are left for the line guards to judge.
+    """
+    if "\t" not in source:
+        output = output.replace("\t", " ")
+    # Some controls count as whitespace (form feed, U+001C): those become a space.
+    return "".join(
+        ch if ch in "\n\r\t" or unicodedata.category(ch) != "Cc"
+        else " " if ch.isspace() else ""
+        for ch in output
+    )
+
+
+def _numbers_preserved(input_text: str, output: str) -> bool:
+    """True if every token of *input_text* holding a digit is still in *output*. Pure."""
+    return all(
+        _token_present(tok.rstrip("."), output)
+        for tok in _critical_tokens(input_text)
+        if any(c.isdigit() for c in tok)
+    )
+
+
 # ---------------------------------------------------------------------------
 # Cleaner
 # ---------------------------------------------------------------------------
@@ -295,7 +323,7 @@ class LlmCleaner:
 
         if cleaned is None:
             return text
-        cleaned = cleaned.strip()
+        cleaned = _drop_control_chars(text, cleaned).strip()
 
         if (
             not cleaned
@@ -307,6 +335,29 @@ class LlmCleaner:
             logger.debug("LLM cleanup output rejected by guards — returning input")
             return text
         return cleaned
+
+    def rewrite(self, instruction: str, text: str) -> str:
+        """Apply a spoken rewrite *instruction* to *text*; *text* itself on failure.
+
+        Not `cleanup`: its guards assume reformatting (every capitalised or
+        punctuated word survives, length within the cleanup band), which refuses
+        almost any real rewrite. `commands.rewrite.check_rewrite` judges the result
+        per instruction; only the numbers are held here.
+        """
+        if not self._enabled or not text.strip():
+            return text
+        try:
+            result = self._complete(text, instruction)
+        except Exception:
+            logger.exception("LLM rewrite raised unexpectedly — returning input")
+            return text
+        if result is None:
+            return text
+        result = _drop_control_chars(text, result).strip()
+        if result and not _numbers_preserved(text, result):
+            logger.debug("LLM rewrite changed a number — returning input")
+            return text
+        return result
 
     # ------------------------------------------------------------------
     # Backends

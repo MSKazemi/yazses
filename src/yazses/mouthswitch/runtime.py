@@ -506,6 +506,14 @@ class MouthSwitchRunner:
             self._scanner.stop(self._clock() if now is None else now)
         self._silence()
 
+    def hush(self) -> None:
+        """Stop the scan and its spoken name now, before the daemon claims the shared voice.
+
+        Left to the next busy chunk, the name's cancel would cancel whatever the daemon
+        had claimed on that voice in the meantime.
+        """
+        self._stop_scan()
+
     def _reset_audio(self) -> None:
         self._detector.reset()
         self._fed = 0

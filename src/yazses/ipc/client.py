@@ -65,9 +65,13 @@ class IpcUntrustedError(IpcUnreachableError):
     def __init__(self, socket_path: Path | str, reason: str) -> None:
         message = f"Not connecting to {socket_path}: {reason}"
         super().__init__(socket_path, message=message)
-        if message not in _warned:
-            _warned.add(message)
-            log.warning(message)
+
+
+def _warn_once(exc: IpcUntrustedError) -> None:
+    message = exc.error.message
+    if message not in _warned:
+        _warned.add(message)
+        log.warning(message)
 
 
 class JsonRpcClient:
@@ -92,7 +96,10 @@ class JsonRpcClient:
         try:
             with self._connect():
                 return True
-        except (OSError, IpcUntrustedError):
+        except IpcUntrustedError as exc:
+            _warn_once(exc)  # swallowed here, so this is the only report
+            return False
+        except OSError:
             return False
 
     def call(self, method: str, *, wait_s: float | None = None, **params: Any) -> Any:
@@ -114,6 +121,12 @@ class JsonRpcClient:
             err = IpcTimeoutError(self._socket_path, cause=exc)
             err.timeout_s = timeout
             raise err from exc
+        except IpcUntrustedError as exc:
+            # A process with no log handlers (the CLI) prints the exception itself;
+            # logging too would show the reason twice.
+            if logging.getLogger().handlers:
+                _warn_once(exc)
+            raise
         except OSError as exc:
             raise IpcUnreachableError(self._socket_path, cause=exc) from exc
         try:

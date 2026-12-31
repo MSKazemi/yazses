@@ -16,6 +16,7 @@ from collections.abc import Callable
 from yazses.perception.camera import (
     ReadStall,
     camera_held_message,
+    drain_buffered,
     lost_camera_reason,
     reopen_failure,
     reopened_status,
@@ -28,6 +29,9 @@ _OPEN_BACKOFF_S = 5.0
 #: is five holds without a picture; the failures must also span ``STALL_TIMEOUT_S``, so
 #: back-to-back reads during warm-up (calibration) do not count as a loss. Not measured.
 _STALL_READS = 5
+
+#: A device left unread this long has old frames queued, to be drained before a read.
+_IDLE_DRAIN_S = 0.2
 
 #: Longest :meth:`close` waits for a read in progress before leaving the device held.
 _CLOSE_WAIT_S = 2.0
@@ -62,6 +66,8 @@ class L2csGazeBackend:
 
     #: Earliest ``time.monotonic()`` at which a failed open may be retried.
     _open_retry_at = 0.0
+    #: When the held device was opened or last read, on ``_clock``.
+    _read_at = 0.0
     #: The index the held device was opened with, for the release log line.
     _open_index = 0
     #: The current run of failed reads on the held device, or None before the first read.
@@ -121,6 +127,7 @@ class L2csGazeBackend:
                 self._camera_failure = reopened_status(self._lost)
                 self._open_index = self._camera_index
                 self._stall = None  # a new device starts with a clean count
+                self._read_at = self._clock()  # and with nothing old queued
                 log.info(camera_held_message(self._open_index))
             return self._cap
 
@@ -132,7 +139,10 @@ class L2csGazeBackend:
                 return None
             ok, frame = False, None
             try:
+                if self._clock() - self._read_at > _IDLE_DRAIN_S:
+                    drain_buffered(cap, self._clock)  # else this hold sees the last one
                 ok, frame = cap.read()
+                self._read_at = self._clock()
             finally:  # a read that raises counts too, and still reaches the caller
                 self._note_read(cap, ok and frame is not None)
             index = self._open_index

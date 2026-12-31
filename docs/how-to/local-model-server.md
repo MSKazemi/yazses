@@ -75,6 +75,9 @@ identifier and proper noun you said must still be there. A rewrite that drops
 (`llm_timeout_ms`, 2 seconds by default) or a server error, YazSes types what you
 said without cleanup.
 
+YazSes does not follow HTTP redirects, so set `llm_endpoint` to the server's final address.
+A request to a loopback endpoint does not go through `http_proxy` or the system proxy.
+
 ## Check it
 
 ```sh

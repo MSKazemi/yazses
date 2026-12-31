@@ -148,3 +148,24 @@ def test_root_also_accepts_the_user_it_acts_for(monkeypatch: pytest.MonkeyPatch)
     monkeypatch.setattr(ownership.os, "geteuid", lambda: 0)
     monkeypatch.setenv("SUDO_UID", "4242")
     assert {0, 4242} <= ownership.trusted_uids()
+
+
+def test_status_gives_the_ownership_reason_not_starting_up(monkeypatch) -> None:
+    from types import SimpleNamespace
+
+    from typer.testing import CliRunner
+
+    import yazses.cli as cli
+
+    def refuse(*_a, **_k):
+        raise IpcUntrustedError("/x/y.sock", "it belongs to another user")
+
+    platform = SimpleNamespace(
+        lifecycle=SimpleNamespace(is_running=lambda: True, read_pid=lambda: 1),
+        paths=SimpleNamespace(ipc_socket="/x/y.sock"),
+        ipc_client_factory=lambda _p: SimpleNamespace(call=refuse),
+    )
+    monkeypatch.setattr(cli, "get_platform", lambda: platform)
+    result = CliRunner().invoke(cli.app, ["status"])
+    assert result.output.count("another user") == 1
+    assert "starting up" not in result.output

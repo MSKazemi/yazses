@@ -101,6 +101,7 @@ def notification(status) -> tuple[str, str]:
     """``(summary, body)`` for the desktop toast announcing an available update."""
     from yazses import branding
     from yazses.system.installer_update import ONE_CLICK_METHODS as ONE_CLICK_TRAY_METHODS
+    from yazses.system.remedy import render_command
     from yazses.system.updater import RELEASES_URL, manual_update_steps
 
     summary = f"{branding.APP_NAME} {status.latest} is available"
@@ -116,7 +117,7 @@ def notification(status) -> tuple[str, str]:
         )
         lines.append(f"Or by hand: {RELEASES_URL}")
     elif command:
-        lines.append(f"Update with:  {' '.join(command)}")
+        lines.append(f"Update with:  {render_command(command)}")
     else:
         steps = list(getattr(status, "steps", None) or []) or manual_update_steps(status.method)
         lines.append("How to update:")

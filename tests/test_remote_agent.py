@@ -158,3 +158,45 @@ def test_forwarder_raises_on_missing_ssh():
     with mock.patch("shutil.which", return_value=None):
         with pytest.raises(FileNotFoundError, match="ssh is not installed"):
             forwarder.connect("user@example.com")
+
+
+def test_a_long_non_latin_take_reaches_the_agent():
+    """JSON escapes each such character to six bytes: 12,000 passed asyncio's 64 KiB."""
+    import socket
+
+    from yazses.remote.agent import _run_server
+    from yazses.remote.local_proxy import RemoteInjectorProxy
+
+    injector = make_mock_injector()
+    text = "\u0633" * 12_000
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+
+    async def _run():
+        server = asyncio.ensure_future(_run_server(port, injector, "secret"))
+        await asyncio.sleep(0.1)
+        proxy = RemoteInjectorProxy(port=port, token="secret")
+        await proxy._send_rpc("inject", {"text": text})
+        server.cancel()
+
+    asyncio.run(_run())
+    injector.inject.assert_called_once_with(text)
+
+
+def test_the_proxy_says_so_when_the_agent_hangs_up_without_answering(caplog):
+    from yazses.remote.local_proxy import RemoteInjectionError, RemoteInjectorProxy
+
+    async def _hang_up(reader, writer):
+        await reader.readline()
+        writer.close()
+
+    async def _run():
+        server = await asyncio.start_server(_hang_up, "127.0.0.1", 0)
+        port = server.sockets[0].getsockname()[1]
+        async with server:
+            with pytest.raises(RemoteInjectionError):
+                await RemoteInjectorProxy(port=port)._send_rpc("inject", {"text": "hi"})
+
+    asyncio.run(_run())
+    assert "without answering" in caplog.text

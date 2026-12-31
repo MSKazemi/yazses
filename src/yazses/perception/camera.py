@@ -169,6 +169,30 @@ def reopened_status(lost: str) -> str:
     return f"{lost}; opened again, no picture yet" if lost else ""
 
 
+#: Frames a driver keeps for a reader that stopped reading (OpenCV's V4L2 default).
+_QUEUED_FRAMES = 4
+
+#: A grab that took this long waited for the camera, so nothing old was left queued.
+_LIVE_GRAB_S = 0.015
+
+
+def drain_buffered(capture: object, clock: Callable[[], float]) -> None:
+    """Throw away the frames *capture* queued while nobody was reading it.
+
+    A camera held open between reads hands out its oldest queued frame first: the
+    picture from just after the last read, however long ago that was. Call this before
+    a read that must show the present. It stops at the first grab that had to wait, so
+    a driver that queues nothing costs one frame interval.
+    """
+    grab = getattr(capture, "grab", None)
+    if grab is None:
+        return
+    for _ in range(_QUEUED_FRAMES):
+        started = clock()
+        if not grab() or clock() - started >= _LIVE_GRAB_S:
+            return
+
+
 def _default_explain() -> str:
     """Ask `cameraperm` why, after a failure. Imported here: it is the failure path."""
     from yazses.cameraperm import explain_open_failure

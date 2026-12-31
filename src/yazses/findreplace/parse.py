@@ -9,11 +9,20 @@ import re
 from dataclasses import dataclass
 
 _CMD = re.compile(
-    r"^(?:replace|change|substitute|swap)\s+"
+    r"^(replace|change|substitute|swap)\s+"
     r"(?:(every|all|each|the\s+first|first|the\s+next|next|one)\s+)?"
-    r"(.+?)\s+(?:with|to|for|by)\s+(.+?)\s*$",
+    r"(.+?)\s*$",
     re.IGNORECASE,
 )
+# The separator each verb takes in English, tried before any other. "to", "for" and "by"
+# are common inside the phrases themselves ("thank you for coming", "Call to Action"), so
+# the first of the four words is not necessarily the one that separates them.
+_SEPARATORS = {
+    "replace": ("with", "with|to|for|by"),
+    "change": ("to", "with|to|for|by"),
+    "substitute": ("with", "for", "with|to|for|by"),
+    "swap": ("with", "for", "with|to|for|by"),
+}
 _SINGULAR = {"first", "the first", "next", "the next", "one"}
 
 
@@ -45,7 +54,16 @@ def parse_replace_command(text: str):
     match = _CMD.match(t)
     if not match:
         return None
-    scope, find, replace = match.group(1), match.group(2), match.group(3)
+    verb, scope, rest = match.group(1).lower(), match.group(2), match.group(3)
+    for separator in _SEPARATORS[verb]:
+        parts = re.match(rf"(.+?)\s+({separator})\s+(.+)$", rest, re.IGNORECASE)
+        if parts:
+            break
+    else:
+        return None
+    find, replace = parts.group(1), parts.group(3)
+    if verb == "substitute" and parts.group(2).lower() == "for":
+        find, replace = replace, find  # "substitute butter for margarine" puts butter in
     find = _strip_quotes(find)
     replace = _strip_quotes(replace)
     if not find:

@@ -254,3 +254,11 @@ def test_config_loads_macros_section(tmp_path):
     assert cfg.macros.enabled is True
     assert cfg.macros.author == "Mo"
     assert cfg.macros.path == "m.toml"
+
+
+def test_a_macro_that_fails_part_way_does_not_type_its_trigger():
+    inj = MagicMock()
+    inj.inject_key_sequence.side_effect = OSError("gone")
+    table = _table(Macro(trigger="sig", type="text", template="a${cursor}b"))
+    dispatch(_macro_intent("sig"), inj, macro_table=table, macro_context=MacroContext())
+    inj.inject.assert_called_once_with("ab")

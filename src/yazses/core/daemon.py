@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from yazses.gaze.camera_binding import CameraBinding, CameraRef
     from yazses.gaze.refine_runtime import RefinementRuntime
     from yazses.gaze.targeter import GazeTargeter
+    from yazses.handsfree.holdowner import HoldOwner
     from yazses.handsfree.switchhold import SwitchHold
     from yazses.hesitation.stream import HesitationMonitor
     from yazses.hotkeys.toggle import ToggleTurn
@@ -774,6 +775,8 @@ class Daemon:
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
     _keyless_local = threading.local()
+    #: Which activation source owns the open hold (handsfree/holdowner.py); see `_hold_owner`.
+    _hold_owner_state: "HoldOwner | None" = None
     #: The `[emg]` devices' shared hold (handsfree/switchhold.py), or None: none configured.
     _emg_hold: "SwitchHold | None" = None
     #: `handsfree pause` with the global stop off: `[emg]` squeezes are refused.
@@ -967,6 +970,9 @@ class Daemon:
         # unexecuted on the prompt, which is a different feature from the one the user
         # asked for.
         self._cmdsafety_intent: CommandIntent | None = None
+        # The held text, when it was a dictated burst: a confirm then delivers it the
+        # way dictation is delivered (staged buffer, suggestion markup).
+        self._cmdsafety_dictated: str | None = None
         # When the mic guard last asked something, so a spoken answer can be
         # scoped to an open question rather than to the whole session.
         self._mic_prompt = MicPrompt()
@@ -3092,7 +3098,7 @@ class Daemon:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             log.info("Biosignal: hands-free pause during a held squeeze; releasing it.")
-            with self._keyless_hold():
+            with self._keyless_hold("biosignal"):
                 self._on_hold_end()
 
     def _biosignal_note_cancelled(self) -> None:
@@ -3161,7 +3167,8 @@ class Daemon:
                 return
             held = self._biosignal_mode
             if held:
-                if mode == "command" and held != "command":
+                if (mode == "command" and held != "command"
+                        and not self._hold_owner().was_refused("biosignal")):
                     self._biosignal_mode = "command"
                     self._command_mode = True
                 return
@@ -3177,7 +3184,7 @@ class Daemon:
         try:
             # Busy, like the end: the start may wait for a capped take still being
             # transcribed (#1020), and a runner blocked here must not age out of the gate.
-            with self._biosignal_runner_busy(), self._keyless_hold():
+            with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                 if mode == "command":
                     self._on_command_hold_start(0)
                 else:
@@ -3187,7 +3194,7 @@ class Daemon:
                 self._biosignal_starting = False
                 deferred, self._biosignal_end_deferred = self._biosignal_end_deferred, False
             if deferred:
-                with self._biosignal_runner_busy(), self._keyless_hold():
+                with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                     self._on_hold_end()
         # A pause that landed between the gate check above and the start: do not wait for
         # the next watcher tick (up to 100 ms) to close the microphone.
@@ -3205,7 +3212,7 @@ class Daemon:
             if deferred:
                 self._biosignal_end_deferred = True
         if held and not deferred:
-            with self._biosignal_runner_busy(), self._keyless_hold():
+            with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                 self._on_hold_end()  # consumes `_command_mode` when the turn was a command
 
     def _biosignal_intent(self, intent) -> None:
@@ -3469,8 +3476,9 @@ class Daemon:
         from yazses.facegesture.actions import resolve_confirmation
 
         def dropped() -> None:
+            message = self._held_cancelled_message()
             self._cmdsafety_intent = None
-            self._notify_cmdsafety("Cancelled \u2014 the command was not run.")
+            self._notify_cmdsafety(message)
 
         self._record_switch_outcome(
             resolve_confirmation(
@@ -3480,10 +3488,24 @@ class Daemon:
 
     def _switch_release_held(self, held: object) -> None:
         """Do with a switch-confirmed held item what the spoken "confirm" does with it."""
-        self._notify_cmdsafety("Confirmed \u2014 running the held command.")
+        text = str(held)
+        dictated = text == getattr(self, "_cmdsafety_dictated", None)
+        self._cmdsafety_dictated = None
+        if (
+            dictated
+            and self._config.staged.enabled
+            and getattr(self, "_cmdsafety_intent", None) is None
+        ):
+            # Staged mode: dictation types only on a commit, confirmed or not. The
+            # commit asks the target and password-field checks.
+            event: dict = {}
+            self._stage_or_commit(text, event, confirmed=True)
+            if event.get("staged_action") == "stage":
+                self._notify_staged("Confirmed and staged; commit to type it.")
+            return
+        self._notify_cmdsafety(self._held_confirmed_message())
         if self._cmdsafety_dispatch_held():
             return  # a held COMMAND: re-dispatched with its Return
-        text = str(held)
         self._recheck_input_block()  # the window may have changed since it was held
         with self._lock:
             target_ok = self._state.target_ok
@@ -3500,8 +3522,12 @@ class Daemon:
             if shaped is None:
                 return
             text = shaped
+        if dictated:
+            text = self._as_suggestion(text, {})
         self._forget_typed_text()
         self._active_injector().inject(text)
+        if dictated:
+            self._record_typed(text)
 
     def _contour_gesture(self, audio, sample_rate: int, transcript: str | None,
                          event: dict) -> bool:
@@ -3528,8 +3554,9 @@ class Daemon:
                     return False
 
             def dropped() -> None:
+                message = self._held_cancelled_message()
                 self._cmdsafety_intent = None
-                self._notify_cmdsafety("Cancelled — the command was not run.")
+                self._notify_cmdsafety(message)
 
             def undo() -> str:
                 if not self._config.revise.enabled:
@@ -4543,6 +4570,16 @@ class Daemon:
             log.warning("Head-Pointer init failed; it stays off", exc_info=True)
             return HeadPointerRuntime(reason=f"init failed: {type(exc).__name__}")
 
+    def _side_mic_busy(self) -> bool:
+        """A spoken question or a Punch-In re-speak has the speaker and the microphone.
+
+        The tray state stays IDLE through an `ask_human` exchange, so the hands-free
+        listeners would otherwise take the spoken question and the user's answer as
+        pointer, switch or Morse input. Takes no daemon lock (see `_build_morsevox`).
+        """
+        turn = getattr(self, "_side_mic_turn", None)
+        return turn is not None and turn.locked()
+
     def _build_vocaljoystick(self, cfg):
         """Vocal Joystick (ADR-v2-095), or None while `[vocaljoystick]` is off (the default).
 
@@ -4564,7 +4601,8 @@ class Daemon:
                 ),
                 sample_rate=sr,
                 # Never steer while dictation records, transcribes or types.
-                busy=lambda: self._state.state is not TrayState.IDLE,
+                busy=lambda: self._state.state is not TrayState.IDLE
+                or self._side_mic_busy(),
                 # Read-only: a gate pause (face switch, chord) closes the mic. Never a source.
                 stop_requested=None if (gate := self._handsfree_safety) is None
                 else lambda: gate.status().user_paused,
@@ -4624,7 +4662,8 @@ class Daemon:
                 announcer=None if highlight else self._mouthswitch_announcer(cfg),
                 sample_rate=sr,
                 # Never listen for a switch while dictation records, transcribes or types.
-                busy=lambda: self._state.state is not TrayState.IDLE,
+                busy=lambda: self._state.state is not TrayState.IDLE
+                or self._side_mic_busy(),
                 # Read-only: a gate pause (face switch, chord) closes the mic. Never a source.
                 stop_requested=None if (gate := self._handsfree_safety) is None
                 else lambda: gate.status().user_paused,
@@ -4750,7 +4789,8 @@ class Daemon:
                 inject=self._morse_inject,
                 # Read without the daemon lock: `status` holds that lock while it asks the
                 # runner for its state, so taking it here could deadlock.
-                busy=lambda: self._state.state not in _MORSE_QUIET_STATES,
+                busy=lambda: self._state.state not in _MORSE_QUIET_STATES
+                or self._side_mic_busy(),
                 # Read-only, as the Vocal Joystick does: a gate pause ends Morse mode.
                 stop_requested=None if gate is None else lambda: gate.status().user_paused,
                 on_change=self._on_morse_mode,
@@ -5111,7 +5151,8 @@ class Daemon:
                 turn.cancel()  # the recording ended another way (mic lost, paused, shutdown)
                 return
             if turn.tick(time.monotonic(), level >= threshold):
-                self._on_hold_end()
+                with self._as_hold_source("daemon"):
+                    self._on_hold_end()
                 return
 
     def _build_toggle(self, cfg) -> ToggleTurn | None:
@@ -5174,7 +5215,7 @@ class Daemon:
                     log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
             return
         self._on_hold_start(leaked)
-        if self._hold_start_failed:
+        if self._hold_start_failed or self._hold_owner().was_refused(self._hold_source()):
             turn.cancel()  # the microphone did not open: nothing is latched
             return
         self._toggle_gen += 1
@@ -5205,19 +5246,20 @@ class Daemon:
             if turn.expired(time.monotonic()):
                 log.warning("Toggle dictation: the recording reached max_record_seconds "
                             "(%d s) and was stopped.", int(turn.max_seconds))
-                self._on_hold_end()
+                with self._as_hold_source("daemon"):
+                    self._on_hold_end()
                 return
 
     @contextlib.contextmanager
-    def _keyless_hold(self) -> Iterator[None]:
+    def _keyless_hold(self, source: str = "switch") -> Iterator[None]:
         """Mark the hold handlers called inside as a face switch's or biosignal's (#1020)."""
         local = self._keyless_local
-        previous = getattr(local, "on", False)
-        local.on = True
+        previous = getattr(local, "on", False), getattr(local, "source", None)
+        local.on, local.source = True, source
         try:
             yield
         finally:
-            local.on = previous
+            local.on, local.source = previous
 
     def _is_keyless_hold(self) -> bool:
         return bool(getattr(self._keyless_local, "on", False))
@@ -5244,29 +5286,99 @@ class Daemon:
             return token
 
     def _stop_side_recording(self, token: object) -> np.ndarray | None:
-        """Stop the take ``token`` opened; None if a hold has taken the recorder since."""
+        """Stop the take ``token`` opened; None if a hold has taken the recorder since.
+
+        Empty when the input device was lost part-way, as a dictation is discarded then:
+        the first half of an answer or a correction can say the opposite of the whole.
+        """
         assert self._recorder is not None
         with self._side_lock:
             if self._side_take is not token:
                 return None  # the clip in the recorder is the user's dictation now
             self._side_take = None
-            return self._recorder.stop()
+            audio = self._recorder.stop()
+            if getattr(self._recorder, "stream_interrupted", False) is not True:
+                return audio
+        # Outside the lock: a new hold waits on it, and a toast can be slow.
+        log.warning("Input device lost while recording an answer or a re-speak; "
+                    "discarding it.")
+        self._notify_mic(
+            "🎤 Microphone disconnected",
+            "The input device stopped delivering audio while you were speaking, so that "
+            "answer or correction was discarded. Check that it is connected, or choose "
+            "another with: yazses audio use <name>",
+            actions=False,
+        )
+        self._earcon.play("error")
+        return audio[:0]
 
-    def _on_switch_hold_start(self, leaked: int = 0) -> None:
+    @contextlib.contextmanager
+    def _as_hold_source(self, source: str) -> Iterator[None]:
+        """Name who is calling the hold handlers, unless an outer caller already has."""
+        local = self._keyless_local
+        previous = getattr(local, "source", None)
+        local.source = previous or source
+        try:
+            yield
+        finally:
+            local.source = previous
+
+    def _hold_source(self) -> str:
+        return getattr(self._keyless_local, "source", None) or "key"
+
+    def _hold_owner(self) -> HoldOwner:
+        owner = self._hold_owner_state
+        if owner is None:
+            from yazses.handsfree.holdowner import HoldOwner
+
+            with self._lock:
+                if self._hold_owner_state is None:
+                    self._hold_owner_state = HoldOwner()
+                owner = self._hold_owner_state
+        return owner
+
+    def _claim_hold(self, leaked: int) -> bool:
+        """Take the hold for the calling source; False while another source holds it."""
+        from yazses.handsfree.holdowner import KEY_SOURCES
+
+        source = self._hold_source()
+        owner = self._hold_owner()
+        autostop = self._autostop
+        with self._lock:
+            holder = owner.claim(
+                source,
+                recording=self._state.state == TrayState.RECORDING,
+                latched=autostop is not None and autostop.latched,
+            )
+        if holder is None:
+            return True
+        log.info("Press from %s ignored: a recording started by %s is open.", source, holder)
+        # A character hotkey typed something first. Never under another key that is down:
+        # its modifier would turn the backspace into a word delete.
+        if leaked > 0 and self._injector is not None and holder not in KEY_SOURCES:
+            try:
+                self._injector.inject_backspaces(leaked)
+            except Exception as exc:
+                log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
+        return False
+
+    def _on_switch_hold_start(self, leaked: int = 0, source: str = "face") -> None:
         """Hold-start from a face switch: no keyboard key is down."""
-        with self._keyless_hold():
+        with self._keyless_hold(source):
             self._on_hold_start(leaked)
 
-    def _on_switch_hold_end(self) -> None:
-        with self._keyless_hold():
+    def _on_switch_hold_end(self, source: str = "face") -> None:
+        with self._keyless_hold(source):
             self._on_hold_end()
 
-    def _on_switch_command_hold_start(self, leaked: int = 0) -> None:
-        with self._keyless_hold():
+    def _on_switch_command_hold_start(
+        self, leaked: int = 0, source: str = "face-command"
+    ) -> None:
+        with self._keyless_hold(source):
             self._on_command_hold_start(leaked)
 
-    def _on_switch_command_hold_end(self) -> None:
-        with self._keyless_hold():
+    def _on_switch_command_hold_end(self, source: str = "face-command") -> None:
+        with self._keyless_hold(source):
             self._on_command_hold_end()
 
     def _switches_paused(self) -> bool:
@@ -5277,11 +5389,12 @@ class Daemon:
 
     def _on_emg_hold_start(self, leaked: int = 0) -> None:
         """Hold-start from an `[emg]` device: refused while paused, and no key is down."""
-        self._emg_start(lambda: self._on_switch_hold_start(leaked), self._on_switch_hold_end)
+        self._emg_start(lambda: self._on_switch_hold_start(leaked, "emg"),
+                        lambda: self._on_switch_hold_end("emg"))
 
     def _on_emg_command_hold_start(self, leaked: int = 0) -> None:
-        self._emg_start(lambda: self._on_switch_command_hold_start(leaked),
-                        self._on_switch_command_hold_end)
+        self._emg_start(lambda: self._on_switch_command_hold_start(leaked, "emg"),
+                        lambda: self._on_switch_command_hold_end("emg"))
 
     def _emg_start(self, begin: Callable[[], None], end: Callable[[], None]) -> None:
         hold = self._emg_hold
@@ -5306,15 +5419,19 @@ class Daemon:
             log.info("Command key ignored: a toggle dictation is open; press the "
                      "dictation key to stop it.")
             return
-        self._command_mode = True
-        self._on_hold_start(leaked)
+        with self._as_hold_source("command-key"):
+            if not self._claim_hold(leaked):
+                return  # before `_command_mode`: the open hold stays what it was
+            self._command_mode = True
+            self._on_hold_start(leaked)
 
     def _on_command_hold_end(self) -> None:
         """Hold-end for the command key. `_on_hold_end` consumes _command_mode."""
         if self._command_press_ignored:
             self._command_press_ignored = False
             return
-        self._on_hold_end()
+        with self._as_hold_source("command-key"):
+            self._on_hold_end()
 
     def _on_hold_start(self, leaked: int) -> None:
         # A face switch or biosignal hold, not a key (#1020): see `_keyless_hold`.
@@ -5322,10 +5439,13 @@ class Daemon:
         stopping = getattr(self, "_stop_event", None)
         if stopping is not None and stopping.is_set() is True:
             return  # shutting down: a new recording could never be typed
+        if not self._claim_hold(leaked):
+            return
         # Bursts stay ordered: a capped burst still being transcribed on its own thread
         # finishes before this one opens the microphone.
         self._join_cap_thread()
         if self._autostop is not None and self._autostop.press(time.monotonic()):
+            self._hold_owner().opened()
             return  # a second tap while latched: its release ends the turn
         self._hold_start_failed = False
         if self._hesitation is not None:
@@ -5357,6 +5477,7 @@ class Daemon:
             proofback.disarm()
         with self._lock:
             self._state.state = TrayState.RECORDING
+            self._hold_owner().opened()
             self._hold_seq += 1
             self._cap_seq = self._hold_seq
             self._hold_keyless = keyless
@@ -5690,6 +5811,17 @@ class Daemon:
         # A face switch's or biosignal's release, not a key's: see `_keyless_hold`.
         keyless = self._is_keyless_hold()
         capped_clip = False
+        if not from_cap and self._hold_source() != "daemon":
+            owner = self._hold_owner()
+            with self._lock:
+                foreign = owner.drop_release(
+                    self._hold_source(),
+                    recording=self._state.state == TrayState.RECORDING,
+                )
+            if foreign:
+                log.info("Release from %s ignored: it did not start this recording.",
+                         self._hold_source())
+                return
         if not from_cap:
             if keyless:
                 if self._take_capped_release():
@@ -5834,6 +5966,9 @@ class Daemon:
         # on screen (a paced burst that typed its first clauses, or a streaming commit).
         # Only the wording of the "not typed" notice depends on it.
         inject_maybe_partial = False
+        # Dictation that is being shaped and has not reached the window yet.
+        # `event["injected"]` is already True by then, so it cannot say this.
+        unsent_dictation = False
         # Staged bursts a spoken commit took out of the buffer that have not reached
         # the window (or the clipboard) yet. The `finally` puts them back.
         undelivered_chunks: list[str] = []
@@ -6167,6 +6302,7 @@ class Daemon:
                     if not (command_mode or self._config.staged.enabled
                             or self._config.cmdsafety.enabled):
                         stream_injector = None
+                        inject_maybe_partial = True  # they stay on screen
                     raise
                 decoder = self._engine
             else:
@@ -6703,6 +6839,7 @@ class Daemon:
             with self._lock:
                 app_class = self._state.app_class
 
+            unsent_dictation = is_dictation
             from yazses.postprocess.profiles import resolve_profile
             profile = resolve_profile(app_class, self._config.profiles)
 
@@ -7016,6 +7153,8 @@ class Daemon:
                 if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
                     gated = self._cmdsafety_gate(text, event)
                     if gated is None:
+                        if event.get("cmdsafety_action") == "held":
+                            self._cmdsafety_dictated = text
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
                     text = gated
@@ -7032,6 +7171,7 @@ class Daemon:
                 if self._config.checkdigit.enabled and not released:
                     checked = self._checkdigit_gate(text, event)
                     if checked is None:
+                        self._cmdsafety_dictated = text
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
                     text = checked
@@ -7066,7 +7206,10 @@ class Daemon:
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
                     taken: list[str] = []
-                    staged_text = self._stage_or_commit(text, event, taken)
+                    staged_text = self._stage_or_commit(
+                        text, event, taken,
+                        confirmed=event.get("cmdsafety_action") == "confirm",
+                    )
                     if staged_text is None:
                         event["injected"] = False  # held in the buffer, not typed
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -7166,6 +7309,7 @@ class Daemon:
                         use_streaming
                         or int(event.get("srpace_chunks_typed", 0)) > 0
                         or bool(getattr(failure, "maybe_partial", False))
+                        or getattr(failure, "maybe_typed", False)
                     )
                     if int(event.get("srpace_chunks_typed", 0)) > 0:
                         self._forget_typed_text()  # as for a refusal part-way
@@ -7177,6 +7321,7 @@ class Daemon:
                     event.setdefault("discard_reason", "inject_failed")
                     raise
                 event["injected"] = True
+                unsent_dictation = False
                 undelivered_chunks = []
                 self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
@@ -7202,7 +7347,16 @@ class Daemon:
             # per-fault silence exists for faults that repeat *without* costing
             # anything; here the second and third lost sentence are exactly what the
             # user must not miss.
-            if event.get("discard_reason") == "inject_failed":
+            # A take that died before delivery (decode, or a text stage) lost its words
+            # just as a failed injection did.
+            if unsent_dictation:
+                event["injected"] = False  # neither the corpus nor the edit watcher
+            if event.get("discard_reason") == "inject_failed" or (
+                clip is not None
+                and not command_mode
+                and not event.get("discard_reason")
+                and not event.get("injected")
+            ):
                 self._report_failure(
                     exc, INJECT, lost_text=True, text_maybe_partial=inject_maybe_partial
                 )
@@ -8008,6 +8162,26 @@ class Daemon:
             log.exception("Mic guard: spoken action %r failed", answer)
         return None
 
+    # The held slot carries a command (command key, with its intent) or plain text
+    # (dictation, a snippet, a [checkdigit] number). Call these before the intent
+    # is cleared.
+    def _held_is_command(self) -> bool:
+        return getattr(self, "_cmdsafety_intent", None) is not None
+
+    def _held_confirmed_message(self) -> str:
+        if self._held_is_command():
+            return "Confirmed — running the held command."
+        return "Confirmed — releasing the held text."
+
+    def _held_cancelled_message(self) -> str:
+        if self._held_is_command():
+            return "Cancelled — the command was not run."
+        return "Cancelled — the held text was not typed."
+
+    def _held_discarded_message(self) -> str:
+        what = "command" if self._held_is_command() else "text"
+        return f"Discarded the held {what} — it was not confirmed."
+
     def _cmdsafety_gate(self, text: str, event: dict) -> str | None:
         """Command Safety Gate (ADR-v2-065). The text to type, or None when nothing types.
 
@@ -8040,31 +8214,26 @@ class Daemon:
         )
 
         if self._cmdsafety.pending is not None:
-            held = self._cmdsafety.pending
             if control == "confirm":
                 released = self._cmdsafety.confirm()
                 event["cmdsafety_action"] = "confirm"
-                log.info("Command safety: confirmed, running the held command.")
-                self._notify_cmdsafety("Confirmed — running the held command.")
+                self._notify_cmdsafety(self._held_confirmed_message())
                 if self._cmdsafety_dispatch_held():
                     # It came from command mode, so it has been re-dispatched with its
                     # Return. Nothing is left to type.
                     return None
                 return released
+            cancelled = self._held_cancelled_message()
+            discarded = self._held_discarded_message()
             self._cmdsafety.cancel()
             self._cmdsafety_intent = None
             if control == "cancel":
                 event["cmdsafety_action"] = "cancel"
-                log.info("Command safety: cancelled the held command.")
-                self._notify_cmdsafety("Cancelled — the command was not run.")
+                self._notify_cmdsafety(cancelled)
                 return None
             # Neither word: drop the held command and treat this as ordinary dictation.
             event["cmdsafety_action"] = "implicit_cancel"
-            log.info("Command safety: discarded the held command (not confirmed).")
-            self._notify_cmdsafety(
-                "Discarded the held command — it was not confirmed."
-            )
-            _ = held  # kept for the log line above; deliberately never injected
+            self._notify_cmdsafety(discarded)
 
         if not self._config.cmdsafety.enabled:
             return text  # only here to answer a check-digit hold
@@ -8075,7 +8244,7 @@ class Daemon:
             event["cmdsafety_reason"] = risk.reason
             log.warning("Command safety: holding a dangerous command (%s).", risk.reason)
             self._notify_cmdsafety(
-                f"Held: {risk.reason}. Say “confirm” to run it."
+                f"Held: {risk.reason}. Say “confirm” to type it."
             )
             return None
         return text
@@ -8172,22 +8341,21 @@ class Daemon:
             self._config.cmdsafety.cancel_words,
         )
         if control == "confirm":
-            self._cmdsafety.confirm()
+            held = self._cmdsafety.confirm()
             event["cmdsafety_action"] = "confirm"
-            log.info("Command safety: confirmed, running the held command.")
-            self._notify_cmdsafety("Confirmed \u2014 running the held command.")
-            self._cmdsafety_dispatch_held()
+            # The held item may be text (a snippet, "spell ...") and not a command.
+            self._switch_release_held(held)
             return True
+        cancelled = self._held_cancelled_message()
+        discarded = self._held_discarded_message()
         self._cmdsafety.cancel()
         self._cmdsafety_intent = None
         if control == "cancel":
             event["cmdsafety_action"] = "cancel"
-            log.info("Command safety: cancelled the held command.")
-            self._notify_cmdsafety("Cancelled \u2014 the command was not run.")
+            self._notify_cmdsafety(cancelled)
             return True
         event["cmdsafety_action"] = "implicit_cancel"
-        log.info("Command safety: discarded the held command (not confirmed).")
-        self._notify_cmdsafety("Discarded the held command \u2014 it was not confirmed.")
+        self._notify_cmdsafety(discarded)
         return False
 
     def _checkdigit_gate(self, text: str, event: dict) -> str | None:
@@ -8526,7 +8694,8 @@ class Daemon:
             )
 
     def _stage_or_commit(
-        self, text: str, event: dict, taken: list[str] | None = None
+        self, text: str, event: dict, taken: list[str] | None = None,
+        *, confirmed: bool = False,
     ) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.
 
@@ -8568,7 +8737,9 @@ class Daemon:
             return result.text
 
         # Ordinary dictation: stage it. A runaway buffer is a bug, not a workflow.
-        if len(self._staged.chunks) >= max(1, self._config.staged.max_chunks):
+        # Not a just-confirmed item: it has left the held slot, so refusing it here
+        # would lose it.
+        if not confirmed and len(self._staged.chunks) >= max(1, self._config.staged.max_chunks):
             self._notify_staged(
                 f"Staged buffer is full ({self._config.staged.max_chunks} bursts) — "
                 "commit or discard it."
@@ -9516,9 +9687,11 @@ class Daemon:
             text = _redact_for_typing(text, self._config.redaction)
 
         # Same order as the dictation path: the gate sees the final text.
-        if self._config.cmdsafety.enabled:
+        if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
             gated = self._cmdsafety_gate(text, event)
             if gated is None:
+                if event.get("cmdsafety_action") == "held":
+                    self._cmdsafety_dictated = None  # command key: types directly
                 event["discard_reason"] = "cmdsafety_held"
                 return True
             text = gated
@@ -10000,7 +10173,7 @@ class Daemon:
         outcome = rewrite_selection(
             intent,
             read_selection=_read_and_remember,
-            rewrite=lambda instruction, text: cleaner.cleanup(text, custom_prompt=instruction),
+            rewrite=cleaner.rewrite,
             inject=_inject_rewrite,
             save_original=set_clipboard,
             fallback_text=self._ledger.last_text() or "",
@@ -12097,6 +12270,7 @@ class Daemon:
                     port=self._config.remote.agent_port,
                     token=fwd.token,
                     is_alive=fwd.is_connected,
+                    on_uncertain=self._forget_typed_text,
                 )
                 with self._lock:
                     wanted = generation == self._remote_generation
@@ -12276,20 +12450,39 @@ class Daemon:
 
         speaker = self._ask_human_speaker()
         if mcp_on:
+            with self._lock:
+                self._ask_human_hold_seq = self._hold_seq
+
+        def take_the_speaker() -> None:
+            # Only for an admitted question: a refused one leaves read-back playing.
             # A read-back still playing would cut the question off and be recorded
             # into the answer.
             self._silence_readback()
+            # A switch scan naming items on the same voice would cancel the question.
+            switch = getattr(getattr(self, "_mouthswitch", None), "runner", None)
+            if switch is not None:
+                try:
+                    switch.hush()
+                except Exception:  # noqa: BLE001 - silencing must never break the question
+                    log.debug("Mouth-Sound Switch hush failed", exc_info=True)
             # Claim the utterance in the same step as reading the hold count, on the
             # thread that will speak: a hold from here on cancels the question even if
             # `speak` has not been entered yet (see `_speak_readback`).
             with self._lock:
-                self._ask_human_hold_seq = self._hold_seq
+                if self._hold_seq != self._ask_human_hold_seq:
+                    raise Refusal(
+                        "A dictation started before the question was spoken; try "
+                        "again shortly.",
+                        retry_after_s=HOLD_RETRY_S,
+                        deferred=True,
+                    )
                 begin = getattr(speaker, "begin", None)
                 if begin is not None:
                     try:
                         begin()
                     except Exception:  # noqa: BLE001 - a claim must never break the question
                         log.debug("ask_human speech claim failed", exc_info=True)
+
         service = AskHumanService(
             budget=budget,
             speaker=speaker,
@@ -12302,6 +12495,7 @@ class Daemon:
             is_holding=lambda: self._state.state == TrayState.RECORDING,
             clock=time.monotonic,
             interrupted=lambda: self._hold_seq != self._ask_human_hold_seq,
+            before_speaking=take_the_speaker,
         )
         try:
             return {"ok": True, "answer": service.ask(question, caller=caller, timeout_s=timeout_s)}

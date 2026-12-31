@@ -776,6 +776,8 @@ def meeting_stop() -> None:
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
         result = client.call("meeting_stop")
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         # A timeout and an absent daemon raise the same error, and stopping a
         # meeting routinely outlasts the 2 s IPC timeout: it waits for the
@@ -1180,7 +1182,7 @@ def meeting_summary(
         pass  # a folder that cannot take a lock file is still worth describing
     try:
         # Read again: it may have changed between the listing and the lock.
-        meta = {**meta, **store.read_meta(d)}
+        meta = {**meta, **store.read_meta(d), "id": mid}  # the recorded id may be stale
         # `ensure_quality`, not `read_quality`: a meeting recorded before the quality check
         # existed has no verdict, and the meeting that motivated the check is one of them.
         # It is computed from the stored transcript here and written back, so asking about
@@ -3194,7 +3196,7 @@ def packs_remove(
     all_: bool = typer.Option(False, "--all", help="Remove every add-on of every build."),
 ) -> None:
     """Delete an installed add-on. Features that need it then read *waiting for add-on*."""
-    from yazses.packs.manage import leftovers, remove
+    from yazses.packs.manage import install_running, leftovers, remove
 
     if (name is None) == (not all_):
         typer.echo("Name one add-on, or pass --all.", err=True)
@@ -3203,14 +3205,22 @@ def packs_remove(
     target = None if all_ else name
     removed = remove(pctx, target)
     left = leftovers(pctx, target)
-    if removed or not left:
+    running = all_ and install_running(pctx)
+    if removed or not (left or running):
         typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to remove.")
+    if running:
+        typer.echo(
+            "An add-on install is running: its files were left, and it may still "
+            "finish installing. Run this again when it is done.",
+            err=True,
+        )
     if left:
         typer.echo(
             f"Could not delete every file in {', '.join(str(p) for p in left)}. Quit "
             "YazSes (the tray too) and run this again.",
             err=True,
         )
+    if left or running:
         raise typer.Exit(1)
 
 
@@ -3219,10 +3229,19 @@ def packs_remove(
 )
 def packs_clean() -> None:
     """Delete set-aside, half-finished and old builds' add-ons (keeps what rollback needs)."""
-    from yazses.packs.manage import clean
+    from yazses.packs.manage import clean, kept_for_install
 
-    removed = clean(_packs_context())
-    typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to clean.")
+    pctx = _packs_context()
+    removed = clean(pctx)
+    kept = kept_for_install(pctx)
+    if removed or not kept:
+        typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to clean.")
+    if kept:
+        typer.echo(
+            f"An add-on install is running, so {' and '.join(p.name for p in kept)} "
+            "were left alone. Run this again when it finishes.",
+            err=True,
+        )
 
 
 @packs_app.command(
@@ -3635,6 +3654,13 @@ def vocab_remove(word: str = typer.Argument(..., help="The word to remove.")) ->
     typer.echo("In effect from your next dictation — no restart needed.")
 
 
+def _output_refusal(target: Path, paths: Any, *inputs: Path) -> Optional[str]:
+    """Why an ``-o`` destination must not be written (YazSes's own files, or an input)."""
+    from yazses.system.output_guard import refusal
+
+    return refusal(target, config_file=paths.config_file, data_dir=paths.data_dir, inputs=inputs)
+
+
 @vocab_app.command(
     "export",
     epilog=_examples(
@@ -3663,6 +3689,9 @@ def vocab_export(
         if not streams.write_out(text):
             raise typer.Exit(1)  # no console (windowed build): fail loudly, not silently
         return
+    if why := _output_refusal(output, platform.paths):
+        typer.echo(f"{why} Choose another path with -o.", err=True)
+        raise typer.Exit(1)
     try:
         output.parent.mkdir(parents=True, exist_ok=True)
         output.write_text(text, encoding="utf-8")
@@ -3949,6 +3978,8 @@ def _staged_call(action: str) -> dict | None:
         return client.call("staged", wait_s=wait_s, action=action)
     except IpcTimeoutError:
         raise  # slow, not starting: it may already have typed or dropped the buffer
+    except IpcUntrustedError:
+        raise  # not starting either: the root group says why
     except IpcUnreachableError:
         typer.echo("YazSes is starting up — try again in a moment.")
         return None
@@ -4041,6 +4072,8 @@ def _send_to_call(client: str) -> dict | None:
             "may still have opened — check before running this again."
         )
         return None
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         typer.echo("YazSes is starting up — try again in a moment.")
         return None
@@ -4399,6 +4432,7 @@ def verify(
     from yazses.system import miclevel
     from yazses.system.verify import verify as run_verify
 
+    _require_positive(seconds, "--seconds")
     platform = get_platform()
     cfg = load_config(platform.paths.config_file)
     threshold = cfg.accessibility.vad_threshold
@@ -4556,6 +4590,9 @@ def report(
         return
 
     target = Path(out) if out else platform.paths.data_dir / "yazses-report.json"
+    if why := _output_refusal(target, platform.paths):
+        typer.echo(f"{why} Choose another path with -o.", err=True)
+        raise typer.Exit(1)
     try:
         bundle = report_mod.write(data, target)
     except OSError as exc:
@@ -4848,6 +4885,8 @@ def audio_status() -> None:
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
         info = client.call("status", consume_notifications=False)
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         typer.echo("Daemon:        starting up")
         return
@@ -5091,6 +5130,8 @@ def status(
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
         info = client.call("status", consume_notifications=False)
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         if json_output:
             typer.echo(_json.dumps({"running": True, "state": "starting", "pid": pid, "ready": False}))
@@ -5666,6 +5707,12 @@ def _microphone_failed(what: str, exc: Exception) -> typer.Exit:
     return typer.Exit(1)
 
 
+def _require_positive(value: float, option: str) -> None:
+    """Refuse a zero, negative or NaN duration before anything acts on it."""
+    if not value > 0:
+        raise typer.BadParameter(f"{value:g} is not a positive number.", param_hint=f"'{option}'")
+
+
 def _calibrate_mic(*, seconds: float = 4.0, set_threshold: bool = False) -> bool:
     """Measure the room, then measure the voice, and put the gate between them.
 
@@ -5808,6 +5855,7 @@ def mic_level(
     The threshold follows your ROOM (about twice its level, provisional), so speaking
     louder in step 2 cannot raise it. A recording too short to trust is refused.
     """
+    _require_positive(seconds, "--seconds")
     if not _calibrate_mic(seconds=seconds, set_threshold=set_threshold):
         raise typer.Exit(code=1)
 
@@ -7196,6 +7244,8 @@ def _camera_call(action: str, **params: object) -> dict:
             err=True,
         )
         raise typer.Exit(1)
+    except IpcUntrustedError:
+        raise
     except IpcUnreachableError:
         typer.echo("Daemon is not running. Start it with: yazses start", err=True)
         raise typer.Exit(1)
@@ -8067,6 +8117,9 @@ def gaze_measure(
 
     platform = get_platform()
     cfg = load_config(platform.paths.config_file)
+    target = out or Path("yazses-gaze-report.json")
+    if why := _output_refusal(target, platform.paths):
+        fail(f"{why} Choose another path with --out.")
     desktop = build_desktop()
     blocked = calibration_blocker(
         enabled=cfg.gaze.enabled,
@@ -8195,7 +8248,6 @@ def gaze_measure(
     problems = report_problems(doc, identifiers)
     if problems:
         fail("The report is not valid, so nothing was written:\n  - " + "\n  - ".join(problems))
-    target = out or Path("yazses-gaze-report.json")
     try:
         write_result(doc, target, identifiers=identifiers)
     except EyeEvalRunError as exc:
@@ -8420,6 +8472,9 @@ def eye_eval(
     )
 
     target = Path(out) if out else platform.paths.data_dir / f"eye-eval-{task}.json"
+    inputs = [outcomes] if outcomes is not None else []
+    if why := _output_refusal(target, platform.paths, *inputs):
+        fail(f"{why} Choose another path with --out.")
     try:
         written = write_result(doc, target, identifiers=local_identifiers())
     except EyeEvalRunError as exc:
@@ -9997,6 +10052,9 @@ def transcribe(
                 err=True)
             raise typer.Exit(2)
 
+    # A --rename without "=" was dropped without a word. Refused before the model loads.
+    rename_map = _parse_pairs(rename)
+
     # get_paths(), not get_platform(): transcribing a file needs a config
     # location and nothing else from the platform layer. Routing it through the
     # backend made it raise UnsupportedPlatformError on an OS without one —
@@ -10034,6 +10092,9 @@ def transcribe(
         typer.echo(
             f"Refusing to write the transcript over the input file {audio_file}. "
             "Choose another path with --out.", err=True)
+        raise typer.Exit(2)
+    if why := _output_refusal(out_path, paths):
+        typer.echo(f"{why} Choose another path with --out.", err=True)
         raise typer.Exit(2)
     if out_path.is_dir() or not out_path.parent.is_dir():
         typer.echo(
@@ -10110,11 +10171,6 @@ def transcribe(
 
     # Speaker naming: parse explicit maps; load the enrolled voiceprint (→ "You").
     name_list = [n.strip() for n in names.split(",")] if names else None
-    rename_map: dict = {}
-    for item in rename or []:
-        if "=" in item:
-            key, val = item.split("=", 1)
-            rename_map[key.strip()] = val.strip()
     embedder, profiles = None, None
     if want_diarize and eff.name_from_voiceprints:
         embedder, profiles = _load_voiceprints(cfg, paths)
@@ -10353,6 +10409,7 @@ def corpus_forget(
     """Delete recently captured events (e.g. after dictating something private)."""
     from yazses.learning.capture import open_store
 
+    _require_positive(minutes, "--minutes")
     platform = get_platform()
     if not (platform.paths.data_dir / "corpus.db").exists():
         typer.echo("No corpus to forget from.")

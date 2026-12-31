@@ -321,6 +321,10 @@ yazses restart
 The timings were tuned on synthetic signals only, not on a real voice or a real room.
 Please report what works for you.
 
+While an agent's spoken question (`ask_human`) or a Punch-In re-speak is using the
+microphone, Vocal Morse, the mouth-sound switch and the vocal joystick do not act on what
+they hear.
+
 ## Honest limits
 
 - Three of the more exotic input modalities, the vocal joystick (`vocaljoystick`),

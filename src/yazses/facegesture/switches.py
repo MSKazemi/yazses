@@ -243,6 +243,10 @@ class SwitchMapper:
         self._down: dict[str, str] = {}   # gesture -> action, while its press is in force
         self._open: dict[str, int] = {}   # hold action -> gestures currently holding it
         self._freeze = False
+        #: Gestures whose next release has nothing to close: the gate refused the press, or
+        #: :meth:`release_all` already closed it. Delivering that release anyway would end a
+        #: dictation the keyboard started in the meantime.
+        self._settled: set[str] = set()
         self._warned: set[str] = set()
         #: The gate's one-shot ``clear_pending`` latch fired and the camera loop has not yet
         #: been told to drop its detectors' half-made gestures (see :meth:`frame`).
@@ -281,6 +285,9 @@ class SwitchMapper:
         if action is None:
             return False
         if intent.phase == RELEASE:
+            if intent.gesture in self._settled:
+                self._settled.discard(intent.gesture)
+                return False
             return self._release(intent.gesture)
         if intent.phase != PRESS:
             return False
@@ -323,6 +330,7 @@ class SwitchMapper:
         """Release every open hold (shutdown, suppression). Idempotent."""
         for gesture in list(self._down):
             self._release(gesture)
+            self._settled.add(gesture)
 
     # ------------------------------------------------------------------ internals
 
@@ -344,7 +352,10 @@ class SwitchMapper:
                     "the gesture does nothing.", gesture, action,
                 )
             return False
+        self._settled.discard(gesture)
         if action not in SAFE_ACTIONS and not self._allowed():
+            if gesture not in self._down:
+                self._settled.add(gesture)
             return False
         if gesture in self._down:
             return False  # a press without a release in between; the detector prevents this

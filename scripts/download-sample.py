@@ -20,7 +20,11 @@ def main():
         
         if not wav_path.exists():
             print(f"Downloading {sample['filename']}...")
-            urllib.request.urlretrieve(sample["url"], wav_path)
+            # An interrupted download must not be left under the final name, where
+            # the next run would take it for complete.
+            part = wav_path.with_name(wav_path.name + ".part")
+            urllib.request.urlretrieve(sample["url"], part)
+            part.replace(wav_path)
             
         with open(txt_path, "w", encoding="utf-8") as f:
             f.write(sample["text"])

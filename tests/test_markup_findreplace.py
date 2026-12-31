@@ -1,6 +1,8 @@
 """Structured-Markup Dictation (ADR-v2-067) + Document Find-and-Replace (ADR-v2-068) — pure cores."""
 from __future__ import annotations
 
+import pytest
+
 from yazses.findreplace.parse import ReplaceOp, apply_replace, parse_replace_command
 from yazses.markup.render import parse_structure, render_markup, spoken_to_markup
 
@@ -73,3 +75,15 @@ def test_features_registered_off_by_default():
     slugs = [f.slug for f in feature_status(Config())]
     assert "markup" in slugs and "findreplace" in slugs
     assert Config().markup.enabled is False and Config().findreplace.enabled is False
+
+
+@pytest.mark.parametrize(("command", "find", "replace"), [
+    ("replace thank you for coming with goodbye", "thank you for coming", "goodbye"),
+    ("replace Call to Action with CTA", "Call to Action", "CTA"),
+    ("change sign in with email to log in", "sign in with email", "log in"),
+    ("substitute butter for margarine", "margarine", "butter"),
+    ("change with to without", "with", "without"),
+])
+def test_separator_words_inside_the_phrases(command, find, replace):
+    op = parse_replace_command(command)
+    assert (op.find, op.replace) == (find, replace)

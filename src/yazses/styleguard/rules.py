@@ -43,7 +43,7 @@ def apply_style(text: str, rules):
     s = text or ""
     changes = []
     for r in rules or ():
-        pat = r.pattern if r.regex else r"\b" + re.escape(r.pattern) + r"\b"
+        pat = r.pattern if r.regex else r"(?<!\w)" + re.escape(r.pattern) + r"(?!\w)"
         flags = re.IGNORECASE if r.ignore_case else 0
 
         def _repl(m, _rep=r.replacement):

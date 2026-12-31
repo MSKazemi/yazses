@@ -8,7 +8,8 @@ description: Which MCP protocol revision each major client asks for, whether it 
 `yazses mcp-server` speaks MCP revision **2025-06-18** and also accepts 2025-03-26 and
 2024-11-05 (`SUPPORTED_PROTOCOL_VERSIONS` in `src/yazses/mcp/protocol.py`). It is a
 *legacy* server in the terms of the 2026-07-28 revision: it expects an `initialize`
-handshake. This page records which clients still open that way, so that a migration is
+handshake. A session negotiated as 2025-03-26 may send JSON-RPC batches, which that
+revision requires a server to receive; the other revisions may not. This page records which clients still open that way, so that a migration is
 planned from evidence rather than guesswork.
 
 **Every row has a date and a source. Clients change with each release, so a row is true

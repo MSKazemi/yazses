@@ -57,6 +57,18 @@ def test_a_recycled_pid_is_still_reported_not_running(tmp_path, monkeypatch) -> 
     assert _lifecycle(tmp_path, monkeypatch, "/bin/bash\n").is_running() is False
 
 
+def test_a_long_interpreter_path_is_not_cut_off_by_ps(tmp_path, monkeypatch) -> None:
+    """ps cuts the command at the terminal width unless given ``-ww``."""
+    line = "/opt/homebrew/Cellar/" + "x" * 80 + "/MacOS/Python -m yazses.main\n"
+    life = _lifecycle(tmp_path, monkeypatch, "")
+    monkeypatch.setattr(
+        lc.subprocess,
+        "run",
+        lambda argv, **k: SimpleNamespace(stdout=line if "-ww" in argv else line[:80]),
+    )
+    assert life.is_running() is True
+
+
 # ---- the duplicate-daemon message sent a Mac user to systemctl ---------------
 
 
