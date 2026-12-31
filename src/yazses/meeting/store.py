@@ -355,7 +355,7 @@ def read_meta(meeting_dir: str | Path) -> dict:
         return {}
     try:
         meta = json.loads(p.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
+    except (ValueError, OSError, RecursionError):
         return {}
     # Valid JSON that is not an object is as unreadable as a torn file.
     return meta if isinstance(meta, dict) else {}
@@ -808,7 +808,7 @@ def read_quality(meeting_dir: str | Path) -> dict:
         return {}
     try:
         data = json.loads(p.read_text(encoding="utf-8"))
-    except (ValueError, OSError):
+    except (ValueError, OSError, RecursionError):
         return {}
     return data if isinstance(data, dict) else {}
 
@@ -1024,7 +1024,7 @@ def ensure_quality(meeting_dir: str | Path, meta: dict | None = None) -> dict:
     try:
         data = json.loads(canon.read_text(encoding="utf-8"))
         text = str(data.get("text", ""))
-    except (ValueError, OSError):
+    except (ValueError, OSError, RecursionError):
         log.warning("Could not read %s to judge its quality", canon)
         return {}
 

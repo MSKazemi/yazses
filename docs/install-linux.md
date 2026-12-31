@@ -52,6 +52,11 @@ Already installed and want the newest release?
 pipx upgrade yazses          # or: yazses update
 ```
 
+On an APT install, `sudo apt update && sudo apt install --only-upgrade yazses` upgrades the
+`.deb`. Its post-install step upgrades the Python package only for the user who ran `sudo`;
+from a root shell or a graphical updater, run `pipx upgrade yazses` yourself. After either
+kind of upgrade, run `yazses restart` so that the new version is the one running.
+
 Re-running the universal script on a `uv` install keeps the packages of the optional features
 you added. Set `YAZSES_KEEP_EXTRAS=0` to install without them.
 

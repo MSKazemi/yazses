@@ -432,7 +432,7 @@ def _build(doc: Any) -> tuple[TraceDocument | None, list[str]]:
     if (
         not isinstance(version, str)
         or version.count(".") != 1
-        or not version.split(".")[0].isdigit()
+        or not (version.isascii() and version.split(".")[0].isdigit())
     ):
         return None, [
             f"schema_version: missing or malformed (got {version!r}); expected "

@@ -109,6 +109,16 @@ private val PHRASE_CONTEXT_WORDS = setOf(
 
 private val DOUBLE_SPACE = Regex("""  +""")
 
+/*
+ * Stand-ins [removeFillers] leaves where it took a filler out, so the punctuation
+ * repair acts at that seam only. SEAM marks an ordinary removal. KEPT_TOKEN marks one
+ * whose following punctuation starts the next word (".env", ":wq"), which therefore
+ * stays exactly where it was.
+ */
+private const val SEAM = '\u0000'
+private const val KEPT_TOKEN = '\u0001'
+private val STARTS_WITH_PUNCTUATION = Regex("""[.,;:!?…]+(?=[^\s.,;:!?…])""")
+
 // Default fillers that are ordinary words in another language: German "er" (he) and
 // "um" (at, around), Portuguese "um" (a), Danish/Norwegian "er" (is).
 private val UM_IS_A_WORD_IN = setOf(
@@ -177,15 +187,6 @@ private fun phraseIsInUse(phrase: String, before: String, after: String): Boolea
         else -> false
     }
 }
-/*
- * Stand-ins [removeFillers] leaves where it took a filler out, so the punctuation
- * repair acts at that seam only. SEAM marks an ordinary removal. KEPT_TOKEN marks one
- * whose following punctuation starts the next word (".env", ":wq"), which therefore
- * stays exactly where it was.
- */
-private const val SEAM = '\u0000'
-private const val KEPT_TOKEN = '\u0001'
-private val STARTS_WITH_PUNCTUATION = Regex("""[.,;:!?…]+(?=[^\s.,;:!?…])""")
 
 private fun isProtected(token: String): Boolean =
     token.any { it.isUpperCase() } || '_' in token || '/' in token || '.' in token
@@ -365,6 +366,23 @@ private fun isSpokenDigit(token: String): Boolean {
         .split('-').any { it in ENGLISH_DIGIT_WORDS }
 }
 
+/**
+ * Pairs that voice punctuation turns into a line break or a tab. Saying one twice asks
+ * for two of them. Order is ignored because "new line new line" also repeats as
+ * "line new line new".
+ */
+private val FORMATTING_PAIRS = setOf(
+    setOf("new", "line"),
+    setOf("new", "paragraph"),
+    setOf("tab", "key"),
+)
+
+private fun isFormattingPair(first: String, second: String): Boolean =
+    setOf(
+        first.trim { it in TRAILING_PUNCTUATION }.lowercase(),
+        second.trim { it in TRAILING_PUNCTUATION }.lowercase(),
+    ) in FORMATTING_PAIRS
+
 private fun dedup2Grams(text: String): String {
     var current = text
     while (true) {
@@ -377,7 +395,8 @@ private fun dedup2Grams(text: String): String {
                 tokens[i] == tokens[i + 2] &&
                 tokens[i + 1] == tokens[i + 3] &&
                 !isSpokenDigit(tokens[i]) &&
-                !isSpokenDigit(tokens[i + 1])
+                !isSpokenDigit(tokens[i + 1]) &&
+                !isFormattingPair(tokens[i], tokens[i + 1])
             ) {
                 result += tokens[i]
                 result += tokens[i + 1]
@@ -508,12 +527,16 @@ private fun triggerPositions(lower: String, trigger: String): List<Int> {
 private fun applySelfCorrections(text: String, triggers: List<String>): String {
     if (triggers.isEmpty()) return text
     var current = text
+    // A configured trigger is folded like the text below, or one with U+0130 never matches.
+    val folded = triggers.map { it.replace('\u0130', 'i').lowercase() }
     while (true) {
-        val lower = current.lowercase()
+        // U+0130 lowercases to two chars, which would shift every offset found in
+        // `lower` against `current` (and overrun it), so it is folded to 'i' first.
+        val lower = current.replace('\u0130', 'i').lowercase()
         // Resolve the trigger that was SPOKEN first, not the one declared first in
         // config: "scratch that. no wait ..." must resolve "scratch that".
-        val found = triggers
-            .flatMap { t -> triggerPositions(lower, t.lowercase()).map { it to t.lowercase() } }
+        val found = folded
+            .flatMap { t -> triggerPositions(lower, t).map { it to t } }
             .minByOrNull { it.first } ?: return current
 
         val (idx, trigger) = found

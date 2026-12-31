@@ -272,7 +272,7 @@ def test_cleanup_after_focus_change_current_behaviour(how, current_b):
 @pytest.mark.xfail(
     strict=True,
     reason=(
-        f"{ISSUE} (SR-006): StreamingInjector.commit()/cancel() send shift+Left / BackSpace x "
+        f"{ISSUE} (SR-006): StreamingInjector.commit()/cancel() send BackSpace x "
         "chars_injected without checking focus, deleting foreign text in the new window "
         "(fake-screen evidence only)."
     ),
@@ -328,34 +328,45 @@ def test_oracle_never_types_the_unicode_preview():
     assert r.target_writes == () and r.no_forbidden_deletions
 
 
-@pytest.mark.parametrize(("partial", "current"), UNIT_CASES)
-def test_commit_counts_code_points_current_behaviour(partial, current):
-    """CURRENT: chars_injected is len() in code points; the caret moves per cluster."""
-    screen = FakeScreen(editor="keep|")
-    si = StreamingInjector(screen)
-    si.inject_partial(partial)
-    assert si.chars_injected == len(partial)
-    si.commit("X")
-    assert screen.field.text == current
-    assert len("keep|") - len(current.removesuffix("X")) == len(partial) - cluster_count(partial)
-
-
-@pytest.mark.xfail(
-    strict=True,
-    reason=(
-        f"{ISSUE} (SR-011): selection length is len(text) code points, not caret units, so "
-        "a cluster-moving editor loses foreign text (fake-screen model, not a real editor)"
-    ),
-)
 @pytest.mark.parametrize(
-    "partial", [EMOJI_COMBINING, ARABIC_HARAKAT], ids=["zwj-emoji+combining", "rtl-with-harakat"]
+    "partial",
+    [EMOJI_COMBINING, ARABIC_HARAKAT, ARABIC_PLAIN, "hello"],
+    ids=["zwj-emoji+combining", "rtl-with-harakat", "rtl-plain-control", "ascii-control"],
 )
-def test_desired_commit_keeps_text_before_a_multi_unit_preview(partial):
+def test_commit_keeps_text_before_a_multi_unit_preview(partial):
     screen = FakeScreen(editor="keep|")
     si = StreamingInjector(screen)
     si.inject_partial(partial)
     si.commit("X")
     assert screen.field.text == "keep|X"
+
+
+@pytest.mark.parametrize(
+    ("partial", "presses"),
+    [
+        ("क्षि", 3),  # Devanagari: virama dropped, the spacing vowel sign kept
+        ("سَلام", 4),
+        ("می\u200cشود", 5),  # Persian with a zero-width non-joiner
+        ("\U0001f469\u200d\U0001f4bb", 1),
+        ("e\u0301", 1),
+    ],
+)
+def test_commit_never_presses_more_than_the_visible_characters(partial, presses):
+    screen = FakeScreen(editor="")
+    sent: list[int] = []
+    screen.inject_backspaces = sent.append
+    si = StreamingInjector(screen)
+    si.inject_partial(partial)
+    si.commit("X")
+    assert sent == [presses]
+
+
+def test_commit_does_not_erase_in_a_refused_field():
+    screen = FakeScreen(editor="keep|")
+    si = StreamingInjector(screen, may_erase=lambda: False)
+    si.inject_partial("draft")
+    si.commit("X")
+    assert screen.field.text == "keep|draftX"
 
 
 # ------------------------------------------------------- late partial (SR-005)

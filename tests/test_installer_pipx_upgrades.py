@@ -63,3 +63,16 @@ def test_deb_postinst_upgrades_an_existing_install(
     subprocess.run(["bash", "-c", command.group(1)], env=env, check=True,
                    capture_output=True)
     assert log.read_text(encoding="utf-8").split() == ["install", "upgrade"]
+
+
+def test_deb_postinst_without_a_user_name_does_not_call_su(tmp_path: Path) -> None:
+    # A system service (unattended upgrade) may set neither SUDO_USER nor USER.
+    text = (ROOT / "scripts/build-deb.sh").read_text(encoding="utf-8")
+    body = text.split("DEBIAN/postinst\" <<'EOF'\n", 1)[1].split("\nEOF\n", 1)[0]
+    env, log = _env(tmp_path)
+    _fake(tmp_path / "bin", "su", "exit 1")
+    del env["USER"]
+    env.pop("SUDO_USER", None)
+    subprocess.run(["bash", "-c", body, "postinst", "configure"], env=env, check=True,
+                   capture_output=True)
+    assert not log.exists()

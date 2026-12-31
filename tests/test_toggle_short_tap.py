@@ -227,11 +227,13 @@ def test_xgrab_modifier_starts_on_key_down_in_hold_mode_too():
 
 def test_xgrab_space_tap_still_starts_nothing():
     starts: list[int] = []
-    hk = _xgrab("space", 500, starts.append, lambda: None)
+    # A threshold no loaded machine can outlast between the press and the release.
+    hk = _xgrab("space", 60_000, starts.append, lambda: None)
     hk._handle_press()
-    time.sleep(0.05)
+    timer = hk._timer
     hk._handle_release()
-    time.sleep(0.6)  # past the threshold: a cancelled timer must stay cancelled
+    timer.join(10)  # a cancelled Timer's thread ends at once; a live one waits 60 s
+    assert not timer.is_alive(), "the release did not cancel the hold timer"
     assert starts == []
 
 

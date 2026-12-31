@@ -147,6 +147,40 @@ def test_an_unplugged_handle_is_reported_at_once_not_after_the_window(cv2_world)
     assert cv2_world.clock.now - 1000.0 < STALL_TIMEOUT_S
 
 
+def test_one_failed_read_after_a_suspend_does_not_release_the_camera(cv2_world) -> None:
+    """Windows' monotonic clock counts time asleep."""
+    cv2_world.script = [True, False, False, True]
+    cap = _capture(cv2_world)
+    cap.open()
+    assert cap.read() is not None
+    cv2_world.clock.now += 3600
+    assert cap.read() is None
+    assert cap.read() is None
+    assert cap.read() is not None
+
+
+def test_a_suspend_between_two_failed_reads_does_not_release_the_camera(cv2_world) -> None:
+    cv2_world.script = [False, False, False, True]
+    cap = _capture(cv2_world)
+    cap.open()
+    assert cap.read() is None
+    cv2_world.clock.now += 3600
+    assert cap.read() is None
+    assert cap.read() is None
+    assert cap.read() is not None
+
+
+def test_a_camera_whose_reads_block_is_still_given_up(cv2_world) -> None:
+    cv2_world.tick = 10.0
+    cv2_world.script = [False]
+    cap = _capture(cv2_world)
+    cap.open()
+    assert cap.read() is None
+    with pytest.raises(OSError, match="delivered no frame"):
+        for _ in range(3):
+            cap.read()
+
+
 def test_a_read_that_raises_still_propagates(cv2_world) -> None:
     cv2_world.script = [True, RuntimeError]
     cap = _capture(cv2_world)

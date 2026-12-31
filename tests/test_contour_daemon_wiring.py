@@ -24,7 +24,6 @@ import pytest
 
 from tests.synthetic_voice import SR, glide, hum, silence, white_noise
 from yazses.audio import speech_presence
-from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.config import Config
 from yazses.contour.gesture import gesture_to_command
 from yazses.core.daemon import Daemon
@@ -225,25 +224,22 @@ def test_on_a_real_word_with_a_falling_pitch_is_dictation_not_cancel(
     """
     d = _daemon(monkeypatch, _burst(FALL), no_speech=False, text="no")
     d._cmdsafety.hold("rm -rf build")
-    # A held *command* carries its intent; without it the note would say "held text".
-    d._cmdsafety_intent = CommandIntent(
-        intent=IntentType.TERMINAL, action="run_command", args={"cmd": "rm -rf build"},
-        raw_text="run rm -rf build",
-    )
     with caplog.at_level(logging.INFO, logger="yazses.core.daemon"):
         d._on_hold_end()
     assert "Contour hum" not in caplog.text
     assert d._injector.calls == ["no"]
     assert d._cmdsafety.pending is None
-    assert d.notes == ["Discarded the held command \u2014 it was not confirmed."]
+    assert d.notes == [d._held_discarded_message()]
 
 
 def test_on_a_rise_fall_hum_undoes_the_last_burst_yazses_typed(monkeypatch) -> None:
     d = _daemon(monkeypatch, _burst(_rise_fall()), no_speech=False, text="")
     d._ledger.record("hello")
+    d._sendto_last_burst = "hello"
     d._on_hold_end()
     assert d._injector.keys == [["BackSpace"] * 5]
     assert d._ledger.last_text() == ""
+    assert d._sendto_last_burst == ""
     assert d._injector.calls == []
 
 
@@ -294,6 +290,10 @@ def test_on_a_stop_phrase_spelled_like_a_hum_stays_the_stop_word(monkeypatch, ca
 # check must leave each hook exactly where it would be with the section off.
 
 
+def _no_tool(*_a, **_k):
+    raise FileNotFoundError("no typing tool: nothing was sent")
+
+
 def _raise(*_a, **_k):
     raise RuntimeError("contour broke")
 
@@ -330,7 +330,7 @@ def test_on_a_handler_that_raises_falls_through_to_598_and_keeps_the_ledger(
     """`undo`'s injection fails mid-command: the burst is treated as before, nothing is lost."""
     d = _daemon(monkeypatch, _burst(_rise_fall()), no_speech=True)
     d._ledger.record("hello")
-    monkeypatch.setattr(d._injector, "inject_key_sequence", _raise)
+    monkeypatch.setattr(d._injector, "inject_key_sequence", _no_tool)
     with caplog.at_level(logging.INFO, logger="yazses.core.daemon"):
         d._on_hold_end()
     assert "No speech in a" in caplog.text

@@ -45,6 +45,9 @@ def _format(value) -> str:
 def _is_a_hyphenated_token(expr: str) -> bool:
     """True when the only operator is a hyphen with nothing spaced around it. Pure.
 
+    A date with two slashes, "24/7", "9/11" and "50/50" are not divisions either, and
+    "+1-800" is a phone number whose leading plus is not an operator.
+
     The letters guard in `evaluate` stops prose, but a string of digits and hyphens has
     no letters in it, and a hyphen between two numbers is far more often a range, a
     score, a phone number or a span of years than a subtraction. Measured on a real
@@ -65,16 +68,19 @@ def _is_a_hyphenated_token(expr: str) -> bool:
     expression writes `7 - 3` too. So a hyphen with whitespace on either side still
     computes; a bare `N-N` does not.
 
-    Restricted to `-` on purpose: `+`, `*` and `/` do not appear in dates, scores, phone
-    numbers or version strings, so `2+2*3` is left alone. And the rule only applies when
-    the hyphen is the ONLY operator -- `2+2-3` is unambiguously arithmetic.
+    Restricted to `-` on purpose: `+`, `*` and `/` mostly do not appear between the digits of
+    dates, scores or version strings, so `2+2*3` is left alone. And the rule only applies
+    when no such operator is present -- `2+2-3` is unambiguously arithmetic.
 
     A missed computation costs the user typing the answer; a false one silently replaces
     what they said with a wrong number, which they may never re-read.
     """
-    if re.search(r"[+*/]", expr):
+    expr = expr.strip().lstrip("+")
+    if expr in ("24/7", "9/11", "50/50") or re.fullmatch(r"\d+/\d+/\d+", expr):
+        return True
+    if re.search(r"[+*/]", expr) or " - " in expr:
         return False
-    return re.search(r"(?<=\d)-(?=\d)", expr) is not None and " - " not in expr
+    return re.search(r"(?<=\d)-(?=\d)", expr) is not None
 
 
 def evaluate(text: str):
@@ -82,6 +88,14 @@ def evaluate(text: str):
     t = (text or "").lower()
     t = re.sub(r"\b(what'?s|what is|calculate|compute|equals?|the answer to|how much is)\b", " ", t)
     t = t.replace("percent", "%")
+    spoken = t
+    for word, sym in _WORDS:
+        spoken = re.sub(rf"\b{re.escape(word)}\b", sym, spoken)
+    # A lone "50%", "+1" or "+49" is a value the user dictated, not a sum.
+    if not re.search(r"%\s*of\s*\d|[\d%)]\s*[-+*/]\s*[-+(\d]", spoken):
+        return None
+    if "%" not in spoken and _is_a_hyphenated_token(re.sub(r"[^0-9+\-*/(). ]", "", spoken)):
+        return None
     # "15% of 240" → (15/100*240); bare "15%" → (15/100)
     t = re.sub(r"(\d+(?:\.\d+)?)\s*%\s*of\s*(\d+(?:\.\d+)?)", r"(\1/100*\2)", t)
     t = re.sub(r"(\d+(?:\.\d+)?)\s*%", r"(\1/100)", t)
@@ -107,8 +121,6 @@ def evaluate(text: str):
         return None
     expr = re.sub(r"[^0-9+\-*/().% ]", "", t).strip()
     if not re.search(r"\d", expr) or not re.search(r"[-+*/]", expr):
-        return None
-    if _is_a_hyphenated_token(expr):
         return None
     try:
         value = _safe_eval(ast.parse(expr, mode="eval"))

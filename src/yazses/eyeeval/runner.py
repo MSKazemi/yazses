@@ -122,6 +122,89 @@ _LEAK_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
 #: is the primary defence; this sweep is the second one.
 _MIN_IDENTIFIER_LEN = 3
 
+#: Words this package writes into its own documents. A login or hostname found strictly
+#: *inside* one of them (`mac` in `machine`) is the tool's word, not a leak. Anywhere else it
+#: matches as a substring. A word missing here refuses the write, which is the safe way round.
+_TOOL_WORDS = frozenset(
+    """
+    Apple BLOCKED Debian FAIL Fedora Generation Graphics INCONCLUSIVE Integrated Intel Linux
+    Only PARTIAL PASS PySide PySide6 Python Routing Ryzen Ubuntu Windows abandoned absent
+    accidental accidental_click_count_total accuracy accurately activation
+    activation_latency_ms_p50 activations active active_hold_fraction active_release_fraction
+    age_s aggregates aggregates_only anywhere applied arch asks assessed asset asset_version
+    attempts backend backlit baseline behaviour below below_threshold_fraction block block_s
+    blocked blocked_reason blocks bright build calibration calibration_age_s_p50
+    calibration_points camera camera_class camera_index camera_label candidate cannot capture
+    capture_mode checks class click code commit committed community community_qa completeness
+    completeness_verdict completion completion_rate computed confidence confidence_floor
+    confidence_min confidence_samples config config_hash confirm confirm_destructive contacts
+    contains contains_personal_identifiers contrib correct correct_target correct_target_rate
+    corrections count counted cpu_model cpus cues data data_class deadzone definition deixis
+    delta denied dependencies describes destructive detail detected detection detection_rate
+    deterministically dictation display display_count displays distance distribution does
+    does_not_prove drift drift_blocks duration duration_s during dwell dwell_enabled
+    dwell_hold_frames dwell_ms dwell_radius_px enabled enough environment error error_deg_mean
+    error_px_max error_px_mean error_px_p50 error_px_p90 error_px_rmse eval every exclusion
+    expected explicit external eye_eval_ci eyeeval face face_switch face_switch_blocks
+    facegesture fallback fallback_no_route fallback_rate false false_activation
+    false_activation_count_total false_activations_per_hour feature field figures fingerprint
+    fixtures floor fraction frames freshness freshness_ms from full full_text gain gaze
+    gaze_field gaze_field_measurement gaze_routed gaze_routing_4_pane generated generator
+    gesture git_commit glasses gnome grid grid3x3 hash head head_pointer
+    head_pointer_generated_targets headless headpointer height height_px histogram hits hold
+    hold_threshold host_id hour human identifiers idle idle_timeout_s implicit
+    implicit_candidate_delta_px imports index indicative installs integrated invalid
+    invalid_tracking invalidation jaw_open kernel kind label latency least levels lighting links
+    links_version live logical logical_cpus loss lost macOS machine macos match max_hold_s
+    max_speed_overall max_speed_x max_speed_y mean means measured measurement media mediapipe
+    metrics min_confidence min_hold_frames min_release_frames minimum miss miss_count_total
+    missed mode model movement movement_time_ms_p50 name natural needed none normal not_measured
+    not_stated not_supported numpy only open opencv optional optional_dependencies os_name
+    os_session os_version other overall package packages pane participant participant_id
+    participant_stopped perception perception_backend performed permission permission_denied
+    personal pilot platform platform_system point pointer points privacy protocol protocol_id
+    prove proves provisional python python_version radius ram_gb rate raw_media_retained real
+    reason received recenter recenter_count_total record record_kind record_version recorded
+    records records_source refractory refractory_frames refuse refuse_destructive_fallback
+    release release_threshold release_when_idle replay report reported reports research result
+    result_schema_version results retained rmse route route_dictation routed routing
+    routing_attempts rows runner running sample samples scale schema schema_version scored
+    scored_duration_s scored_trials_expected scored_trials_recorded screen seed serialise
+    session session_id session_type settings sha256 software source speed stale start start_s
+    stated statements status still stopped study study_mode sufficiency summary supported sweep
+    switch synthetic synthetic_replay system target targets task task_seed task_version
+    technical technical_invalidation text there this threshold time timeout timestamp topology
+    topology_fingerprint topology_validity total trace tracking tracking_loss_ms_total
+    tracking_lost tracking_unavailable treat trial trial_time_ms_p50 trials type unavailable
+    unknown unverified usability use_active_levels use_baseline valid validate validation
+    validation_points validity value verdict verdict_definition verdict_source version viewing
+    viewing_distance_cm virtual wanted wayland wayland_gnome wayland_kde wayland_other webcam
+    when width width_px windows with wrong wrong_target wrong_target_corrections
+    wrong_target_rate x86_64 x_gain y_gain yazses yazses_version zone zone_grid zone_hit_rate
+    zone_hits zone_points zones
+    """.split()
+)
+
+
+def _in_tool_word(text: str, start: int, end: int) -> bool:
+    """Is `text[start:end]` only part of one of `_TOOL_WORDS`?
+
+    Both the identifier (`ram_gb`) and the run of letters (`machine` in `a_machine`) are
+    tried. The whole word must be longer than the match: a login that *is* the word matches.
+    """
+    return any(
+        m.start() <= start and end <= m.end() and m.end() - m.start() > end - start and m.group() in _TOOL_WORDS
+        for pattern in (r"\w+", r"[^\W\d_]+")
+        for m in re.finditer(pattern, text)
+    )
+
+
+def _is_tool_digest(path: str, text: str) -> bool:
+    """A hash this tool computed: hex letters spell short names (`ada`, `bee`) by chance."""
+    if re.fullmatch(r"sha256:[0-9a-f]{16}", text):
+        return True
+    return path == "software.git_commit" and re.fullmatch(r"[0-9a-f]{12}", text) is not None
+
 
 class EyeEvalRunError(RuntimeError):
     """A run could not produce a result, or produced one that must not be written."""
@@ -667,9 +750,10 @@ def privacy_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> l
     (ADR-021). The lowercase form of the same name almost always arrives inside a path,
     which the `/home/<name>` pattern catches regardless of case handling.
 
-    A login or hostname matches only as a whole word (`_` counts as part of a word), so a
-    login `mac` or `tim` is not found inside this tool's own `machine` or `timestamp` keys
-    and every result on that account refused. The home directory is matched anywhere.
+    A login or hostname is matched as a substring, so `evelyn_laptop` and `evelynpc` are
+    both found. The exceptions are this tool's own words and digests (`_TOOL_WORDS`): without
+    them a login `mac` or `tim` is found inside `machine` or `timestamp` and every result on
+    that account is refused. The home directory has no exception.
 
     Key names are swept too -- a key *named* after the login would leak just as well as a
     value -- but the `FORBIDDEN_FIELD_TOKENS` rule is not repeated here:
@@ -678,19 +762,15 @@ def privacy_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> l
     """
     problems: list[str] = []
     ids = identifiers or LocalIdentifiers()
-    needles: list[tuple[re.Pattern[str], str]] = []
-
-    def _word(value: str) -> re.Pattern[str]:
-        return re.compile(rf"(?<!\w){re.escape(value)}(?!\w)")
-
+    needles: list[tuple[str, str, bool]] = []  # value, label, tool words excepted
     if len(ids.hostname) >= _MIN_IDENTIFIER_LEN:
-        needles.append((_word(ids.hostname), "this machine's hostname"))
+        needles.append((ids.hostname, "this machine's hostname", True))
     for name in ids.usernames:
         if len(name) >= _MIN_IDENTIFIER_LEN:
-            needles.append((_word(name), "this account's login name"))
+            needles.append((name, "this account's login name", True))
     for home in ids.home_paths:
         if len(home) >= _MIN_IDENTIFIER_LEN:
-            needles.append((re.compile(re.escape(home)), "this account's home directory"))
+            needles.append((home, "this account's home directory", False))
 
     for path, text in _walk_strings(doc, ""):
         for label, pattern in _LEAK_PATTERNS:
@@ -708,8 +788,14 @@ def privacy_problems(doc: Any, identifiers: LocalIdentifiers | None = None) -> l
         # anywhere else, or in an altered generator value, still matches below.
         if path == "software.generator" and text == GENERATOR:
             continue
-        for needle, label in needles:
-            if needle.search(text):
+        for needle, label, excepted in needles:
+            # A lookahead, so overlapping occurrences are each judged.
+            found = (m.start() for m in re.finditer(f"(?={re.escape(needle)})", text))
+            if excepted:
+                if _is_tool_digest(path, text):
+                    continue
+                found = (i for i in found if not _in_tool_word(text, i, i + len(needle)))
+            if next(found, None) is not None:
                 problems.append(
                     f"{path}: contains {label}. A result is shared in a public issue and "
                     f"public content persists in mirrors and archives, so the value must "

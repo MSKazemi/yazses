@@ -102,3 +102,17 @@ def test_the_old_accessor_still_answers() -> None:
     """`detect_style_command` is the published name; it now delegates."""
     assert detect_style_command("make this kebab case hello") == "kebab"
     assert detect_style_command("nothing here") is None
+
+
+@pytest.mark.parametrize(
+    "text, payload",
+    [
+        ("İstanbul in snake case", "İstanbul"),
+        ("İstanbul make this snake case", "İstanbul "),
+        ("İİ make this snake case hello world", "hello world"),
+        ("make this snake case İzmir", "İzmir"),
+    ],
+)
+def test_a_dotted_capital_i_does_not_shift_the_payload(text: str, payload: str) -> None:
+    """ "İ" lowercases to two characters; offsets must still fit the original."""
+    assert split_style_command(text) == ("snake", payload)

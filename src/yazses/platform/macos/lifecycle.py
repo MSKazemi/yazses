@@ -2,9 +2,12 @@
 
 from __future__ import annotations
 
+import contextlib
+import logging
 import os
 import signal
 import subprocess
+import time
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -12,10 +15,17 @@ from yazses.platform.base import Paths
 from yazses.system.relaunch import Mode, command_for
 from yazses.system.single_instance import holder_pid
 
+log = logging.getLogger(__name__)
+
 _LABEL = "com.yazses.daemon"
 
 #: The lock the daemon holds for its whole life (``core/daemon.py``), under ``data_dir``.
 _LOCK_NAME = "daemon.lock"
+
+#: How long to wait for a booted-out agent to disappear: 30 s, longer than launchd's
+#: documented default ``ExitTimeOut`` of 20 s before it kills the job.
+_UNLOAD_POLLS = 150
+_UNLOAD_POLL_S = 0.2
 
 
 def command_is_yazses(command: str) -> bool:
@@ -117,6 +127,11 @@ class MacosLifecycle:
     def _plist_path(self) -> Path:
         return Path.home() / "Library" / "LaunchAgents" / f"{_LABEL}.plist"
 
+    @property
+    def _disabled_copy(self) -> Path:
+        """The plist :meth:`uninstall_autostart` removed; launchd may still hold it."""
+        return self._paths.data_dir / "launch-agent-disabled.plist"
+
     def install_autostart(self) -> None:
         self._plist_path.parent.mkdir(parents=True, exist_ok=True)
         log_dir = self._paths.log_dir
@@ -126,44 +141,133 @@ class MacosLifecycle:
             stdout=log_dir / "stdout.log",
             stderr=log_dir / "stderr.log",
         )
-        self._plist_path.write_text(plist, encoding="utf-8")
         uid = os.getuid()
+        # launchd keeps the definition it bootstrapped and refuses a second bootstrap,
+        # so a changed plist takes effect now only after a bootout. An unchanged one is
+        # left alone: bootout would stop a daemon that launchd is running.
+        loaded = self._is_loaded()
+        on_disk = _read(self._plist_path)
+        current = on_disk
+        if current is None:  # disabled earlier in this login session
+            current = _read(self._disabled_copy)
+        data = plist.encode("utf-8")
+        if loaded and current == data:
+            if on_disk is None:
+                _replace_file(self._plist_path, data)
+            self._drop_disabled_copy()
+            return
+        # Written before the bootout, which can end this process.
+        _replace_file(self._plist_path, data)
+        if loaded:
+            # launchd sets this to the job's label, and children inherit it. A bootout
+            # from inside the job kills the caller before it can bootstrap again.
+            if os.environ.get("XPC_SERVICE_NAME") == _LABEL:
+                self._drop_disabled_copy()
+                log.info("Login item changed; launchd will load it at the next login.")
+                return
+            try:
+                self._unload(uid)
+            except RuntimeError:
+                # The old job stayed, so the old file (or its absence) stays with it
+                # and the next attempt still sees a difference.
+                if on_disk is None:
+                    self._plist_path.unlink(missing_ok=True)
+                else:
+                    _replace_file(self._plist_path, on_disk)
+                raise
+        self._drop_disabled_copy()
         result = subprocess.run(
             ["launchctl", "bootstrap", f"gui/{uid}", str(self._plist_path)],
             check=False,
             capture_output=True,
             text=True,
         )
-        # bootstrap also fails when the agent is already loaded, so ask launchd before
-        # calling it a failure. Callers report the exception; a silent return here made
-        # `yazses autostart enable` claim success for an agent launchd had refused.
-        if result.returncode != 0 and not self.is_autostart_installed():
-            detail = (result.stderr or result.stdout or "").strip().splitlines()
+        # A non-zero bootstrap can also mean something else loaded the agent meanwhile,
+        # so ask launchd before calling it a failure. Callers report the exception; a
+        # silent return here made `yazses autostart enable` claim success for an agent
+        # launchd had refused.
+        if result.returncode != 0 and not self._is_loaded():
             raise RuntimeError(
-                "launchctl bootstrap failed: "
-                f"{detail[-1] if detail else f'exit status {result.returncode}'} "
+                f"launchctl bootstrap failed: {_reason(result)} "
                 f"(the login item was written to {self._plist_path} but is not loaded)"
             )
 
-    def uninstall_autostart(self) -> None:
-        uid = os.getuid()
-        subprocess.run(
+    def _drop_disabled_copy(self) -> None:
+        # The plist speaks for itself again. A copy left behind would, once the file
+        # is deleted by hand, vouch for a job that was since reloaded with another.
+        self._disabled_copy.unlink(missing_ok=True)
+
+    def _unload(self, uid: int) -> None:
+        """Boot the agent out and wait until launchd no longer lists it.
+
+        The exit status of ``bootout`` is not used to decide: the job can still be
+        stopping when the command returns, so only ``print`` says it is gone.
+        """
+        result = subprocess.run(
             ["launchctl", "bootout", f"gui/{uid}/{_LABEL}"],
             check=False,
+            capture_output=True,
+            text=True,
         )
-        self._plist_path.unlink(missing_ok=True)
+        for _ in range(_UNLOAD_POLLS):
+            if not self._is_loaded():
+                return
+            time.sleep(_UNLOAD_POLL_S)
+        reason = f": {_reason(result)}" if result.returncode != 0 else ""
+        raise RuntimeError(
+            f"launchctl bootout did not unload the running login item{reason} "
+            f"({self._plist_path} was not changed)"
+        )
 
-    def is_autostart_installed(self) -> bool:
-        if not self._plist_path.exists():
-            return False
-        uid = os.getuid()
+    def _is_loaded(self) -> bool:
         result = subprocess.run(
-            ["launchctl", "print", f"gui/{uid}/{_LABEL}"],
+            ["launchctl", "print", f"gui/{os.getuid()}/{_LABEL}"],
             capture_output=True,
             text=True,
             check=False,
         )
         return result.returncode == 0
+
+    def uninstall_autostart(self) -> None:
+        """Remove the login item and leave the running daemon alone.
+
+        No ``launchctl bootout``: it stops the job, and so a daemon that launchd
+        started. Without the plist there is nothing to load at the next login. The
+        job stays loaded until logout, still restarting the daemon if it crashes.
+        """
+        previous = _read(self._plist_path)
+        if previous is not None:
+            # Lets a re-enable see that the loaded job needs no reload. Without the
+            # copy it reloads, which is safe, so a failed write is not an error.
+            with contextlib.suppress(OSError):
+                self._disabled_copy.parent.mkdir(parents=True, exist_ok=True)
+                self._disabled_copy.write_bytes(previous)
+        self._plist_path.unlink(missing_ok=True)
+
+    def is_autostart_installed(self) -> bool:
+        return self._plist_path.exists() and self._is_loaded()
+
+
+def _read(path: Path) -> bytes | None:
+    """The contents of *path*, or None when there is no such file."""
+    try:
+        return path.read_bytes()
+    except FileNotFoundError:
+        return None
+
+
+def _replace_file(path: Path, data: bytes) -> None:
+    """Write *data* so that *path* is never left truncated."""
+    target = Path(os.path.realpath(path))  # keep a symlinked plist a symlink
+    temporary = target.with_name(target.name + ".tmp")
+    temporary.write_bytes(data)
+    os.replace(temporary, target)
+
+
+def _reason(result: subprocess.CompletedProcess[str]) -> str:
+    """The last line ``launchctl`` printed, else its exit status."""
+    lines = (result.stderr or result.stdout or "").strip().splitlines()
+    return lines[-1] if lines else f"exit status {result.returncode}"
 
 
 def render_launch_agent(argv: list[str], *, stdout: Path, stderr: Path) -> str:

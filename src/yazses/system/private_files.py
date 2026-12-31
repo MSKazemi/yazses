@@ -39,6 +39,7 @@ from __future__ import annotations
 import errno
 import logging
 import os
+import stat
 import tempfile
 import time
 from pathlib import Path
@@ -200,18 +201,6 @@ def replace_file(src: str | Path, dst: Path) -> None:
             time.sleep(_REPLACE_RETRY_S)
 
 
-def _keep_stricter_mode(new: str, old: Path) -> None:
-    """Carry a mode stricter than ``0600`` from ``old`` to its replacement. Best effort."""
-    try:
-        keep = os.stat(old).st_mode & PRIVATE_FILE_MODE
-        if keep != PRIVATE_FILE_MODE:
-            os.chmod(new, keep)
-    except FileNotFoundError:
-        pass  # a first write: there is no old file whose mode could be carried over
-    except OSError:
-        log.debug("could not keep the permissions of %s", old, exc_info=True)
-
-
 def _sync_dir(path: Path) -> None:
     """Flush a directory entry (a rename) to disk. POSIX only, best effort."""
     if not _posix():
@@ -249,6 +238,18 @@ def replace_private_bytes(path: str | Path, data: bytes) -> None:
     _replace_private(path, data, "wb", None)
 
 
+def _keep_stricter_mode(fd: int, target: Path) -> None:
+    """Carry over an existing ``target``'s mode where it is stricter than ``0600``."""
+    if not _posix():
+        return
+    try:
+        mode = stat.S_IMODE(os.lstat(target).st_mode) & PRIVATE_FILE_MODE
+        if mode != PRIVATE_FILE_MODE:
+            os.fchmod(fd, mode)
+    except OSError:  # no file yet, or a filesystem without modes
+        pass
+
+
 def _replace_private(
     path: str | Path, content: str | bytes, mode: str, encoding: str | None
 ) -> None:
@@ -268,9 +269,8 @@ def _replace_private(
         with fh:
             fh.write(content)
             fh.flush()
+            _keep_stricter_mode(fd, p)
             os.fsync(fh.fileno())
-        if _posix():
-            _keep_stricter_mode(tmp, p)
         replace_file(tmp, p)
     except BaseException:
         try:

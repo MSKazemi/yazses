@@ -403,6 +403,15 @@ _RULES: tuple[tuple[str, tuple[str, ...], str, str, str, str | None], ...] = (
         # `inject/clipboard.PasteUnavailable`: the copy worked, only the keypress did
         # not. Without this the user is told the words are gone while they are one
         # Ctrl+V away.
+        "inject-partly-typed-copied",
+        ("copiedafterpartialtyping",),
+        "Typing failed; your words are on the clipboard",
+        "Part of the text may already be typed, so YazSes did not paste it again.",
+        "Check where you were typing, delete any partial text, then press Ctrl+V "
+        "(Ctrl+Shift+V in a terminal).",
+        f"{_DOCS}/troubleshooting.html",
+    ),
+    (
         "inject-copied-not-pasted",
         ("pasteunavailable",),
         "Your words are on the clipboard",

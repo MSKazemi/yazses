@@ -198,7 +198,8 @@ def test_the_real_wall_has_no_dead_profile_links():
     Offline and network-free: it compares the rc against a known-departed login rather than
     hitting the API, so it cannot flake in CI. The live account check lives in the script.
     """
-    departed = {"waterlemonnn"}  # deleted 2026-08-11; the work stays credited
+    # Accounts that no longer resolve (seen 2026-08-11 and 2026-12-25).
+    departed = {"waterlemonnn", "YuuGR1337", "HarshRajSinghania"}  # still credited
     bad = [
         login
         for login, url in _rc_profiles().items()

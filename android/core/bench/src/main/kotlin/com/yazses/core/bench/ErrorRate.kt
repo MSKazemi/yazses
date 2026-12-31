@@ -33,8 +33,8 @@ enum class TextNormalizer { SIMPLE, WHISPER_ENGLISH }
  * WER and CER by Levenshtein distance over normalised tokens.
  *
  * Mirrors the desktop: WER is jiwer-style word edit distance (benchmark/bench_wer.py:35,227),
- * CER is per code point over the zh-eval-v1 view with whitespace and punctuation removed
- * (benchmark/mandarin_metrics.py:69-71, :140, :186-190).
+ * CER is per code point over the zh-eval-v1 "normalized" view (see [charTokens])
+ * (benchmark/mandarin_metrics.py).
  *
  * WER takes a [TextNormalizer]. Pass [TextNormalizer.WHISPER_ENGLISH] to match the desktop
  * benchmark's English WER. The default, [TextNormalizer.SIMPLE], is this module's own rule and is
@@ -126,15 +126,50 @@ object Wer {
     fun whisperWordTokens(normalised: String): List<String> =
         normalised.split(" ").filter { it.isNotEmpty() }
 
-    /** Code points with whitespace and punctuation removed (zh-eval-v1 view, mandarin_metrics.py). */
+    /**
+     * The code points of the desktop's zh-eval-v1 "normalized" view (mandarin_metrics.py,
+     * normalize_zh_eval_v1): NFC, width folding, case folding, then whitespace (Python's set, so
+     * U+00A0 too) and punctuation removed.
+     */
     fun charTokens(text: String): List<String> {
-        val out = mutableListOf<String>()
+        val folded = StringBuilder(text.length)
         Normalizer.normalize(text, Normalizer.Form.NFC).codePoints().forEach { cp ->
-            if (!Character.isWhitespace(cp) && !isPunctuation(Character.getType(cp))) {
+            folded.append(caseFold(foldWidth(cp)))
+        }
+        val out = mutableListOf<String>()
+        folded.toString().codePoints().forEach { cp ->
+            val space = Character.isBmpCodePoint(cp) && isPySpace(cp.toChar())
+            if (!space && !isPunctuation(Character.getType(cp))) {
                 out += String(Character.toChars(cp))
             }
         }
         return out
+    }
+
+    /** Full-width ASCII, the ideographic space and half-width CJK punctuation to their usual forms. */
+    private fun foldWidth(cp: Int): Int = when (cp) {
+        in 0xFF01..0xFF5E -> cp - 0xFEE0
+        0x3000 -> 0x20
+        0xFF61 -> 0x3002
+        0xFF62 -> 0x300C
+        0xFF63 -> 0x300D
+        0xFF64 -> 0x3001
+        else -> cp
+    }
+
+    /**
+     * Python `str.casefold()` of one code point, which Java lacks. Lower, upper, lower agrees with it
+     * except for the three cases listed first (checked over every code point with Python's own
+     * lower and upper, Unicode 15; not run on a JVM).
+     */
+    private fun caseFold(cp: Int): String {
+        val c = String(Character.toChars(cp))
+        return when (cp) {
+            0x131 -> c // dotless i: upper-casing would turn it into a plain i
+            0x1E9E -> "ss"
+            in 0x13A0..0x13F5, in 0x13F8..0x13FD, in 0xAB70..0xABBF -> c.uppercase(Locale.ROOT) // Cherokee
+            else -> c.lowercase(Locale.ROOT).uppercase(Locale.ROOT).lowercase(Locale.ROOT)
+        }
     }
 
     fun wer(

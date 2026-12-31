@@ -229,6 +229,40 @@ def test_an_uncover_and_an_idle_probe_leave_a_withheld_owner_released():
     assert switch.prepare_probe(consumer) is True
 
 
+def _covered_then_replugged():
+    """A withheld face switch on index 1, a covered camera on index 0, then the two swap."""
+    listed = {0: "covered cam", 1: "other cam"}
+    switch = CameraSwitch()
+    switch.set_identity(listed.get)
+    gaze, face = _Owner("gaze", 0), _Owner("facegesture", 1)
+    switch.register(gaze.consumer())
+    switch.register(face.consumer())
+    assert switch.cover(0) is True
+    switch.withhold(["facegesture"])
+    listed.update({0: "other cam", 1: "covered cam"})
+    return switch, listed, face
+
+
+def test_restore_does_not_open_an_index_the_covered_camera_may_have_moved_to():
+    switch, _listed, face = _covered_then_replugged()
+    assert switch.restore(["facegesture"]) == ("facegesture",)
+    assert face.calls == ["pause"]
+    assert switch.parked == ("facegesture",)
+    assert any("index 1" in note for note in switch.status().notes)
+    switch.set(True)
+    assert face.calls == ["pause", "resume"], "`camera on` looks again"
+    assert switch.parked == ()
+
+
+def test_the_uncover_reopens_an_owner_the_restore_left_closed():
+    switch, listed, face = _covered_then_replugged()
+    switch.restore(["facegesture"])
+    listed.update({0: "covered cam", 1: "other cam"})
+    assert switch.uncover(0) is True
+    assert face.calls == ["pause", "resume"]
+    assert switch.parked == ()
+
+
 def test_an_owner_registered_while_withheld_is_paused_at_once():
     switch = CameraSwitch()
     first = _Owner("facegesture")

@@ -294,7 +294,7 @@ def test_the_clipboard_fallback_warning_carries_no_text(root_capture, monkeypatc
     def run(argv, *_a, check=False, **_k):
         calls.append(list(argv))
         if argv[0] == "wtype" and "--" in argv:
-            raise subprocess.CalledProcessError(1, argv)
+            raise subprocess.CalledProcessError(1, argv, stderr="Wayland connection failed")
         return subprocess.CompletedProcess(argv, 0, stdout="", stderr="")
 
     monkeypatch.setattr(subprocess, "run", run)

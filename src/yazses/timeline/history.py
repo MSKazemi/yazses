@@ -40,6 +40,14 @@ class InjectionTimeline:
         """The concatenation of live events (for inspection/tests)."""
         return "".join(self._events)
 
+    def newest(self) -> str:
+        """The newest live event ("" if none)."""
+        return self._events[-1] if self._events else ""
+
+    def undone_length(self) -> int:
+        """Characters the latest :meth:`undo` took off the newest event (0 if none)."""
+        return len(self._redo[-1]) if self._redo else 0
+
     def clear(self) -> None:
         """Forget both stacks: the window or caret changed, so no delta applies."""
         self._events.clear()
@@ -177,7 +185,7 @@ def parse_timeline_command(text: str):
     """
     if not text:
         return None
-    norm = text.strip().lower().rstrip(".?!,").strip()
+    norm = text.strip().lower().rstrip(".?!,\u2026").strip()
     m = _TIMELINE_RE.match(norm)
     if not m:
         return None

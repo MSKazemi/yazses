@@ -1879,14 +1879,14 @@
     {
       "type": "library",
       "name": "packaging",
-      "version": "26.2",
-      "purl": "pkg:pypi/packaging@26.2",
-      "bom-ref": "pkg:pypi/packaging@26.2",
+      "version": "26.4",
+      "purl": "pkg:pypi/packaging@26.4",
+      "bom-ref": "pkg:pypi/packaging@26.4",
       "scope": "required",
       "hashes": [
         {
           "alg": "SHA-256",
-          "content": "ff452ff5a3e828ce110190feff1178bb1f2ea2281fa2075aadb987c2fb221661"
+          "content": "c4b671c41ddb9bf26e543c37723610d28fb6bf7affc4da17cf048d419d2c062a"
         }
       ]
     },

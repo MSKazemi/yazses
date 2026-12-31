@@ -25,7 +25,9 @@ _DRYRUN = {"rm": "rm -i", "rsync": "rsync --dry-run", "mv": "mv -i", "git clean"
 def parse_stages(text: str):
     """Split a spoken pipeline into stage phrases. Pure."""
     parts = _SPLIT.split(text or "")
-    return [p.strip() for p in parts if p.strip()]
+    # A full stop after a word is the decoder's; "grep ." and "grep a.*" keep theirs.
+    parts = [re.sub(r"(?<=\w)[.!?\u2026]+$", "", p.strip()) for p in parts]
+    return [p for p in parts if p]
 
 
 #: A search stage: a verb, any number of connecting words, then the pattern.

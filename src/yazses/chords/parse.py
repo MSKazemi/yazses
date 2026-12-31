@@ -50,6 +50,9 @@ def _resolve_key(rest: str):
 def parse_chord(text: str):
     """Parse a spoken chord into a list of :class:`KeyChord` (repeated), or ``None``. Pure."""
     t = (text or "").strip().lower()
+    # The decoder writes "Press control, shift, P." or "Control-C.".
+    t = re.sub(r"[,.!?;:\u2026]+(?=\s|$)", "", t)
+    t = re.sub(r"(?<=[a-z])[-+](?=\w)", " ", t)
     t = re.sub(r"^(?:press|hit|type|key|do|send)\s+", "", t)
 
     repeat = 1
