@@ -6,11 +6,11 @@ alternates:
 ---
 
 **Read this in other languages:** [English](../index.md) · [Deutsch](../de/index.md) · Nederlands · [Tiếng Việt](../vi/index.md) · [Türkçe](../tr/index.md) · [bahasa Indonesia](../id/index.md) · [español](../es/index.md) · [français](../fr/index.md) · [italiano](../it/index.md) · [polski](../pl/index.md) · [português do Brasil](../pt-BR/index.md) · [svenska](../sv/index.md) · [čeština](../cs/index.md) · [ελληνικά](../el/index.md) · [Русский](../ru/index.md) · [українська](../uk/index.md) · [اردو](../ur/index.md) · [العربية](../ar/index.md) · [فارسی](../fa/index.md) · [हिंदी](../hi/index.md) · [বাংলা](../bn/index.md) · [தமிழ்](../ta/index.md) · [తెలుగు](../te/index.md) · [ไทย](../th/index.md) · [日本語](../ja/index.md) · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md) · [한국어](../ko/index.md)
-<!-- yazses-l10n: locale=nl; source=README.md; source_sha=3baacb8; scope=partial;status=active; reviewer=@vithursika-->
+<!-- yazses-l10n: locale=nl; source=README.md; source_sha=3baacb8; scope=partial; status=active; reviewer=@vithursika -->
 
 # YazSes
 
-YazSes is een gratis, opensource, offline dienst om spraak te dicteren op Linux, macOS en Windows. Houd een toets ingedrukt, spreek, en laat los; de tekst verschijnt waar je aan het typen bent. Alles draait op je eigen machine: geen cloud, geen account, geen abonnement.  
+YazSes is een gratis, opensource, offline dienst om spraak te dicteren op Linux, macOS en Windows. Houd een toets ingedrukt, spreek, en laat los; de tekst verschijnt waar je aan het typen bent. Alles draait op je eigen machine: geen cloud, geen account, geen abonnement.
 
 ## Installatie
 
