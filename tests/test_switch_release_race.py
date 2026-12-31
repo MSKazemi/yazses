@@ -89,7 +89,8 @@ def test_an_old_release_is_not_retried_over_a_newer_hold():
     newer: list[str] = []
     with _in_thread(hold.release, end) as raised:
         hold.release()
-        assert hold.start(lambda: None, lambda: newer.append("ended"))
+        started = hold.start(lambda: None, lambda: newer.append("ended"))
+        assert started
     assert end.calls == 1 and len(raised) == 1 and newer == []
     assert hold.release() is True and newer == ["ended"]
 
