@@ -246,7 +246,7 @@ def reconcile_with_daemon(
     return status, detail
 
 
-_GRANT_LABELS = {"input_monitoring": "Input Monitoring"}
+_GRANT_LABELS = {"input_monitoring": "Input Monitoring", "keyboard_capture": "Accessibility"}
 
 
 def stale_grant_note(names: list[str]) -> str:

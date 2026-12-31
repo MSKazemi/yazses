@@ -32,6 +32,10 @@ log = logging.getLogger(__name__)
 # deliberately well under ``store.capture_gap_threshold``'s 10 s floor.
 _STALL_REPORT_S = 5.0
 
+# How long ``stop_capture`` waits for the live worker before returning to its caller,
+# which is an IPC request or the daemon's shutdown. ``finalize`` waits out the rest.
+_STOP_DRAIN_S = 30.0
+
 
 class MeetingController:
     def __init__(
@@ -224,11 +228,19 @@ class MeetingController:
                 self._queue.put((tail, self._seg.last_start_s))
             self._queue.put(None)
             if self._worker is not None:
-                self._worker.join(timeout=30.0)
+                self._worker.join(timeout=_STOP_DRAIN_S)
         return self._session.stop()
 
     def finalize(self, audio) -> dict:
         """Run the batch diarization post-pass + optional notes; write outputs. Heavy."""
+        # A decoder slower than speech can still hold a backlog after `stop_capture`
+        # gave up waiting. Left running it would share the engine with the batch pass,
+        # be missing from the live word count, and go on writing into the folder after
+        # the meeting's lock is released. Never waits while capture is still on: the
+        # worker's end marker is only queued at stop.
+        if not self._running and self._worker is not None and self._worker.is_alive():
+            log.info("Meeting %s: waiting for the live transcript to finish.", self.meeting_id)
+            self._worker.join()
         profiles = None
         embedder = None
         if (

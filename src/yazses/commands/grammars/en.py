@@ -20,6 +20,11 @@ _NUM_WORDS = {
 _OUTER_PUNCT = " \t\r\n.,!?;:\"'`…"
 
 
+# One sentence mark (or ellipsis) stuck to the end of a word. A free-standing "." or
+# "..", and the dots of "../.." or "./...", are arguments and stay.
+_SENTENCE_MARK = re.compile(r"(?<=[^\s/\\.!])(?:\.\.\.|[.!?,;:…])$")
+
+
 def normalise_numwords(text: str) -> str:
     """Replace English spelled-out numbers with digits, case-insensitively."""
     pattern = re.compile(r'\b(' + '|'.join(_NUM_WORDS) + r')\b', re.IGNORECASE)
@@ -33,6 +38,18 @@ def strip_outer_punct(text: str) -> str:
 
 def normalise(text: str) -> str:
     return normalise_numwords(strip_outer_punct(text))
+
+
+def verbatim(text: str) -> str:
+    """The utterance for free-text arguments: only the STT's decoration is removed.
+
+    Quotes are removed only when they wrap the whole utterance, so ``echo 'hi'`` keeps
+    both of its own. Number words stay as spoken.
+    """
+    spoken = _SENTENCE_MARK.sub("", text.strip()).rstrip()
+    if len(spoken) > 1 and spoken[0] in "\"'`" and spoken[-1] == spoken[0]:
+        spoken = _SENTENCE_MARK.sub("", spoken[1:-1].strip())
+    return spoken.lstrip(_OUTER_PUNCT)
 
 
 _rules: list[GrammarRule] = []
@@ -121,4 +138,5 @@ ENGLISH_GRAMMAR = CommandGrammar(
     language="en",
     rules=tuple(_rules),
     normalise=normalise,
+    verbatim=verbatim,
 )

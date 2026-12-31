@@ -258,9 +258,11 @@ def save_baseline(path: Path, baseline: Baseline) -> Path:
     merged[baseline.gesture] = baseline
     payload = {"version": 1, "baselines": [b.to_dict() for b in merged.values()]}
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    # Imported here: only a write needs it, and these modules otherwise import nothing
+    # from the rest of YazSes (test_facegesture_detector_edges guards that).
+    from yazses.system.configedit import replace_text_atomic
+
+    replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
     return path
 
 
@@ -282,9 +284,11 @@ def reset_baseline(path: Path, gesture: str | None = None) -> bool:
         path.unlink(missing_ok=True)
         return True
     payload = {"version": 1, "baselines": [b.to_dict() for b in current.values()]}
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    # Imported here: only a write needs it, and these modules otherwise import nothing
+    # from the rest of YazSes (test_facegesture_detector_edges guards that).
+    from yazses.system.configedit import replace_text_atomic
+
+    replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
     return True
 
 

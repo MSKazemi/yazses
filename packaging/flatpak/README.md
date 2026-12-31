@@ -46,12 +46,10 @@ not in a footnote. Do not ship a build that cannot type and describe it as if it
 
 ## Before submitting
 
-1. Generate the dependency modules with
-   [flatpak-pip-generator](https://github.com/flatpak/flatpak-builder-tools):
-
-   ```sh
-   python3 flatpak-pip-generator --runtime=org.kde.Sdk//6.7 yazses --output python3-yazses
-   ```
+1. Generate the dependency modules by running the Flatpak workflow
+   (`.github/workflows/flatpak.yml`) with `regenerate` checked, and commit the artifact it
+   uploads. It uses `req2flatpak`; `flatpak-pip-generator` fails on this SDK (the manifest
+   header says why).
 
    Regenerate whenever the base dependencies in `pyproject.toml` change. Do not hand-edit
    the result — a generated file is reviewable as a regeneration, a hand-edited one is not.
@@ -87,6 +85,12 @@ not in a footnote. Do not ship a build that cannot type and describe it as if it
 
 ## Runtime choice
 
-`org.kde.Platform` rather than the GNOME runtime, because it carries Qt 6 and PySide6 —
-which the voice-activity overlay and tray icon need — is in the base install. Pulling
-PySide6 through pip against the GNOME runtime means building Qt inside the sandbox.
+`org.kde.Platform` rather than the GNOME runtime, because it carries Qt 6. It does **not**
+carry PySide6, and nothing here adds it: in `pyproject.toml` PySide6 is the `desktop` extra,
+not a base dependency, and `python3-yazses.json` contains only the base set.
+
+So a build from this manifest has no Settings window, tray icon or voice-activity overlay,
+although the launcher in `com.mskazemi.YazSes.desktop` runs `yazses settings` and the store
+listing has an overlay screenshot. Resolve that before submitting, either by adding PySide6
+(as a generated dependency, or through Flathub's `io.qt.PySide.BaseApp`) or by changing the
+launcher and the listing to match.

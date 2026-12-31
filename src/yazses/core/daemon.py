@@ -13,6 +13,7 @@ import dataclasses
 import functools
 import logging
 import os
+import re
 import signal
 import subprocess
 import sys
@@ -39,6 +40,7 @@ if TYPE_CHECKING:
     from yazses.gaze.camera_binding import CameraBinding, CameraRef
     from yazses.gaze.refine_runtime import RefinementRuntime
     from yazses.gaze.targeter import GazeTargeter
+    from yazses.handsfree.switchhold import SwitchHold
     from yazses.hesitation.stream import HesitationMonitor
     from yazses.hotkeys.toggle import ToggleTurn
     from yazses.inject.replace import InjectionTally, ReplacementOutcome, ReplacementSteps, Wording
@@ -79,11 +81,14 @@ from yazses.audio.speech_presence import (
 from yazses.audio.vad_calibrated import is_silent_calibrated
 from yazses.cmdsafety.classify import ConfirmGate
 from yazses.commands.dispatch import dispatch as cmd_dispatch
+from yazses.commands.dispatch import types_text
 from yazses.commands.grammar import CommandIntent, IntentType, classify
 from yazses.commands.grammars.registry import resolve_command_language
 from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
-from yazses.config import Config, RedactionConfig, load_config
+from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
+from yazses.core.inflight import InFlight
+from yazses.inject.erase import backspace_count
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
@@ -92,13 +97,14 @@ from yazses.platform.base import (
     PRIMARY_MODIFIER_CMD,
     PRIMARY_MODIFIER_CTRL,
     HotkeyBackend,
+    HotkeyPermissionError,
     InjectorBackend,
     IpcServer,
     TrayState,
 )
 from yazses.postprocess.cjk import count_words
 from yazses.postprocess.cleaner import clean_text
-from yazses.postprocess.llm_cleanup import LlmCleaner, build_cleaner
+from yazses.postprocess.llm_cleanup import LlmCleaner, build_cleaner, join_added_lines
 from yazses.postprocess.prosody import Word, annotate
 from yazses.postprocess.punch_in import apply_top_candidate
 from yazses.postprocess.spacing import continuation_prefix
@@ -150,6 +156,12 @@ _ASK_HUMAN_POLL_S = 0.05
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
+#: Commands that only move or scroll, so they still reach the app while staged text is
+#: pending. Anything not listed is held: it could edit or submit the document.
+_RUNS_WHILE_STAGED = frozenset({
+    "page_up", "page_down", "line_home", "line_end",
+    "arrow_up", "arrow_down", "arrow_left", "arrow_right",
+})
 #: How often a latched toggle recording (`[hotkey] mode = "toggle"`, #869) is checked
 #: against the `max_record_seconds` cap and for having ended some other way.
 _TOGGLE_POLL_S = 0.1
@@ -198,6 +210,40 @@ _BIOSIGNAL_FRESH_S = 1.0
 _BIOSIGNAL_REARM_AFTER_MS = 1500.0
 #: How often the biosignal watcher feeds and polls the hands-free gate.
 _BIOSIGNAL_GUARD_POLL_S = 0.1
+#: The camera inputs `handsfree pause` stops through the camera switch while the global stop
+#: is off (#1017): camera-consumer name -> the name the reply and the panel use. With the
+#: gate on, `handsfree pause` pauses the gate and does not touch them, as before.
+_HANDSFREE_CAMERA_INPUTS: dict[str, str] = {"facegesture": "Face switch", "gaze": "Gaze"}
+#: Shown by `yazses camera status` while `handsfree pause` holds a camera input.
+_HANDSFREE_CAMERA_NOTE = (
+    "Paused by `yazses handsfree pause`: {names}. `yazses camera on` does not reopen them; "
+    "`yazses handsfree resume` does."
+)
+
+
+def _handsfree_paused_inputs(switch) -> tuple[str, ...]:
+    """The user-facing names of the camera inputs `handsfree pause` holds now (#1017)."""
+    if switch is None:
+        return ()
+    return tuple(
+        _HANDSFREE_CAMERA_INPUTS[name] for name in switch.withheld
+        if name in _HANDSFREE_CAMERA_INPUTS
+    )
+
+
+def _handsfree_paused_switches(daemon) -> tuple[str, ...]:
+    """The `[emg]` switch, when `handsfree pause` holds it with the global stop off."""
+    held = (
+        getattr(daemon, "_handsfree_switches_paused", False)
+        and getattr(daemon, "_handsfree_safety", None) is None
+        and getattr(daemon, "_emg_hold", None) is not None
+    )
+    return ("EMG switch",) if held else ()
+
+
+def _handsfree_camera_note(switch) -> str:
+    names = _handsfree_paused_inputs(switch)
+    return _HANDSFREE_CAMERA_NOTE.format(names=", ".join(names)) if names else ""
 
 
 class _BiosignalGuarded:
@@ -404,13 +450,19 @@ _RECAL_LEAD_S = 1.5
 # How long a newly started daemon waits for an older one it asked to stop to give up the
 # lock. An idle daemon tears down in ~0.5 s (measured: the IPC accept loop's 0.5 s poll
 # dominates). But `_shutdown` now releases the lock LAST, so the wait covers every step's
-# bounded join: voice-health 2 s, streaming decoder up to 4 s, device monitor 1 s,
+# bounded join: a dictation in flight up to 8 s, voice-health 2 s, streaming decoder up to 4 s, device monitor 1 s,
 # perception 2 s (+2 s lease), each hands-free mic stream 2 s, remote tunnel 5 s, IPC 2 s,
 # and -- if a meeting is being recorded -- the live-transcript drain, up to 30 s. A wait
 # shorter than that sum makes the successor give up and exit while the old daemon also
 # exits, leaving no daemon at all, so this errs long: it costs nothing when the old
 # daemon is quick, because the loop returns the moment the lock is free.
 _TAKEOVER_WAIT_S = 45.0
+
+# How long teardown waits for a dictation another thread is still transcribing or typing.
+# Inside the 10 s that `yazses restart` and the Windows `stop` give a daemon to exit
+# before they force it, and far inside systemd's stop timeout (the unit sets no
+# TimeoutStopSec, so it is the manager's default, normally 90 s).
+_INFLIGHT_WAIT_S = 8.0
 
 # How long a starting daemon keeps asking an unreachable lock holder for its status. The
 # holder takes the lock a moment before it opens its socket, so a first miss is not yet
@@ -422,6 +474,53 @@ _TONE_INSTRUCTIONS: dict[str, str] = {
     "formal": "Use a formal, professional tone.",
 }
 
+
+
+#: A user-written cleanup prompt that asks for output made of lines: "format as a
+#: bulleted markdown list", "one item per line". Never applied to the built-in prompt,
+#: whose "paragraph breaks" wording is not the user asking for Return to be pressed.
+#: Match through `_prompt_wants_lines`, which drops negated requests first.
+_PROMPT_WANTS_LINES = re.compile(
+    r"\b(?:list|lists|checklist|bullet|bullets|bulleted|steps|lines|per\s+line|"
+    r"new\s+line|line\s+breaks?|paragraphs|poem|haiku|limerick)\b",
+    re.I,
+)
+
+#: "no line breaks", "do not add new lines", "never use bullets or lists": the same
+#: words, refused. Only the listed filler words may sit between the negation and the
+#: keyword, so "do not change words, format as a list" still asks for a list.
+_PROMPT_REFUSES_LINES = re.compile(
+    r"\b(?:no|not|never|without|avoid|don['\u2019]?t)\s+"
+    r"(?:(?:add|adding|use|using|insert|inserting|include|including|create|make|produce|"
+    r"output|put|introduce|format|break|split|it|them|this|the|text|into|as|in|a|an|any|"
+    r"new|extra|additional|more|markdown|bulleted|numbered|one|each|item|items)\s+){0,5}?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r"(?:\s+points?)?"
+    # "... lists, steps or line breaks": commas only continue a series that ends in
+    # or/nor/and, so "no paragraphs, bulleted list" still asks for the list.
+    + r"(?:(?:\s*,\s*(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")*\s*,?\s*\b(?:or|nor|and)\s+(?:(?:any|new)\s+)?"
+    + _PROMPT_WANTS_LINES.pattern
+    + r")?",
+    re.I,
+)
+
+
+def _prompt_wants_lines(prompt: str) -> bool:
+    """True if a user-written cleanup prompt asks for output made of lines. Pure."""
+    return _PROMPT_WANTS_LINES.search(_PROMPT_REFUSES_LINES.sub(" ", prompt)) is not None
+
+
+def _in_flight(method: Callable[..., None]) -> Callable[..., None]:
+    """Mark a `Daemon` method as dictation work that shutdown waits for."""
+
+    @functools.wraps(method)
+    def wrapper(self: Daemon, *args: Any, **kwargs: Any) -> None:
+        with self._bursts_in_flight().track():
+            method(self, *args, **kwargs)
+
+    return wrapper
 
 
 def _redact_for_typing(text: str, cfg: RedactionConfig) -> str:
@@ -511,6 +610,38 @@ def _switch_action_lines(daemon) -> tuple[str, ...]:
     return outcomes.lines(getattr(daemon, "_switch_bound", frozenset()))
 
 
+#: How often the start-up thread looks for a stop while the model loads, and how long it
+#: then still gives the load before leaving it behind.
+_LOAD_POLL_S = 0.1
+_LOAD_STOP_GRACE_S = 1.0
+
+
+class _LoadAbandoned(Exception):
+    """A stop arrived while the speech model was still loading."""
+
+
+class _FieldGuardedInjector:
+    """Fails every keystroke while *refused()*, so recovery falls back to the clipboard."""
+
+    def __init__(self, injector, refused: Callable[[], bool]) -> None:
+        self._injector = injector
+        self._refused = refused
+
+    def _check(self):
+        if self._refused():
+            raise RuntimeError("the focused field does not take dictation")
+        return self._injector
+
+    def inject(self, text: str):
+        return self._check().inject(text)
+
+    def inject_backspaces(self, count: int):
+        return self._check().inject_backspaces(count)
+
+    def inject_key_sequence(self, keys: list[str]):
+        return self._check().inject_key_sequence(keys)
+
+
 class Daemon:
     """The dictation daemon. Holds a hotkey listener and an IPC server."""
 
@@ -541,6 +672,11 @@ class Daemon:
     #: A detector built only for the profile lookup (when `[injection] target_guard`
     #: is "off" and the guard built none), so `_shutdown` can stop its AT-SPI thread.
     _profile_detector: TargetDetector | None = None
+    #: Reads the focused field's role for `[fieldaware]` while the text-target guard is
+    #: off. Apart from `_target_detector`, whose presence is what switches the guard on.
+    _role_detector: TargetDetector | None = None
+    #: Vocal Morse types a letter at a time: one refusal notice, not one per letter.
+    _morse_refused: bool = False
     #: Set once the "could not read the focused app" reason has been logged.
     _command_profile_blind_logged: bool = False
     #: Same reason: `_shutdown` and the IPC handler read these on paths that a partial
@@ -602,10 +738,17 @@ class Daemon:
     _hold_start_failed: bool = False
     #: Numbers each burst; the open burst's number is `_cap_seq` (#1020).
     _hold_seq: int = 0
+    #: `_hold_seq` when the `ask_human` question in progress began.
+    _ask_human_hold_seq: int | None = None
     #: The number of the burst a `max_record_seconds` cap may still end, or None when no
     #: burst is open for it: set by `_on_hold_start`, cleared when a release or the cap
     #: takes the burst, so a cap and a release can never both end it (#1020).
     _cap_seq: int | None = None
+    #: Numbers each reset of the focused-target fields, so a probe that answers after
+    #: a newer burst began is dropped. Guarded by `_lock`.
+    _probe_seq: int = 0
+    #: Meeting post-passes still running; `_meeting_finalizing` is true while any is.
+    _meetings_in_post_pass: int = 0
     #: The open burst was started by a face switch or biosignal hold (no keyboard key is
     #: down), so the cap may type its text at once (#1020).
     _hold_keyless: bool = False
@@ -631,6 +774,11 @@ class Daemon:
     #: hold handlers, so they know no keyboard key is down. A thread-local rather than an
     #: argument, so the handlers keep the one signature every activation source calls.
     _keyless_local = threading.local()
+    #: The `[emg]` devices' shared hold (handsfree/switchhold.py), or None: none configured.
+    _emg_hold: "SwitchHold | None" = None
+    #: `handsfree pause` with the global stop off: `[emg]` squeezes are refused.
+    #: With the gate on, its own `user_paused` is the answer and this is not read.
+    _handsfree_switches_paused: bool = False
     #: Hesitation-hold (ADR-v2-101): the filled-pause judge of a latched turn, or None.
     _hesitation: HesitationMonitor | None = None
     #: `[stt] idle_unload_s` (ADR-029): the engine wrapper that may release the model, or
@@ -776,6 +924,8 @@ class Daemon:
         self._personal_bias: list[str] | None = None
         # Self-Learning Correction Dictionary (ADR-v2-079); see `_correction_table`.
         self._correction_table_cache: dict[str, str] | None = None
+        # `corpus forget`/`destroy` run in another process; see `_drop_forgotten_caches`.
+        self._corpus_generation: str | None = None
         # Echo own-audio replay (ADR-v2-119): the most recent burst's decoded audio,
         # its sample rate and its word timings. None until a burst is captured with
         # `[echo] enabled`; see `_on_hold_end` and `_echo_play`.
@@ -857,6 +1007,9 @@ class Daemon:
         # `_speak_readback`. Initialised here rather than beside `build_tts` in
         # `_build_pipeline`, which only runs under `run()`.
         self._readback_seq = 0
+        # Utterances whose worker is inside `speak`. The tray state does not say
+        # this: a burst still being typed replaces READBACK while speech plays on.
+        self._readback_live = 0
         # v2 cognitive layer: speaker embedder + enrolled voiceprint (Cocktail Filter).
         # None when [voiceprint]/[cocktail] dormant or unavailable.
         self._embedder: SpeakerEmbedder | None = None
@@ -1061,6 +1214,7 @@ class Daemon:
             return reply if isinstance(reply, dict) else None
 
     def run(self) -> None:
+        self._load_abandoned = False
         self._configure_logging()
         # Refuse to start a duplicate daemon (prevents double-typing).
         if not self._acquire_instance_lock():
@@ -1096,6 +1250,9 @@ class Daemon:
                 # red with the reason and `yazses status` can answer, rather than the
                 # daemon vanishing and leaving "not running" as the only clue.
                 self._await_shutdown_in_error(exc)
+                return
+            except _LoadAbandoned:
+                log.info("Shutdown was requested while the speech model was loading.")
                 return
             # A stop that arrived while the model was loading (SIGTERM, IPC `shutdown`,
             # `yazses stop`) found no hotkey to stop -- `shutdown()` only sets the event.
@@ -1151,9 +1308,14 @@ class Daemon:
             if self._stop_event.is_set():
                 log.info("Shutdown was requested during start-up; not starting the listener.")
                 return
-            self._hotkey.run()
+            try:
+                self._hotkey.run()
+            except HotkeyPermissionError as exc:
+                self._await_shutdown_without_hotkey(exc)
         finally:
             self._shutdown()
+            if self._load_abandoned:
+                self._exit_abandoning_load()
 
     def _await_shutdown_in_error(self, exc: ModelUnavailableError) -> None:
         """Report a fixable startup failure and stay up until asked to stop.
@@ -1181,6 +1343,30 @@ class Daemon:
             notify_mod.notify(title, body)
         except Exception:  # noqa: BLE001 — a toast must not mask the real error
             log.debug("Could not send the model-unavailable notification", exc_info=True)
+        self._stop_event.wait()
+
+    def _await_shutdown_without_hotkey(self, exc: HotkeyPermissionError) -> None:
+        """The OS refused the keyboard hook: say so and stay up until asked to stop.
+
+        Exiting took the explanation with it (#562): macOS has no libnotify, so the
+        permission notices wait on the `status` reply for the tray to show, and launchd
+        does not restart a daemon that exited on an error. Staying also lets `status`
+        report a grant given from now on, which the tray answers with a restart.
+        """
+        from yazses.system import permission_alerts as pa
+
+        message = str(exc)
+        log.error("%s", message)
+        state = pa.probe_state(
+            getattr(self._platform, "permissions", None), "check_keyboard_capture"
+        )
+        if state is not None:
+            # Only here: a tap that was refused is the case where Accessibility granted
+            # later needs a restart too.
+            self._grants_at_start["keyboard_capture"] = state
+        with self._lock:
+            self._state.state = TrayState.ERROR
+            self._state.last_error = message
         self._stop_event.wait()
 
     def _maybe_launch_overlay(self) -> None:
@@ -1565,7 +1751,10 @@ class Daemon:
             return self._stale_cached
         self._stale_checked_at = now
         perms = getattr(self._platform, "permissions", None)
-        current = {"input_monitoring": pa.probe_state(perms, "check_input_monitoring")}
+        methods = {key: method for key, method, _pane in pa.DAEMON_PROBES}
+        current = {
+            name: pa.probe_state(perms, methods[name]) for name in self._grants_at_start
+        }
         self._stale_cached = pa.grants_given_since_start(self._grants_at_start, current)
         return self._stale_cached
 
@@ -2101,6 +2290,8 @@ class Daemon:
         # hands-free gate closes before any activation source below is stopped, so the face
         # switch's last frames before its loop exits cannot press into a closing daemon
         # (#417). `_shutdown` closes it again (idempotent) for the paths that never come here.
+        if (emg := getattr(self, "_emg_hold", None)) is not None:
+            emg.close()  # before the gate's shutdown, which reads as a pause
         safety = getattr(self, "_handsfree_safety", None)
         if safety is not None:
             try:
@@ -2126,11 +2317,54 @@ class Daemon:
 
     # ---- Build phase -------------------------------------------------------
 
+    def _build_engine_unless_stopped(self, stt: Any) -> SttEngine:
+        """`build_engine` on a side thread, so that a stop does not wait for it.
+
+        The first run downloads the model inside that call, for minutes, and nothing
+        can interrupt it: the SIGTERM handler only sets an event, which the thread
+        doing the load never got to look at. So this thread waits for the load *or*
+        the stop. Raises `_LoadAbandoned` when the stop wins; whatever the load
+        raises is raised here unchanged.
+        """
+        engines: list[SttEngine] = []
+        errors: list[BaseException] = []
+        done = threading.Event()
+
+        def _load() -> None:
+            try:
+                engines.append(build_engine(stt))
+            except BaseException as exc:  # noqa: BLE001 — re-raised by the waiter
+                errors.append(exc)
+            finally:
+                done.set()
+
+        threading.Thread(target=_load, daemon=True, name="stt-load").start()
+        while not done.wait(_LOAD_POLL_S):
+            # A load that is nearly over finishes normally, with an ordinary exit.
+            if self._stop_event.is_set() and not done.wait(_LOAD_STOP_GRACE_S):
+                self._load_abandoned = True
+                raise _LoadAbandoned
+        if errors:
+            raise errors[0]
+        return engines[0]
+
+    def _exit_abandoning_load(self) -> None:
+        """End the process while a model load is still running. Call after `_shutdown`.
+
+        Returning is not enough: huggingface_hub downloads on a thread pool that the
+        interpreter joins on the way out, so the process would stay for the rest of
+        the download. Killing it is safe for the cache, because the hub links a file
+        into the snapshot only once it is whole.
+        """
+        log.info("Exiting without waiting for the model load.")
+        logging.shutdown()
+        os._exit(0)  # 0: `Restart=on-failure` must not bring a stopped daemon back
+
     def _build_pipeline(self) -> None:
         cfg = self._config
         log.info("Loading STT engine %r (model %r)...", cfg.stt.engine, cfg.stt.model)
         self._announce_model_download(cfg)
-        self._engine = self._with_idle_unload(build_engine(cfg.stt))
+        self._engine = self._with_idle_unload(self._build_engine_unless_stopped(cfg.stt))
         self._remember_engine_info()
         self._prime_speech_detector()
 
@@ -2214,6 +2448,11 @@ class Daemon:
                 max_defer_s=cfg.audio.level_stream_in_use_max_s,
             )
 
+        # Say at start when password fields cannot be recognised, whichever detector
+        # the settings below build.
+        if cfg.fieldaware.enabled:
+            self._check_fieldaware()
+
         # "No text target" guard: build the detector (AT-SPI focus tracker when available,
         # else best-effort xdotool). Dormant when [injection] target_guard == "off".
         if cfg.injection.target_guard != "off":
@@ -2235,6 +2474,8 @@ class Daemon:
                 " + elevated-window check" if block_probe is not None else "",
                 cfg.injection.target_guard,
             )
+        elif cfg.fieldaware.enabled:
+            self._role_detector = self._build_role_detector()
 
         key_id = cfg.hotkey.key
         if key_id == "auto":
@@ -2327,7 +2568,12 @@ class Daemon:
         if cfg.learning.enabled:
             from yazses.learning.capture import build_writer
 
-            self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning)
+            self._corpus = build_writer(self._platform.paths.data_dir, cfg.learning,
+                                        cfg.meeting.participants_dir)
+        if self._corpus is not None:
+            # The file, not `cfg`: learning may be turned off without a restart.
+            config_file = self._platform.paths.config_file
+            self._corpus.still_enabled = lambda: load_config(config_file).learning.enabled
 
         # Code-switch routing (ADR-v2-008) is designed but NOT wired. The router in
         # `polyglot/router.py` decides from per-span language IDs, and no decode path
@@ -2410,11 +2656,18 @@ class Daemon:
 
     def _load_voiceprint_vector(self):
         """Load the enrolled speaker embedding vector, or None if not enrolled."""
+        if not self._voiceprint_path().exists():
+            return None
         try:
-            from yazses.learning.crypto import Cipher, load_or_create_key
+            from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
             from yazses.voiceprint.store import load_voiceprint
 
-            cipher = Cipher(load_or_create_key(self._platform.paths.data_dir))
+            try:
+                key = load_or_create_key(self._platform.paths.data_dir)
+            except MissingKeyError as exc:
+                log.warning("The voiceprint cannot be read: %s", exc)
+                return None
+            cipher = Cipher(key)
             emb = load_voiceprint(self._voiceprint_path(), cipher)
             return emb.vector if emb is not None else None
         except Exception as exc:
@@ -2426,10 +2679,17 @@ class Daemon:
         if self._embedder is None:
             return {}
         try:
-            from yazses.learning.crypto import Cipher, load_or_create_key
+            from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
             from yazses.meeting.participants import load_participants
 
-            cipher = Cipher(load_or_create_key(self._platform.paths.data_dir))
+            try:
+                key = load_or_create_key(
+                    self._platform.paths.data_dir, self._config.meeting.participants_dir
+                )
+            except MissingKeyError as exc:
+                log.warning("Enrolled participants cannot be read: %s", exc)
+                return {}
+            cipher = Cipher(key)
             return load_participants(self._config.meeting, cipher)
         except Exception as exc:
             log.debug("Participant load failed: %s", exc)
@@ -2575,16 +2835,23 @@ class Daemon:
             log.warning("[emg] mode = %r is not a mode; using 'command'. "
                         "Valid values: command | full_text.", mode)
             mode = "command"
+        from yazses.handsfree.switchhold import SwitchHold
+
+        hold = SwitchHold(
+            paused=self._switches_paused,
+            watch=lambda: self._handsfree_safety is not None,
+        )
         if mode == "command":
-            start, end = self._on_command_hold_start, self._on_command_hold_end
+            start, end = self._on_emg_command_hold_start, self._on_emg_command_hold_end
         else:
-            start, end = self._on_hold_start, self._on_hold_end
+            start, end = self._on_emg_hold_start, self._on_emg_hold_end
 
         if port:
             try:
                 from yazses.platform.emg.backend import EMGBackend
 
                 sources.append(EMGBackend(port, cfg.emg.baud_rate, start, end))
+                self._emg_hold = hold
                 log.info("EMG activation source enabled on %s (%s mode).", port, mode)
             except Exception:
                 log.warning("EMG activation source init failed; continuing without.",
@@ -2600,6 +2867,7 @@ class Daemon:
                 from yazses.platform.emg.ble_backend import BLEEMGBackend
 
                 sources.append(BLEEMGBackend(address, start, end))
+                self._emg_hold = hold
                 log.info("EMG BLE activation source enabled for %s (%s mode).",
                          address, mode)
             except Exception:
@@ -3042,11 +3310,13 @@ class Daemon:
             # state that does not exist. When present, a gesture can pause it, and is
             # suppressed by it.
             safety = getattr(self, "_handsfree_safety", None)
-            # `pause_pointer` does the most it can in every configuration, exactly as the
-            # `handsfree pause` IPC, the panel's Pause and a chord's `pause_pointer`
-            # (gesture/runtime.py) already do: with the global gate it pauses every source;
-            # with the gate off it still pauses a running Head-Pointer. Only with neither is
-            # there nothing to pause, and then it stays unwired and is called out at start-up.
+            # `pause_pointer` does the most it can in every configuration: with the global
+            # gate it pauses every source; with the gate off it pauses a running Head-Pointer
+            # alone, as a chord's `pause_pointer` (gesture/runtime.py) does; with neither it
+            # runs `handsfree pause`, which then stops this face switch itself, gaze and the
+            # microphone inputs (#1017). So it is always wired: the face switch it is bound on
+            # is always something to pause. `handsfree/panel.py` `wired_switch_actions` says
+            # the same.
             pointer = getattr(self, "_headpointer", None)
             if safety is not None:
                 actions["pause_pointer"] = SwitchAction(
@@ -3056,6 +3326,8 @@ class Daemon:
                 actions["pause_pointer"] = SwitchAction(
                     press=lambda: self._switch_pause_pointer(pointer)
                 )
+            else:
+                actions["pause_pointer"] = SwitchAction(press=self._switch_pause_all)
             # ADR-v2-145: lease the shared camera when sharing is correct (a source exists
             # and both sections name the same device); otherwise exactly the own-capture
             # path the backend has always run. Taking the lease opens nothing -- the
@@ -3090,14 +3362,6 @@ class Daemon:
                     # (ADR-v2-148 amendment, handsfree/safety.py). Pause still needs Resume.
                     safety.allow_auto_rearm(SAFETY_SOURCE, REARM_AFTER_MS)
             self._switch_bound = frozenset(source.bound_actions)
-            if "pause_pointer" in self._switch_bound and "pause_pointer" not in actions:
-                # The backend's generic "nothing implements it" is true but not actionable;
-                # this is the one unwired action whose remedy is a setting, so name it.
-                log.warning(
-                    "[facegesture] pause_pointer has nothing to pause: turn on "
-                    "[handsfree_safety] (pauses every hands-free input) or a running "
-                    "[headpointer] (pauses the pointer). That gesture does nothing until then."
-                )
             self._face_on_shared_source = lease is not None
         except Exception:
             log.warning("Face-gesture activation source init failed; continuing "
@@ -3153,6 +3417,31 @@ class Daemon:
             log.info("Face switch pause_pointer: the Head-Pointer did not pause (%s).",
                      reply.get("reason") or "no reason given")
 
+    def _switch_pause_all(self) -> None:
+        """``pause_pointer`` with the global stop off and no running Head-Pointer (#1017).
+
+        Runs ``handsfree pause``, which stops this face switch too, with gaze and the
+        microphone inputs; ``handsfree resume`` (Settings → Hands-free, the CLI) undoes it.
+        On a thread of its own: the press arrives on the camera thread, and the pause waits
+        for that thread to let go of the camera. Never raises into the camera thread.
+        """
+
+        def _pause() -> None:
+            try:
+                reply = self._handle_handsfree(Request("handsfree", {"action": "pause"}))
+            except Exception:
+                log.exception("Face switch pause_pointer: the pause raised")
+                return
+            if reply.get("ok"):
+                scope = reply.get("scope")
+                log.info("Face switch pause_pointer: paused %s (the global stop is off).",
+                         ", ".join(str(s) for s in scope) if isinstance(scope, list) else "")
+            else:
+                log.info("Face switch pause_pointer: did not pause (%s).",
+                         reply.get("reason") or "no reason given")
+
+        threading.Thread(target=_pause, name="switch-pause", daemon=True).start()
+
     def _switch_limiter(self):
         limiter = getattr(self, "_switch_select_limiter", None)
         if limiter is None:
@@ -3204,6 +3493,13 @@ class Daemon:
             and self._handle_no_target(text)
         ):
             return
+        if self._config.fieldaware.enabled:
+            # No hold preceded this: ask which field is focused now, not at the last one.
+            role = self._current_field_role() if self._field_detector() else None
+            shaped = self._fieldaware_shape(text, {}, role)
+            if shaped is None:
+                return
+            text = shaped
         self._forget_typed_text()
         self._active_injector().inject(text)
 
@@ -3378,6 +3674,7 @@ class Daemon:
             shared_index: list[int] = []
             if perception is not None:
                 shared_index.append(self._config.perception.camera_index)
+                self._shared_camera_index = shared_index  # follows `camera use`
 
                 def _set_shared_index(index: int, src=perception) -> None:
                     src.set_camera_index(index)
@@ -3434,6 +3731,9 @@ class Daemon:
                 probes = getattr(owner, "set_before_probe", None)
                 if probes is not None:
                     probes(functools.partial(switch.prepare_probe, consumer))
+            if owners:
+                # `camera status` says why `camera on` leaves an input closed (#1017).
+                switch.add_note(functools.partial(_handsfree_camera_note, switch))
             self._describe_cameras(switch, saved)
             if owned:
                 self._start_cover_watch(switch, perception, shared_index)
@@ -3692,12 +3992,14 @@ class Daemon:
 
             # Few-shot lines mined by `yazses tune` from the local corpus. Best
             # effort: a missing or malformed file must not cost the user Tier 2.
-            examples: list[str] = []
-            try:
-                examples = load_few_shots(self._platform.paths.data_dir / "few_shots.toml")
-            except Exception:
-                log.debug("few_shots.toml unreadable; continuing without", exc_info=True)
+            def _examples() -> list[str]:
+                try:
+                    return load_few_shots(self._platform.paths.data_dir / "few_shots.toml")
+                except Exception:
+                    log.debug("few_shots.toml unreadable; continuing without", exc_info=True)
+                    return []
 
+            examples = _examples()
             router = SLMRouter(
                 path,
                 threshold=cfg.commands.slm_confidence_threshold,
@@ -3711,6 +4013,8 @@ class Daemon:
                 log.info("Tier 2 SLM router configured (%s) but inactive — the "
                          "model file or llama-cpp-python is missing.", path)
                 return None
+            # Read again per inference, so a deleted file stops being used at once.
+            router.examples_loader = _examples
             log.info("Tier 2 SLM intent router active (%s, %d tuned examples).",
                      path, len(examples))
             return router
@@ -3752,6 +4056,49 @@ class Daemon:
             log.info("Editor command profiles on (pinned to %r).", registry.pinned)
         return registry
 
+    def _build_role_detector(self) -> TargetDetector | None:
+        """What `[fieldaware]` reads the field role from when the target guard is off.
+
+        None, with a warning, when there is no AT-SPI: only it reports a field's role.
+        """
+        try:
+            from yazses.inject.target import AtspiFocusTracker, TargetDetector
+
+            shared = self._profile_detector
+            if shared is not None and getattr(shared, "_atspi", None) is not None:
+                return shared  # one AT-SPI listener is enough
+            tracker = AtspiFocusTracker()
+            if tracker.available() and tracker.start():
+                return TargetDetector(atspi=tracker)
+        except Exception:
+            log.debug("field-role detector init failed", exc_info=True)
+        self._warn_fieldaware_inert("the focused field cannot be read without AT-SPI")
+        return None
+
+    def _check_fieldaware(self) -> None:
+        """Warn when `[fieldaware]` is on but no field role can be read on this machine."""
+        try:
+            from yazses.inject.target import field_role_blocker
+
+            reason = field_role_blocker()
+        except Exception:
+            log.debug("field-role check failed", exc_info=True)
+            return
+        if reason:
+            self._warn_fieldaware_inert(reason)
+
+    def _warn_fieldaware_inert(self, reason: str) -> None:
+        """Log once, with no desktop notification, that passwords are not refused."""
+        if getattr(self, "_fieldaware_warned", False):
+            return
+        self._fieldaware_warned = True
+        log.warning("[fieldaware] is inactive: %s, so password fields are NOT refused.", reason)
+
+    def _field_detector(self) -> TargetDetector | None:
+        """Whichever detector can report the focused field's role, or None."""
+        return (getattr(self, "_target_detector", None)
+                or getattr(self, "_role_detector", None))
+
     def _build_focused_app_source(self) -> Callable[[], str] | None:
         """A callable returning the focused application's identifier, or None.
 
@@ -3771,7 +4118,7 @@ class Daemon:
         provided = self._platform_focused_app_source()
         if provided is not None:
             return provided
-        detector = self._target_detector
+        detector = self._field_detector()
         if detector is None:
             try:
                 from yazses.inject.target import AtspiFocusTracker, TargetDetector
@@ -3941,6 +4288,11 @@ class Daemon:
                 log.warning("Gaze routing enabled but gaze deps unavailable; dormant.")
                 return None
             self._gaze_on_shared_source = choice.source is not None
+            # A backend with its own capture must not be a camera's second owner. The
+            # shared-source backend has no capture and takes no check.
+            owner_check = getattr(backend, "set_camera_owner_check", None)
+            if owner_check is not None:
+                owner_check(self._gaze_camera_owner)
             guard = None
             if provider is not None:
                 guard = SessionTopologyGuard(
@@ -3997,6 +4349,30 @@ class Daemon:
         except Exception:
             log.debug("Gaze targeter init failed; skipping", exc_info=True)
             return None
+
+    def _gaze_camera_owner(self, index: int) -> str:
+        """The other camera features that own camera *index*, in words, or ``""``.
+
+        Asked at each use rather than at build time: the other features are built after
+        gaze, and `camera use` moves every owner to one index while running.
+        """
+        face_shares = getattr(self, "_face_on_shared_source", False)
+        leasing = [
+            name for name, running in (
+                ("the Head-Pointer", getattr(self._headpointer, "active", False)),
+                ("Gesture Chords", getattr(self._gesture, "active", False)),
+                ("the face switch", face_shares),
+            ) if running
+        ]
+        moved = getattr(self, "_shared_camera_index", None)
+        shared_index = moved[0] if moved else self._config.perception.camera_index
+        owners = leasing if shared_index == index else []
+        if not face_shares and any(
+            hasattr(src, "pause_camera") and getattr(src, "camera_index", None) == index
+            for src in getattr(self, "_extra_activations", ())
+        ):
+            owners.append("the face switch")
+        return " and ".join(owners)
 
     def _build_gaze_refinement(self, cfg):
         """Start implicit gaze calibration, or None with the reason logged (#398).
@@ -4452,6 +4828,11 @@ class Daemon:
 
     def _morse_inject(self, text: str) -> None:
         """Type decoded Morse through the normal injector. Runs on the Morse worker thread."""
+        if self._morse_refused and self._focused_field_refuses():
+            return
+        self._morse_refused = self._fieldaware_refuses({}, self._current_field_role())
+        if self._morse_refused:
+            return
         # INFO: metadata only; DEBUG: the characters (ADR-011, as for dictation).
         log.info("Vocal Morse: typing %d char(s).", len(text))
         log.debug("Vocal Morse typing: %r", text)
@@ -4467,6 +4848,7 @@ class Daemon:
     def _on_morse_mode(self, active: bool, reason: str) -> None:
         """Morse mode began or ended: say so by earcon and notification. Never raises."""
         log.info("Vocal Morse mode %s (%s).", "on" if active else "off", reason)
+        self._morse_refused = False
         if not active:
             with self._lock:
                 if self._state.state in _MORSE_QUIET_STATES:
@@ -4627,8 +5009,12 @@ class Daemon:
         from yazses.gesture.runtime import no_echo_injector
 
         # A failing command must not fall back to typing its own name (see no_echo_injector).
+        injector = self._fieldaware_guard(
+            intent, self._active_injector(), {}, self._current_field_role())
+        if injector is None:
+            return
         self._forget_typed_text(intent.action)
-        cmd_dispatch(intent, no_echo_injector(self._active_injector(), intent.raw_text),
+        cmd_dispatch(intent, no_echo_injector(injector, intent.raw_text),
                      keymap=self._command_keymap(),
                      primary_modifier=self._primary_modifier())
 
@@ -4718,6 +5104,9 @@ class Daemon:
             with self._lock:
                 recording = self._state.state == TrayState.RECORDING
                 level = self._state.audio_level
+            if self._stop_event.is_set():
+                turn.cancel()  # shutting down: a take still open is not typed
+                return
             if not recording:
                 turn.cancel()  # the recording ended another way (mic lost, paused, shutdown)
                 return
@@ -4880,6 +5269,34 @@ class Daemon:
         with self._keyless_hold():
             self._on_command_hold_end()
 
+    def _switches_paused(self) -> bool:
+        """Has `handsfree pause` stopped the `[emg]` switch (ADR-v2-148)?"""
+        if self._handsfree_safety is None:
+            return self._handsfree_switches_paused
+        return self._handsfree_paused()
+
+    def _on_emg_hold_start(self, leaked: int = 0) -> None:
+        """Hold-start from an `[emg]` device: refused while paused, and no key is down."""
+        self._emg_start(lambda: self._on_switch_hold_start(leaked), self._on_switch_hold_end)
+
+    def _on_emg_command_hold_start(self, leaked: int = 0) -> None:
+        self._emg_start(lambda: self._on_switch_command_hold_start(leaked),
+                        self._on_switch_command_hold_end)
+
+    def _emg_start(self, begin: Callable[[], None], end: Callable[[], None]) -> None:
+        hold = self._emg_hold
+        if hold is not None and not hold.start(begin, end):
+            log.info("EMG squeeze ignored: hands-free input is paused.")
+
+    def _on_emg_hold_end(self) -> None:
+        # A release with nothing held (refused, or already ended by a pause) does nothing,
+        # so it can never end a recording the keyboard started.
+        if self._emg_hold is not None:
+            self._emg_hold.release()
+
+    def _on_emg_command_hold_end(self) -> None:
+        self._on_emg_hold_end()
+
     def _on_command_hold_start(self, leaked: int) -> None:
         """Hold-start for the dedicated command key — arm force-command mode."""
         if self._toggle is not None and self._toggle.latched:
@@ -4902,6 +5319,9 @@ class Daemon:
     def _on_hold_start(self, leaked: int) -> None:
         # A face switch or biosignal hold, not a key (#1020): see `_keyless_hold`.
         keyless = self._is_keyless_hold()
+        stopping = getattr(self, "_stop_event", None)
+        if stopping is not None and stopping.is_set() is True:
+            return  # shutting down: a new recording could never be typed
         # Bursts stay ordered: a capped burst still being transcribed on its own thread
         # finishes before this one opens the microphone.
         self._join_cap_thread()
@@ -4932,7 +5352,7 @@ class Daemon:
             try:
                 self._tts.cancel()
             except Exception:
-                pass
+                pass  # best effort: a failed cancel must not break the hold
         elif proofback is not None:
             proofback.disarm()
         with self._lock:
@@ -4976,32 +5396,49 @@ class Daemon:
         # With only deixis on (route_dictation off), snapshot the decision
         # without focusing so "close this" still knows the looked-at window.
         if self._gaze_targeter is not None:
-            try:
-                self._gaze_targeter.retarget(
-                    activate=self._config.gaze.route_dictation
-                )
-            except Exception as exc:
-                log.warning("Gaze retarget failed: %s", exc)
-            if getattr(self._gaze_targeter, "last_activated", False) is True:
-                self._forget_typed_text()
+            if self._handsfree_paused():
+                # `handsfree pause` with the global stop on: no sample, no focus change, and
+                # no earlier hold's target left for a deixis command to act on.
+                self._gaze_targeter.forget()
+            else:
+                try:
+                    self._gaze_targeter.retarget(
+                        activate=self._config.gaze.route_dictation
+                    )
+                except Exception as exc:
+                    log.warning("Gaze retarget failed: %s", exc)
+                if getattr(self._gaze_targeter, "last_activated", False) is True:
+                    self._forget_typed_text()
         if leaked > 0 and self._injector is not None:
             try:
                 self._injector.inject_backspaces(leaked)
             except Exception as exc:
                 log.warning("Failed to clean %d leaked char(s): %s", leaked, exc)
 
-        if (
+        stream_live = (
             self._stream_engine is not None
             and self._config.streaming.enabled
             and not self._command_mode  # commands never stream-type live
-        ):
+        )
+        if stream_live and self._config.staged.enabled:
+            # Staged mode promises nothing is typed before a commit, and a partial is
+            # typed text: taking it back afterwards is too late for a terminal. The
+            # burst takes the batch path, so no partial is produced at all.
+            stream_live = False
+            self._warn_feature_inert(
+                "streaming",
+                "[staged] holds text until you commit it, so no live partials are typed",
+            )
+        if stream_live:
+            assert self._stream_engine is not None
             self._stream_engine.start()
             # Seed with pre-speech padding so voice onset isn't lost
             if self._padding_buffer is not None:
                 padding = self._padding_buffer.get()
                 if padding.size > 0:
                     self._stream_engine.push(padding)
-            self._stream_injector = StreamingInjector(self._active_injector())
+            self._stream_injector = StreamingInjector(
+                self._active_injector(), may_erase=self._may_erase_partials)
             self._poll_stop = threading.Event()
             stop = self._poll_stop
             self._poll_thread = threading.Thread(
@@ -5182,6 +5619,12 @@ class Daemon:
         if thread is not None and thread is not threading.current_thread():
             thread.join()
 
+    def _bursts_in_flight(self) -> InFlight:
+        # Created on first use, so a partly built daemon has one too. `setdefault` is
+        # atomic: two threads ending their first bursts cannot each keep their own.
+        return self.__dict__.setdefault("_bursts", InFlight())
+
+    @_in_flight
     def _end_capped_hold(self, seq: int) -> None:
         """End a hold-to-talk recording that reached `max_record_seconds` (#1020).
 
@@ -5241,6 +5684,7 @@ class Daemon:
             capped, self._hold_capped = self._hold_capped, False
         return capped
 
+    @_in_flight
     def _on_hold_end(self, *, from_cap: bool = False) -> None:
         # `from_cap`: called by `_end_capped_hold` (#1020), not by a key or switch release.
         # A face switch's or biosignal's release, not a key's: see `_keyless_hold`.
@@ -5675,7 +6119,7 @@ class Daemon:
                     decode_audio, self._config.denoise, self._config.audio.sample_rate
                 )
             except Exception:
-                pass
+                pass  # best effort: no denoised copy, the original audio is used
 
             audio_secs = padded.size / self._config.audio.sample_rate
             # Prosody Ink (batch only) needs per-word timestamps; capture them on
@@ -5930,7 +6374,10 @@ class Daemon:
 
             injector = self._active_injector()
             event["final_text"] = text
-            event["injected"] = True
+            # False until delivery happens. Many handlers below consume the burst and
+            # return without typing it, and the learning corpus and the edit watcher
+            # read this, so only a path that delivered may set it True.
+            event["injected"] = False
 
             # Classify first so we know whether this burst is dictation (which
             # gets cleanup + continuation spacing) or a command (key sequence —
@@ -5952,7 +6399,9 @@ class Daemon:
                 # command mode an unclassifiable burst is discarded — so "confirm"
                 # would be dropped as `command_unmatched` before anything saw it.
                 # Checked ahead of every handler for that reason.
-                if self._config.cmdsafety.enabled and self._cmdsafety.pending is not None:
+                # Not gated on [cmdsafety]: a Checksum-Validated Entry hold uses the
+                # same slot and confirm word.
+                if self._cmdsafety.pending is not None:
                     if self._cmdsafety_answer(text, event):
                         if stream_injector is not None:
                             stream_injector.cancel()
@@ -6084,14 +6533,39 @@ class Daemon:
                     # The closed-vocabulary rules (`run the tests`, `run the
                     # build`, `run that`) are unambiguous whole utterances and
                     # stay available without it.
-                    if intent.action == "run_command":
-                        log.info("Ignoring open-ended `run …` outside command mode; "
+                    # A Tier 2 terminal answer is a guess about free prose, not a
+                    # whole-utterance match, so none of them may press Return here.
+                    if intent.action == "run_command" or (
+                        intent.guessed and intent.intent == IntentType.TERMINAL
+                    ):
+                        log.info("Ignoring a terminal command outside command mode; "
                                  "typing it instead. Bind [hotkey] command_key to use it.")
                         event["intent_type"] = IntentType.DICTATE.value
                         event["intent_action"] = "dictate"
                         event["refused_open_run"] = True
                         intent = None
                 is_dictation = intent is None or intent.intent == IntentType.DICTATE
+
+            # "cancel that" and "scratch that" answer a held command or number. The
+            # revise branch below claims both, and would backspace the burst *before*
+            # the held one while leaving the held one waiting for a "confirm".
+            if is_dictation and self._cmdsafety.pending is not None:
+                from yazses.cmdsafety.spoken import match_control
+
+                answer = match_control(
+                    text,
+                    self._config.cmdsafety.confirm_words,
+                    self._config.cmdsafety.cancel_words,
+                )
+                if answer == "cancel" or (self._config.revise.enabled and parse_revise(text)):
+                    self._cmdsafety.cancel()
+                    self._cmdsafety_intent = None
+                    event["cmdsafety_action"] = "cancel"
+                    log.info("Command safety: cancelled the held command.")
+                    self._notify_cmdsafety("Cancelled \u2014 the held text was not typed.")
+                    if use_streaming and stream_injector is not None:
+                        stream_injector.cancel()
+                    return
 
             # Predictive Completion (ADR-v2-016): the burst after an offered suggestion
             # answers it. Only a whole-utterance accept or decline is consumed; anything
@@ -6115,6 +6589,11 @@ class Daemon:
                     action, count, scope = t_cmd
                     if use_streaming and stream_injector is not None:
                         stream_injector.cancel()
+                    # While something is staged this edits the buffer, never the
+                    # committed text in the document.
+                    if self._config.staged.enabled and not self._staged.is_empty:
+                        self._timeline_on_staged(action, count, scope, event)
+                        return
                     # Both branches below return before ever reaching the
                     # no-text-target guard on the dictation path ~250 lines down,
                     # so they replayed history into whatever window had focus.
@@ -6141,6 +6620,8 @@ class Daemon:
                         )
                         if op is None:
                             break  # history exhausted — stop, don't keep pressing keys
+                        if op.insert and self._fieldaware_refuses(event):
+                            break  # before the backspaces: no half-applied step
                         if op.backspaces:
                             injector.inject_key_sequence(["BackSpace"] * op.backspaces)
                         if op.insert:
@@ -6166,6 +6647,7 @@ class Daemon:
                 # *committed* burst and leave the pending one to be typed later.
                 if self._config.staged.enabled and not self._staged.is_empty:
                     self._staged.undo()
+                    event["injected"] = False
                     event["intent_type"] = "revise"
                     event["staged_action"] = "undo"
                     self._notify_staged("Removed the last staged burst.")
@@ -6188,9 +6670,10 @@ class Daemon:
                 # swallows the exception. `last_text()` is a sound non-mutating peek:
                 # `record()` and `replace_last()` are the only writers and both keep
                 # `_counts[-1] == len(_texts[-1])`.
-                n = len(self._ledger.last_text())
+                last = self._ledger.last_text()
+                n = len(last)
                 if n > 0:
-                    injector.inject_key_sequence(["BackSpace"] * n)
+                    injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
                     self._ledger.scratch_last()
                 event["intent_type"] = "revise"
                 event["revise_chars"] = n
@@ -6480,23 +6963,28 @@ class Daemon:
                 # recent burst, so consecutive hold-to-talk utterances don't
                 # glue together at the boundary ("words together" + "I mean"
                 # -> "... togetherI mean"). Suppressed before closing punctuation.
-                if self._config.injection.continuation_window_ms > 0:
-                    window_s = self._config.injection.continuation_window_ms / 1000.0
-                    had_recent = (
-                        self._last_dictation_monotonic is not None
-                        and (time.monotonic() - self._last_dictation_monotonic) <= window_s
-                    )
-                    text = continuation_prefix(
-                        text,
-                        had_recent_injection=had_recent,
-                        previous_tail=getattr(self, "_last_dictation_tail", ""),
-                    ) + text
+                text = self._continued(text)
                 event["final_text"] = text
 
             if not is_dictation:
                 assert intent is not None
                 if use_streaming and stream_injector is not None:
                     stream_injector.cancel()
+                # While text is pending, the shared dictation key edits the buffer,
+                # not the document. The command key stays a deliberate act.
+                if not command_mode and self._hold_while_staged(intent, event):
+                    return
+                # "Anything else while something is held" discards it, a command spoken
+                # on the dictation key included: a later "confirm" must not release it.
+                # (Command mode has already answered, in `_cmdsafety_answer`.)
+                if not command_mode and self._cmdsafety.pending is not None:
+                    self._cmdsafety.cancel()
+                    self._cmdsafety_intent = None
+                    event["cmdsafety_action"] = "implicit_cancel"
+                    log.info("Command safety: discarded the held command (not confirmed).")
+                    self._notify_cmdsafety(
+                        "Discarded the held command \u2014 it was not confirmed."
+                    )
                 # Command Safety Gate (ADR-v2-065) on the branch that EXECUTES.
                 # `_run_terminal` types the payload and presses Return, so this is the
                 # only dispatch that runs something rather than typing it.
@@ -6509,19 +6997,23 @@ class Daemon:
                 # never cancel itself.)
                 if intent.action == "undo" and getattr(self, "_biosignal", None) is not None:
                     self._biosignal_note_cancelled()
+                guarded = self._fieldaware_guard(intent, injector, event)
+                if guarded is None:
+                    return
                 self._forget_typed_text(intent.action)
-                cmd_dispatch(intent, injector,
+                cmd_dispatch(intent, guarded,
                              macro_table=self._macro_table,
                              macro_context=self._build_macro_context(),
                              keymap=self._command_keymap(event),
                              primary_modifier=self._primary_modifier())
+                event["injected"] = True
             else:
                 # Command Safety Gate (ADR-v2-065): a dictated `rm -rf` waits for a
                 # spoken "confirm" instead of typing straight into a shell. Runs
                 # BEFORE staged dictation on purpose — the confirm word has to be
                 # consumed as a control utterance, and the staged buffer would
                 # otherwise swallow it as ordinary text.
-                if self._config.cmdsafety.enabled:
+                if self._config.cmdsafety.enabled or self._cmdsafety.pending is not None:
                     gated = self._cmdsafety_gate(text, event)
                     if gated is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -6534,7 +7026,10 @@ class Daemon:
                 # typing a number nothing downstream will notice is wrong. Shares the
                 # command gate's confirm word, so the user learns one release phrase
                 # rather than one per guard.
-                if self._config.checkdigit.enabled:
+                # What "confirm" just released is not examined again: the check digit
+                # still fails, so it would be held again and could never be typed.
+                released = event.get("cmdsafety_action") == "confirm"
+                if self._config.checkdigit.enabled and not released:
                     checked = self._checkdigit_gate(text, event)
                     if checked is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -6544,7 +7039,7 @@ class Daemon:
 
                 # Confidence-Gated Re-Ask (ADR-v2-077): one uncertain their/there-style
                 # word waits for a spoken pick instead of being guessed. Opt-in.
-                if self._config.reask.enabled:
+                if self._config.reask.enabled and not released:
                     asked = self._reask_gate(text, prosody_words, event)
                     if asked is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -6570,13 +7065,15 @@ class Daemon:
                 # buffer contents and falls through to the ordinary injection path
                 # below, so the no-text-target guard still applies to it.
                 if self._config.staged.enabled:
-                    chunks_before = list(self._staged.chunks)
-                    staged_text = self._stage_or_commit(text, event)
+                    taken: list[str] = []
+                    staged_text = self._stage_or_commit(text, event, taken)
                     if staged_text is None:
+                        event["injected"] = False  # held in the buffer, not typed
                         self._cancel_stream_partials(use_streaming, stream_injector)
                         return
-                    undelivered_chunks = chunks_before
-                    text = staged_text
+                    undelivered_chunks = taken
+                    # The prefix added above went with the "commit that" utterance.
+                    text = self._continued(staged_text)
                     event["final_text"] = text
 
                 # "No text target" guard: if there was no editable field focused, don't
@@ -6590,6 +7087,8 @@ class Daemon:
                     and self._handle_no_target(text)
                 ):
                     event["discard_reason"] = "no_target"
+                    if event.get("staged_action") == "commit":
+                        event["injected"] = False
                     if self._no_target_copied:
                         undelivered_chunks = []  # the clipboard has the text
                     if use_streaming and stream_injector is not None:
@@ -6623,14 +7122,8 @@ class Daemon:
                 # is not dressed up as a suggestion, and after the continuation space
                 # so the marker wraps the words and not the separator.
                 if self._config.suggestmode.enabled:
-                    from yazses.suggestmode.critic import to_criticmarkup
-
-                    _lead = text[: len(text) - len(text.lstrip())]
-                    _body = text.strip()
-                    if _body:
-                        text = _lead + to_criticmarkup("insert", _body)
-                        event["suggestmode"] = True
-                        event["final_text"] = text
+                    text = self._as_suggestion(text, event)
+                    event["final_text"] = text
 
                 # Interruptible Proofreading (ADR-v2-108): a barge-in during the last
                 # read-back armed "replace from the word being read". Last before the
@@ -6658,7 +7151,14 @@ class Daemon:
                         assert stream_injector is not None
                         stream_injector.commit(text)
                     elif self._config.srpace.enabled:
-                        self._inject_paced(text, injector, event)
+                        if self._inject_paced(text, injector, event) is False:
+                            # Part is on screen: no undo record may count the whole.
+                            self._forget_typed_text()
+                            event["injected"] = False
+                            undelivered_chunks = self._untyped_staged(
+                                undelivered_chunks, text, event
+                            )
+                            return
                     else:
                         injector.inject(text)
                 except Exception as failure:
@@ -6667,27 +7167,18 @@ class Daemon:
                         or int(event.get("srpace_chunks_typed", 0)) > 0
                         or bool(getattr(failure, "maybe_partial", False))
                     )
-                    # `event["injected"]` was set to True before dispatch, as the intent
-                    # to type. The call just failed, so the words did NOT reach the
-                    # window: say so on the record the corpus and the outcome gauge read,
-                    # and keep the edit watcher from reading back text that was never
-                    # typed (it would "learn" the user's untouched field as a correction).
-                    event["injected"] = False
+                    if int(event.get("srpace_chunks_typed", 0)) > 0:
+                        self._forget_typed_text()  # as for a refusal part-way
+                    undelivered_chunks = self._untyped_staged(
+                        undelivered_chunks, text, event
+                    )
+                    # The words did NOT reach the window (`event["injected"]` stays
+                    # False): say why on the record the outcome gauge reads.
                     event.setdefault("discard_reason", "inject_failed")
                     raise
+                event["injected"] = True
                 undelivered_chunks = []
-                self._last_dictation_monotonic = time.monotonic()
-                self._last_dictation_tail = text[-1:]
-                if self._config.revise.enabled:
-                    self._ledger.record(text)
-                if self._timeline is not None:
-                    self._timeline.record(text)
-                # Send to (ADR-031): the burst "send to Claude" hands over when staged
-                # mode is off. Only while the feature is on — off, nothing is kept.
-                if self._config.sendto.enabled:
-                    self._sendto_last_burst = text
-                # Read-Back Loop: speak the final transcript back (dictation only).
-                self._maybe_read_back(text)
+                self._record_typed(text)
                 # Predictive Completion (ADR-v2-016): ask for the rest of the sentence.
                 # Returns at once -- the model runs on its own thread, and a result that
                 # arrives after the next hold has started is dropped unseen.
@@ -6721,7 +7212,7 @@ class Daemon:
                 try:
                     stream_injector.cancel()
                 except Exception:
-                    pass
+                    pass  # best effort: the failure is already reported above
         finally:
             # A burst that was discarded never reached an injector, so nothing has
             # waited for the overlapped hotkey release yet: wait here, so a hold-end
@@ -6730,8 +7221,13 @@ class Daemon:
             if undelivered_chunks:
                 # In front of anything staged since, with the burst boundaries intact,
                 # so "scratch that" still removes one burst.
-                self._staged.chunks[:0] = undelivered_chunks
-                self._notify_staged("Not committed; the text is still staged.")
+                self._staged.requeue(undelivered_chunks)
+                event["injected"] = False  # before the corpus and edit watcher read it
+                self._notify_staged(
+                    "Partly committed; only the untyped rest is still staged."
+                    if event.get("staged_trimmed")
+                    else "Not committed; the text is still staged."
+                )
             # Every burst passes through here exactly once, whatever became of it, so
             # this is the one place the outcome can be counted without threading a
             # return value through each early return. The per-burst result was always
@@ -7123,7 +7619,14 @@ class Daemon:
                 return
 
             threshold = result.recommended_threshold
-            miclevel.update_threshold_in_config(self._platform.paths.config_file, threshold)
+            try:
+                miclevel.update_threshold_in_config(self._platform.paths.config_file, threshold)
+            except Exception as exc:
+                log.warning("Re-calibrate could not save vad_threshold: %s", exc)
+                self._notify_mic(
+                    "Mic not changed", f"The new threshold was not saved: {exc}", actions=False
+                )
+                return
             with self._lock:
                 self._config = replace(
                     self._config,
@@ -7154,8 +7657,9 @@ class Daemon:
             if not name:
                 return
             self._apply_pin(name)
-        except Exception:
+        except Exception as exc:
             log.exception("Pin-mic action failed")
+            self._notify_mic("Mic not pinned", str(exc), actions=False)
 
     def _apply_pin(self, name: str) -> None:
         """Pin capture to ``name`` (a device-name substring); ``""`` = follow OS default.
@@ -7213,30 +7717,61 @@ class Daemon:
     def _detect_target_async(self) -> None:
         """Resolve whether there's a text target for this burst, off the hot path."""
         with self._lock:
+            self._probe_seq += 1
+            seq = self._probe_seq
             self._state.target_ok = None
             self._state.target_block = None
+            # Unknown until the probe answers: a role left from the previous window
+            # would refuse (or shape) this burst for a field it is not typed into.
+            self._state.app_class = ""
+            self._state.field_role = ""
         detector = self._target_detector
+        reader = self._field_detector()
+        if reader is not None:
+            # A cached read, so done here: the probe below can answer after a short
+            # burst is already decoded, and that burst must still be refused in a
+            # password box.
+            role = self._current_field_role()
+            with self._lock:
+                self._state.field_role = role
         if detector is None or self._command_mode:
             return  # guard off, or command mode types no text
 
-        def _run() -> None:
-            try:
-                ok = detector.resolve()
-                block = getattr(detector, "last_block_reason", None)
-                app_class = detector.get_app_class()
-                field_role = detector.get_field_role()
-            except Exception:
-                ok = None
-                block = None
-                app_class = ""
-                field_role = ""
+        threading.Thread(
+            target=self._probe_target, args=(detector, seq),
+            name="target-detect", daemon=True,
+        ).start()
+
+    def _probe_target(
+        self, detector: TargetDetector, seq: int | None = None
+    ) -> tuple[bool | None, str | None, str]:
+        """Ask *detector* about the focused window and record the answer. Blocks.
+
+        *seq* is the burst the question was asked for (None: the latest one, as of
+        now). An answer that arrives after a newer burst reset the fields is not
+        recorded: it describes a window that burst may not be typing into. Returns
+        ``(target_ok, target_block, field_role)`` for the caller's own use either way.
+        """
+        if seq is None:
             with self._lock:
+                seq = self._probe_seq
+        try:
+            ok = detector.resolve()
+            block = getattr(detector, "last_block_reason", None)
+            app_class = detector.get_app_class()
+            field_role = detector.get_field_role()
+        except Exception:
+            ok = None
+            block = None
+            app_class = ""
+            field_role = ""
+        with self._lock:
+            if seq == self._probe_seq:
                 self._state.target_ok = ok
                 self._state.target_block = block
                 self._state.app_class = app_class
                 self._state.field_role = field_role
-
-        threading.Thread(target=_run, name="target-detect", daemon=True).start()
+        return ok, block, field_role
 
     def _handle_staged(self, request: Request) -> dict[str, object]:
         """`yazses staged status|commit|discard|undo` over IPC.
@@ -7248,29 +7783,7 @@ class Daemon:
         action = str((request.params or {}).get("action") or "status").lower()
 
         if action == "commit":
-            result = self._staged.commit()
-            if not result.committed:
-                return {"ok": False, "committed": False, "detail": "nothing staged",
-                        "pending": self.staged_state()}
-            # Same injector the dictation path uses, so the backend, the target
-            # guard's absence here, and the failure mode are all the familiar ones.
-            injector = self._injector
-            if injector is None:
-                # Put it back rather than losing what the user dictated.
-                self._staged.chunks.append(result.text)
-                return {"ok": False, "committed": False, "detail": "no injector available",
-                        "pending": self.staged_state()}
-            try:
-                self._forget_typed_text()
-                injector.inject(result.text)
-            except Exception as exc:
-                self._staged.chunks.append(result.text)
-                return {"ok": False, "committed": False, "detail": str(exc),
-                        "pending": self.staged_state()}
-            self._last_dictation_monotonic = time.monotonic()
-            self._last_dictation_tail = result.text[-1:]
-            return {"ok": True, "committed": True, "text": result.text,
-                    "pending": self.staged_state()}
+            return self._commit_staged_by_request()
 
         if action == "discard":
             dropped = self._staged.discard()
@@ -7281,7 +7794,118 @@ class Daemon:
             removed = self._staged.undo()
             return {"ok": removed, "pending": self.staged_state()}
 
-        return {"ok": True, "pending": self.staged_state()}
+        # Everything pending, for review on request. Only in this reply: `status`
+        # carries `staged_state()`, which feeds reports and must stay short.
+        return {"ok": True, "pending": self.staged_state(), "text": self._staged.text}
+
+    def _commit_staged_by_request(self) -> dict[str, object]:
+        """`yazses staged commit`: type the buffer under the same guards speech has.
+
+        No hold preceded this, so the target is looked up now instead of trusting the
+        answer left over from the last one. Whatever refuses or fails, the bursts go
+        back in front of the buffer with their boundaries intact. The exception is the
+        no-text-target guard having put the text on the clipboard, as for speech.
+        """
+        result = self._staged.commit()
+        if not result.committed:
+            return {"ok": False, "committed": False, "detail": "nothing staged",
+                    "pending": self.staged_state()}
+
+        def _kept(detail: str) -> dict[str, object]:
+            self._staged.requeue(list(result.chunks))
+            return {"ok": False, "committed": False, "detail": detail,
+                    "pending": self.staged_state()}
+
+        with self._lock:
+            remote = self._remote_injector
+        if remote is None and self._injector is None:
+            return _kept("no injector available")
+
+        event: dict = {}
+        text = self._continued(result.text)
+        try:
+            detector = self._target_detector
+            ok, block, role = None, None, None
+            if detector is not None:
+                ok, block, role = self._probe_target(detector)
+            elif self._field_detector() is not None:
+                role = self._current_field_role()
+            self._recheck_input_block()
+            with self._lock:
+                target_ok = self._state.target_ok
+            # A hold that began meanwhile reset the shared answer; this commit's
+            # own one still stands. (A block is `_recheck_input_block`'s to decide.)
+            if target_ok is None and ok is False and block is None:
+                target_ok = False
+            if (
+                self._config.injection.target_guard != "off"
+                and target_ok is False
+                and self._handle_no_target(text)
+            ):
+                if self._no_target_copied:
+                    return {"ok": False, "committed": False,
+                            "detail": "no text field is focused; copied to the clipboard",
+                            "pending": self.staged_state()}
+                return _kept("no text field is focused; the text is still staged")
+            if self._config.fieldaware.enabled:
+                shaped = self._fieldaware_shape(text, event, role)
+                if shaped is None:
+                    return _kept("the focused field does not take dictation; "
+                                 "the text is still staged")
+                text = shaped
+            text = self._as_suggestion(text, event)
+            injector = self._active_injector()
+            # The caret may have moved since anything recorded earlier was typed.
+            self._forget_typed_text()
+            injector.inject(text)
+        except Exception as exc:
+            return _kept(str(exc))
+        self._record_typed(text)
+        return {"ok": True, "committed": True, "text": result.text,
+                "pending": self.staged_state()}
+
+    def _continued(self, text: str) -> str:
+        """*text* with the separator it needs when it continues a recent burst."""
+        window_ms = self._config.injection.continuation_window_ms
+        if window_ms <= 0:
+            return text
+        had_recent = (
+            self._last_dictation_monotonic is not None
+            and (time.monotonic() - self._last_dictation_monotonic) <= window_ms / 1000.0
+        )
+        return continuation_prefix(
+            text,
+            had_recent_injection=had_recent,
+            previous_tail=getattr(self, "_last_dictation_tail", ""),
+        ) + text
+
+    def _as_suggestion(self, text: str, event: dict) -> str:
+        """Suggestion-Mode (ADR-v2-113): wrap *text* as a proposed insertion."""
+        if not self._config.suggestmode.enabled:
+            return text
+        from yazses.suggestmode.critic import to_criticmarkup
+
+        lead = text[: len(text) - len(text.lstrip())]
+        body = text.strip()
+        if not body:
+            return text
+        event["suggestmode"] = True
+        return lead + to_criticmarkup("insert", body)
+
+    def _record_typed(self, text: str) -> None:
+        """What a typed burst leaves behind: spacing state, undo records, Send to, echo."""
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = text[-1:]
+        if self._config.revise.enabled:
+            self._ledger.record(text)
+        if self._timeline is not None:
+            self._timeline.record(text)
+        # Send to (ADR-031): the burst "send to Claude" hands over when staged
+        # mode is off. Only while the feature is on — off, nothing is kept.
+        if self._config.sendto.enabled:
+            self._sendto_last_burst = text
+        # Read-Back Loop: speak the final transcript back (dictation only).
+        self._maybe_read_back(text)
 
     def staged_state(self) -> dict[str, object]:
         """The buffer as the CLI, the tray and the overlay see it."""
@@ -7442,6 +8066,9 @@ class Daemon:
             )
             _ = held  # kept for the log line above; deliberately never injected
 
+        if not self._config.cmdsafety.enabled:
+            return text  # only here to answer a check-digit hold
+
         risk = assess_command(text)
         if self._cmdsafety.submit(text) is None:
             event["cmdsafety_action"] = "held"
@@ -7506,8 +8133,13 @@ class Daemon:
         intent, self._cmdsafety_intent = self._cmdsafety_intent, None
         if intent is None:
             return False
+        # A switch or hum confirms with no hold, so ask which field is focused now.
+        injector = self._fieldaware_guard(
+            intent, self._active_injector(), {}, self._current_field_role())
+        if injector is None:
+            return True
         self._forget_typed_text(intent.action)
-        cmd_dispatch(intent, self._active_injector(),
+        cmd_dispatch(intent, injector,
                      macro_table=self._macro_table,
                      macro_context=self._build_macro_context(),
                      keymap=self._command_keymap(),
@@ -7835,7 +8467,67 @@ class Daemon:
         if use_streaming and stream_injector is not None:
             stream_injector.cancel()
 
-    def _stage_or_commit(self, text: str, event: dict) -> str | None:
+    def _hold_while_staged(self, intent: CommandIntent, event: dict) -> bool:
+        """Keep a command off the document while staged text is pending.
+
+        "undo" and "undo that" drop the last burst instead of pressing Ctrl+Z. Any
+        other command that would edit or submit ("new line", "press enter", "run the
+        tests") does nothing and says so. False when the command should run.
+        """
+        if not self._config.staged.enabled or self._staged.is_empty:
+            return False
+        if intent.action in _RUNS_WHILE_STAGED:
+            return False
+        event["injected"] = False  # whatever follows, nothing reaches the document
+        if intent.action in ("undo", "undo_n"):
+            try:
+                count = int(intent.args.get("n", 1))
+            except (TypeError, ValueError):
+                count = 1
+            self._undo_staged(count, event)
+            return True
+        event["discard_reason"] = "staged_pending"
+        event["command_mode"] = True  # an instruction, not an attempt to dictate
+        self._notify_staged(
+            "Not done: text is still staged. Commit or discard it first, "
+            "or use the command key."
+        )
+        return True
+
+    def _undo_staged(self, count: int, event: dict) -> None:
+        """Drop up to *count* of the newest staged bursts and say so."""
+        removed = 0
+        while removed < count and self._staged.undo():
+            removed += 1
+        event["staged_action"] = "undo"
+        self._notify_staged("Removed the last staged burst." if removed == 1
+                            else f"Removed {removed} staged bursts.")
+
+    def _timeline_on_staged(
+        self, action: str, count: int, scope: str, event: dict
+    ) -> None:
+        """A timeline "undo" or "redo" spoken while staged text is pending.
+
+        The buffer holds whole bursts and no redo history, so what it cannot do
+        exactly ("the last word", "redo") changes nothing and says so.
+        """
+        event["injected"] = False  # this edits the buffer or nothing, never the document
+        if action == "undo" and scope in ("last", "burst"):
+            self._undo_staged(count, event)
+        elif action == "undo" and scope == "all":
+            self._staged.discard()
+            event["staged_action"] = "discard"
+            self._notify_staged("Discarded everything pending.")
+        else:
+            event["discard_reason"] = "staged_pending"
+            event["command_mode"] = True
+            self._notify_staged(
+                "Not done: while text is staged, only a whole burst can be undone."
+            )
+
+    def _stage_or_commit(
+        self, text: str, event: dict, taken: list[str] | None = None
+    ) -> str | None:
         """Staged dictation (#294). The text to type, or None when nothing types.
 
         A spoken commit returns the **buffer contents**, not the utterance that
@@ -7844,6 +8536,9 @@ class Daemon:
         path still applies, including the no-text-target guard, which staged mode
         has no business bypassing. Everything else (staging, undo, discard, an
         empty commit) is terminal and returns None.
+
+        A commit adds the bursts it took to *taken*, so the caller can put exactly
+        those back if the text is not delivered.
         """
         action = staged_classify(text, spoken_commands=self._config.staged.spoken_commit)
 
@@ -7868,6 +8563,8 @@ class Daemon:
                 # than letting a commit look like it silently failed.
                 self._notify_staged("Nothing staged to commit.")
                 return None
+            if taken is not None:
+                taken.extend(result.chunks)
             return result.text
 
         # Ordinary dictation: stage it. A runaway buffer is a bug, not a workflow.
@@ -7878,7 +8575,10 @@ class Daemon:
             )
             event["staged_action"] = "full"
             return None
-        self._staged.stage(text)
+        if not self._staged.stage(text):
+            event["staged_action"] = "blank"
+            self._notify_staged("Nothing added: there is no staged text to follow yet.")
+            return None
         event["staged_action"] = "stage"
         event["staged_pending_words"] = count_words(self._staged.text)
         added = count_words(text)
@@ -7986,11 +8686,19 @@ class Daemon:
         Nothing is typed live while Redaction Ink masks. A partial is a few words of a
         burst, so a secret split across two of them cannot be recognised, and taking
         it back afterwards is too late for a screen share or a terminal.
+
+        Nor into a field Field-Aware Dictation refuses: the refusal on release erases
+        the partials, but the password box has held them by then. Once such a field is
+        seen the burst types no more, even if focus moves on. An unknown role types,
+        as for dictation.
         """
         redaction = self._config.redaction
         type_live = not (redaction.enabled and redaction.mode == "mask")
         while not stop.is_set():
             partial = self._stream_engine.get_partial() if self._stream_engine else None
+            # Asked per partial, not only at hold start: focus can move mid-hold.
+            if type_live and partial and partial.text and self._field_refuses_partials():
+                type_live = False
             if (
                 type_live
                 and partial
@@ -8010,6 +8718,41 @@ class Daemon:
                 silence_s = self._stream_engine.prefix_stable_for_ms() / 1000.0
                 self._endpoint_prewarm_tick(self._stream_engine._last_emitted, silence_s)
             stop.wait(timeout=0.05)
+
+    def _field_refuses_partials(self) -> bool:
+        """Whether this burst's field, or the one focused now, refuses dictation.
+
+        Silent: the release path is what tells the user.
+        """
+        if not self._config.fieldaware.enabled:
+            return False
+        from yazses.fieldaware.profile import profile_for_role
+
+        with self._lock:
+            burst_role = self._state.field_role
+        return any(
+            profile_for_role(role).refuse
+            for role in (burst_role, self._current_field_role())
+        )
+
+    def _focused_field_refuses(self) -> bool:
+        """Whether the field focused now refuses dictation. Silent."""
+        if not self._config.fieldaware.enabled:
+            return False
+        from yazses.fieldaware.profile import profile_for_role
+
+        return profile_for_role(self._current_field_role()).refuse
+
+    def _may_erase_partials(self) -> bool:
+        """False while a refused field has focus: the partials are not in it.
+
+        They then stay on screen elsewhere, so the undo history is dropped: "scratch
+        that" would count its backspaces over them.
+        """
+        if not self._focused_field_refuses():
+            return True
+        self._forget_typed_text()
+        return False
 
     def _endpoint_prewarm_tick(
         self, partial_text: str, silence_s: float, now: float | None = None
@@ -8036,6 +8779,16 @@ class Daemon:
                 log.debug("Endpoint pre-warm failed: %s", exc)
         return fired
 
+    def _drop_forgotten_caches(self) -> None:
+        """Forget what was mined from the corpus once events have been deleted."""
+        from yazses.learning.store import forget_generation
+
+        generation = forget_generation(self._platform.paths.data_dir)
+        if generation != self._corpus_generation:
+            self._corpus_generation = generation
+            self._personal_bias = None
+            self._correction_table_cache = None
+
     def _personal_bias_terms(self) -> list[str]:
         """Corpus-mined biasing terms (Personal Adapter P1, ADR-v2-009).
 
@@ -8045,16 +8798,22 @@ class Daemon:
         corpus (ADR-012) exists with content. Fully guarded and bounded (last 500
         events) — never breaks or slows dictation beyond the one-time mine.
         """
+        pc = self._config.personalize
+        wanted = pc.enabled and pc.bias_from_corpus and self._config.learning.enabled
+        if wanted:
+            self._drop_forgotten_caches()
         if self._personal_bias is not None:
             return self._personal_bias
         self._personal_bias = []  # cache "computed" even if we bail/error
-        pc = self._config.personalize
-        if not (pc.enabled and pc.bias_from_corpus and self._config.learning.enabled):
-            return self._personal_bias
+        if not wanted or not (self._platform.paths.data_dir / "corpus.db").exists():
+            return self._personal_bias  # opening a store would recreate a destroyed one
         try:
             from yazses.learning.capture import open_store
             from yazses.personalize.prompt_builder import mine_personal
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 texts = [e.final_text for e in store.events() if e.final_text]
             finally:
@@ -8084,6 +8843,8 @@ class Daemon:
         nothing until the user also opts into capture (ADR-011/012). The daemon
         says so once through `_warn_feature_inert` instead of staying silent.
         """
+        if self._config.learning.enabled:
+            self._drop_forgotten_caches()
         if self._correction_table_cache is not None:
             return self._correction_table_cache
         self._correction_table_cache = {}
@@ -8094,11 +8855,16 @@ class Daemon:
                 "is false, so there are no corrections to mine",
             )
             return self._correction_table_cache
+        if not (self._platform.paths.data_dir / "corpus.db").exists():
+            return self._correction_table_cache  # do not recreate a destroyed corpus
         try:
             from yazses.corrdict.table import build_table
             from yazses.learning.capture import open_store
 
-            store = open_store(self._platform.paths.data_dir)
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 events = store.events()[-500:]
             finally:
@@ -8507,7 +9273,10 @@ class Daemon:
         """Apply optional LLM cleanup to dictation text; record it in *event*.
 
         Returns *text* unchanged when cleanup is dormant or its guards reject the
-        reformatted output. Never raises — :meth:`LlmCleaner.cleanup` swallows
+        reformatted output. When the result has more lines than *text*, the added
+        breaks are joined into spaces, because a typed newline is Return and can
+        submit in a terminal or chat box; only a user-written prompt that asks for
+        lines may add them. Never raises — :meth:`LlmCleaner.cleanup` swallows
         backend errors internally.
         """
         if self._cleaner is None:
@@ -8526,6 +9295,18 @@ class Daemon:
             custom_prompt = f"{base_prompt} {instruction}" if instruction else tone
 
         cleaned = self._cleaner.cleanup(text, custom_prompt)
+        if len(cleaned.splitlines()) > len(text.strip().splitlines()):
+            # Only what the user wrote themselves counts: a complete custom prompt
+            # from an app profile, or an edited `llm_system_prompt`.
+            if custom_prompt is not None and custom_prompt == tone:
+                user_prompt = tone
+            else:
+                user_prompt = self._config.filters.disfluency.llm_system_prompt
+                if user_prompt == DisfluencyConfig().llm_system_prompt:
+                    user_prompt = ""
+            if not _prompt_wants_lines(user_prompt):
+                log.info("LLM cleanup added line breaks; joining them into spaces.")
+                cleaned = join_added_lines(text, cleaned)
         if cleaned != text:
             event["llm_cleaned_text"] = cleaned
             event["final_text"] = cleaned
@@ -8539,6 +9320,7 @@ class Daemon:
         """
         if self._recorder is None or self._engine is None:
             return ""
+        self._silence_readback()
         token = self._start_side_recording()
         if token is None:
             return ""
@@ -8620,6 +9402,11 @@ class Daemon:
                 "candidates": cand_view,
             }
         from yazses.inject.replace import RESCUED, RESTORED, Wording
+
+        if self._fieldaware_refuses({}, self._current_field_role()):
+            return {"ok": False, "applied": False,
+                    "reason": "the focused field does not take dictation",
+                    "old": last, "new": corrected, "candidates": cand_view}
 
         # The same erase-then-retype as `_try_spoken_edit`, under the same recovery
         # rule (Interruptible Proofreading's, decided 2026-10-23): a correction that
@@ -8736,6 +9523,10 @@ class Daemon:
                 return True
             text = gated
 
+        # Refused like dictation, but never reshaped: a snippet or code is typed as built.
+        if self._fieldaware_refuses(event):
+            return True
+
         try:
             self._forget_typed_text()
             self._active_injector().inject(text)
@@ -8748,7 +9539,7 @@ class Daemon:
         log.info("Spoken capability %s produced %d chars.", result.slug, len(text))
         return True
 
-    def _inject_paced(self, text: str, injector, event: dict) -> None:
+    def _inject_paced(self, text: str, injector, event: dict) -> bool:
         """Inject in clause-sized chunks at a screen reader's reading rate (ADR-v2-120).
 
         A screen reader announces what lands in the buffer. Twenty words arriving as
@@ -8771,7 +9562,7 @@ class Daemon:
 
         schedule = plan_injection_schedule(text, wpm=self._config.srpace.wpm)
         if not schedule:
-            return
+            return True
         event["srpace_chunks"] = len(schedule)
         elapsed = 0.0
         for chunk in schedule:
@@ -8779,12 +9570,58 @@ class Daemon:
             if wait > 0:
                 time.sleep(wait)
                 elapsed += wait
+                # Focus can move between clauses; False leaves the rest untyped.
+                if self._fieldaware_refuses(event, self._current_field_role()):
+                    return False
             injector.inject(chunk.text if chunk.delay_ms == 0 else " " + chunk.text)
             # Counted after the call returns, so a failure on a later chunk can tell the
             # notice that earlier clauses are already on screen.
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
+        return True
 
-    def _fieldaware_shape(self, text: str, event: dict) -> str | None:
+    def _untyped_staged(self, chunks: list[str], text: str, event: dict) -> list[str]:
+        """What to put back after a paced commit of *chunks* (typed as *text*) stopped.
+
+        The clauses already on screen are dropped, so a recommit does not repeat them.
+        """
+        typed = int(event.get("srpace_chunks_typed", 0))
+        if not chunks or typed <= 0:
+            return chunks
+        from yazses.srpace.schedule import chunk_clauses
+        from yazses.staged.buffer import untyped_chunks
+
+        clauses = chunk_clauses(text)
+        done = " ".join(clauses[:typed])
+        # Chosen for the notice: a failed proofreading replacement types clauses too,
+        # but takes them back and requeues everything.
+        event["staged_trimmed"] = True
+        # The recommit continues what is on screen, so it gets the separating space.
+        self._last_dictation_monotonic = time.monotonic()
+        self._last_dictation_tail = done[-1:]
+        if event.get("suggestmode"):
+            done = done.replace("{++", "", 1)
+        rest = untyped_chunks(chunks, done)
+        if rest is None:
+            # Something between staging and typing reworded the text: keep what
+            # was not typed as it would have been.
+            rest = [" ".join(clauses[typed:]).removesuffix("++}")]
+        return rest
+
+    def _role_to_judge(self, role: str) -> str:
+        """The role focused now if it refuses dictation, else *role*.
+
+        Focus can move during a hold, a decode or a model call, so typing is refused
+        when either the field it began on or the one it would land in refuses. An
+        unknown role now changes nothing.
+        """
+        from yazses.fieldaware.profile import profile_for_role
+
+        now = self._current_field_role()
+        return now if now and profile_for_role(now).refuse else role
+
+    def _fieldaware_shape(
+        self, text: str, event: dict, role: str | None = None
+    ) -> str | None:
         """Shape dictation for the focused field, or ``None`` to refuse it entirely.
 
         Field-Aware Dictation (ADR-v2-047). The role comes from AT-SPI and only from
@@ -8804,8 +9641,10 @@ class Daemon:
         try:
             from yazses.fieldaware.profile import apply_profile, profile_for_role
 
-            with self._lock:
-                role = self._state.field_role
+            if role is None:
+                with self._lock:
+                    role = self._state.field_role
+            role = self._role_to_judge(role)
             if not role:
                 return text
             profile = profile_for_role(role)
@@ -8817,7 +9656,7 @@ class Daemon:
         event["field_role"] = role
         if shaped is None:
             event["discard_reason"] = "fieldaware_refused"
-            log.info("Field-aware guard refused injection into a %r field.", role)
+            log.info("Field-aware guard refused injection into a field that does not take dictation.")
             self._notify_spoken(
                 f"Not typed: the focused {role} field does not take dictation."
             )
@@ -8825,6 +9664,51 @@ class Daemon:
         if shaped != text:
             event["fieldaware_shaped"] = True
         return shaped
+
+    def _current_field_role(self) -> str:
+        """The focused widget's role now. A cached read, cheap enough before any typing."""
+        detector = self._field_detector()
+        if detector is None:
+            return ""
+        try:
+            return detector.get_field_role()
+        except Exception:
+            return ""
+
+    def _fieldaware_refuses(self, event: dict, role: str | None = None) -> bool:
+        """Whether Field-Aware Dictation refuses the field, for the non-dictation paths.
+
+        The same answer dictation gets (and the same log and notice), without the
+        shaping. Off, or with an unknown role, nothing is refused.
+        """
+        if not self._config.fieldaware.enabled:
+            return False
+        return self._fieldaware_shape("", event, role) is None
+
+    def _fieldaware_guard(
+        self, intent: CommandIntent, injector, event: dict, role: str | None = None
+    ):
+        """The injector to run *intent* with, or ``None`` when the field refuses it.
+
+        A command that types content is refused. A key-only command still runs, but
+        cannot fall back to typing its own words into a refused field.
+        """
+        if not self._config.fieldaware.enabled:
+            return injector
+        from yazses.fieldaware.profile import profile_for_role
+
+        if role is None:
+            with self._lock:
+                role = self._state.field_role
+        role = self._role_to_judge(role)
+        if not role or not profile_for_role(role).refuse:
+            return injector
+        if types_text(intent, self._macro_table):
+            self._fieldaware_refuses(event, role)
+            return None
+        from yazses.gesture.runtime import no_echo_injector
+
+        return no_echo_injector(injector, intent.raw_text)
 
     def _run_spoken_action(self, result, event: dict) -> None:
         """Carry out a spoken capability's action. Never raises into the hot path."""
@@ -9033,7 +9917,8 @@ class Daemon:
         this shorter" into the document because the model misbehaved would be the
         worst of both outcomes.
 
-        Dormant unless `[commands] rewrite` and a local model are configured. The
+        Dormant unless `[commands] rewrite` and a local model are configured, and
+        refused on an OS that cannot read the selection (Windows, macOS). The
         selection is never destroyed: every failure path leaves it untouched and
         the original is on the clipboard before the model is called.
         """
@@ -9049,6 +9934,22 @@ class Daemon:
 
         event["intent_type"] = "rewrite"
         event["intent_action"] = intent.action
+        # Before the selection is read: a password must reach neither model nor clipboard.
+        if self._fieldaware_refuses(event):
+            return True
+
+        # Where the selection cannot be read, the last-dictation fallback below would
+        # type a rewrite of *that* over whatever the user has selected. Refuse first.
+        from yazses.platform.factory import get_selection_unavailable_reason
+
+        unavailable = get_selection_unavailable_reason()
+        if unavailable:
+            log.warning("Rewrite unavailable: %s.", unavailable)
+            event["rewrite_ok"] = False
+            self._notify_rewrite("Rewrite unavailable",
+                                 f"{unavailable}, so nothing was changed.")
+            return True
+
         cleaner = self._cleaner
         if cleaner is None:
             log.warning("Rewrite needs a local model — set [filters.disfluency] "
@@ -9085,6 +9986,9 @@ class Daemon:
             return original
 
         def _inject_rewrite(rewritten: str) -> None:
+            # Again: the model may have run for seconds since the check above.
+            if self._fieldaware_refuses(event, self._current_field_role()):
+                raise RuntimeError("the focused field does not take dictation")
             self._forget_typed_text()
             if self._config.suggestmode.enabled:
                 from yazses.suggestmode.critic import diff_to_critic
@@ -9103,7 +10007,8 @@ class Daemon:
         )
         event["rewrite_ok"] = outcome.ok
         event["rewrite_ms"] = round(outcome.elapsed_ms, 1)
-        if not outcome.ok:
+        # A password-field refusal has already said so.
+        if not outcome.ok and event.get("discard_reason") != "fieldaware_refused":
             self._notify_rewrite("Selection left unchanged", outcome.message)
         return True
 
@@ -9263,6 +10168,22 @@ class Daemon:
             log.debug("Voice stop word feedback failed", exc_info=True)
         return True
 
+    def _handsfree_paused(self) -> bool:
+        """Is the global stop on and the user's pause in force (ADR-v2-148)?
+
+        Read by gaze routing and deixis, which are no gate *source*: a source that never
+        samples would hold the gate at PAUSED for ever. False while the gate is off. A gate
+        that cannot answer counts as paused.
+        """
+        gate = self._handsfree_safety
+        if gate is None:
+            return False
+        try:
+            return bool(gate.status().user_paused)
+        except Exception:
+            log.warning("Hands-free safety state unavailable; gaze does not act.", exc_info=True)
+            return True
+
     def _try_deixis(self, phrase: str, event: dict) -> bool:
         """Act on a gaze-deixis command ("close this", "focus that").
 
@@ -9283,6 +10204,15 @@ class Daemon:
             return False
         event["intent_type"] = "deixis"
         event["intent_action"] = intent.action
+        if self._handsfree_paused():
+            # Consumed, so it is not typed; said out loud, so it is not mistaken for a miss.
+            event["discard_reason"] = "deixis_paused"
+            log.info("Deixis %r refused: hands-free input is paused.", intent.action)
+            self._deixis_cannot_act(
+                intent,
+                "Hands-free input is paused. Run `yazses handsfree resume`, then say it again.",
+            )
+            return True
         decision = getattr(targeter, "last_decision", None)
         refuse_fallback = bool(getattr(self._config.gaze, "refuse_destructive_fallback", False))
         if decision is None or decision.target is None:
@@ -9391,6 +10321,10 @@ class Daemon:
         def on_action(key: str) -> None:
             if key != "do" or targeter is None:
                 return
+            if self._handsfree_paused():
+                # Paused after the toast was shown: the button must not act either.
+                log.info("Deixis %r not run: hands-free input is paused.", intent.action)
+                return
             try:
                 self._forget_typed_text()
                 targeter.window_action(intent.action, target)
@@ -9439,6 +10373,8 @@ class Daemon:
             result = apply_edit(last, phrase)
             if not result.changed:
                 return False
+            if self._fieldaware_refuses(event):
+                return True
             from yazses.inject.replace import Wording
 
             # Erase, then type the edited burst. If the typing fails after the erase,
@@ -9510,7 +10446,13 @@ class Daemon:
         try:
             from yazses.learning.capture import open_store
             from yazses.recall.query import rank_events
-            store = open_store(self._platform.paths.data_dir)
+            if not (self._platform.paths.data_dir / "corpus.db").exists():
+                # Opening a store would recreate a destroyed corpus.
+                return {"ok": True, "query": query, "hits": []}
+            store = open_store(
+                self._platform.paths.data_dir,
+                participants_dir=self._config.meeting.participants_dir,
+            )
             try:
                 records = [(e.final_text, e.ts) for e in store.events() if e.final_text]
             finally:
@@ -9578,6 +10520,7 @@ class Daemon:
                 return {"ok": False, "reason": f"busy ({self._state.state.value})"}
             controller = None
             meeting_lock = None
+            meeting_dir = None
             try:
                 from yazses.meeting import store
                 from yazses.meeting.controller import MeetingController
@@ -9602,7 +10545,8 @@ class Daemon:
                     started_at=time.monotonic(),
                     clock=time.monotonic,
                     max_seconds=cfg.max_minutes * 60,
-                    on_auto_stop=self._auto_stop_meeting,
+                    # Bound to this meeting: a late auto-stop must not end another.
+                    on_auto_stop=functools.partial(self._auto_stop_meeting, meeting_id),
                 )
                 recorder = AudioRecorder(
                     sample_rate=sr,
@@ -9619,13 +10563,18 @@ class Daemon:
                 # live-transcript worker before the mic is opened, so a recorder that
                 # cannot start (no device, PortAudio refusing the stream) would leave
                 # both behind for the life of the daemon -- one more pair per retry.
+                released = True
                 if controller is not None:
                     try:
                         controller.stop_capture()
                     except Exception:  # noqa: BLE001 - cleanup must not mask the cause
+                        released = False  # the recording may not be flushed yet
                         log.debug("Releasing the failed meeting failed", exc_info=True)
                 if meeting_lock is not None:
                     meeting_lock.release()
+                # Otherwise `meeting list` shows the empty folder as unfinished.
+                if released and meeting_dir is not None:
+                    store.discard_empty_meeting(meeting_dir)
                 # The tray's Start meeting entry shows this reason itself, but the
                 # CLI caller and an auto-stop have no such surface — and a meeting
                 # that failed to start is exactly the failure someone walks away from.
@@ -9699,21 +10648,28 @@ class Daemon:
         return {"ok": True, "enabled": enabled, "active": False, "finalizing": finalizing,
                 "recent": recent, "diarization": diar}
 
-    def _handle_meeting_stop(self, _request: Request | None) -> dict[str, object]:
+    def _handle_meeting_stop(
+        self, _request: Request | None, only_id: str | None = None
+    ) -> dict[str, object]:
         """IPC: stop capture and kick off the batch diarization post-pass.
 
         The request is unused, so ``_auto_stop_meeting`` reuses this path with None
         when ``max_minutes`` fires — the stop is identical, it just has no caller.
+        It passes ``only_id``: the meeting that hit the cap may already have been stopped,
+        and whatever runs by now is left alone.
         """
         with self._lock:
             controller = self._meeting_controller
             recorder = self._meeting_recorder
             if controller is None:
                 return {"ok": False, "reason": "no meeting is running"}
+            if only_id is not None and controller.meeting_id != only_id:
+                return {"ok": False, "reason": f"meeting {only_id} is no longer running"}
             meeting_lock = self._meeting_lock
             self._meeting_controller = None
             self._meeting_recorder = None
             self._meeting_lock = None
+            self._meetings_in_post_pass += 1
             self._meeting_finalizing = True
             # A dictation may be recording alongside the meeting. Its latch watchers read
             # any other state as "ended elsewhere" and would leave its microphone open.
@@ -9731,10 +10687,9 @@ class Daemon:
             log.exception("Meeting stop/capture failed")
             if meeting_lock is not None:
                 meeting_lock.release()
-            with self._lock:
-                self._meeting_finalizing = False
-                if self._state.state == TrayState.TRANSCRIBING:
-                    self._state.state = TrayState.IDLE
+            # The reply below reaches nobody when `max_minutes` stopped the meeting.
+            self._notify_meeting_failure(controller.meeting_id, controller.dir)
+            self._end_meeting_post_pass()
             return {"ok": False, "reason": f"could not stop meeting: {exc}"}
 
         def _finalize() -> None:
@@ -9762,7 +10717,7 @@ class Daemon:
                     try:
                         wav_path.unlink()
                     except OSError:
-                        pass
+                        pass  # best effort: an undeletable recording must not fail the result
                 else:
                     log.info("Recording KEPT at %s (retry: `yazses meeting recover %s`)",
                              wav_path, info["id"])
@@ -9780,14 +10735,21 @@ class Daemon:
                 # Before the flag: once `finalizing` reads false, `recover` must work.
                 if meeting_lock is not None:
                     meeting_lock.release()
-                with self._lock:
-                    self._meeting_finalizing = False
-                    if self._state.state == TrayState.TRANSCRIBING:
-                        self._state.state = TrayState.IDLE
+                self._end_meeting_post_pass()
 
         threading.Thread(target=_finalize, name="meeting-finalize", daemon=True).start()
         return {"ok": True, "meeting_id": controller.meeting_id,
                 "dir": str(controller.dir), "finalizing": True}
+
+    def _end_meeting_post_pass(self) -> None:
+        """One meeting's post-pass is over; a later meeting's may still be running."""
+        with self._lock:
+            self._meetings_in_post_pass -= 1
+            if self._meetings_in_post_pass > 0:
+                return
+            self._meeting_finalizing = False
+            if self._state.state == TrayState.TRANSCRIBING:
+                self._state.state = TrayState.IDLE
 
     def _announce_meeting_result(self, info: dict) -> None:
         """Tell the user how the meeting came out, and where. Never raises.
@@ -9881,7 +10843,7 @@ class Daemon:
         except Exception:  # pragma: no cover - a toast never costs a running meeting
             log.debug("Could not announce the meeting stall", exc_info=True)
 
-    def _auto_stop_meeting(self) -> None:
+    def _auto_stop_meeting(self, meeting_id: str) -> None:
         """Auto-stop hook fired from the controller when ``max_minutes`` is reached.
 
         Runs the normal stop path on a worker thread — the controller invokes this
@@ -9889,7 +10851,7 @@ class Daemon:
         callback would deadlock PortAudio, so the actual stop is deferred here.
         """
         threading.Thread(
-            target=lambda: self._handle_meeting_stop(None),
+            target=lambda: self._handle_meeting_stop(None, only_id=meeting_id),
             name="meeting-autostop", daemon=True,
         ).start()
 
@@ -9901,7 +10863,10 @@ class Daemon:
         if self._tts is None:
             return {"ok": False, "reason": "TTS disabled — turn it on with `yazses features enable read-back` "
                                   "(it writes [tts] enabled and [accessibility] read_back)"}
-        self._speak_readback(text)
+        if self._speak_readback(text) is False:
+            return {"ok": False, "reason": "the microphone is in use (a dictation, "
+                                           "enrolment or spoken question); try again "
+                                           "when it is done"}
         return {"ok": True, "backend": self._tts.name}
 
     def _maybe_read_back(self, text: str) -> None:
@@ -9930,9 +10895,39 @@ class Daemon:
                 )
                 self._speak_readback(rb, proofback_session=session)
 
+    def _speech_blocked(self) -> bool:
+        """Whether speaking now would be recorded as the user's own voice.
+
+        A hold or latched dictation, an enrolment, a Punch-In re-speak or a spoken
+        question. The state must also not be overwritten by READBACK then: the
+        watchers that end a latched recording read it. Caller holds ``self._lock``.
+        """
+        turn = getattr(self, "_side_mic_turn", None)
+        return (
+            self._state.state in (TrayState.RECORDING, TrayState.ENROLLING)
+            or getattr(self, "_side_take", None) is not None
+            or (turn is not None and turn.locked())
+        )
+
+    def _silence_readback(self) -> None:
+        """Stop a read-back, playing or still queued, before the microphone opens."""
+        tts = getattr(self, "_tts", None)
+        if tts is None:
+            return
+        with self._lock:
+            self._readback_seq += 1
+            speaking = self._state.state == TrayState.READBACK
+            if speaking or self._readback_live:
+                try:
+                    tts.cancel()
+                except Exception:  # noqa: BLE001 - silencing must never break the caller
+                    log.debug("Read-back cancel failed", exc_info=True)
+            if speaking:
+                self._state.state = self._resting_state()
+
     def _speak_readback(
         self, text: str, proofback_session: ReadbackSession | None = None
-    ) -> None:
+    ) -> bool:
         """Enter READBACK and speak *text* on a background thread.
 
         Runs off the hotkey loop so playback never blocks recording. The recorder
@@ -9942,13 +10937,26 @@ class Daemon:
         With ``[proofback]`` on, *proofback_session* is the read-back of a dictated
         burst; its timeline is fed by the backend's optional playback listener. Any
         other utterance (``yazses say``) passes ``None`` and can never be edited.
+
+        A new utterance replaces the one playing: two at once would cut each other off
+        sentence by sentence on the one output stream. Returns False, saying nothing,
+        while the microphone is in use (:meth:`_speech_blocked`).
         """
         if self._tts is None:
-            return
+            return False
         tts = self._tts
         proofback = getattr(self, "_proofback", None)
         with self._lock:
+            if self._speech_blocked():
+                log.info("Read-back skipped: the microphone is in use.")
+                return False
+            self._readback_seq += 1
             seq = self._readback_seq
+            if self._state.state == TrayState.READBACK or self._readback_live:
+                try:
+                    tts.cancel()
+                except Exception:  # noqa: BLE001 - a cancel must never break read-back
+                    log.debug("Read-back cancel failed", exc_info=True)
 
         def _run() -> None:
             # One critical section decides whether this utterance still stands and
@@ -9957,6 +10965,10 @@ class Daemon:
             # will no longer clear. There is no window between the two.
             with self._lock:
                 if seq != self._readback_seq:
+                    return
+                if self._speech_blocked():
+                    if self._state.state == TrayState.READBACK:
+                        self._state.state = self._resting_state()
                     return
                 begin = getattr(tts, "begin", None)
                 if begin is not None:
@@ -9978,6 +10990,7 @@ class Daemon:
                             log.debug("Read-back listener failed", exc_info=True)
                     proofback.playback_started(proofback_session)
                 self._state.state = TrayState.READBACK
+                self._readback_live += 1
             try:
                 tts.speak(text)
             except Exception as exc:
@@ -9986,10 +10999,13 @@ class Daemon:
                 if proofback is not None:
                     proofback.playback_finished(proofback_session)
                 with self._lock:
-                    if self._state.state == TrayState.READBACK:
+                    self._readback_live -= 1
+                    # Not when a newer utterance has taken over READBACK.
+                    if seq == self._readback_seq and self._state.state == TrayState.READBACK:
                         self._state.state = self._resting_state()
 
         threading.Thread(target=_run, daemon=True, name="readback").start()
+        return True
 
     def _proofback_barge_in(self, proofback: ProofbackController, reading: bool) -> None:
         """A hold started: arm a proofreading target if it interrupted a read-back.
@@ -10086,11 +11102,14 @@ class Daemon:
         from yazses.proofback.bargein import REPLACED, settle_replacement
 
         def type_text(text: str, tally: InjectionTally) -> None:
-            if self._config.srpace.enabled:
-                self._inject_paced(text, tally, event)
-            else:
+            if not self._config.srpace.enabled:
                 tally.inject(text)
+            elif self._inject_paced(text, tally, event) is False:
+                raise RuntimeError("the focused field does not take dictation")
 
+        if self._config.fieldaware.enabled and self._config.srpace.enabled:
+            # So the recovery cannot type the erased words into that field either.
+            injector = _FieldGuardedInjector(injector, self._focused_field_refuses)
         steps = run_replacement(
             target, correction, injector, type_text=type_text, copy=self._rescue_to_clipboard
         )
@@ -10835,6 +11854,10 @@ class Daemon:
                 safety=_gate_status(getattr(self, "_handsfree_safety", None)),
                 # What the face switch's select / confirm / cancel last did, one line each.
                 switch_actions=_switch_action_lines(self),
+                # What `handsfree pause` holds through the camera switch (gate off, #1017),
+                # so the panel can show it paused and offer Resume. Names only.
+                paused_inputs=_handsfree_paused_inputs(getattr(self, "_camera_switch", None))
+                + _handsfree_paused_switches(self),
             )
             return as_payload(facts)
         except Exception:  # pragma: no cover - defensive
@@ -10847,9 +11870,12 @@ class Daemon:
         The emergency stop and the explicit re-arm behind the settings panel, the CLI and any
         voice/switch/tray path. Neither takes a pointer position: a user who cannot aim must
         be able to stop the pointer. Pause does the most it can in every configuration: with
-        the global gate on it pauses every source; with it off it still pauses the
-        Head-Pointer, and the reply names the scope so nobody believes the face switch was
-        stopped when it was not.
+        the global gate on it pauses every source; with it off it pauses each input that is
+        running on its own -- the Head-Pointer, the microphone inputs, the `[emg]` switch, and
+        the face switch and gaze (#1017), which it releases through the camera switch exactly
+        as `camera off` does but on their own account, so neither `camera on` nor this resume
+        undoes the other. The reply names the scope, so nobody believes an input stopped that
+        did not.
 
         Resume never says "Resumed" while the gate's pause still holds (#1022): when the gate
         has sources and could arm none of them, the reply is not ok, names the refused
@@ -10874,7 +11900,7 @@ class Daemon:
                 if runtime is not None:
                     runtime.command("pause")
                     if gate is None:
-                        scope.append("Head-Pointer only")
+                        scope.append("Head-Pointer")
                 if (joystick := getattr(self, "_vocaljoystick", None)) is not None:
                     joystick.toggle("pause", scope, reasons)  # closes its microphone
                 if (switch := getattr(self, "_mouthswitch", None)) is not None:
@@ -10884,6 +11910,19 @@ class Daemon:
                 if gate is not None and getattr(self, "_mousegrid", None) is not None:
                     # Nothing to close: the grid reads the gate's flag on every open (#1022).
                     scope.append("Voice Mouse Grid")
+                camera = getattr(self, "_camera_switch", None)
+                if gate is None and camera is not None:
+                    # No gate to stop them (#1017): release them as `camera off` would; the
+                    # face switch ends any open hold as it lets go.
+                    held = camera.withhold(_HANDSFREE_CAMERA_INPUTS)
+                    scope.extend(_HANDSFREE_CAMERA_INPUTS[name] for name in held)
+                if gate is None:
+                    self._handsfree_switches_paused = True
+                    if getattr(self, "_emg_hold", None) is not None:
+                        scope.append("EMG switch")
+                # Last: ending a held squeeze transcribes its take on this thread.
+                if (emg := getattr(self, "_emg_hold", None)) is not None:
+                    emg.release()
                 if not scope:
                     return {
                         "ok": False,
@@ -10894,6 +11933,9 @@ class Daemon:
             # resume: clear the Head-Pointer's own fault and re-arm it first (that is what
             # tells the gate it may arm), then re-arm every other source the gate knows.
             ok = True
+            self._handsfree_switches_paused = False
+            if gate is None and getattr(self, "_emg_hold", None) is not None:
+                scope.append("EMG switch")
             if runtime is not None:
                 result = runtime.command("resume")
                 if result.get("ok"):
@@ -10940,6 +11982,23 @@ class Daemon:
                     held_back.append("Voice Mouse Grid")
                 else:
                     scope.append("Voice Mouse Grid")
+            if gate is not None and getattr(self, "_emg_hold", None) is not None:
+                # Reads the gate's pause on every squeeze, as the grid does.
+                if held:
+                    held_back.append("EMG switch")
+                else:
+                    scope.append("EMG switch")
+            if (camera := getattr(self, "_camera_switch", None)) is not None and not held:
+                # Only what a gate-off pause withheld (#1017): with the gate on nothing is, and
+                # a held pause restores nothing. A camera the user switched off stays off, and
+                # the scope says so.
+                camera_on = camera.is_on
+                for name in camera.restore(_HANDSFREE_CAMERA_INPUTS):
+                    label = _HANDSFREE_CAMERA_INPUTS[name]
+                    scope.append(
+                        label if camera_on
+                        else f"{label} (the camera is off; `yazses camera on` reopens it)"
+                    )
             if rearm is not None:
                 scope.extend(n for n in rearm.armed if n not in scope)
                 if getattr(self, "_biosignal", None) is not None:
@@ -11058,12 +12117,12 @@ class Daemon:
                     # Compare-and-set: this runs on its own thread, long after the
                     # request. If the user has since started dictating or a meeting,
                     # that state is the truth and this failure does not own it.
-                    if (
-                        generation == self._remote_generation
-                        and self._state.state == TrayState.REMOTE_SETUP
-                    ):
-                        self._state.state = self._resting_state()
-                    self._state.last_error = str(exc)
+                    # A stopped or replaced attempt owns neither the state nor
+                    # the reported error.
+                    if generation == self._remote_generation:
+                        if self._state.state == TrayState.REMOTE_SETUP:
+                            self._state.state = self._resting_state()
+                        self._state.last_error = str(exc)
 
         threading.Thread(target=_connect, name="remote-connect", daemon=True).start()
         return {"ok": True, "state": "connecting"}
@@ -11215,9 +12274,25 @@ class Daemon:
                 "deferred": True,
             }
 
+        speaker = self._ask_human_speaker()
+        if mcp_on:
+            # A read-back still playing would cut the question off and be recorded
+            # into the answer.
+            self._silence_readback()
+            # Claim the utterance in the same step as reading the hold count, on the
+            # thread that will speak: a hold from here on cancels the question even if
+            # `speak` has not been entered yet (see `_speak_readback`).
+            with self._lock:
+                self._ask_human_hold_seq = self._hold_seq
+                begin = getattr(speaker, "begin", None)
+                if begin is not None:
+                    try:
+                        begin()
+                    except Exception:  # noqa: BLE001 - a claim must never break the question
+                        log.debug("ask_human speech claim failed", exc_info=True)
         service = AskHumanService(
             budget=budget,
-            speaker=self._ask_human_speaker(),
+            speaker=speaker,
             listener=self._ask_human_listener,
             max_per_hour=self._config.mcp.ask_human_per_hour,
             enabled=self._config.mcp.ask_human,
@@ -11226,6 +12301,7 @@ class Daemon:
             # sees.
             is_holding=lambda: self._state.state == TrayState.RECORDING,
             clock=time.monotonic,
+            interrupted=lambda: self._hold_seq != self._ask_human_hold_seq,
         )
         try:
             return {"ok": True, "answer": service.ask(question, caller=caller, timeout_s=timeout_s)}
@@ -11264,6 +12340,10 @@ class Daemon:
             return tts
 
         class _Unavailable:
+            #: `AskHumanService` refuses a "null" voice with a message saying how to
+            #: install one, without opening the microphone.
+            name = "null"
+
             def speak(self, text: str) -> None:
                 raise RuntimeError(
                     "no text-to-speech backend is configured "
@@ -11314,6 +12394,12 @@ class Daemon:
         if self._mic_holds_other_voices():
             log.info("ask_human: a meeting or enrolment started; not listening.")
             return ""
+        # A hold that barged in on the question and was already released leaves the
+        # recorder free, but the user has spoken over the question: do not listen.
+        asked_at = self._ask_human_hold_seq
+        if asked_at is not None and self._hold_seq != asked_at:
+            log.info("ask_human: a hold interrupted the question; not listening.")
+            return ""
         token = self._start_side_recording()
         if token is None:
             log.info("ask_human: a dictation is using the microphone; not listening.")
@@ -11343,7 +12429,7 @@ class Daemon:
             # Nothing crossed the gate, so there is nothing to decode -- and decoding a
             # quiet room is how Whisper hands back the words it was primed with (#598).
             return ""
-        if audio is None or not len(audio):
+        if not len(audio):
             return ""
         return (engine.transcribe(audio) or "").strip()
 
@@ -11433,6 +12519,12 @@ class Daemon:
                 biosignal.stop()
             except Exception:
                 log.exception("Biosignal source stop raised")
+        # A burst being transcribed or typed on another thread would die with the
+        # process. Waited for here, while the injector, the streaming engine, the corpus
+        # writer and the instance lock it uses are all still up. It starts nothing.
+        if not self._bursts_in_flight().wait_idle(_INFLIGHT_WAIT_S):
+            log.warning("A dictation was still being transcribed or typed after %d s; "
+                        "stopping without waiting for the rest of it.", int(_INFLIGHT_WAIT_S))
         if self._voicehealth:
             try:
                 self._voicehealth.close()
@@ -11460,7 +12552,8 @@ class Daemon:
                 self._device_monitor.stop()
             except Exception:
                 log.exception("Device monitor stop raised")
-        for detector in (self._target_detector, self._profile_detector):
+        for detector in (self._target_detector, self._profile_detector,
+                         self._role_detector):
             if detector is None:
                 continue
             tracker = getattr(detector, "_atspi", None)
@@ -11504,6 +12597,8 @@ class Daemon:
         # ADR-v2-148 shutdown order: suppress actions first, release backends afterwards,
         # so nothing can fire into a half-closed pointer sink -- and before the camera
         # source below is closed under the Head-Pointer's lease.
+        if (emg := getattr(self, "_emg_hold", None)) is not None:
+            emg.close()  # as in `shutdown()`: the gate's stop must not type a held squeeze
         if self._handsfree_safety is not None:
             try:
                 self._handsfree_safety.shutdown("daemon shutting down")
@@ -11641,8 +12736,8 @@ def run() -> None:
 
         migrate_legacy_config()
         ensure_recommended_config()
-    except Exception:  # noqa: BLE001 — config seeding must never block startup
-        pass
+    except Exception as exc:  # noqa: BLE001 — config seeding must never block startup
+        log.warning("Could not prepare the config file: %s", exc)
     _report_config_problems()
     _report_snap_interfaces()
     try:

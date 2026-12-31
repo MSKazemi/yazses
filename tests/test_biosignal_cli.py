@@ -1129,3 +1129,13 @@ def test_adapter_note_cancelled_forwards_to_the_pipeline(data_dir):
     assert adapter.note_cancelled() is False
     runner_._pipeline = SimpleNamespace()                 # a pipeline with no such method
     assert adapter.note_cancelled() is False
+
+
+@pytest.mark.parametrize("force", [False, True])
+def test_record_refuses_a_truth_file_that_is_the_recording(cfg, data_dir, tmp_path, force):
+    """--truth-out naming --out would replace the recording with the truth file."""
+    out = tmp_path / "rec.csv"
+    same = str(tmp_path / "." / "rec.csv")
+    assert run_record(cfg, data_dir, source="synthetic", seconds=3.0, out=str(out),
+                      truth_out=same, force=force) != OK
+    assert not out.exists()

@@ -29,7 +29,7 @@ uncertain the record shrinks to the part that is certain (:attr:`Span.kept`).
 
 No notice ever quotes the dictated words: notifications are shown on screen and logged.
 
-Dependency-free (stdlib only). The injector and the clipboard are passed in, so every
+Dependency-free. The injector and the clipboard are passed in, so every
 outcome is testable with a scripted fake.
 """
 from __future__ import annotations
@@ -37,6 +37,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol
+
+from yazses.inject.erase import backspace_count
 
 #: The new text replaced the erased text.
 REPLACED = "replaced"
@@ -196,7 +198,7 @@ def settle_replacement(
         title = "⌨ Erased words could not be saved"
     # The screen past `kept` is unknown: a failed erase may have stopped early, and a
     # failed type or restore may have typed part of its text. `kept` is certain: the
-    # erase sent at most `len(erased)` backspaces, and the restore deleted only
+    # erase sent at most `backspace_count(erased)` presses, and the restore deleted only
     # characters of the new text that had certainly landed.
     return ReplacementOutcome(result, kept, False, kept, False, (title, body))
 
@@ -215,11 +217,13 @@ class InjectionTally:
     def __init__(self, injector: Any) -> None:
         self._injector = injector
         self.typed = 0
+        self.text = ""
 
     def inject(self, text: str) -> None:
         if self._injector.inject(text) is False:
             raise RuntimeError("the injector reported that typing failed")
         self.typed += len(text)
+        self.text += text
 
     def inject_backspaces(self, count: int) -> None:
         if self._injector.inject_backspaces(count) is False:
@@ -268,7 +272,7 @@ def run_replacement(
     Only backspaces from the end of the burst — no caret is moved. The steps, each run
     only if needed:
 
-    1. erase ``len(span.erased)`` characters;
+    1. erase ``span.erased`` (:func:`~yazses.inject.erase.backspace_count` presses);
     2. type *replacement* (through *type_text* when given — e.g. paced — else in one
        call);
     3. if that failed: delete what of it certainly landed, and type the erased text back;
@@ -284,7 +288,7 @@ def run_replacement(
     restore_error: BaseException | None = None
     tally = InjectionTally(injector)
     try:
-        InjectionTally(injector).inject_backspaces(len(span.erased))
+        InjectionTally(injector).inject_backspaces(backspace_count(span.erased))
         erased = True
     except Exception as exc:  # noqa: BLE001 - recovery must never raise
         erase_error = exc
@@ -301,7 +305,7 @@ def run_replacement(
             try:
                 restore = InjectionTally(injector)
                 if tally.typed:
-                    restore.inject_backspaces(tally.typed)
+                    restore.inject_backspaces(backspace_count(tally.text))
                 restore.inject(span.erased)
                 restored = True
             except Exception as exc:  # noqa: BLE001

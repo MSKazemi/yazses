@@ -62,6 +62,7 @@ class BLEEMGBackend:
         self._stop_event = threading.Event()
         self._pending_command: str | None = None
         self._line_buf: str = ""
+        self._held = False  # a HOLD_START was sent and its HOLD_END has not arrived
 
     # ------------------------------------------------------------------
     # HotkeyBackend protocol
@@ -106,11 +107,28 @@ class BLEEMGBackend:
             async with BleakClient(self._address) as client:
                 log.info("BLEEMGBackend: connected to %s", self._address)
                 await client.start_notify(_NUS_TX_CHAR_UUID, _notify_handler)
-                while not self._stop_event.is_set():
+                # A dropped link raises nothing by itself: notifications just stop.
+                while not self._stop_event.is_set() and getattr(client, "is_connected", True):
                     await asyncio.sleep(0.1)
-                await client.stop_notify(_NUS_TX_CHAR_UUID)
+                if self._stop_event.is_set():
+                    await client.stop_notify(_NUS_TX_CHAR_UUID)
+                else:
+                    log.warning("BLEEMGBackend: %s disconnected", self._address)
         except Exception as exc:
             log.warning("BLEEMGBackend: BLE error for %s: %s", self._address, exc)
+        finally:
+            self._release_lost_hold()
+
+    def _release_lost_hold(self) -> None:
+        """End a hold whose HOLD_END can no longer arrive (link lost).
+
+        Not on ``stop()``: the daemon is shutting down and discards the recording.
+        """
+        if not self._held or self._stop_event.is_set():
+            return
+        self._held = False
+        log.warning("BLEEMGBackend: device lost during a hold; ending the hold.")
+        self._on_hold_end()
 
     # ------------------------------------------------------------------
     # Internal — YESP dispatcher (identical logic to EMGBackend)
@@ -119,10 +137,12 @@ class BLEEMGBackend:
     def _dispatch(self, line: str) -> None:
         if line == "HOLD_START":
             log.debug("BLEEMGBackend: HOLD_START")
+            self._held = True
             self._on_hold_start(0)
 
         elif line == "HOLD_END":
             log.debug("BLEEMGBackend: HOLD_END")
+            self._held = False
             self._on_hold_end()
 
         elif line.startswith("COMMAND:"):
@@ -133,6 +153,7 @@ class BLEEMGBackend:
                 return
             log.debug("BLEEMGBackend: COMMAND %r -> %r", label, action)
             self._pending_command = action
+            self._held = False  # the cycle below also ends any open hold
             self._on_hold_start(0)
             self._on_hold_end()
 

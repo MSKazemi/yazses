@@ -85,7 +85,7 @@ def to_braille(text: str, grade: int = 2) -> str:
     for tok in re.findall(r"[A-Za-z]+|[0-9]+|\s+|.", text or ""):
         if tok[0].isalpha() and tok.isascii():
             out.append(_encode_word(tok, grade))
-        elif tok[0].isdigit():
+        elif tok[0] in _DIGITS:
             out.append(_NUMBER + "".join(_DIGITS[d] for d in tok))
         elif tok.isspace():
             out.append(tok)

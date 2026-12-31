@@ -20,3 +20,5 @@ class CommandIntent:
     action: str
     args: dict[str, str] = field(default_factory=dict)
     raw_text: str = ""
+    #: True when the Tier 2 model guessed this; False for an anchored Tier 1 match.
+    guessed: bool = field(default=False, compare=False)

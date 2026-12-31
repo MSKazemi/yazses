@@ -59,7 +59,7 @@ def test_the_default_is_backend_default():
 
 def test_xdotool_default_argv_is_unchanged(run):
     XdotoolInjector().inject("hello")
-    argv, kwargs = run.calls[0]
+    argv, kwargs = run.calls[-1]
     assert argv == ["xdotool", "type", "--clearmodifiers", "--delay", "12", "--", "hello"]
     assert kwargs["timeout"] == pytest.approx(10.0 + 5 * 0.03)
 
@@ -89,14 +89,14 @@ def test_ydotool_default_argv_is_unchanged(dialect, expected):
 def test_xdotool_uses_delay(run, monkeypatch, ms):
     _set(monkeypatch, ms)
     XdotoolInjector().inject("hello")
-    argv, _ = run.calls[0]
+    argv, _ = run.calls[-1]
     assert argv == ["xdotool", "type", "--clearmodifiers", "--delay", str(ms), "--", "hello"]
 
 
 def test_xdotool_key_pacing_is_not_touched(run, monkeypatch):
     _set(monkeypatch, 0)
     XdotoolInjector().inject_backspaces(3)
-    assert "--delay" not in run.calls[0][0]
+    assert "--delay" not in run.calls[-1][0]
 
 
 def test_wtype_uses_dash_d_before_the_text(run, monkeypatch):
@@ -146,7 +146,10 @@ def test_a_slow_delay_scales_the_timeout(run, monkeypatch):
     text = "x" * 1000
     XdotoolInjector().inject(text)
     WtypeInjector().inject(text)
-    for _, kwargs in run.calls:
+    # Not xdotool's modifier pre-release: it types nothing, so it keeps its own short timeout.
+    typed = [kwargs for argv, kwargs in run.calls if argv[:2] != ["xdotool", "keyup"]]
+    assert len(typed) == 2
+    for kwargs in typed:
         assert kwargs["timeout"] >= 1000 * 0.2 * 2
 
 

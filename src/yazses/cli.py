@@ -13,7 +13,7 @@ from typer.core import TyperGroup
 
 from yazses import branding
 from yazses.hotkeys.names import SETTABLE_HOTKEYS, SUPPORTED_HOTKEYS, canonical
-from yazses.ipc.client import IpcCallError, IpcTimeoutError, IpcUnreachableError
+from yazses.ipc.client import IpcCallError, IpcTimeoutError, IpcUnreachableError, IpcUntrustedError
 from yazses.ipc.protocol import METHOD_NOT_FOUND
 from yazses.platform import get_paths, get_platform
 from yazses.system.logtail import tail_records
@@ -84,6 +84,8 @@ def _ipc_failure_message(exc: IpcCallError, running: bool | None) -> str:
             f"YazSes did not answer{waited}. It may still be doing what you asked — check "
             "`yazses status` before running this again, and `yazses logs` if it stays slow."
         )
+    if isinstance(exc, IpcUntrustedError):
+        return exc.error.message
     if isinstance(exc, IpcUnreachableError):
         if running:
             return (
@@ -112,12 +114,27 @@ class _FriendlyGroup(TyperGroup):
         except IpcCallError as exc:
             typer.echo(_ipc_failure_message(exc, _daemon_is_running()), err=True)
         except PermissionError as exc:
+            from yazses.system.configedit import READ_ONLY
+
+            if exc.strerror == READ_ONLY:
+                typer.echo(
+                    f"{exc.filename} is read-only, so it was not changed.\n"
+                    "  Make it writable, then run the command again.",
+                    err=True,
+                )
+                raise typer.Exit(1)
             typer.echo(
                 f"Permission denied: {exc.filename or exc}\n"
                 "  Check that the file and its folder belong to you; running YazSes with "
                 "sudo or as another user can leave files you cannot change.",
                 err=True,
             )
+        except OSError as exc:
+            from yazses.system.configedit import WriteFailedError
+
+            if not isinstance(exc, WriteFailedError):
+                raise
+            typer.echo(f"{exc.filename} was not saved: {exc.strerror}.", err=True)
         except RuntimeError as exc:
             # Imported here: the config editor is not part of every command's start-up.
             from yazses.system.configedit import ConfigEditBusyError, ConfigEditValidationError
@@ -1326,7 +1343,8 @@ def meeting_enroll(
             err=True,
         )
         raise typer.Exit(1)
-    cipher = Cipher(load_or_create_key(paths.data_dir))
+    with _explaining_a_damaged_corpus():
+        cipher = Cipher(load_or_create_key(paths.data_dir, cfg.meeting.participants_dir))
     # Replacing an enrollment is allowed -- better audio gives a better voiceprint -- but
     # it destroys biometric data the user deliberately enrolled, and a second person with
     # the same name is indistinguishable from a re-enrollment from in here. Say which
@@ -1772,6 +1790,8 @@ def _restart_daemon(platform) -> None:
     import signal
     import time
 
+    # Asked first: once the daemon is gone there is nobody to ask.
+    meeting_active = _daemon_status_flag(platform, "meeting_active")
     if _systemd_managed():
         try:
             __import__("subprocess").run(["systemctl", "--user", "stop", "yazses"])
@@ -1788,10 +1808,13 @@ def _restart_daemon(platform) -> None:
             pass
     _kill_yazses_daemons(signal.SIGTERM)
     time.sleep(1)
+    # The old process must be *gone*, not merely asked, before the new one exists.
+    # #330: two live daemons on one pipe answered `status` in turn. Waited for before
+    # the force kill too: a daemon that was asked to stop may still be typing the last
+    # dictation, and a kill one second later cut it off.
+    gone = _wait_for_daemon_exit(pid) if pid else True
     _kill_yazses_daemons(_force_kill_signal())  # force any survivor (no-op where unavailable)
-    if pid:
-        # The old process must be *gone*, not merely asked, before the new one
-        # exists. #330: two live daemons on one pipe answered `status` in turn.
+    if not gone:
         _wait_for_daemon_exit(pid)
     lock_path = platform.paths.data_dir / "daemon.lock"
     # Unlinking a lock file a live daemon still holds lets a second instance create a
@@ -1822,6 +1845,8 @@ def _restart_daemon(platform) -> None:
             err=True,
         )
         raise typer.Exit(1)
+    if meeting_active:
+        _warn_meeting_ended()
     try:
         lock_path.unlink(missing_ok=True)
     except Exception:
@@ -2059,6 +2084,10 @@ def start(
     _offer_dormant_install(platform)
     _clear_stop_request(platform)
     if platform.lifecycle.is_running():
+        # Starting a running daemon restarts it, so it asks what `restart` asks.
+        _refuse_while_finalizing(
+            platform, "Restarting", False, escape="run `yazses restart --force`"
+        )
         typer.echo("YazSes is already running — restarting it cleanly...")
         _restart_daemon(platform)
     else:
@@ -2126,18 +2155,37 @@ def _finalizing_meeting(platform) -> bool:
     unreachable or older daemon answers False and the command proceeds, because refusing
     to stop a daemon you cannot query would be worse than the loss it guards against.
     """
+    return _daemon_status_flag(platform, "meeting_finalizing")
+
+
+def _daemon_status_flag(platform, key: str) -> bool:
+    """True only when a reachable daemon's ``status`` says *key*. Never raises."""
     try:
         client = platform.ipc_client_factory(platform.paths.ipc_socket)
         if not client.is_reachable():
             return False
-        return bool(
-            client.call("status", consume_notifications=False).get("meeting_finalizing")
-        )
+        return client.call("status", consume_notifications=False).get(key) is True
     except Exception:
         return False
 
 
-def _refuse_while_finalizing(platform, action: str, force: bool) -> None:
+def _warn_meeting_ended() -> None:
+    """Said after a stop or restart cut off a recording meeting: how to get it back.
+
+    A warning and not a refusal: shutting down closes the recording cleanly and nothing
+    deletes it, so ``meeting recover`` can still write it up.
+    """
+    typer.echo(
+        "Warning: a meeting was recording and has ended without notes. The recording is "
+        "kept: find its id with `yazses meeting list`, then run "
+        "`yazses meeting recover <id>`.",
+        err=True,
+    )
+
+
+def _refuse_while_finalizing(
+    platform, action: str, force: bool, *, escape: str = "re-run with --force"
+) -> None:
     """Stop the caller when a meeting post-pass is running, unless --force."""
     if force or not _finalizing_meeting(platform):
         return
@@ -2145,7 +2193,7 @@ def _refuse_while_finalizing(platform, action: str, force: bool) -> None:
         f"A meeting is still being written up — diarization and the notes are running.\n"
         f"{action} now loses them: the live transcript survives, the speaker labels and "
         f"minutes do not.\n"
-        f"Wait for `yazses meeting status` to report it done, or re-run with --force.",
+        f"Wait for `yazses meeting status` to report it done, or {escape}.",
         err=True,
     )
     raise typer.Exit(1)
@@ -3122,11 +3170,13 @@ def packs_verify(
         typer.echo("Every installed add-on matches its record.")
         return
     for pack, problem in problems:
-        typer.echo(
-            f"{pack}: damaged ({problem}). It was set aside in {pctx.layout.quarantine}. "
-            f"Reinstall it: yazses packs install {pack}",
-            err=True,
-        )
+        build = pctx.build_dir
+        if build is not None and (build / pack).is_dir():  # the move failed
+            where = "It could not be set aside: quit YazSes (the tray too) and verify again."
+        else:
+            where = (f"It was set aside in {pctx.layout.quarantine}. "
+                     f"Reinstall it: yazses packs install {pack}")
+        typer.echo(f"{pack}: damaged ({problem}). {where}", err=True)
     for b in refused:
         typer.echo(
             f"{b.pack}: will not load until YazSes is repaired or updated; the add-on "
@@ -3144,13 +3194,24 @@ def packs_remove(
     all_: bool = typer.Option(False, "--all", help="Remove every add-on of every build."),
 ) -> None:
     """Delete an installed add-on. Features that need it then read *waiting for add-on*."""
-    from yazses.packs.manage import remove
+    from yazses.packs.manage import leftovers, remove
 
     if (name is None) == (not all_):
         typer.echo("Name one add-on, or pass --all.", err=True)
         raise typer.Exit(2)
-    removed = remove(_packs_context(), None if all_ else name)
-    typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to remove.")
+    pctx = _packs_context()
+    target = None if all_ else name
+    removed = remove(pctx, target)
+    left = leftovers(pctx, target)
+    if removed or not left:
+        typer.echo(f"Removed: {', '.join(removed)}." if removed else "Nothing to remove.")
+    if left:
+        typer.echo(
+            f"Could not delete every file in {', '.join(str(p) for p in left)}. Quit "
+            "YazSes (the tray too) and run this again.",
+            err=True,
+        )
+        raise typer.Exit(1)
 
 
 @packs_app.command(
@@ -3871,6 +3932,11 @@ staged_app = typer.Typer(
 app.add_typer(staged_app, rich_help_panel=_DICTATION)
 
 
+#: How long `yazses staged commit` waits (seconds). The daemon answers once the text is
+#: typed, and keystroke typing of a long buffer takes far longer than the default 2 s.
+_STAGED_COMMIT_WAIT_S = 60.0
+
+
 def _staged_call(action: str) -> dict | None:
     """Talk to the daemon's staged buffer, or explain why we cannot."""
     platform = get_platform()
@@ -3879,7 +3945,8 @@ def _staged_call(action: str) -> dict | None:
         return None
     client = platform.ipc_client_factory(platform.paths.ipc_socket)
     try:
-        return client.call("staged", action=action)
+        wait_s = _STAGED_COMMIT_WAIT_S if action == "commit" else None
+        return client.call("staged", wait_s=wait_s, action=action)
     except IpcTimeoutError:
         raise  # slow, not starting: it may already have typed or dropped the buffer
     except IpcUnreachableError:
@@ -3898,10 +3965,13 @@ def staged_status() -> None:
         typer.echo("Staged mode is OFF — dictation types straight into the focused app.")
         typer.echo("Turn it on with `yazses features enable staged`.")
     typer.echo(pending.get("summary") or "Nothing pending.")
-    preview = pending.get("preview")
-    if preview:
+    # All of it: what will be typed has to be readable before it is committed. An
+    # older daemon sends only the preview.
+    text = str(info.get("text") or pending.get("preview") or "")
+    if text:
         typer.echo("")
-        typer.echo(f"  {preview}")
+        for line in text.split("\n"):
+            typer.echo(f"  {line}")
 
 
 @staged_app.command("commit", epilog=_examples("yazses staged commit    type everything pending"))
@@ -4538,11 +4608,19 @@ def autostart_enable() -> None:
     epilog=_examples("yazses autostart disable   stop launching YazSes at login"),
 )
 def autostart_disable() -> None:
-    """Stop starting YazSes at login. The daemon keeps running until you stop it.
+    """Stop starting YazSes at login.
+
+    Where systemd runs the daemon (Linux), this also stops it; elsewhere it keeps
+    running until you stop it.
 
     The choice is remembered, so a later `yazses start` does not turn it back on.
     """
     platform = get_platform()
+    if _systemd_managed():
+        # `systemctl --user disable --now` also stops the running daemon.
+        _refuse_while_finalizing(
+            platform, "Disabling autostart", False, escape="run `yazses stop --force` first"
+        )
     try:
         platform.lifecycle.uninstall_autostart()
     except Exception as exc:  # noqa: BLE001
@@ -4958,6 +5036,7 @@ def stop(
         noted = True
     except Exception:  # noqa: BLE001 — a missing note must never stop the stop
         noted = False
+    meeting_active = _daemon_status_flag(platform, "meeting_active")
     try:
         platform.lifecycle.stop_daemon(pid)
     except ProcessLookupError:
@@ -4966,7 +5045,17 @@ def stop(
         _clear_stop_request(platform)  # still running: a later crash is not this stop
         typer.echo(f"YazSes was not stopped: {exc}", err=True)
         raise typer.Exit(1) from None
-    typer.echo("YazSes stopped. Start it again with `yazses start`.")
+    # The signal only asks: on Linux and macOS the daemon may still be typing the last
+    # dictation. Say "stopped" once the process is gone, and not before.
+    if _wait_for_daemon_exit(pid):
+        typer.echo("YazSes stopped. Start it again with `yazses start`.")
+    else:
+        typer.echo(
+            f"YazSes is still stopping (process {pid} has not exited); it may still be "
+            "finishing the last dictation. Run `yazses start` once it has exited."
+        )
+    if meeting_active:
+        _warn_meeting_ended()
     if not noted:
         typer.echo("  (note: a running tray icon may restart it; quit the tray to stop fully.)")
 
@@ -5145,7 +5234,7 @@ def quickstart() -> None:
                 # are the two interfaces, which the plan cannot express.
                 needs_setup = _setup.snap_mic_pending() or _setup.snap_rawinput_pending()
             else:
-                needs_setup = not _plan.is_noop
+                needs_setup = _setup.needs_provisioning(_plan)
         except Exception:
             needs_setup = None
         if needs_setup is None:
@@ -6434,11 +6523,11 @@ def slotfill(
 
     slots = []
     for spec in slot:
-        if ":" not in spec or "=" not in spec:
+        name, colon, rest = spec.partition(":")
+        kind, equals, raw = rest.partition("=")
+        if not colon or not equals:
             typer.echo(f"Bad --slot {spec!r}. Use NAME:after=... or NAME:choices=...", err=True)
             raise typer.Exit(1)
-        name, rest = spec.split(":", 1)
-        kind, raw = rest.split("=", 1)
         values = tuple(v.strip() for v in raw.split(",") if v.strip())
         kind = kind.strip().lower()
         if kind == "after":
@@ -6611,9 +6700,10 @@ def setup(
     # Ordered checklist of everything the user must still do themselves (the parts
     # a confined/unprivileged process can't do): connect the mic, re-login, tune
     # the voice, start dictating. Single source of truth: setup.next_steps().
+    # Planned again, so a step `apply_plan` has just done is not listed as still to do.
     _print_next_steps(_setup.next_steps(
-            plan=plan, mic_pending=mic_pending, rawinput_pending=rawinput_pending,
-        ))
+        plan=_setup.build_plan(), mic_pending=mic_pending, rawinput_pending=rawinput_pending,
+    ))
 
     # Offer to "connect to voice" now — run the mic calibration interactively when
     # we have a terminal and nothing blocks recording (mic granted, no re-login due).
@@ -6656,7 +6746,7 @@ def enroll() -> None:
     # background daemon has no terminal to ask in. Handing it over reported "started"
     # and then failed where nobody could see it.
     try:
-        run_wizard(config_path=platform.paths.config_file)
+        written = run_wizard(config_path=platform.paths.config_file)
     except (KeyboardInterrupt, EOFError):
         typer.echo(
             "\nEnrollment stopped; nothing was written. It needs a terminal where you "
@@ -6668,6 +6758,8 @@ def enroll() -> None:
         raise
     except Exception as exc:  # noqa: BLE001 — no microphone, no PortAudio, ...
         raise _microphone_failed("Enrollment failed", exc) from None
+    if not written:
+        raise typer.Exit(1)
     if platform.lifecycle.is_running():
         typer.echo("Apply it:  yazses restart")
 
@@ -6703,13 +6795,18 @@ def enroll_voice() -> None:
         )
         raise typer.Exit(1)
 
+    # Before recording: with the key missing there is nowhere to save the result.
+    with _explaining_a_damaged_corpus():
+        cipher = Cipher(
+            load_or_create_key(platform.paths.data_dir, cfg.meeting.participants_dir)
+        )
+
     secs = cfg.voiceprint.enroll_seconds
     typer.echo(f"Recording {secs:.0f}s — speak normally now...")
     try:
         emb = do_enroll(record, embedder, seconds=secs, sample_rate=cfg.audio.sample_rate)
     except Exception as exc:  # noqa: BLE001 — recording or the embedding model
         raise _microphone_failed("Could not record a voiceprint", exc) from None
-    cipher = Cipher(load_or_create_key(platform.paths.data_dir))
     save_voiceprint(emb, platform.paths.data_dir / "voiceprint.enc", cipher)
     typer.echo("Voiceprint saved (encrypted). Restart the daemon to use it:")
     typer.echo("  yazses restart")
@@ -8672,6 +8769,7 @@ def coach(
     Nothing leaves the machine.
     """
     from yazses.coach.analytics import aggregate_stats
+    from yazses.config import load_config
     from yazses.learning.capture import open_store
 
     platform = get_platform()
@@ -8679,8 +8777,9 @@ def coach(
     if not (data_dir / "corpus.db").exists():
         typer.echo("No corpus yet. Enable it with: yazses features enable learning")
         return
+    cfg = load_config(platform.paths.config_file)
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir)
+        store = open_store(data_dir, participants_dir=cfg.meeting.participants_dir)
         try:
             events = store.events()
         finally:
@@ -9701,7 +9800,12 @@ def tune(
     cfg = load_config(platform.paths.config_file)
     # The patterns matter here specifically: --retranscribe writes `retx_text`, a fresh
     # transcription of the same audio the user added them to scrub.
-    store = open_store(data_dir, tuple(cfg.learning.redact_patterns))
+    with _explaining_a_damaged_corpus():
+        store = open_store(
+            data_dir,
+            tuple(cfg.learning.redact_patterns),
+            cfg.meeting.participants_dir,
+        )
 
     transcribe_fn = None
     if retranscribe:
@@ -9861,6 +9965,7 @@ def transcribe(
     import dataclasses
 
     from yazses.config import load_config
+    from yazses.recimport.output import write_transcript
     from yazses.recimport.render import VALID_FORMATS, render_transcript
 
     fmt = (fmt or "txt").lower()
@@ -10060,13 +10165,15 @@ def transcribe(
 
     text = render_transcript(result, fmt)
     try:
-        out_path.write_text(text, encoding="utf-8")
-    except OSError as exc:
+        write_transcript(out_path, text)
+    except (OSError, UnicodeError) as exc:
         # The decode may have taken an hour. Put the text where it can still be saved.
         typer.echo(
             f"Could not write {out_path}: {exc}. The transcript follows on standard "
             "output so it is not lost.", err=True)
-        typer.echo(text, nl=False)
+        # As bytes: a redirected stream's own encoding (cp1252, C locale) may not
+        # hold the text, and failing here would lose it.
+        typer.echo(text.encode("utf-8", "replace"), nl=False)
         raise typer.Exit(1)
     n_spk = len({u.speaker for u in result.utterances if u.speaker})
     summary = f" ({n_spk} speaker{'s' if n_spk != 1 else ''})" if result.diarized else ""
@@ -10149,14 +10256,21 @@ def _load_voiceprints(cfg, paths):
     without one.
     """
     try:
-        from yazses.learning.crypto import Cipher, load_or_create_key
+        from yazses.learning.crypto import Cipher, MissingKeyError, load_or_create_key
         from yazses.voiceprint.factory import build_embedder
         from yazses.voiceprint.store import load_voiceprint
 
         embedder = build_embedder(cfg.voiceprint)
         if embedder is None:
             return None, None
-        cipher = Cipher(load_or_create_key(paths.data_dir))
+        if not (paths.data_dir / "voiceprint.enc").exists():
+            return embedder, None
+        try:
+            key = load_or_create_key(paths.data_dir)
+        except MissingKeyError as exc:
+            typer.echo(f"Your voiceprint is not used: {exc}", err=True)
+            return embedder, None
+        cipher = Cipher(key)
         emb = load_voiceprint(paths.data_dir / "voiceprint.enc", cipher)
         if emb is None:
             return embedder, None
@@ -10203,7 +10317,7 @@ def corpus_status() -> None:
         typer.echo("No corpus yet (learning capture is off or unused).")
         return
     with _explaining_a_damaged_corpus():
-        store = open_store(data_dir)
+        store = open_store(data_dir, without_text=True)
         try:
             s = store.stats()
         finally:
@@ -10244,7 +10358,7 @@ def corpus_forget(
         typer.echo("No corpus to forget from.")
         return
     with _explaining_a_damaged_corpus():
-        store = open_store(platform.paths.data_dir)
+        store = open_store(platform.paths.data_dir, without_text=True)
         try:
             n = store.forget(minutes)
         finally:
@@ -10261,10 +10375,11 @@ def corpus_destroy(
 ) -> None:
     """Irreversibly delete the corpus database (corpus.db) and its audio clips (clips/).
 
-    Files are unlinked, not overwritten. Nothing else is touched: the key (corpus.key,
-    which also protects your voiceprints), meeting transcripts, scratch notes, approved
-    few-shots and the other files in the data directory all stay. Works on a damaged
-    corpus. Does nothing when there is neither a database nor a clip.
+    Also deletes few_shots.toml, the utterances `yazses tune` copied from the corpus.
+    Files are unlinked, not overwritten. The key (corpus.key, which also protects your
+    voiceprints), meeting transcripts, scratch notes and settings stay, including words
+    `yazses tune --apply` wrote to config.toml. Works on a damaged corpus. Does nothing
+    when there is no database, clip or few-shot file.
     """
     from yazses.learning.store import destroy_files, has_corpus
 
@@ -10275,7 +10390,15 @@ def corpus_destroy(
     if not has_corpus(platform.paths.data_dir):
         typer.echo("No corpus to destroy.")
         return
-    destroy_files(platform.paths.data_dir)
+    try:
+        destroy_files(platform.paths.data_dir)
+    except PermissionError as exc:
+        typer.echo(
+            f"Could not delete {exc.filename}: it is in use or not writable. "
+            "Run `yazses stop`, then this command again.",
+            err=True,
+        )
+        raise typer.Exit(1) from exc
     typer.echo("Learning corpus destroyed.")
 
 

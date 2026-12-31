@@ -8,6 +8,48 @@ from __future__ import annotations
 import re
 from dataclasses import dataclass
 
+# Where a power command counts. The bare words are ordinary English ("we need to reboot
+# the router"), and a held sentence is discarded by the next thing said, so they are held
+# only where a shell would run them.
+_WORD = r"(?:shutdown|reboot|halt|poweroff|init\s+0)"
+_PATH = r"(?:/(?:usr/(?:local/)?)?s?bin/|(?:[a-z]:|%\w+%)(?:\\[\w.-]+)*\\)?"
+_POWER = r"[\"']?\\?" + _PATH + _WORD
+# Commands and keywords that run whatever follows them.
+_RUNNER = (
+    r"(?:env|nohup|time|nice|exec|command|setsid|timeout|then|do|else|elif|if|while|until"
+    r"|xargs|stdbuf|ionice|eval|builtin|coproc|busybox|strace|pkexec|run0|systemd-run"
+    r"|watch|wsl|!)"
+)
+# The value of an option. Never a runner or the power word, so those are still read.
+_VALUE = r"(?!(?:" + _RUNNER + r"\s|" + _POWER + r"(?![\w-])))[^-\s;&|]\S*\s+"
+# Every repeated group below is atomic: each token is read one way, so a long run of
+# options cannot backtrack exponentially.
+_OPTION = r"(?>-[a-z]*[aciksuo]\s+" + _VALUE + r"|-\S+\s+|\d+(?:\.\d+)?[smhd]?\s+)"
+_WRAPPER = (
+    r"(?>" + _RUNNER + r"\s+" + _OPTION + "*"
+    r"|\w+=(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s;&|])*\s+"  # VAR=value
+    r"|\d?>{1,2}\s*[^\s;&|]+\s+"  # a leading redirect
+    # Runners that name a host, file, directory or container first.
+    r"|(?:ssh|flock|chroot|adb(?:\s+-s\s+\S+)?\s+shell|(?:docker|podman)\s+exec)\s+"
+    r"(?>-[bcefijlmopsuw]\s+" + _VALUE + r"|-\S+\s+)*"
+    r"(?:(?<=shell\s)|[^-\s;&|]\S*\s+))"
+)
+# After sudo, doas or systemctl (and their options) whatever follows is still a command.
+_ELEVATED_POWER = (
+    r"\b(?:sudo|doas|systemctl)\s+"
+    r"(?>(?:-[a-z]*[ughprtcdam]"
+    r"|--(?:user|group|chdir|chroot|host|prompt|role|type|when|machine))\s+"
+    + _VALUE + r"|-\S+\s+)*"
+    + _WRAPPER + "*" + _POWER + r"(?![\w-])"
+)
+# Without one: at the start of a command, and followed by nothing a sentence would have.
+_BARE_POWER = (
+    r"(?:^|[;&|\n(`{]|\s(?:-[a-z]*c|-command|/[ck]|--)\s)[^\S\n]*(?:(?:please|pls)\s+|"
+    + _WRAPPER + ")*" + _POWER
+    + r"(?=\s*(?:$|[.!?;&|)`}<>#\n]|[\"'](?!\w)|(?<=\s)[\"']|\$[\w{(]|--(?![\w-])"
+    r"|\\(?:\s|$)|now\b|please\b|\+?\d|[-/]+\w))"
+)
+
 # Ordered (pattern, reason) — first match wins. Irreversible/destructive → "dangerous".
 # NOTE: every pattern here is matched against a LOWER-CASED command (see
 # `assess_command`), so a pattern containing an uppercase letter can never fire.
@@ -23,7 +65,8 @@ _DANGEROUS = [
     (r"\brm\b[^\n|;]*--(?:recursive|force)\b", "recursive/forced delete"),
     (r"\bdd\b[^\n]*\bof=", "raw disk write"),
     (r"\bmkfs\b", "format filesystem"),
-    (r"\b(?:shutdown|reboot|halt|poweroff|init\s+0)\b", "power state change"),
+    (_ELEVATED_POWER, "power state change"),
+    (_BARE_POWER, "power state change"),
     (r"\bgit\s+push\b[^\n]*(?:--force\b|\s-f\b)", "force push"),
     (r"\bgit\s+reset\s+--hard\b", "hard reset (discards changes)"),
     (r"\b(?:curl|wget)\b[^\n|]*\|\s*(?:sudo\s+)?(?:sh|bash|zsh)\b", "pipe download to shell"),

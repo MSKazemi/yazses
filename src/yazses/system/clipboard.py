@@ -4,7 +4,8 @@ When you dictate with no editable field focused, YazSes copies the transcript he
 of typing it into the wrong place, so your words are never lost. Wayland → ``wl-copy``;
 X11 → ``xclip`` then ``xsel``; Windows and macOS → the native writer from
 ``platform.factory.get_clipboard_writer``. Best-effort and injectable (never raises into
-the daemon). Reading (below) has no Windows or macOS backend.
+the daemon). Reading (below) has no Windows or macOS backend; a caller that would type
+over the selection asks ``platform.factory.get_selection_unavailable_reason`` first.
 
 What is written here was spoken or selected, so it is marked sensitive where the tool
 can do that: ``wl-copy --sensitive`` (wl-clipboard 2.3.0 and later) offers

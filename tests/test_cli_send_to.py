@@ -80,7 +80,7 @@ def test_explicit_text_is_handed_off_and_never_echoed(monkeypatch, tmp_path, ope
     assert result.exit_code == 0, result.output
     assert opener.calls == [f"claude://claude.ai/new?q={PROMPT_MARKER}"]
     assert PROMPT_MARKER not in result.output
-    assert f"Opened Claude with {len(PROMPT_MARKER)} characters" in result.output
+    assert f"Asked Claude to open with {len(PROMPT_MARKER)} characters" in result.output
     assert "press Enter" in result.output
 
 

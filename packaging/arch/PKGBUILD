@@ -39,6 +39,7 @@ depends=(
     'python-cryptography'
     'python-evdev'
     'python-xlib'
+    'python-jeepney'          # xdg-desktop-portal client for Wayland injection
     # Qt is an optional extra upstream (v2.18.0 moved PySide6 out of the base
     # install; a headless one is ~650 MB lighter). It stays a hard dependency
     # here on purpose: pyside6 is a shared system package on Arch, not a 650 MB
@@ -88,6 +89,21 @@ package() {
     install -d "${pkgdir}/usr/lib/systemd/user"
     sed 's|%h/.local/bin/yazses-daemon|/usr/bin/yazses-daemon|g' contrib/yazses.service \
         > "${pkgdir}/usr/lib/systemd/user/yazses.service"
+    # Arch's ydotool package names its own unit ydotool.service; yazses.install and
+    # `yazses` itself use ydotoold.service, so ship ours.
+    install -Dm644 contrib/ydotoold.service \
+        "${pkgdir}/usr/lib/systemd/user/ydotoold.service"
+
+    # Application-menu entry and icons (#59), as the .deb installs them.
+    install -Dm644 contrib/yazses-settings.desktop \
+        "${pkgdir}/usr/share/applications/yazses-settings.desktop"
+    install -Dm644 contrib/icons/yazses.svg \
+        "${pkgdir}/usr/share/icons/hicolor/scalable/apps/yazses.svg"
+    local size
+    for size in 48 64 128 256; do
+        install -Dm644 "contrib/icons/yazses-${size}.png" \
+            "${pkgdir}/usr/share/icons/hicolor/${size}x${size}/apps/yazses.png"
+    done
 
     install -Dm644 man/yazses.1 "${pkgdir}/usr/share/man/man1/yazses.1"
     install -Dm644 LICENSE "${pkgdir}/usr/share/licenses/${pkgname}/LICENSE"

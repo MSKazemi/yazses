@@ -65,6 +65,7 @@ SEND = {
 #: socket added to the same file later — the assertion below pins the family.
 LOCAL_IPC = {
     "ipc/client.py": "AF_UNIX stream socket to the daemon's socket path",
+    "ipc/ownership.py": "reads SO_PEERCRED from the client's AF_UNIX socket; opens none",
     "ipc/server.py": "AF_UNIX stream socket, bound to the daemon's socket path",
 }
 

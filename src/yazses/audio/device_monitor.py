@@ -75,6 +75,8 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     "command_unmatched",
     "command_no_text_target",
     "timeline_no_text_target",
+    # A command (or "redo") held because staged text is pending: heard and decoded.
+    "staged_pending",
     "revise_no_text_target",
     # "accept" was heard and decoded; the predicted suggestion was not typed because
     # no text field had focus -- the same downstream refusal as the three above.
@@ -87,6 +89,9 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     # downstream of capture.
     "window_action_failed",
     "deixis_no_target",
+    # A deixis command said while hands-free input is paused: heard, decoded and parsed,
+    # then refused by the pause, downstream of capture.
+    "deixis_paused",
     # A destructive deixis command was refused because gaze could not pick the window and
     # `[gaze] refuse_destructive_fallback` is on: heard and decoded, refused downstream.
     "deixis_gaze_unavailable",
@@ -101,6 +106,9 @@ CAPTURE_PROVING_DISCARDS = frozenset({
     # The injector raised on a dictation that had been decoded and shaped: the words
     # existed, so the microphone was heard; delivery is what failed, downstream of capture.
     "inject_failed",
+    # "scratch that" or "undo" was decoded and the erase then failed part way: the
+    # injector failed, downstream of capture.
+    "erase_failed",
     # An Interruptible Proofreading correction (ADR-v2-108) was decoded and could not be
     # typed after the erase: the injector failed, downstream of capture.
     "proofback_not_typed",

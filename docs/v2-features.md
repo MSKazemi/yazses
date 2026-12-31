@@ -67,9 +67,14 @@ Without one bound, `yazses features enable spelling` still writes the config key
 says so:
 
 ```
-Heads up: this capability only runs while the dedicated command key is held, and
-[hotkey] command_key is not set — so enabling it now changes nothing you can trigger.
+Heads up: this capability only runs in command mode, [hotkey] command_key is not set
+and no other configured input enters command mode — so enabling it now changes nothing
+you can trigger.
 ```
+
+Another configured route into command mode also counts, and then nothing is said: a
+face-gesture switch or muscle squeeze set to command, or the Whisper-Aware Mode command
+channel.
 
 Every trigger is anchored at **both** ends, so "the code review is on Friday" is typed
 rather than interpreted, and each capability's output goes through the same command-safety
@@ -217,7 +222,7 @@ All OFF in the built-in defaults; `spelling`, `verbatim` and `corrdict` are in t
 | **Phonetic Spelling Mode** | `spelling` | NATO words → exact characters for passwords/codes ("capital alpha bravo double lima" → `Abll`). Hold the command key. |
 | **Voice Git Choreographer** | `gitvoice` | `yazses gitvoice "<phrase>"` turns a spoken git phrase into a git command and prints it with how to undo it; `--run` runs it, and a destructive one (force-push, hard reset, `branch -D`) never runs without `--yes`. A command-line tool: there is no spoken-confirm path in the daemon, and it needs no `features enable` — nothing reads `[gitvoice] enabled`. |
 | **Confidence-Gated Re-Ask** | `reask` | Holds a burst whose one uncertain their/there-style word Whisper could not settle, and lets you say "second" (or the word) to patch just that word. Opt-in. |
-| **Verbatim / Autoformat Toggle** | `verbatim` | "dictate verbatim" freezes all formatting mid-burst; "resume formatting" restores it. |
+| **Verbatim / Autoformat Toggle** | `verbatim` | "dictate verbatim", said on its own, freezes all formatting; "resume formatting" restores it. |
 | **Self-Learning Correction Dictionary** | `corrdict` | Auto-fixes the ASR errors you keep correcting, learned from your own edits. Needs `[learning] enabled`. |
 | **Voice Fuzzy File Open** | `fileopen` | "open the mortgage notes" → fuzzy-matches and opens a local file. |
 | **Voice Jump-to-Symbol** | `jump` | `yazses jump "go to line 240"` → the Neovim cursor moves there (a command you run, not speech). |

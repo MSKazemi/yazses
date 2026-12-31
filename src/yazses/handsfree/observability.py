@@ -295,6 +295,11 @@ class HandsFreeFacts:
     #: Head-Pointer is paused)``). Words from `facegesture/actions.py`'s fixed vocabulary
     #: only. Empty outside the daemon and when none is bound, and then there is no row.
     switch_actions: tuple[str, ...] = ()
+    #: The camera inputs ``handsfree pause`` holds through the camera switch while the global
+    #: stop is off (#1017), by their user-facing names (``Face switch``, ``Gaze``). Empty with
+    #: the gate on (its own snapshot says what is paused), outside the daemon, and when
+    #: nothing is held. Names only.
+    paused_inputs: tuple[str, ...] = ()
 
 
 # --------------------------------------------------------------------------- rendering
@@ -977,6 +982,7 @@ PAYLOAD_KEYS: tuple[str, ...] = (
     "safety_window_ms",
     "safety",
     "switch_actions",
+    "paused_inputs",
 )
 
 
@@ -1117,6 +1123,7 @@ def facts_from_payload(payload: Mapping[str, object] | None) -> HandsFreeFacts |
         safety_window_ms=_number(payload.get("safety_window_ms")),
         safety=_safety_from_payload(payload.get("safety")),
         switch_actions=_names(payload.get("switch_actions")) or (),
+        paused_inputs=_names(payload.get("paused_inputs")) or (),
     )
 
 

@@ -166,3 +166,54 @@ def test_close_is_a_noop_before_any_capture(gaze_backend):
     backend, fake_cv2, _ = gaze_backend
     backend.close()  # never opened → must not raise
     assert fake_cv2._captures == []
+
+
+def test_a_camera_another_feature_owns_is_never_opened(gaze_backend):
+    backend, fake_cv2, _ = gaze_backend
+    asked: list[int] = []
+    backend.set_camera_owner_check(lambda index: asked.append(index) or "the Head-Pointer")
+    assert backend.estimate() is None
+    assert fake_cv2._captures == []  # no second VideoCapture (ADR-v2-145)
+    assert asked == [2]
+    assert "already owned by the Head-Pointer" in backend.camera_failure
+
+
+def test_a_held_camera_is_released_once_another_feature_owns_it(gaze_backend):
+    backend, fake_cv2, _ = gaze_backend
+    owner = [""]
+    backend.set_camera_owner_check(lambda _index: owner[0])
+    assert backend.estimate() is not None
+    owner[0] = "Gesture Chords"
+    assert backend.estimate() is None
+    assert fake_cv2._captures[0].released is True
+    owner[0] = ""
+    assert backend.estimate() is not None
+    assert backend.camera_failure == ""
+
+
+@pytest.mark.parametrize(
+    ("running", "shared_index", "face_index", "face_shares", "expected"),
+    [
+        (False, 2, None, False, ""),
+        (True, 2, None, False, "the Head-Pointer"),
+        (True, 0, None, False, ""),  # a different physical camera
+        (False, 2, None, True, "the face switch"),
+        (False, 0, 2, False, "the face switch"),  # its own capture, same device
+        (False, 0, 1, False, ""),
+    ],
+)
+def test_the_daemon_names_who_else_owns_the_gaze_camera(
+    running, shared_index, face_index, face_shares, expected
+):
+    from yazses.core.daemon import Daemon
+
+    ns = types.SimpleNamespace
+    face = [] if face_index is None else [ns(pause_camera=None, camera_index=face_index)]
+    daemon = ns(
+        _headpointer=ns(active=running),
+        _gesture=None,
+        _face_on_shared_source=face_shares,
+        _extra_activations=face,
+        _config=ns(perception=ns(camera_index=shared_index)),
+    )
+    assert Daemon._gaze_camera_owner(daemon, 2) == expected

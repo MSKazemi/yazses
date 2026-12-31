@@ -22,6 +22,7 @@ import re
 import secrets
 import shutil
 import subprocess
+import threading
 import time
 import zipfile
 from collections.abc import Callable
@@ -67,7 +68,11 @@ __all__ = [
 ]
 
 #: A lock older than this belongs to an attempt that died (ADR-028 §6: "stale after 2 h").
+#: A live attempt keeps its lock young (:func:`_heartbeat`): a download's deadline can be
+#: far longer than this (``policy.deadline_s``).
 LOCK_STALE_S = 2 * 3600.0
+#: How often a running install refreshes its lock's modification time.
+LOCK_HEARTBEAT_S = 60.0
 #: The import probe's wall-clock budget (ADR-028 §6).
 PROBE_TIMEOUT_S = 120.0
 _CHUNK = 1 << 16
@@ -282,6 +287,27 @@ def _acquire_lock(path: Path, now: Callable[[], float]) -> bool:
     return False
 
 
+def _heartbeat(path: Path) -> Callable[[], None]:
+    """Keep ``path``'s mtime current from a thread until the returned stop is called."""
+    done = threading.Event()
+
+    def beat() -> None:
+        while not done.wait(LOCK_HEARTBEAT_S):
+            try:
+                os.utime(path)
+            except OSError:
+                pass  # try again at the next beat
+
+    thread = threading.Thread(target=beat, name="yazses-pack-lock", daemon=True)
+    thread.start()
+
+    def stop() -> None:
+        done.set()
+        thread.join()
+
+    return stop
+
+
 def _clean_downloads(layout: PackLayout, entry: IndexEntry) -> None:
     for suffix in ("", ".part"):
         _unlink(layout.downloads / (entry.asset + suffix))
@@ -310,21 +336,27 @@ def install_pack(
     progress: Progress | None = None,
     cancel: Callable[[], bool] | None = None,
     write_doc: Callable[[dict[str, Any]], None] | None = None,
+    read_doc: Callable[[], dict[str, Any]] | None = None,
     manual_steps: list[str] | None = None,
 ) -> InstallResult:
     """Install ``entry`` for this ``base``. Never raises; see the module docstring.
 
     A failure is also recorded in ``state.json``'s ``last_results`` (best-effort), so a
     surface can show why the last attempt did not finish.
+
+    ``read_doc``, when given, re-reads ``state.json`` just before each write: ``doc`` was
+    read before a download that can take minutes, and writing it back would drop what
+    another pack's install recorded meanwhile.
     """
     result = _attempt(
         index, entry, base, layout, doc=doc, probe=probe, fetch=fetch, extract=extract,
         replace=replace, clock=clock, free_bytes=free_bytes, token=token,
-        progress=progress, cancel=cancel, write_doc=write_doc, manual_steps=manual_steps,
+        progress=progress, cancel=cancel, write_doc=write_doc, read_doc=read_doc, manual_steps=manual_steps,
     )
     if not result.ok and write_doc is not None:
         try:
-            write_doc(record_result(doc, entry.name, ok=False, step=result.step,
+            latest = read_doc() if read_doc is not None else doc
+            write_doc(record_result(latest, entry.name, ok=False, step=result.step,
                                     message=result.message, at=clock()))
         except Exception:  # noqa: BLE001 - state.json is a record, not an authority
             pass
@@ -348,6 +380,7 @@ def _attempt(
     progress: Progress | None = None,
     cancel: Callable[[], bool] | None = None,
     write_doc: Callable[[dict[str, Any]], None] | None = None,
+    read_doc: Callable[[], dict[str, Any]] | None = None,
     manual_steps: list[str] | None = None,
 ) -> InstallResult:
     pretty = _pretty(entry.name)
@@ -355,10 +388,12 @@ def _attempt(
     step = "check"
     lock = layout.lock(entry.name)
     locked = False
+    stop_heartbeat: Callable[[], None] | None = None
     staging: Path | None = None
     aside: Path | None = None
     target: Path | None = None
-    placed = False
+    moved = False  # this attempt put a tree at ``target``
+    placed = False  # ... and that tree has its COMPLETE marker
 
     def say(message: str, fraction: float | None = None) -> None:
         if progress is not None:
@@ -391,6 +426,7 @@ def _attempt(
             return fail(f"Another install of the {pretty} add-on is already running. "
                         "Wait for it to finish, then try again.")
         locked = True
+        stop_heartbeat = _heartbeat(lock)
 
         step = "disk"
         problem = disk_problem(entry, free_bytes(layout.root))
@@ -447,14 +483,16 @@ def _attempt(
             replace(target, aside)
         replace(staging, target)
         staging = None
-        placed = True
+        moved = True
         tmp = target / (COMPLETE + ".tmp")
         tmp.write_text(f"sha256 {entry.sha256}\n", encoding="utf-8")
         replace(tmp, target / COMPLETE)
+        placed = True
 
         step = "record"
         now = clock()
-        new_doc = record_install(doc, component=component, build_id=base.build_id,
+        latest = read_doc() if read_doc is not None else doc
+        new_doc = record_install(latest, component=component, build_id=base.build_id,
                                  app_version=base.app_version, entry=entry, at=now)
         new_doc = record_result(new_doc, entry.name, ok=True, step="done",
                                 message="installed", at=now)
@@ -478,12 +516,17 @@ def _attempt(
                       f"{step} step ({exc.__class__.__name__}: {exc}). Nothing was changed.")
     finally:
         _rmtree(staging)
-        _clean_downloads(layout, entry)
+        if locked:  # without the lock, the download is another install's
+            _clean_downloads(layout, entry)
+        if not placed and moved:
+            _rmtree(target)  # without COMPLETE it would never mount
         if not placed and aside is not None and target is not None:
             try:
                 replace(aside, target)  # put the previous tree back
             except OSError:
                 pass
+        if stop_heartbeat is not None:
+            stop_heartbeat()
         if locked:
             _unlink(lock)
     return result

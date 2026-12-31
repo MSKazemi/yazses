@@ -48,19 +48,19 @@ def test_a_blocked_model_download_is_not_reported_as_a_missing_extra(
 
     import yazses.tts.download as download
 
-    def unreachable(echo=None):
+    def unreachable(**_kwargs):
         raise OSError("[Errno 101] Network is unreachable")
 
     monkeypatch.setattr(download, "download_models", unreachable)
-
-    backend = build_tts(
-        TtsConfig(
-            enabled=True,
-            engine="kokoro",
-            model_path=str(tmp_path / "absent.onnx"),
-            voices_path=str(tmp_path / "absent.bin"),
-        )
+    # The default cache paths, empty: a configured [tts] path that is missing is
+    # refused before any download is tried.
+    monkeypatch.setattr(
+        download,
+        "model_paths",
+        lambda: (tmp_path / "absent.onnx", tmp_path / "absent.bin"),
     )
+
+    backend = build_tts(TtsConfig(enabled=True, engine="kokoro"))
     assert backend.name == "null", "read-back must degrade, never crash"
 
     text = _text(logs)

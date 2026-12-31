@@ -150,6 +150,7 @@ def _daemon(reported, ledger_text="the foo is here"):
         _config=config,
         _ledger=ledger,
         _active_injector=lambda: injector,
+        _fieldaware_refuses=lambda event, role=None: False,
         _report_failure=lambda exc, where: reported.append((str(exc), where)),
         _last_dictation_monotonic=0.0,
         _lock=threading.Lock(),

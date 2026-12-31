@@ -122,6 +122,12 @@ def test_a_slow_daemon_is_not_reported_as_absent(platform, argv):
     assert "starting up" not in result.output
 
 
+def test_staged_commit_waits_for_the_typing_to_finish(platform):
+    client = platform({"committed": True, "text": "hello"})
+    runner.invoke(cli.app, ["staged", "commit"])
+    assert client.calls == [("staged", {"wait_s": cli._STAGED_COMMIT_WAIT_S, "action": "commit"})]
+
+
 def test_no_daemon_says_how_to_start_one(platform):
     platform(IpcUnreachableError("sock"), running=False)
     result = runner.invoke(cli.app, ["say", "hi"])
@@ -202,7 +208,7 @@ def test_enroll_runs_here_even_while_the_daemon_is_up(platform, monkeypatch):
     client = platform()
     ran: list[object] = []
     monkeypatch.setattr(
-        "yazses.accessibility.enroll.run_wizard", lambda **kw: ran.append(kw) or {}
+        "yazses.accessibility.enroll.run_wizard", lambda **kw: ran.append(kw) or {"vad_threshold": 0.01}
     )
     result = runner.invoke(cli.app, ["enroll"])
     assert result.exit_code == 0, result.output

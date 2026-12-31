@@ -115,7 +115,7 @@ def test_the_daemon_can_still_be_constructed_past_this_point() -> None:
     from yazses.core.daemon import Daemon
 
     source = inspect.getsource(Daemon)
-    assert "build_writer(self._platform.paths.data_dir, cfg.learning)" in source, (
+    assert "build_writer(self._platform.paths.data_dir, cfg.learning," in source, (
         "the corpus writer call site moved — re-check that an invalid redaction pattern "
         "still cannot raise out of startup"
     )

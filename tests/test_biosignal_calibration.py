@@ -830,3 +830,12 @@ def test_profile_from_session_matches_its_own_setup() -> None:
     assert profile_matches(profile, "testboard", ALL3, FS)
     assert not profile_is_stale(profile, NOW + timedelta(days=1))
     assert profile_is_stale(replace(profile, created_at="garbage"), NOW)
+
+
+def test_load_profile_with_an_integer_too_large_for_a_float_returns_none(tmp_path) -> None:
+    path = tmp_path / "profile.json"
+    save_profile(make_profile(), path)
+    raw = json.loads(path.read_text(encoding="utf-8"))
+    raw["fs"] = 10**400
+    path.write_text(json.dumps(raw), encoding="utf-8")
+    assert load_profile(path) is None

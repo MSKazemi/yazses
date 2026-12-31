@@ -424,9 +424,11 @@ def _write(path: Path, captures: list[LevelCapture]) -> None:
     path = Path(path)
     payload = {"version": 1, "levels": [c.to_dict() for c in captures]}
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_name(path.name + ".tmp")
-    tmp.write_text(json.dumps(payload, indent=2) + "\n", encoding="utf-8")
-    tmp.replace(path)
+    # Imported here: only a write needs it, and these modules otherwise import nothing
+    # from the rest of YazSes (test_facegesture_detector_edges guards that).
+    from yazses.system.configedit import replace_text_atomic
+
+    replace_text_atomic(path, json.dumps(payload, indent=2) + "\n")
 
 
 def save_level(path: Path, capture: LevelCapture) -> Path:

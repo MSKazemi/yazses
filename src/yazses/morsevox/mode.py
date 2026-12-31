@@ -341,8 +341,13 @@ class MorseMode:
         return self._arm(t_ms if math.isfinite(t_ms) else (self._last_t or 0.0), reason)
 
     def exit(self, t_ms: float, reason: str = "stopped") -> ModeStep:
-        """Leave Morse mode now, dropping any half-keyed letter. No-op while idle."""
+        """Leave Morse mode now, dropping any half-keyed letter.
+
+        While idle it only forgets a half-heard entry hum.
+        """
         if not self.active:
+            # A run kept across a closed stream would let a short sound finish it later.
+            self._hum.reset()
             return ModeStep()
         self._leave()
         return ModeStep(exited=reason)

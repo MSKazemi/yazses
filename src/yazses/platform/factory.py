@@ -154,6 +154,21 @@ def get_clipboard_writer() -> ClipboardWriter | None:
     return None
 
 
+def get_selection_unavailable_reason() -> str | None:
+    """Why this OS cannot read the text the user has selected, or ``None`` if it can.
+
+    A caller that would type over the selection must not run where this is set: an
+    empty read there means "unknown", not "nothing is selected". ``None`` on Linux
+    and the BSDs, where ``system/clipboard.py`` reads with ``wl-paste``/``xclip``/``xsel``
+    (a missing tool is not covered here).
+    """
+    if sys.platform == "darwin":
+        return "YazSes cannot read the selected text on macOS yet"
+    if sys.platform == "win32":
+        return "YazSes cannot read the selected text on Windows yet"
+    return None
+
+
 def get_pack_runtime() -> PackRuntime:
     """The add-on pack backend for this OS (ADR-028 §2), resolvable on **any** OS.
 

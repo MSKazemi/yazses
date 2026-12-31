@@ -55,6 +55,9 @@ def recorder(monkeypatch):
     signal = (rng.standard_normal(16000) * 1e-2).astype("float32")
     monkeypatch.setattr(
         "yazses.recimport.audio_io.load_audio", lambda *_a, **_k: (signal, 16000))
+    # Noise is not speech, and a speech detector says so (the tool then warns the agent).
+    # These tests are about which settings reach the decoder, so the clip counts as speech.
+    monkeypatch.setattr("yazses.recimport.audio_io.holds_no_speech", lambda *_a, **_k: False)
     return _Recorder
 
 

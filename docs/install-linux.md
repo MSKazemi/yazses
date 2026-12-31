@@ -42,7 +42,7 @@ That is the whole install. Skip to [§2](#2-finish-setup). If you are unsure wha
 | Channel | Command | Notes |
 |---|---|---|
 | **Universal script** (recommended) | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install.sh)` | Latest code from git. Installs `uv` if absent. Provisions everything. |
-| **APT** (Debian/Ubuntu) | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install-apt.sh)` | Needs a distro whose `python3` is ≥ 3.11 (Debian 12+, Ubuntu 23.04+); on Ubuntu 22.04 use the universal script. Last tagged release. The script adds the YazSes apt repo, installs the runtime deps, joins you to the `input` group and sets up `ydotoold`; the `.deb`'s post-install step then `pipx`-installs the Python package and enables the user service. |
+| **APT** (Debian/Ubuntu) | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install-apt.sh)` | Needs a distro whose `python3` is ≥ 3.11 (Debian 12+, Ubuntu 23.04+); on Ubuntu 22.04 use the universal script. On Debian 13, `ydotool` needs [backports](#debian-13-ydotool-from-backports). Last tagged release. The script adds the YazSes apt repo, installs the runtime deps, joins you to the `input` group and sets up `ydotoold`; the `.deb`'s post-install step then `pipx`-installs the Python package and enables the user service. |
 | **Snap** | `sudo snap install yazses`<br>`sudo snap connect yazses:audio-record`<br>`sudo snap connect yazses:raw-input`<br>`yazses doctor`<br>`yazses start` | **Works on X11, and on GNOME/KDE Wayland via the desktop portal** (approve the one-time permission prompt at first dictation). All three privileged commands are required: a snap cannot connect its own interfaces, so without `audio-record` it has no microphone and without `raw-input` the hold-to-talk key does nothing ([#44](https://github.com/MSKazemi/yazses/issues/44)). `yazses setup` is not required: confinement blocks host package, group, and service changes, while the snap already bundles its X11 dependencies. See [what the snap can and cannot do](#3e-what-the-snap-can-and-cannot-do). |
 | **pipx** (any distro, Python ≥ 3.11) | `pipx install yazses` | Installs **only** the Python package — needs `build-essential python3-dev` to compile `evdev`, and you must then run `yazses setup` yourself ([§3](#3-installing-by-hand-what-the-installer-did-for-you)). |
 
@@ -113,7 +113,40 @@ to do each piece yourself.
 in automatically, so skip this if you used `install-apt.sh`):
 
 ```bash
-sudo apt install libportaudio2 xdotool ydotool wtype xclip wl-clipboard pipx
+sudo apt install libportaudio2 xdotool wtype xclip wl-clipboard pipx
+sudo apt install ydotool        # Wayland; on Debian 13 see below first
+sudo apt install ydotoold       # Debian 12, Ubuntu 22.04 and 24.04 only
+```
+
+#### Debian 13: ydotool from backports
+
+| Release | Packages that provide `ydotoold` |
+|---|---|
+| Debian 12 (bookworm) | [`ydotoold`](https://packages.debian.org/bookworm/ydotoold), separate from `ydotool` |
+| Debian 13 (trixie) | none in the main archive; [`ydotool` in trixie-backports](https://packages.debian.org/trixie-backports/ydotool) |
+| Ubuntu 22.04, 24.04 | [`ydotoold`](https://packages.ubuntu.com/search?keywords=ydotool&searchon=names&suite=all&section=all) (universe), separate from `ydotool` |
+| Ubuntu 26.04 | [`ydotool`](https://packages.ubuntu.com/resolute/ydotool) (universe) includes it |
+
+On Debian 13, `yazses setup` and `install-apt.sh` cannot install `ydotool` until
+you enable backports. Following the
+[Debian Backports instructions](https://backports.debian.org/Instructions/),
+create `/etc/apt/sources.list.d/debian-backports.sources`:
+
+```
+Types: deb deb-src
+URIs: http://deb.debian.org/debian
+Suites: trixie-backports
+Components: main
+Enabled: yes
+Signed-By: /usr/share/keyrings/debian-archive-keyring.gpg
+```
+
+Then:
+
+```bash
+sudo apt update
+sudo apt install -t trixie-backports ydotool
+yazses setup
 ```
 
 What each is for:
@@ -174,9 +207,12 @@ How text gets typed depends on your session:
 | Wayland — wlroots (Sway, Hyprland, …) | `wtype` | works out of the box |
 | **Wayland — GNOME / KDE** | **`ydotool` + `ydotoold`** | `wtype` is **blocked** by Mutter/KWin; `ydotool` injects at the kernel `/dev/uinput` level and is the only reliable option |
 
-On GNOME/KDE Wayland you must run the `ydotoold` daemon, or injection fails with
-`failed to connect socket … .ydotool_socket`. `yazses setup` configures this for
-you; to do it manually, install the user service:
+For `ydotool` typing you must run the `ydotoold` daemon, or it fails with
+`failed to connect socket … .ydotool_socket`. Without it YazSes falls back to the
+desktop portal, which asks for permission. `yazses setup` configures the daemon
+once the package is available (on Debian 13,
+[enable backports first](#debian-13-ydotool-from-backports)); to do it manually,
+install the user service:
 
 ```bash
 mkdir -p ~/.config/systemd/user

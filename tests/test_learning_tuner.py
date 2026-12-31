@@ -103,9 +103,11 @@ def test_tune_few_shots_apply(store, tmp_path):
                               intent_action="save"))
     store.mark_wrong(eid)  # wrong_flag is only ever set via mark_wrong, as in the daemon
     fs_path = tmp_path / "few_shots.toml"
+    config = Config()
+    config.commands.slm_model_path = "router.gguf"  # no router, no few-shot proposal
 
     run_tune(
-        store, Config(), tmp_path / "config.toml", fs_path,
+        store, config, tmp_path / "config.toml", fs_path,
         do_apply=True, do_retranscribe=False, transcribe_fn=None,
         echo=lambda _m: None, confirm=lambda _q: True,
     )

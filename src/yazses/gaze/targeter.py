@@ -74,6 +74,10 @@ class GazeTargeter:
         #: the top of every retarget() so a previous burst's entity can never be read
         #: as this one's — a stale exact target is worse than no exact target.
         self.last_grounding: GroundingResult | None = None
+        #: Set by :meth:`pause_camera`, cleared by :meth:`resume_camera`. While set no
+        #: sample is taken and the focused window is kept, on either camera path: a backend
+        #: on the shared source has no device of its own to release (#1017).
+        self._camera_paused = False
 
     @property
     def calibration(self):
@@ -148,6 +152,17 @@ class GazeTargeter:
         except Exception:
             log.warning("Gaze could not release the camera.", exc_info=True)
 
+    def forget(self) -> None:
+        """Drop what the last retarget() remembered, so no later command acts on it.
+
+        A gaze target belongs to the hold it was sampled in and is never replayed
+        (ADR-v2-148): called at the start of every retarget(), and by the daemon when a
+        hold is not allowed to sample at all.
+        """
+        self.last_decision = None
+        self.last_grounding = None
+        self.last_activated = False
+
     def retarget(self, activate: bool = True) -> RouteDecision:
         """Sample gaze, remember the decision, and (optionally) focus the target.
 
@@ -166,9 +181,8 @@ class GazeTargeter:
         the routing decision is final and cannot change it: an exact element is an
         addition to the answer, never a correction of it.
         """
+        self.forget()  # first: a call below that raises must not leave the old target
         focused = self._desktop.focused_window()
-        self.last_grounding = None
-        self.last_activated = False
         if self._topology_guard is not None and self._topology_guard.suspended():
             if not self._suspension_logged:
                 # Once per suspension, not once per hold: the state is sticky until a
@@ -183,6 +197,11 @@ class GazeTargeter:
             self.last_decision = decision
             return decision
         self._suspension_logged = False
+        if self._camera_paused:
+            # `camera off`, or `handsfree pause` with the global stop off: gaze does not act.
+            decision = route_target(None, 0.0, focused, confidence_min=self._confidence_min)
+            self.last_decision = decision
+            return decision
         gaze, confidence = self._sample_calibrated_camera()
         if gaze is None:
             decision = route_target(None, 0.0, focused, confidence_min=self._confidence_min)
@@ -267,10 +286,12 @@ class GazeTargeter:
         return True
 
     # -- camera on/off switch (perception/switch.py). A backend on the shared source has
-    # no such methods and is suspended through the source instead, so these are no-ops.
+    # no such methods and is suspended through the source instead; the targeter's own
+    # flag stops routing on both paths.
 
     def pause_camera(self) -> None:
-        """Release the backend's own capture device and keep off it."""
+        """Release the backend's own capture device and keep off it; route nothing until resumed."""
+        self._camera_paused = True
         fn = getattr(self._backend, "pause_camera", None)
         if fn is not None:
             fn()
@@ -293,6 +314,7 @@ class GazeTargeter:
             fn(observer)
 
     def resume_camera(self) -> None:
+        self._camera_paused = False
         fn = getattr(self._backend, "resume_camera", None)
         if fn is not None:
             fn()

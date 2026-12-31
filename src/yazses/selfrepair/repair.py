@@ -58,6 +58,11 @@ def _repair_one(m: re.Match) -> str:
     if term.strip().lower() == _BARE_I_MEAN and reparandum.lower() in _NOT_A_REPARANDUM:
         return m.group(0)
     word = reparandum.lower().replace("\u2019", "'").strip(".,;:!?\"()")
+    # "No, I mean it." opening a sentence: the "no" is the answer, and there is nothing
+    # before it to take back.
+    before = m.string[: m.start(1)].rstrip()
+    if word == "no" and (not before or before[-1] in ".!?"):
+        return m.group(0)
     if term.strip().lower() == _MAKE_THAT and word in _MAKES_A_VERB:
         return m.group(0)
     return reparans
@@ -85,5 +90,5 @@ def apply_self_repair(text: str) -> str:
             continue
         out = out[: m.start()] + new + out[m.end():]
     # Unreachable in practice: each pass removes one reparandum+editing-term, so the text
-    # strictly shrinks and converges in far fewer than 16 passes for any real utterance.
+    # strictly shrinks and converges in far fewer than 64 passes for any real utterance.
     return out  # pragma: no cover

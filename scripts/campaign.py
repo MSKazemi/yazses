@@ -243,7 +243,7 @@ def validate_task(task: Any, *, index: int | None = None) -> list[str]:
     # something on your machine", which a clean cloud VM cannot produce. The tasks must not
     # advertise cloud completeness while their own evidence says otherwise.
     if task["cloud_agent_ready"] and any(
-        "on your machine" in e for e in task["evidence"]
+        "on your machine" in e for e in task.get("evidence", [])
     ):
         errors.append(
             f"{where}: evidence says the result is observed on the contributor's own machine, "

@@ -874,3 +874,9 @@ def test_the_face_switch_example_block_durations_match_the_task():
     )
     for block in generate_task(FACE_SWITCH_TASK)["blocks"]:
         assert doc["metrics"]["blocks"][block["block_type"]]["duration_s"] == block["duration_s"]
+
+
+@pytest.mark.parametrize("field, value", [("task_id", []), ("task_id", {}), ("records", [{}])])
+def test_an_unhashable_value_is_a_problem_not_a_crash(gaze, field, value):
+    gaze[field] = value
+    assert any(problem.startswith(f"{field}:") for problem in validate_task(gaze))

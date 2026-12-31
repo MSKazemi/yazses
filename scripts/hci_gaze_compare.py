@@ -2,7 +2,7 @@
 """Metric code for the camera/gaze backend comparison protocol (issue #695).
 
 The protocol is `design/hci-huggingface/CAMERA_GAZE_COMPARISON_PROTOCOL.md`. This module is the part
-of it that can be tested with fake numbers and no camera: angular gaze error, a participant/session
+of it that can be tested with fake numbers and no camera: angular gaze error, a participant/device/session
 leakage guard for splits, and a shape check for the comparison report. It runs no study, opens no
 camera and reads no image; a live run needs hardware, informed participation and the ethics
 determination in `design/eye-control/EVALUATION.md` (E7).
@@ -145,8 +145,9 @@ def summarize_session(
 def check_split(records: Iterable[Mapping[str, Any]]) -> list[str]:
     """Leakage between a development partition and an evaluation partition.
 
-    Each record names its `participant`, `session` and `split` (`dev` or `eval`). Adjacent frames
-    and trials are not independent, so no participant and no session may appear in both splits. Ids are
+    Each record names its `participant`, `device`, `session` and `split` (`dev` or `eval`). Adjacent frames
+    and trials are not independent, so no participant, device or session may appear in both splits, which
+    means a study on a single device cannot be split this way. Ids are
     compared after trimming and case-folding, so `P01` and `p01 ` are the same participant. Session ids
     must be unique across participants: a session id reused by two participants is reported, in the
     same split or across splits, because it cannot be told apart from leakage and it would merge two
@@ -154,7 +155,7 @@ def check_split(records: Iterable[Mapping[str, Any]]) -> list[str]:
     means no leakage.
     """
     problems: list[str] = []
-    seen: dict[str, dict[str, set[str]]] = {"participant": {}, "session": {}}
+    seen: dict[str, dict[str, set[str]]] = {"participant": {}, "device": {}, "session": {}}
     owners: dict[str, set[str]] = {}
     for i, record in enumerate(records):
         if not isinstance(record, Mapping):

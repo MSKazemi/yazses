@@ -10,6 +10,8 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from typing import Any, Callable
 
+from yazses.system.command_routes import other_command_routes
+
 # Recommendation tiers (drive the advice column + enable/disable guard).
 CORE = "core"            # always on, not toggleable
 DEFAULT_ON = "on"        # on out of the box — keep it
@@ -508,7 +510,7 @@ def _registry() -> list[_Def]:
              lambda c: c.commands.spoken_edit, se_on, se_off),
         _Def("context", "Context-Primed Dictation", "[context] — window/selection terms", OPTIONAL,
              "Primes STT with terms from the active window/selection so domain words "
-             "are transcribed right. Read transiently, never stored. Off by default.",
+             "are transcribed right. Read transiently, never stored. Linux only. Off by default.",
              lambda c: c.context.enabled, ctx_on, ctx_off),
         _Def("continuum", "Accessibility Continuum", "[continuum] — quiet-speech mode", OPTIONAL,
              "Whisper/Low-Effort Mode lowers the mic gate so quiet or effortful speech "
@@ -775,8 +777,8 @@ def _registry() -> list[_Def]:
              "log-probability below which a word counts as unsure. Off by default.",
              lambda c: c.reask.enabled, rk_on, rk_off),
         _Def("verbatim", "Verbatim / Autoformat Toggle", "[verbatim] — freeze formatting on command", RECOMMENDED,
-             "Say 'dictate verbatim' to freeze all formatting (ITN, punctuation, reflow) for exact "
-             "capture, 'resume formatting' to restore — mid-burst. On after first-run setup (the config key itself defaults to off).",
+             "Say 'dictate verbatim' on its own to freeze all formatting (ITN, punctuation, reflow) "
+             "for exact capture, 'resume formatting' on its own to restore. On after first-run setup (the config key itself defaults to off).",
              lambda c: c.verbatim.enabled, vbt_on, vbt_off),
         _Def("spelling", "Phonetic Spelling Mode", "[spelling] — NATO → exact characters", RECOMMENDED,
              "A character-exact mode for passwords/codes/IDs: hold the command key and say "
@@ -830,7 +832,8 @@ def _registry() -> list[_Def]:
              "the grammar' — the selection is rewritten in place by the LOCAL model. "
              "Needs a GGUF configured under [filters.disfluency]. Nothing leaves your "
              "machine, and a rewrite that fails its safety checks leaves your text "
-             "untouched. Off by default.",
+             "untouched. Linux only: Windows and macOS cannot read the selection yet. "
+             "Off by default.",
              lambda c: c.commands.rewrite, rw_on, rw_off),
         # Describes focusing only, because that is all that runs. The layout verbs
         # ("move window left half", "maximize", "workspace 3") were advertised here
@@ -949,7 +952,8 @@ def _registry() -> list[_Def]:
              lambda c: c.redaction.enabled, rd_on, rd_off),
         _Def("fieldaware", "Field-Aware Dictation", "[fieldaware] — shape output by field", OPTIONAL,
              "Reshapes output to the focused control: number field → digits, search box → no "
-             "trailing period, password field → refuses to type. Off by default.",
+             "trailing period, password field → refuses to type. Needs AT-SPI (Linux, pyatspi and "
+             "an accessibility bus); without it, password fields are NOT refused. Off by default.",
              lambda c: c.fieldaware.enabled, fa_on, fa_off),
         _Def("itn", "Entity ITN", "[itn] — spoken emails/versions → written", OPTIONAL,
              "Turns spoken structured entities into written form with no command words: "
@@ -1366,6 +1370,13 @@ SPOKEN_COMMAND_SLUGS: frozenset[str] = frozenset({
     "spelling", "code", "math", "spokenregex", "snippets", "voicetimer",
     "condense", "diagramvox", "spreadsheet", "echo", "bookmarks", "pilot",
 })
+
+#: Every capability whose switch does nothing outside command mode: the spoken ones
+#: above plus those the daemon's command branch handles itself. `enable_caveat` reads
+#: this; tests/test_command_mode_slugs.py holds it against that branch.
+COMMAND_MODE_SLUGS: frozenset[str] = SPOKEN_COMMAND_SLUGS | {
+    "rewrite", "spoken-edit", "windowctl",
+}
 
 
 def unwired_slugs() -> frozenset[str]:
@@ -1992,20 +2003,35 @@ def enable_caveat(slug: str, cfg) -> str | None:
         advice = _gaze_session_caveat(preset=slug == PRESET_SLUG)
         if advice:
             return advice
-    if slug in SPOKEN_COMMAND_SLUGS:
-        # These only ever run inside command mode, and command mode exists
-        # only while a dedicated command key is held. With [hotkey] command_key
-        # unset — the default — `features enable spelling` writes a true config
+    if slug in ("rewrite", "context"):
+        from yazses.platform.factory import get_selection_unavailable_reason
+
+        reason = get_selection_unavailable_reason()
+        if reason and slug == "rewrite":
+            return (
+                f"Heads up: {reason}, so a spoken rewrite such as 'make this shorter' is "
+                "refused with a notification and nothing is changed."
+            )
+        if reason:
+            return (
+                f"Heads up: {reason}, nor the window title or clipboard for priming, so "
+                "enabling this changes nothing you dictate."
+            )
+    if slug in COMMAND_MODE_SLUGS:
+        # These only ever run inside command mode. With [hotkey] command_key
+        # unset — the default — and no other route into it (a face switch, a
+        # squeeze, a whisper), `features enable spelling` writes a true config
         # key that no burst can ever reach, and `yazses features` then lists the
         # capability as ON. That is the "toggle that lies" shape this registry
         # exists to prevent, and it is not expressible statically: the same
         # feature is perfectly live on a machine that has bound the key.
         bound = (getattr(getattr(cfg, "hotkey", None), "command_key", "") or "").strip()
-        if not bound:
+        if not bound and not other_command_routes(cfg):
             return (
-                "Heads up: this capability only runs while the dedicated command key "
-                "is held, and [hotkey] command_key is not set — so enabling it now "
-                "changes nothing you can trigger. Bind one first, e.g. "
+                "Heads up: this capability only runs in command mode, [hotkey] "
+                "command_key is not set and no other configured input enters command "
+                "mode — so enabling it now changes nothing you can trigger. Bind a "
+                "command key, e.g. "
                 "`yazses hotkey command right_ctrl`, then `yazses restart`."
             )
     if slug == "persian-normalisation":
@@ -2110,17 +2136,15 @@ def enable_caveat(slug: str, cfg) -> str | None:
                 "enabling it now changes nothing. Turn on capture first: "
                 "`yazses features enable learning`."
             )
-    if slug in ("smartpaste", "focusprofile", "fieldaware"):
-        # All three key off what the no-text-target detector resolves — the focused
-        # application for two of them, the focused widget's role for `fieldaware`.
-        # With the guard off the detector is never built, so nothing ever sets
-        # either, and all three are silently inert rather than merely less accurate.
+    if slug in ("smartpaste", "focusprofile"):
+        # Both key off the focused application the no-text-target detector resolves.
+        # With the guard off nothing ever sets it, so both are silently inert rather
+        # than merely less accurate. (`fieldaware` builds its own role reader.)
         guard = (getattr(getattr(cfg, "injection", None), "target_guard", "") or "").strip().lower()
         if guard == "off":
-            what = ("the role of the focused field" if slug == "fieldaware"
-                    else "which application has focus")
             return (
-                f"Heads up: this keys off {what}, and [injection] target_guard is "
+                "Heads up: this keys off which application has focus, and "
+                "[injection] target_guard is "
                 "\"off\", so the detector that resolves it is never built — enabling "
                 "it now changes nothing. Set target_guard back to \"clipboard\" or "
                 "\"warn\" first."
@@ -2133,14 +2157,14 @@ def enable_caveat(slug: str, cfg) -> str | None:
         # is refusing to type into a password box, which is precisely the thing a user
         # should not believe is protecting them when it is not.
         try:
-            from yazses.inject.target import AtspiFocusTracker
+            from yazses.inject.target import field_role_blocker
 
-            if not AtspiFocusTracker.available():
+            reason = field_role_blocker()
+            if reason:
                 return (
                     "Heads up: this reads the focused field's role from AT-SPI, and "
-                    "pyatspi is not importable here — so no role is ever resolved and "
-                    "the password-field refusal will not fire. Install the system "
-                    "AT-SPI bindings (Debian/Ubuntu: python3-pyatspi) first."
+                    f"{reason} — so no role is ever resolved and the password-field "
+                    "refusal will not fire."
                 )
         except Exception:
             pass

@@ -63,12 +63,19 @@ def test_a_socket_beside_the_real_daemons_cannot_be_reached():
 
 
 @pytest.mark.parametrize("command", [["notify-send", "t"], ["xdotool", "type", "x"],
-                                     ["wl-copy"], ["systemctl", "--user", "stop", "yazses"]])
+                                     ["wl-paste"], ["systemctl", "--user", "stop", "yazses"]])
 def test_a_desktop_program_cannot_be_started(command):
     command = [os.path.join(os.sep, _NOWHERE, command[0]), *command[1:]]
     with pytest.raises(FileNotFoundError, match=REFUSED):
         subprocess.run(command, check=False)
     GUARD.drain()
+
+
+def test_the_host_guard_refuses_wl_copy_too():
+    # Judged, not started: the clipboard guard in `conftest.py` refuses a `wl-copy`
+    # start first, with its own message (`test_real_clipboard_is_off_limits.py`).
+    command = [os.path.join(os.sep, _NOWHERE, "wl-copy")]
+    assert GUARD.program(command[0], command) is not None
 
 
 @pytest.mark.skipif(sys.platform == "win32", reason="symlinks need a privilege there")

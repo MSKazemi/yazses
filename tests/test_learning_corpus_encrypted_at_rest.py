@@ -97,11 +97,12 @@ def populated(tmp_path):
     writer.write({**_SENTINELS, "injected": True, "model": "base.en"}, audio=_tone())
     writer.flush()
     assert writer.mark_last_wrong(_CORRECTION) is True
-    store = writer._store
+    store = open_store(tmp_path)
     eid = store.last_event_id()
     assert eid is not None
     store.set_retx(eid, _RETX, 0.25)
     yield tmp_path, writer
+    store.close()
     writer.stop()
 
 
