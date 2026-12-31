@@ -41,7 +41,7 @@ language fixes it.
 | українська (`uk`) | [docs/uk/index.md](https://mskazemi.com/yazses/uk/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#355](https://github.com/MSKazemi/yazses/issues/355) |
 | اردو (`ur`) | [docs/ur/index.md](https://mskazemi.com/yazses/ur/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#356](https://github.com/MSKazemi/yazses/issues/356) |
 | العربية (`ar`) | [docs/ar/index.md](https://mskazemi.com/yazses/ar/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#334](https://github.com/MSKazemi/yazses/issues/334) |
-| فارسی (`fa`) | [docs/fa/index.md](https://mskazemi.com/yazses/fa/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#340](https://github.com/MSKazemi/yazses/issues/340) |
+| فارسی (`fa`) | [docs/fa/index.md](https://mskazemi.com/yazses/fa/index.html) | partial | [@matinkalanigha-pixel](https://github.com/matinkalanigha-pixel) | `3baacb8` | active | re-check against English when the README changes materially |
 | বাংলা (`bn`) | [docs/bn/index.md](https://mskazemi.com/yazses/bn/index.html) | partial | *needed* | `3baacb8` | draft | needs a native reviewer — [#335](https://github.com/MSKazemi/yazses/issues/335) |
 | தமிழ் (`ta`) | [docs/ta/index.md](https://mskazemi.com/yazses/ta/index.html) | partial | [@Guruharishb](https://github.com/Guruharishb) | `3baacb8` | active | re-check against English when the README changes materially |
 | ไทย (`th`) | [docs/th/index.md](https://mskazemi.com/yazses/th/index.html) | partial | [@Warayuth014](https://github.com/Warayuth014) | `3baacb8` | active | re-check against English when the README changes materially |
