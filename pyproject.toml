@@ -483,6 +483,9 @@ dev = [
     "click>=8.4.2",
     "PyYAML>=6.0.3",
     "pytest-xdist>=3.8.0",
+    # Imported at module scope by test_desktop_extra.py and test_snap_feature_deps.py; it
+    # was only arriving as somebody else's transitive dependency.
+    "packaging>=26.4",
 ]
 # Dependencies of the benchmark harness behind docs/benchmarks.md and the arXiv paper (the harness itself
 # is in the author's private research repository). Build-only; never shipped in the wheel. jiwer = WER scoring;

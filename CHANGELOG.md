@@ -1351,6 +1351,10 @@ window command must now be the whole utterance (an optional "please" is allowed)
 
 - `yazses eye-eval` refused to write every result on an account whose login or host name is part of an ordinary word in the file (`mac` in `machine`, `tim` in `timestamp`, `con` in `config`). The privacy sweep now matches a login or host name as a whole word; home directories and email addresses are caught as before.
 
+### Fixed — the filler filter deleted words that carry the sentence
+
+- The default filler filter no longer deletes "do you know him", "what i mean", "is it okay so far", all-caps "ER" / "AH", or, in German, Dutch, Portuguese and Scandinavian dictation, the words "er" and "um". With `[stt] language` empty, the language Whisper detected is used. The Android port has the same word guards.
+
 ## [2.53.0] - 2026-11-28
 
 ### Fixed — settings window: speaker names, export, practice-box counts and one-window locking
