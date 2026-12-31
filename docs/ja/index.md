@@ -1,22 +1,16 @@
 ---
 title: "YazSes — 日本語"
-description: "YazSes は Linux・macOS・Windows 向けの、無料でオープンソースのオフライン音声入力デーモンです。キーを押しながら話し、離すと、入力中の場所にそのまま文字が現れます。すべて自分のマシンで動作し、クラウドもアカウントも定額課金もありません。"
+description: "YazSes は、Linux・macOS・Windows で使える、無料でオープンソースのオフライン音声入力ソフトです。キーを押しながら話し、離すと、カーソルの位置に文字が入力されます。既定では、すべての処理が自分のパソコン上で行われます。クラウドもアカウントもサブスクリプションも必要ありません。"
 alternates:
   en: index.md
 ---
 
 **Read this in other languages:** [English](../index.md) · [Deutsch](../de/index.md) · [Nederlands](../nl/index.md) · [Tiếng Việt](../vi/index.md) · [Türkçe](../tr/index.md) · [bahasa Indonesia](../id/index.md) · [español](../es/index.md) · [français](../fr/index.md) · [italiano](../it/index.md) · [polski](../pl/index.md) · [português do Brasil](../pt-BR/index.md) · [svenska](../sv/index.md) · [čeština](../cs/index.md) · [ελληνικά](../el/index.md) · [Русский](../ru/index.md) · [українська](../uk/index.md) · [اردو](../ur/index.md) · [العربية](../ar/index.md) · [فارسی](../fa/index.md) · [हिंदी](../hi/index.md) · [বাংলা](../bn/index.md) · [தமிழ்](../ta/index.md) · [తెలుగు](../te/index.md) · [ไทย](../th/index.md) · 日本語 · [简体中文](../zh-CN/index.md) · [繁體中文](../zh-TW/index.md) · [한국어](../ko/index.md)
-<!-- yazses-l10n: locale=ja; source=README.md; source_sha=3baacb8; scope=partial; status=draft -->
-
-> ⚠️ **下書き翻訳** — 機械支援による翻訳で、母語話者のレビューはまだ受けていません。
->
-> *This is a machine-assisted **draft** translation, not yet reviewed by a native
-> speaker. English is authoritative: [README.md](https://github.com/MSKazemi/yazses#readme). Improving it is a
-> welcome first contribution — see [issue #345](https://github.com/MSKazemi/yazses/issues/345).*
+<!-- yazses-l10n: locale=ja; source=README.md; source_sha=3baacb8; scope=partial; status=active; reviewer=@yama5869 -->
 
 # YazSes
 
-YazSes は Linux・macOS・Windows 向けの、無料でオープンソースのオフライン音声入力デーモンです。キーを押しながら話し、離すと、入力中の場所にそのまま文字が現れます。すべて自分のマシンで動作し、クラウドもアカウントも定額課金もありません。
+YazSes は、Linux・macOS・Windows で使える、無料でオープンソースのオフライン音声入力ソフトです。キーを押しながら話し、離すと、カーソルの位置に文字が入力されます。既定では、すべての処理が自分のパソコン上で行われます。クラウドもアカウントもサブスクリプションも必要ありません。
 
 ## インストール
 
@@ -24,32 +18,32 @@ YazSes は Linux・macOS・Windows 向けの、無料でオープンソースの
 |---|---|
 | **Linux** | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install.sh)` |
 | **Linux** (Debian/Ubuntu, APT) | `bash <(curl -fsSL https://raw.githubusercontent.com/MSKazemi/yazses/main/install-apt.sh)` |
-| **任意の OS** (Python ≥ 3.11) | `pipx install yazses` |
+| **どの OS でも** (Python ≥ 3.11) | `pipx install yazses` |
 
 ```bash
 yazses quickstart
 yazses start
 ```
 
-初回のみ音声モデル（約 148 MB）をダウンロードします。その後はネットワークをまったく必要としません。
+初回だけ、音声モデル（約 148 MB）をダウンロードします。その後は、ネットワークに接続しなくても使えます。
 
 ## できること
 
-- **音声入力** — キーを押しながら話し、離します。文字はアクティブなウィンドウに入力されます。
-- **音声コマンド** — 音声コマンド（例：「save file」「go to line 40」）は現時点では英語と中国語（北京語）のみです。ご自身の言語で話した文はコマンドとして実行されず、通常のテキストとして入力されます。ご自身の言語での音声入力（ディクテーション）は引き続き使えます。`[stt] language` を設定し、多言語モデルを使ってください。
-- **会議と録音** — 音声ファイルを文字起こししたり、会議全体を話者ラベル付きで記録したりできます。すべてオフラインです。
+- **音声入力** — キーを押しながら話し、話し終えたら離します。文字は、使用中のウィンドウに入力されます。
+- **音声コマンド** — 「save file」「go to line 40」などの音声コマンドは、今のところ英語と中国語（北京語）にしか対応していません。日本語で話した内容は、コマンドとして実行されず、そのまま文字として入力されます。日本語での音声入力は使えます。`[stt] language` を設定し、多言語対応のモデルを使ってください。
+- **会議と録音** — 音声ファイルを文字起こししたり、会議全体を話者ごとに分けて記録したりできます。どちらもオフラインで動作します。
 
 ## プライバシー
 
-既定では、音声はあなたのマシン上で文字起こしされ、どこにも送信されません。テレメトリもクラウド経路もありません。
+既定では、音声は自分のパソコン上で文字起こしされ、外部には送信されません。利用状況の収集（テレメトリ）も、クラウドへの送信もありません。
 
 ## さらに詳しく
 
-残りのドキュメントは現時点では英語です。
+そのほかのドキュメントは、今のところ英語のみです。
 
 - [ドキュメント](https://mskazemi.com/yazses/)
-- [英語版の完全な README](https://github.com/MSKazemi/yazses#readme)
-- [課題と質問](https://github.com/MSKazemi/yazses/issues)
+- [英語版 README（全文）](https://github.com/MSKazemi/yazses#readme)
+- [不具合の報告と質問](https://github.com/MSKazemi/yazses/issues)
 
 ---
 
