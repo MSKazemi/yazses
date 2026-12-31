@@ -48,7 +48,7 @@
 
         yazses = python.pkgs.buildPythonApplication rec {
           pname = "yazses";
-          version = "2.53.0";
+          version = "2.54.0";
           pyproject = true;
           src = ./.;
 

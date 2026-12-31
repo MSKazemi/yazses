@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.54.0] - 2027-01-01
+
 ### Docs — the Italian page says the default model is English-only
 
 - The line on voice commands now adds that `base.en`, the default model, recognises English only, in the wording
@@ -1416,12 +1418,12 @@ window command must now be the whole utterance (an optional "please" is allowed)
   writing "an union" or "a x-ray", rewriting a label such as "Appendix A" or dropping a
   line break after "a"; self-repair reading "let me make that clear" as a correction;
   diacritics added inside URLs, paths and addresses; auto-pairing closing an inch mark.
-- The default filler filter no longer deletes words that carry the sentence: "do you know
-  is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
+- The default filler filter no longer deletes words that carry the sentence: "do you know him", "before you know
+  it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language` is German, Dutch,
+  Portuguese or a Scandinavian language, the words "er" and "um".
 - Spoken dates leave possessives ("today's") and a capitalised title inside a sentence
   ("USA Today") as spoken; symbol-by-voice leaves a name before "key" or "button" ("the
   right arrow key") or with a possessive.
-  him", "before you know it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language`
 
 ### Tests — the suite can no longer write your real clipboard
 
@@ -1437,7 +1439,6 @@ window command must now be the whole utterance (an optional "please" is allowed)
 
 ### Fixed — a Turkish dotted capital I broke spoken self-corrections
 
-- "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
 - "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
 
 ### Fixed — `yazses case` cut letters off text containing "İ"

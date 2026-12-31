@@ -262,8 +262,8 @@
     },
     {
       "type": "file",
-      "url": "https://files.pythonhosted.org/packages/4a/ac/2e88a307fde1b09b18cc53dff1e47a469d5dadb9659b1a2517e8e53ba492/yazses-2.52.0-py3-none-any.whl",
-      "sha256": "92a2ab69323d8416d5dc90936df52ca4a357cf5397f879187400a011820fb2f3"
+      "url": "https://files.pythonhosted.org/packages/bd/eb/536c31dbf814cc005261dd4a43f6c9dad2a26007bc4b6da936a6ea4c9fe2/yazses-2.53.0-py3-none-any.whl",
+      "sha256": "c0a8f9c6fd8bcaec735ae710d815190ccf6d57f41b046be6b00b1879005ded8f"
     }
   ]
 }
