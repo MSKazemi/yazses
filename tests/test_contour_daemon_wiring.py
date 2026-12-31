@@ -24,6 +24,7 @@ import pytest
 
 from tests.synthetic_voice import SR, glide, hum, silence, white_noise
 from yazses.audio import speech_presence
+from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.config import Config
 from yazses.contour.gesture import gesture_to_command
 from yazses.core.daemon import Daemon
@@ -224,6 +225,11 @@ def test_on_a_real_word_with_a_falling_pitch_is_dictation_not_cancel(
     """
     d = _daemon(monkeypatch, _burst(FALL), no_speech=False, text="no")
     d._cmdsafety.hold("rm -rf build")
+    # A held *command* carries its intent; without it the note would say "held text".
+    d._cmdsafety_intent = CommandIntent(
+        intent=IntentType.TERMINAL, action="run_command", args={"cmd": "rm -rf build"},
+        raw_text="run rm -rf build",
+    )
     with caplog.at_level(logging.INFO, logger="yazses.core.daemon"):
         d._on_hold_end()
     assert "Contour hum" not in caplog.text
