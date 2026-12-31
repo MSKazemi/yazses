@@ -538,6 +538,15 @@
       "contributions": [
         "translation"
       ]
+    },
+    {
+      "login": "codeman101",
+      "name": "Frank Greico",
+      "avatar_url": "https://avatars.githubusercontent.com/u/16909824?v=4",
+      "profile": "https://github.com/codeman101",
+      "contributions": [
+        "research"
+      ]
     }
   ]
 }

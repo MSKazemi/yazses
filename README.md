@@ -19,7 +19,7 @@ account, no subscription and no API key. YazSes is free and open source under Ap
 [![Open Source Helpers](https://www.codetriage.com/mskazemi/yazses/badges/users.svg)](https://www.codetriage.com/mskazemi/yazses)
 [![Good first issues](https://img.shields.io/github/issues/MSKazemi/yazses/good%20first%20issue?label=good%20first%20issues&color=7057ff)](https://github.com/MSKazemi/yazses/issues?q=is%3Aissue+is%3Aopen+label%3A%22good+first+issue%22)
 [![Listed on mcpservers.org](https://mcpservers.org/badge.svg)](https://mcpservers.org/servers/mskazemi/yazses)
-[![All Contributors](https://img.shields.io/badge/all_contributors-54-orange.svg?style=flat-square)](#contributors)
+[![All Contributors](https://img.shields.io/badge/all_contributors-55-orange.svg?style=flat-square)](#contributors)
 
 ![YazSes — hold a key, speak, release; the text is typed into the focused app](docs/screenshots/yazses-reel.gif)
 
@@ -940,6 +940,7 @@ patch counts. Contribution types follow the [all-contributors emoji key](https:/
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/yama5869"><img src="https://avatars.githubusercontent.com/u/110462916?v=4&size=100" width="100px" height="100px" alt="yama5869"/><br /><sub><b>yama5869</b></sub></a><br /><a href="#translation-yama5869" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/matinkalanigha-pixel"><img src="https://avatars.githubusercontent.com/u/227975923?v=4&size=100" width="100px" height="100px" alt="matinkalanigha-pixel"/><br /><sub><b>matinkalanigha-pixel</b></sub></a><br /><a href="#translation-matinkalanigha-pixel" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/vithursika"><img src="https://avatars.githubusercontent.com/u/189144099?v=4&size=100" width="100px" height="100px" alt="Vithursika Vinasiththamby"/><br /><sub><b>Vithursika Vinasiththamby</b></sub></a><br /><a href="#translation-vithursika" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/codeman101"><img src="https://avatars.githubusercontent.com/u/16909824?v=4&size=100" width="100px" height="100px" alt="Frank Greico"/><br /><sub><b>Frank Greico</b></sub></a><br /><a href="#research-codeman101" title="Research">🔬</a></td>
     </tr>
   </tbody>
 </table>

@@ -123,6 +123,7 @@ Belgelerin geri kalanı şimdilik İngilizcedir.
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/yama5869"><img src="https://avatars.githubusercontent.com/u/110462916?v=4&size=100" width="100px" height="100px" alt="yama5869"/><br /><sub><b>yama5869</b></sub></a><br /><a href="#translation-yama5869" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/matinkalanigha-pixel"><img src="https://avatars.githubusercontent.com/u/227975923?v=4&size=100" width="100px" height="100px" alt="matinkalanigha-pixel"/><br /><sub><b>matinkalanigha-pixel</b></sub></a><br /><a href="#translation-matinkalanigha-pixel" title="Translation">🌍</a></td>
       <td align="center" valign="top" width="14.28%"><a href="https://github.com/vithursika"><img src="https://avatars.githubusercontent.com/u/189144099?v=4&size=100" width="100px" height="100px" alt="Vithursika Vinasiththamby"/><br /><sub><b>Vithursika Vinasiththamby</b></sub></a><br /><a href="#translation-vithursika" title="Translation">🌍</a></td>
+      <td align="center" valign="top" width="14.28%"><a href="https://github.com/codeman101"><img src="https://avatars.githubusercontent.com/u/16909824?v=4&size=100" width="100px" height="100px" alt="Frank Greico"/><br /><sub><b>Frank Greico</b></sub></a><br /><a href="#research-codeman101" title="Research">🔬</a></td>
     </tr>
   </tbody>
 </table>

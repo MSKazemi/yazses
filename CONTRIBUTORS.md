@@ -178,6 +178,8 @@ found defects that no amount of reading the code here would have surfaced.
   into Notepad, Chrome, VS Code and PowerShell with a built-in microphone and an Indian English
   accent, including the note that a few words came out wrong
   ([#956](https://github.com/MSKazemi/yazses/pull/956))
+- [@codeman101](https://github.com/codeman101) (Frank Greico) — measured how much the GPU cache state changes
+  the first decode, and added the first-versus-warm comparison to the accelerator research note.
 - [@doeil1614-ops](https://github.com/doeil1614-ops) — native-speaker review of the Korean
   page, read in full against the English source and `i18n/glossary.yml`, with commands, code,
   the project name and the contributor-wall markup deliberately left untouched
