@@ -6,11 +6,12 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
-### Docs — the Japanese and Persian pages are reviewed by native speakers
+### Docs — the Japanese, Persian and Dutch pages are reviewed by native speakers
 
 - The Japanese page was reworded where it read as machine translation (#1044, thanks to @yama5869), and the
   Persian page gained per-operating-system install steps and first-launch warnings (#1039, thanks to
-  @matinkalanigha-pixel). Both are now marked reviewed instead of draft.
+  @matinkalanigha-pixel). The Dutch page reads more naturally (#1045, thanks to @vithursika). All three are now
+  marked reviewed instead of draft.
 
 ### Added — contract 7.1.1: six hand-written meaning cases
 

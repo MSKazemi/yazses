@@ -145,7 +145,7 @@ found defects that no amount of reading the code here would have surfaced.
   entry: dictation into bash, VS Code and GNOME Text Editor with both an external and the
   built-in microphone, and a note on the voice-level setting
   ([#546](https://github.com/MSKazemi/yazses/pull/546))
-- [@AshSgDe29071999](https://github.com/AshSgDe29071999)
+- [@Ash-Isha](https://github.com/Ash-Isha)
 - [@auroraxo](https://github.com/auroraxo) (Aurora) — found that **two different classes
   called `IpcUnreachableError`** existed with no relationship between them, so the fourteen
   `except IpcUnreachableError:` handlers in `cli.py` — plus the tray, the MCP server and the
@@ -292,6 +292,8 @@ found defects that no amount of reading the code here would have surfaced.
   dictation into PowerShell, VS Code and the browser, on the platform this project has
   the least evidence for ([#327](https://github.com/MSKazemi/yazses/pull/327)); also see
   **Testing & field reports** above
+- [@vithursika](https://github.com/vithursika) (Vithursika Vinasiththamby) — native-speaker review of the
+  Dutch page: its introduction, install, quickstart, feature and privacy sections.
 - [@vortsghost2025](https://github.com/vortsghost2025) — the opt-in `unicode` injector
   backend (`src/yazses/inject/unicode.py`): resolves characters through
   `libxkbcommon` XKB state and emits key events via a private `/dev/uinput`
