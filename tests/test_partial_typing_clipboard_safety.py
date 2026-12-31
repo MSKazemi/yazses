@@ -54,6 +54,11 @@ def test_a_failed_rewrite_leaves_the_original_on_the_clipboard(monkeypatch, clip
     monkeypatch.setattr(
         "yazses.system.clipboard.read_selection", lambda: "the much longer original text"
     )
+    # macOS and Windows refuse a spoken rewrite up front, having no selection reader;
+    # this test fakes one, so it must reach the typing step on every platform.
+    monkeypatch.setattr(
+        "yazses.platform.factory.get_selection_unavailable_reason", lambda: None
+    )
     d = _daemon()
     d._cleaner = _Cleaner()
     d._injector = _Partial(clipboard)

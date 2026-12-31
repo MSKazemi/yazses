@@ -151,7 +151,9 @@ def _claim_overlay_slot(data_dir: Path) -> Callable[[], bool] | None:
     """
     from yazses.system.single_instance import SingleInstanceLock, locks_unsupported
 
-    token = f"{os.getpid()}-{time.time_ns()}"
+    # The random part keeps two claims made within one clock tick apart (Windows' clock
+    # is coarse), which would otherwise make the older overlay think it is the newest.
+    token = f"{os.getpid()}-{time.time_ns()}-{os.urandom(4).hex()}"
     request = data_dir / "overlay.takeover"
 
     def superseded() -> bool:
