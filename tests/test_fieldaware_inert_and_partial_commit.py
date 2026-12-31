@@ -13,6 +13,9 @@ from yazses.platform import get_platform
 from yazses.staged.buffer import untyped_chunks
 from yazses.system import doctor
 
+# The daemon and CLI here must not reach the real user directories.
+pytestmark = pytest.mark.usefixtures("sandbox_paths")
+
 
 def _atspi(monkeypatch, *, installed: bool, bus: bool | None = True):
     monkeypatch.setattr(target.AtspiFocusTracker, "available", staticmethod(lambda: installed))

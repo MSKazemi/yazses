@@ -9,8 +9,8 @@ import re
 from dataclasses import dataclass
 
 _CMD = re.compile(
-    r"^(replace|change|substitute|swap)\s+"
-    r"(?:(every|all|each|the\s+first|first|the\s+next|next|one)\s+)?"
+    r"^(replace|change|substitute|swap),?\s+"
+    r"(?:(every|all|each|the\s+first|first|the\s+next|next|one),?\s+)?"
     r"(.+?)\s*$",
     re.IGNORECASE,
 )
@@ -42,9 +42,24 @@ def _strip_quotes(s: str) -> str:
     return s
 
 
+#: A closing full stop that is part of the last word: "e.g.", "D.C.", "etc.", "Inc.".
+_ABBREVIATION_END = re.compile(
+    r"(?<![\w.])(?:(?:[^\W\d_]\.){2,}|(?:etc|inc|ltd|corp|jr|sr)\.)$", re.IGNORECASE
+)
+
+
+def strip_closing_stop(text: str) -> str:
+    """Drop the decoder's closing full stop, but not an abbreviation's own. Pure."""
+    if _ABBREVIATION_END.search(text):
+        return text
+    return re.sub(r"(?<=[\w\"'])[.\u2026]$", "", text)
+
+
 def parse_replace_command(text: str):
     """Parse a spoken find-and-replace command into a :class:`ReplaceOp`, or ``None``. Pure."""
-    t = (text or "").strip()
+    # The decoder's closing full stop is not part of the replacement; quote it to keep it.
+    raw = (text or "").strip()
+    t = strip_closing_stop(raw)
     case_sensitive = False
     m = re.search(r"\s+case[- ]sensitive(?:ly)?\s*$", t, re.IGNORECASE)
     if m:
@@ -64,10 +79,13 @@ def parse_replace_command(text: str):
     find, replace = parts.group(1), parts.group(3)
     if verb == "substitute" and parts.group(2).lower() == "for":
         find, replace = replace, find  # "substitute butter for margarine" puts butter in
-    find = _strip_quotes(find)
+    find = _strip_quotes(find.rstrip(",") or find)
     replace = _strip_quotes(replace)
     if not find:
         return None
+    # "replace Dr with Dr.": without its stop this changes nothing, so the stop was meant.
+    if replace == find and raw.endswith(f"{replace}."):
+        replace += "."
     all_ = not (scope and scope.lower() in _SINGULAR)
     return ReplaceOp(find=find, replace=replace, all=all_, case_sensitive=case_sensitive)
 

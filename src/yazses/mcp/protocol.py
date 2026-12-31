@@ -32,6 +32,7 @@ from yazses.ipc.protocol import (
     INVALID_REQUEST,
     JSONRPC_VERSION,
     METHOD_NOT_FOUND,
+    _is_valid_id,
 )
 
 #: What this server implements. A client that asks for another revision is
@@ -126,9 +127,9 @@ def _pathish(line: str) -> bool:
     return bool(_PATHISH.search(line)) or line.count("/") >= 2
 
 
-def _first_line_if_safe(exc: BaseException) -> str | None:
-    """The first line of ``str(exc)`` -- only when it is short and path-free."""
-    first = next((ln.strip() for ln in str(exc).splitlines() if ln.strip()), "")
+def public_line(text: str) -> str | None:
+    """The first line of *text* -- only when it is short and path-free."""
+    first = next((ln.strip() for ln in text.splitlines() if ln.strip()), "")
     if not first or len(first) > _MAX_PUBLIC_LINE or _pathish(first):
         return None
     return first
@@ -175,7 +176,7 @@ def _speech_model_message(exc: BaseException) -> str | None:
             fix = "Run: yazses doctor."
     else:
         return None
-    first = _first_line_if_safe(exc)
+    first = public_line(str(exc))
     if first is not None and all(c in first for c in _COMMAND.findall(fix)):
         return first  # cause and fix already on the line: say neither twice
     return f"{first or fallback} {fix}"
@@ -275,6 +276,12 @@ def handle(request: dict[str, Any], tools: tuple[ToolSpec, ...]) -> dict[str, An
     """
     rid = request.get("id")
     method = request.get("method")
+
+    # The id is echoed into the reply, so it must be one that can be written back:
+    # `1e400` parses to inf (written as the non-JSON token `Infinity`), and a deeply
+    # nested array can parse yet be too deep to encode, which ended the session.
+    if not _is_valid_id(rid):
+        return _error(None, INVALID_REQUEST, "Request id must be a string or a number.")
 
     if not isinstance(method, str):
         return _error(rid, INVALID_REQUEST, "Request has no method.")

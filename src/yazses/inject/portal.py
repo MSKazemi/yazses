@@ -1029,7 +1029,11 @@ class PortalInjector:
 
     def _ready(self) -> _PortalSession:
         """The hot path. Never waits on a human."""
-        self._session.ensure_started(HOT_PATH_TIMEOUT_S)
+        try:
+            self._session.ensure_started(HOT_PATH_TIMEOUT_S)
+        except Exception as exc:
+            exc.nothing_sent = True  # type: ignore[attr-defined]
+            raise
         self._session.touch()
         return self._session
 
@@ -1068,6 +1072,7 @@ class PortalInjector:
                 raise PortalSessionClosed(_SESSION_CLOSED)
         except Exception as exc:
             if session.keys_sent == before:
+                exc.nothing_sent = True  # type: ignore[attr-defined]
                 raise
             raise PortalSessionInterrupted(
                 f"portal typing stopped part-way: {exc}"

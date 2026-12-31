@@ -34,8 +34,9 @@ def parse_scratch(phrase: str) -> str | None:
     cleaned = phrase.strip()
     low = cleaned.lower()
     for trig in _SCRATCH_TRIGGERS:
-        if low == trig or low.startswith(trig + " "):
-            return cleaned[len(trig):].strip(" ,:-")
+        # Whisper punctuates the pause after the trigger: "Note to self, buy milk."
+        if low == trig or (low.startswith(trig) and low[len(trig)] in " ,:;.!?\u2014\u2026"):
+            return cleaned[len(trig):].lstrip(",:;.!?\u2014\u2026").strip(" ,:-")
     return None
 
 

@@ -76,6 +76,19 @@ class MetricsTest {
     }
 
     @Test
+    fun `cer folds case and width like the desktop zh-eval-v1 view`() {
+        assertEquals(0, Wer.cer("iPhone", "iphone").errors)
+        assertEquals(0, Wer.cer("\uFF28\uFF49\u3000\uFF11\uFF12", "hi 12").errors)
+        assertEquals(listOf("s", "s", "s", "s"), Wer.charTokens("\u00DF\u1E9E"))
+        assertEquals(listOf("\u03C3", "\u0131"), Wer.charTokens("\u03C2\u0131"))
+    }
+
+    @Test
+    fun `cer removes the no-break spaces python treats as whitespace`() {
+        assertEquals(listOf("a", "b", "c", "d"), Wer.charTokens("a\u00A0b\u202Fc\u2007d"))
+    }
+
+    @Test
     fun `corpus wer skips pairs with an empty reference like the desktop`() {
         val r = Wer.corpusWer(listOf("a b" to "a b", "" to "x y", "c d" to "c"))
         assertEquals(1, r.errors)

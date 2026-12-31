@@ -14,7 +14,7 @@ that deleted text the user wanted to keep.
    daemon's poll thread while ``commit`` runs on hold-release, and the daemon's
    ``join(timeout=1.0)`` cannot outwait an injection allowed to take ten times
    that. A partial could therefore land after ``commit`` had read the character
-   count, making ``shift+Left × N`` select a span that no longer matched what was
+   count, making the correction cover a span that no longer matched what was
    on screen.
 """
 
@@ -125,7 +125,7 @@ def test_partial_after_commit_is_dropped():
     si.inject_partial("hel")
     si.commit("hello world")
     si.inject_partial("lo")  # the late partial from the still-alive poll thread
-    assert rec.ops == [("type", "hel"), ("keys", 3), ("type", "hello world")], (
+    assert rec.ops == [("type", "hel"), ("bs", 3), ("type", "hello world")], (
         "a partial typed after commit appends stale text behind the final text"
     )
     assert si.sealed is True
@@ -146,7 +146,7 @@ def test_commit_uses_the_count_that_was_actually_typed():
     si.inject_partial("hello ")
     si.inject_partial("world")
     si.commit("Hello, world!")
-    assert ("keys", 11) in rec.ops  # 6 + 5, not 0 and not 13
+    assert ("bs", 11) in rec.ops  # 6 + 5, not 0 and not 13
 
 
 def test_reset_unseals_for_reuse():
@@ -183,7 +183,7 @@ def test_commit_waits_for_an_in_flight_partial():
         def inject_key_sequence(self, keys: list[str]) -> None:
             order.append(f"keys:{len(keys)}")
 
-        def inject_backspaces(self, count: int) -> None:  # pragma: no cover
+        def inject_backspaces(self, count: int) -> None:
             order.append(f"bs:{count}")
 
     si = StreamingInjector(_SlowInjector())
@@ -208,13 +208,13 @@ def test_commit_waits_for_an_in_flight_partial():
 
     assert order[0] == "partial-done"
     # 4 = len("slow"): the count includes the partial that was in flight.
-    assert order[1] == "keys:4"
+    assert order[1] == "bs:4"
     assert order[2] == "type:final"
 
 
 def test_concurrent_partials_keep_an_exact_count():
     """Whatever the interleaving, the count must equal the characters typed —
-    it is the number of shift+Lefts that will later delete them."""
+    it is the basis of the BackSpaces that will later delete them."""
     rec = _Recorder()
     si = StreamingInjector(rec)
     threads = [

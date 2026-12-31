@@ -3,7 +3,6 @@ from __future__ import annotations
 
 import sys
 import threading
-import time
 
 import pytest
 
@@ -51,8 +50,13 @@ def test_hold_fires_on_start_after_threshold():
 
     hk = _make_hotkey(key_id="space", threshold_ms=50, on_start=on_start)
     hk._handle_press()
-    assert started.wait(timeout=1.0), "on_hold_start never fired"
+    assert started.wait(timeout=10), "on_hold_start never fired"
     assert leaked_ref[0] == 1  # space is a character key, one leaked press
+
+
+# A threshold no loaded machine can outlast between two calls of one test, so
+# "released before the threshold" does not depend on the scheduler.
+_NEVER_MS = 60_000
 
 
 def test_hold_cancelled_on_quick_release():
@@ -62,21 +66,26 @@ def test_hold_cancelled_on_quick_release():
     def on_start(leaked):
         started.set()
 
-    hk = _make_hotkey(key_id="space", threshold_ms=500, on_start=on_start)
+    hk = _make_hotkey(key_id="space", threshold_ms=_NEVER_MS, on_start=on_start)
     hk._handle_press()
-    time.sleep(0.05)   # well within 500ms threshold
+    timer = hk._timer
     hk._handle_release()
-    assert not started.wait(timeout=0.6), "on_hold_start should not fire after quick release"
+    timer.join(10)  # a cancelled Timer's thread ends at once; a live one waits 60 s
+    assert not timer.is_alive(), "the quick release did not cancel the hold timer"
+    assert not started.is_set(), "on_hold_start should not fire after quick release"
 
 
 def test_hold_end_fires_after_recording():
     """on_hold_end is called when key released after hold was triggered."""
+    started = threading.Event()
     ended = threading.Event()
-    hk = _make_hotkey(key_id="space", threshold_ms=50, on_end=ended.set)
+    hk = _make_hotkey(
+        key_id="space", threshold_ms=50, on_start=lambda _: started.set(), on_end=ended.set
+    )
     hk._handle_press()
-    time.sleep(0.1)   # let timer fire
+    assert started.wait(timeout=10), "on_hold_start never fired"
     hk._handle_release()
-    assert ended.wait(timeout=0.5), "on_hold_end never fired"
+    assert ended.is_set(), "on_hold_end never fired"
 
 
 def test_modifier_key_reports_zero_leaked():
@@ -90,17 +99,20 @@ def test_modifier_key_reports_zero_leaked():
 
     hk = _make_hotkey(key_id="right_ctrl", threshold_ms=50, on_start=on_start)
     hk._handle_press()
-    assert started.wait(timeout=1.0)
+    assert started.wait(timeout=10)
     assert leaked_ref[0] == 0
 
 
 def test_stop_cancels_timer():
     """stop() cancels any pending hold timer."""
     started = threading.Event()
-    hk = _make_hotkey(key_id="space", threshold_ms=500, on_start=lambda _: started.set())
+    hk = _make_hotkey(key_id="space", threshold_ms=_NEVER_MS, on_start=lambda _: started.set())
     hk._handle_press()
+    timer = hk._timer
     hk.stop()
-    assert not started.wait(timeout=0.6), "Timer should be cancelled by stop()"
+    timer.join(10)
+    assert not timer.is_alive(), "Timer should be cancelled by stop()"
+    assert not started.is_set()
 
 
 def test_double_press_ignored():
@@ -108,6 +120,8 @@ def test_double_press_ignored():
     count = []
     hk = _make_hotkey(key_id="space", threshold_ms=50, on_start=lambda _: count.append(1))
     hk._handle_press()
+    timer = hk._timer
     hk._handle_press()  # should be ignored
-    time.sleep(0.15)
+    assert hk._timer is timer, "the second press started another timer"
+    timer.join(10)  # ends when on_hold_start has returned
     assert len(count) == 1, "on_hold_start should fire exactly once"

@@ -85,3 +85,9 @@ def test_bracketed_and_dotted_phone_numbers_are_masked(number: str) -> None:
 )
 def test_other_numbers_are_not_phones(text: str) -> None:
     assert redact(text).text == text
+
+
+@pytest.mark.timeout(20)
+def test_a_long_transcript_with_many_addresses_stays_fast() -> None:
+    text = "a at b dot com " * 5000
+    assert normalize_entities(text) == "a@b.com " * 5000

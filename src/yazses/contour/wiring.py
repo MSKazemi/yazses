@@ -27,7 +27,7 @@ from __future__ import annotations
 from collections.abc import Callable, Mapping
 
 from yazses.contour.burst import burst_to_command
-from yazses.inject.erase import backspace_count
+from yazses.inject.erase import backspace_count, send_backspaces
 
 #: The commands the daemon can run for a hum. A gesture mapped to anything else falls through.
 DISPATCHABLE: frozenset[str] = frozenset({"confirm", "cancel", "undo"})
@@ -60,13 +60,14 @@ def scratch_last_burst(ledger, injector, *, target_ok: bool | None) -> str:
 
     Refused when the focused window is known not to be editable -- the backspaces would land in
     someone else's text. Peeks, injects, and only then pops the ledger, so a failed injection
-    leaves the record intact (the same order as the spoken path).
+    leaves the record intact (the same order as the spoken path). A possibly partial erase
+    raises :class:`~yazses.inject.erase.PartialEraseError`; the caller must then drop the record.
     """
     if target_ok is False:
         return "not applied: no editable target, the backspaces would go to another window"
     last = ledger.last_text()
     n = len(last)
     if n > 0:
-        injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
+        send_backspaces(injector, backspace_count(last))
         ledger.scratch_last()
     return f"scratched {n} chars"

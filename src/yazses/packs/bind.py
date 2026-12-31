@@ -17,10 +17,11 @@ listed: it must be exactly the base's file, or the pack is refused.
 
 **When.** Lazily. :func:`yazses.packs.mount.apply` installs a :class:`FirstUseBinder` on
 ``sys.meta_path`` for each mounted pack that lists ``bind_to_base``; the binding runs the
-first time one of that pack's top-level modules is imported, and the finder then removes
-itself. Nothing is loaded at start-up, and a process that never uses the pack never loads
-the base's DLL for it. The import probe (``yazses packs probe``) binds eagerly, because it
-is the first use.
+first time one of that pack's top-level modules is imported. The finder stays on
+``sys.meta_path`` afterwards: removing a finder while the import system is walking that list
+makes it skip the next one. Nothing is loaded at start-up, and a process that never uses the
+pack never loads the base's DLL for it. The import probe (``yazses packs probe``) binds
+eagerly, because it is the first use.
 
 **Refusal** carries a named reason (:class:`Binding.reason`): the DLL is missing from the
 base, the base carries more than one file of that name, it does not load, its version is
@@ -39,7 +40,7 @@ import threading
 from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING, Any, Literal, Protocol
+from typing import TYPE_CHECKING, Literal, Protocol
 
 if TYPE_CHECKING:
     from yazses.packs.manifest import PackManifest
@@ -298,7 +299,7 @@ def bind_pack(
 
 class FirstUseBinder:
     """A ``sys.meta_path`` finder that binds one pack the first time any of its
-    top-level modules is imported, then gets out of the way.
+    top-level modules is imported, and does nothing after that.
 
     It never finds a module itself (``find_spec`` returns ``None``, so the normal path
     finder imports the pack). On a refusal it raises :class:`ImportError` naming the
@@ -313,7 +314,6 @@ class FirstUseBinder:
         triggers: Iterable[str],
         runtime: PackRuntime,
         *,
-        meta_path: list[Any],
         keep: list[object],
         on_refused: Callable[[str, str], None] | None = None,
     ) -> None:
@@ -321,7 +321,6 @@ class FirstUseBinder:
         self.requests = tuple(requests)
         self.triggers = frozenset(triggers)
         self._runtime = runtime
-        self._meta_path = meta_path
         self._keep = keep
         self._on_refused = on_refused
         self._lock = threading.RLock()
@@ -336,12 +335,7 @@ class FirstUseBinder:
                                         keep=self._keep)
                 BINDINGS[self.pack] = self.result
                 refused = [b for b in self.result if not b.ok]
-                if not refused:
-                    try:
-                        self._meta_path.remove(self)
-                    except ValueError:
-                        pass
-                elif self._on_refused is not None:
+                if refused and self._on_refused is not None:
                     self._on_refused(self.pack, refused[0].reason)
         refused = [b for b in self.result if not b.ok]
         if refused:

@@ -11,10 +11,10 @@ class _Boom:
     """A primary injector that always fails, so the fallback decision is visible."""
 
     def inject(self, text):
-        raise RuntimeError("primary failed")
+        raise FileNotFoundError("primary failed")
 
     def inject_backspaces(self, count):
-        raise RuntimeError("primary failed")
+        raise FileNotFoundError("primary failed")
 
 
 class _SequenceRecorder:
@@ -41,7 +41,7 @@ class _KeySequenceBoom:
         pass
 
     def inject_key_sequence(self, keys):
-        raise RuntimeError("primary failed")
+        raise FileNotFoundError("primary failed")
 
 # ---- [injection] fallback_to_clipboard was documented and read by nothing -----
 
@@ -60,7 +60,7 @@ def test_the_fallback_can_be_turned_off(monkeypatch):
 
     off = LinuxInjector(fallback_to_clipboard=False)
     assert off._fallback is None
-    with pytest.raises(RuntimeError):
+    with pytest.raises(FileNotFoundError):
         off.inject("hello")  # must surface, not silently paste
 
 
@@ -181,7 +181,7 @@ def test_key_sequence_failure_without_fallback_raises(monkeypatch):
 
     off = LinuxInjector(fallback_to_clipboard=False)
 
-    with pytest.raises(RuntimeError):
+    with pytest.raises(FileNotFoundError):
         off.inject_key_sequence(["ctrl+z"])
 
 

@@ -72,5 +72,5 @@ def test_language_break():
     assert out == "Obst usw.\nDann gehen wir."
 
 
-def test_abbreviation_before_a_line_break():
+def test_abbreviation_at_a_kept_line_break():
     assert semantic_breaks("Ask Dr.\nSmith. Now.") == "Ask Dr.\nSmith.\nNow."

@@ -819,3 +819,9 @@ def test_the_resolver_is_the_only_thing_that_decides_an_outcome() -> None:
     }
     assert {"resolve", "score"} <= called
     assert "preference" not in source and "separable_tier" not in source
+
+
+def test_a_non_ascii_digit_version_is_a_problem_not_a_crash():
+    from yazses.grounding.trace import validate_trace
+
+    assert validate_trace({"schema_version": "\u00b2.0"})[0].startswith("schema_version")

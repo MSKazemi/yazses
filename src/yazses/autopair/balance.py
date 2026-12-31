@@ -39,6 +39,8 @@ def _opens_a_quote(text: str, i: int) -> bool:
     closing quote is not decided here: once a ``'`` has opened, the next one closes it, so
     "he said 'hi'" still balances.
     """
+    if text[i] == '"':
+        return not (i and text[i - 1].isdigit())  # an inch mark: a 27" monitor
     if text[i] != "'":
         return True
     if i and (text[i - 1].isalpha() or text[i - 1].isdigit()):

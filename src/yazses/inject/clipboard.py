@@ -6,6 +6,7 @@ import time
 from collections.abc import Iterator
 from contextlib import contextmanager
 
+from yazses.inject.erase import CopiedAfterPartialTyping  # noqa: F401 - re-export
 from yazses.inject.wtype import wtype_key_argv
 from yazses.inject.xdotool import _timeout_for as xdotool_timeout_for
 from yazses.inject.xdotool import _xdotool_combo, release_modifiers
@@ -90,13 +91,10 @@ class ClipboardInjector:
     ``system/clipboard.py`` for what cannot be marked.
     """
 
-    def inject(self, text: str) -> None:
-        is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
-        if is_wayland:
+    def copy(self, text: str) -> None:
+        """Put *text* on the clipboard and press nothing."""
+        if os.environ.get("WAYLAND_DISPLAY"):
             run_wl_copy(text, runner=subprocess.run, timeout=5, **wayland_run_kwargs())
-            time.sleep(_CLIPBOARD_SETTLE_S)
-            with _copied_but_not_pasted():
-                _paste_wayland()
         else:
             subprocess.run(
                 ["xclip", "-selection", "clipboard"],
@@ -104,6 +102,15 @@ class ClipboardInjector:
                 check=True,
                 timeout=5,
             )
+
+    def inject(self, text: str) -> None:
+        is_wayland = bool(os.environ.get("WAYLAND_DISPLAY"))
+        self.copy(text)
+        if is_wayland:
+            time.sleep(_CLIPBOARD_SETTLE_S)
+            with _copied_but_not_pasted():
+                _paste_wayland()
+        else:
             with _copied_but_not_pasted():
                 release_modifiers()
                 subprocess.run(

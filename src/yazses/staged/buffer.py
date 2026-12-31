@@ -59,11 +59,11 @@ _COMMIT_RE = re.compile(
     r"^\s*(commit(?: that| it| this)?|send it|type it|paste it)[.!]?\s*$", re.IGNORECASE
 )
 _DISCARD_RE = re.compile(
-    r"^\s*(discard(?: that| it| this)?|throw (?:that|it) away|clear the buffer)[.!]?\s*$",
+    r"^\s*(discard(?: that| it| this)?|throw (?:that|it) away|clear the buffer)[.!\u2026]*\s*$",
     re.IGNORECASE,
 )
 _UNDO_RE = re.compile(
-    r"^\s*(scratch that|undo that|take that back)[.!]?\s*$", re.IGNORECASE
+    r"^\s*(scratch that|undo that|take that back)[.!\u2026]*\s*$", re.IGNORECASE
 )
 
 

@@ -153,7 +153,7 @@ def test_linux_tray_camera_click_does_not_block_the_ui_thread():
     class Ctl:
         def set_camera(self, on):
             entered.set()
-            release.wait(5.0)
+            release.wait(30)  # longer than the waits below, so a blocking call fails them
             return {"ok": True, "state": "on" if on else "off", "holders": []}
 
     tray = LinuxTray.__new__(LinuxTray)
@@ -163,8 +163,8 @@ def test_linux_tray_camera_click_does_not_block_the_ui_thread():
     done = threading.Event()
     threading.Thread(target=lambda: (tray._on_camera("off"), done.set()), daemon=True).start()
     try:
-        assert done.wait(1.0), "_on_camera blocked the calling (UI) thread"
-        assert entered.wait(1.0)
+        assert done.wait(10), "_on_camera blocked the calling (UI) thread"
+        assert entered.wait(10)
     finally:
         release.set()
     assert _wait_for(lambda: bool(sent))

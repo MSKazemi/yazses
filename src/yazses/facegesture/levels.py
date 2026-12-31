@@ -143,12 +143,13 @@ class LevelCapture:
         if not isinstance(gesture, str) or not gesture or kind not in KINDS:
             return None
         for v in (level, peak):
-            if isinstance(v, bool) or not isinstance(v, (int, float)) or not math.isfinite(v):
+            # The range test, not isfinite: that raises on an int too large for a float.
+            if isinstance(v, bool) or not isinstance(v, (int, float)) or not 0.0 <= v <= 1.0:
                 return None
         if isinstance(samples, bool) or not isinstance(samples, int) or samples < 1:
             return None
         assert isinstance(level, (int, float)) and isinstance(peak, (int, float))
-        if not (0.0 <= level <= 1.0 and 0.0 <= peak <= 1.0) or peak < level:
+        if peak < level:
             return None
         assert isinstance(kind, str)
         return cls(gesture=gesture, kind=kind, level=float(level), peak=float(peak), samples=samples)
@@ -394,7 +395,7 @@ def levels_path(data_dir: Path) -> Path:
 def _read(path: Path) -> list[LevelCapture]:
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return []
     entries = raw.get("levels") if isinstance(raw, Mapping) else None
     if not isinstance(entries, list):

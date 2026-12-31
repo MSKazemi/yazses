@@ -791,7 +791,7 @@ def meeting_stop() -> None:
                 "finalizing this meeting (stopping waits for the current decode)."
             )
             typer.echo("  Check progress: yazses meeting status")
-            typer.echo("  Results land in: ~/.local/share/yazses/meetings/")
+            typer.echo(f"  Results land in: {_meeting_dir('')}")
             raise typer.Exit(0)
         typer.echo("Daemon is not running.", err=True)
         raise typer.Exit(1)
@@ -4223,7 +4223,8 @@ def cliphistory_recall(
     'last', 'latest', 'most recent' mean the NEWEST entry (#1 in `list`), while
     'first' and 'oldest' mean the OLDEST -- 'the first thing I copied' is the right
     reading of that sentence. Numbered ordinals ('second', 'third', 'number 3')
-    follow the `list` numbering, which is newest-first.
+    follow the `list` numbering, which is newest-first, unless 'oldest' follows:
+    'second oldest' counts from the oldest end.
     """
     from yazses.cliphistory.history import resolve_reference
     from yazses.cliphistory.store import load_items
@@ -10411,8 +10412,22 @@ def corpus_forget(
 
     _require_positive(minutes, "--minutes")
     platform = get_platform()
-    if not (platform.paths.data_dir / "corpus.db").exists():
-        typer.echo("No corpus to forget from.")
+    data_dir = platform.paths.data_dir
+    if not (data_dir / "corpus.db").exists():
+        from yazses.learning.store import forget_without_database, has_corpus
+
+        if not has_corpus(data_dir):
+            typer.echo("No corpus to forget from.")
+            return
+        n = forget_without_database(data_dir, minutes)
+        typer.echo(
+            f"No corpus database. Removed {n} leftover file(s) from the last "
+            f"{minutes:g} minute(s)."
+        )
+        if has_corpus(data_dir):
+            typer.echo(
+                "Other corpus files remain. `yazses corpus destroy --i-mean-it` deletes them."
+            )
         return
     with _explaining_a_damaged_corpus():
         store = open_store(platform.paths.data_dir, without_text=True)

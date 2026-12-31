@@ -89,7 +89,12 @@ from yazses.commands.macros import MacroContext, build_macro_table
 from yazses.commands.revise import DictationLedger, parse_revise
 from yazses.config import Config, DisfluencyConfig, RedactionConfig, load_config
 from yazses.core.inflight import InFlight
-from yazses.inject.erase import backspace_count
+from yazses.inject.erase import (
+    CopiedAfterPartialTyping,
+    PartialEraseError,
+    backspace_count,
+    send_backspaces,
+)
 from yazses.inject.streaming import StreamingInjector
 from yazses.ipc.protocol import Request
 from yazses.mcp.budget import HOLD_RETRY_S, InterruptBudget
@@ -154,9 +159,14 @@ _MORSE_QUIET_STATES = frozenset({TrayState.IDLE, TrayState.TRANSCRIBING, TraySta
 #: How often the ask_human listener reads the mic level: the hands-free watcher's
 #: cadence (`_autostop_watch`), well under the 0.3 s silence floor.
 _ASK_HUMAN_POLL_S = 0.05
+#: How long a take the recording cap kept (#1020) holds off other sources. Past this its
+#: key-up is taken as lost, so a switch user is not locked out until that key is pressed.
+_CAPPED_KEY_UP_WAIT_S = 300.0
 #: Command actions that neither change the text nor move the caret, so "scratch that"
 #: and the undo timeline stay valid after them. Anything not listed is assumed to.
 _KEEPS_TYPED_TEXT = frozenset({"copy", "save"})
+#: Commands that take typed words back, so "send to" must not hand over that burst.
+_RETRACTS_TYPED_TEXT = frozenset({"undo", "undo_n", "delete_words", "delete_lines"})
 #: Commands that only move or scroll, so they still reach the app while staged text is
 #: pending. Anything not listed is held: it could edit or submit the document.
 _RUNS_WHILE_STAGED = frozenset({
@@ -166,6 +176,9 @@ _RUNS_WHILE_STAGED = frozenset({
 #: How often a latched toggle recording (`[hotkey] mode = "toggle"`, #869) is checked
 #: against the `max_record_seconds` cap and for having ended some other way.
 _TOGGLE_POLL_S = 0.1
+#: How long a burst waits for the corpus lock before mining it at a later burst instead.
+#: A start-up prune or a `corpus destroy` can hold it, and the words are waiting.
+_CORPUS_MINE_WAIT_S = 2.0
 #: States in which a toggle-mode press neither starts nor stops anything: the previous
 #: dictation is still being transcribed or typed, or the microphone belongs to enrollment.
 #: READBACK and MEETING are absent on purpose: a press there starts dictation (and barges
@@ -233,13 +246,22 @@ def _handsfree_paused_inputs(switch) -> tuple[str, ...]:
 
 
 def _handsfree_paused_switches(daemon) -> tuple[str, ...]:
-    """The `[emg]` switch, when `handsfree pause` holds it with the global stop off."""
-    held = (
+    """The `[emg]` switch and Gesture Chords, when `handsfree pause` holds them with the
+    global stop off."""
+    if getattr(daemon, "_handsfree_safety", None) is not None:
+        return ()
+    held: tuple[str, ...] = ()
+    if (
         getattr(daemon, "_handsfree_switches_paused", False)
-        and getattr(daemon, "_handsfree_safety", None) is None
         and getattr(daemon, "_emg_hold", None) is not None
-    )
-    return ("EMG switch",) if held else ()
+    ):
+        held = ("EMG switch",)
+    if getattr(daemon, "_handsfree_paused_gesture", False):
+        runner = getattr(getattr(daemon, "_gesture", None), "runner", None)
+        # `yazses gesture resume` lifts it on its own; then it is not held any more.
+        if runner is not None and runner.engine.paused:
+            held += ("Gesture Chords",)
+    return held
 
 
 def _handsfree_camera_note(switch) -> str:
@@ -706,6 +728,15 @@ class Daemon:
     #: Both guarded by `_biosignal_lock`.
     _biosignal_starting: bool = False
     _biosignal_end_deferred: bool = False
+    #: Ending a squeeze's turn on a pause raised: its release tries once more.
+    _biosignal_end_failed: bool = False
+    #: Numbers each squeeze's turn; `_biosignal_ending` is the turn a pause is ending now,
+    #: `_biosignal_late` that the squeeze was let go meanwhile, `_biosignal_retrying` that
+    #: the end is being retried for it (no new turn may open under it).
+    _biosignal_turn: int = 0
+    _biosignal_ending: int | None = None
+    _biosignal_late: bool = False
+    _biosignal_retrying: bool = False
     _biosignal_gate_armed: bool = False
     #: True while the runner's exposure accounting is paused because the hands-free gate said
     #: no. Flipped only on a transition (see `_biosignal_set_accounting`), so the watcher's
@@ -762,6 +793,8 @@ class Daemon:
     _capped_clip: bool = False
     #: `_command_mode` of the burst held in `_capped_clip`, for its key-up.
     _capped_command_mode: bool = False
+    #: `time.monotonic()` when the cap kept that clip.
+    _capped_at: float = 0.0
     #: The thread running `_end_capped_hold`, joined before the next burst starts.
     _cap_thread: threading.Thread | None = None
     #: `ask_human` and Punch-In borrow the hold-to-talk recorder. The token names the
@@ -782,6 +815,9 @@ class Daemon:
     #: `handsfree pause` with the global stop off: `[emg]` squeezes are refused.
     #: With the gate on, its own `user_paused` is the answer and this is not read.
     _handsfree_switches_paused: bool = False
+    #: Gesture Chords were paused by that same gate-off `handsfree pause`, so its resume
+    #: lifts it. A `gesture pause` of the user's own is never lifted by it.
+    _handsfree_paused_gesture: bool = False
     #: Hesitation-hold (ADR-v2-101): the filled-pause judge of a latched turn, or None.
     _hesitation: HesitationMonitor | None = None
     #: `[stt] idle_unload_s` (ADR-029): the engine wrapper that may release the model, or
@@ -3093,13 +3129,46 @@ class Daemon:
             held, self._biosignal_mode = self._biosignal_mode, ""
             if held:
                 self._biosignal_latched = True
+                self._biosignal_ending, self._biosignal_late = self._biosignal_turn, False
+            turn = self._biosignal_turn
             deferred = bool(held) and self._biosignal_starting
             if deferred:
                 self._biosignal_end_deferred = True
         if held and not deferred:
             log.info("Biosignal: hands-free pause during a held squeeze; releasing it.")
-            with self._keyless_hold("biosignal"):
-                self._on_hold_end()
+            self._biosignal_pause_end(turn)
+
+    def _biosignal_pause_end(self, turn: int) -> None:
+        """End the turn a pause cut short; retry if it fails after the squeeze was let go.
+
+        A failure with the squeeze still held leaves the retry to `_biosignal_mode_end`.
+        """
+        lock = self._biosignal_lock
+        assert lock is not None
+        while True:
+            try:
+                with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
+                    self._on_hold_end()
+            except BaseException:
+                with lock:
+                    # A newer turn owns the state now: this end is not repeated over it.
+                    current = self._biosignal_turn == turn
+                    retry = current and self._biosignal_late
+                    if current:
+                        self._biosignal_late, self._biosignal_retrying = False, retry
+                        if not retry:
+                            self._biosignal_ending = None
+                            self._biosignal_end_failed = self._biosignal_latched
+                if not retry:
+                    raise
+                log.warning("Biosignal: ending the turn failed after its release; retrying.",
+                            exc_info=True)
+                continue
+            with lock:
+                if self._biosignal_turn == turn:
+                    self._biosignal_ending = None
+                    self._biosignal_late = self._biosignal_retrying = False
+            return
 
     def _biosignal_note_cancelled(self) -> None:
         """A spoken undo just ran: count the switch's latest activation as a mistake."""
@@ -3163,6 +3232,8 @@ class Daemon:
             log.info("Biosignal squeeze ignored: hands-free input is paused.")
             return
         with lock:
+            if self._biosignal_retrying:
+                self._biosignal_latched = True  # ignored until the signal relaxes
             if self._biosignal_latched:
                 return
             held = self._biosignal_mode
@@ -3173,6 +3244,10 @@ class Daemon:
                     self._command_mode = True
                 return
             self._biosignal_mode = mode
+            self._biosignal_turn += 1
+            turn = self._biosignal_turn
+            self._biosignal_ending, self._biosignal_late = None, False
+            self._biosignal_end_failed = False
             self._biosignal_starting = True
             self._biosignal_end_deferred = False
         # Race: from here the watcher (gate pause) or `_biosignal_mode_end` may clear
@@ -3193,7 +3268,10 @@ class Daemon:
             with lock:
                 self._biosignal_starting = False
                 deferred, self._biosignal_end_deferred = self._biosignal_end_deferred, False
-            if deferred:
+                paused = self._biosignal_ending == turn
+            if deferred and paused:
+                self._biosignal_pause_end(turn)
+            elif deferred:
                 with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                     self._on_hold_end()
         # A pause that landed between the gate check above and the start: do not wait for
@@ -3208,10 +3286,13 @@ class Daemon:
         with lock:
             held, self._biosignal_mode = self._biosignal_mode, ""
             self._biosignal_latched = False
+            failed, self._biosignal_end_failed = self._biosignal_end_failed, False
+            if not (held or failed) and self._biosignal_ending is not None:
+                self._biosignal_late = True  # the pause's end is still running
             deferred = bool(held) and self._biosignal_starting
             if deferred:
                 self._biosignal_end_deferred = True
-        if held and not deferred:
+        if (held or failed) and not deferred:
             with self._biosignal_runner_busy(), self._keyless_hold("biosignal"):
                 self._on_hold_end()  # consumes `_command_mode` when the turn was a command
 
@@ -3561,8 +3642,19 @@ class Daemon:
             def undo() -> str:
                 if not self._config.revise.enabled:
                     return "not applied: [revise] is off"
-                return scratch_last_burst(self._ledger, self._active_injector(),
-                                          target_ok=self._state.target_ok)
+                if self._fieldaware_refuses({}, self._current_field_role()):
+                    return "not applied: the focused field does not take dictation"
+                last = self._ledger.last_text()
+                try:
+                    outcome = scratch_last_burst(self._ledger, self._active_injector(),
+                                                 target_ok=self._state.target_ok)
+                except PartialEraseError as exc:
+                    return self._erase_uncertain(exc)
+                if self._state.target_ok is not False and last:
+                    self._sendto_last_burst = ""  # retracted: not for "send to"
+                    if self._timeline is not None:
+                        self._timeline.replace_last(last, "")
+                return outcome
 
             def said(outcome) -> str:
                 return f"{outcome.result} ({outcome.reason})" if outcome.reason else outcome.result
@@ -5007,7 +5099,8 @@ class Daemon:
         """The language of the text just decoded; "" when nothing says."""
         if task == "translate":
             return "en"  # the output is English whatever was spoken
-        from yazses.language.capability import normalise_language  # not at start-up
+        # Lazy: the package is outside the daemon's start-up module budget.
+        from yazses.language.capability import normalise_language
 
         configured = normalise_language(self._config.stt.language)
         if configured:
@@ -5033,6 +5126,8 @@ class Daemon:
         """
         if action in _KEEPS_TYPED_TEXT:
             return
+        if action in _RETRACTS_TYPED_TEXT:
+            self._sendto_last_burst = ""
         ledger = getattr(self, "_ledger", None)
         if ledger is not None:
             ledger.clear()
@@ -5078,6 +5173,9 @@ class Daemon:
         action = str(request.params.get("action", "status"))
         if runtime is None:
             return {"ok": False, "reason": "Gesture Chords is not available in this daemon"}
+        if action == "pause":
+            # Now the user's own pause as well: `handsfree resume` must not lift it.
+            self._handsfree_paused_gesture = False
         try:
             return runtime.command(action, dict(request.params))
         except Exception as exc:
@@ -5269,21 +5367,39 @@ class Daemon:
 
         Returns a token for `_stop_side_recording`, or None when the recorder is taken:
         a hold in progress, a capped clip waiting for its key-up, or another such take.
+        A capped clip whose key-up is taken as lost is discarded, and said so.
         """
         assert self._recorder is not None
         with self._side_lock:
             with self._lock:
                 busy = (
                     self._state.state == TrayState.RECORDING
-                    or self._capped_clip
+                    or self._awaiting_capped_key_up()
                     or self._hold_closing
                     or self._side_take is not None
                 )
+                dropped = not busy and self._capped_clip
+                if dropped:
+                    self._capped_clip = False
+                    self._capped_command_mode = False
             if busy:
                 return None
             self._recorder.start()
             token = self._side_take = object()
-            return token
+        if dropped:
+            log.warning("A dictation stopped at max_record_seconds was never released, so "
+                        "it was not typed; it is discarded as a new recording starts.")
+            self._notify_mic(
+                "🎤 Dictation discarded",
+                "A dictation stopped at max_record_seconds was never released, so it was "
+                "not typed. It has been discarded so that the microphone can be used again.",
+                actions=False,
+            )
+        return token
+
+    def _awaiting_capped_key_up(self) -> bool:
+        """True while a take the cap kept (#1020) still holds off other sources."""
+        return self._capped_clip and time.monotonic() - self._capped_at < _CAPPED_KEY_UP_WAIT_S
 
     def _stop_side_recording(self, token: object) -> np.ndarray | None:
         """Stop the take ``token`` opened; None if a hold has taken the recorder since.
@@ -5347,7 +5463,10 @@ class Daemon:
         with self._lock:
             holder = owner.claim(
                 source,
-                recording=self._state.state == TrayState.RECORDING,
+                # A take the cap kept (#1020) is still its source's hold: the state reads
+                # IDLE, but another source's recording would discard it.
+                recording=self._state.state == TrayState.RECORDING
+                or self._awaiting_capped_key_up(),
                 latched=autostop is not None and autostop.latched,
             )
         if holder is None:
@@ -5419,6 +5538,9 @@ class Daemon:
             log.info("Command key ignored: a toggle dictation is open; press the "
                      "dictation key to stop it.")
             return
+        # A biosignal squeeze ignored above ends through `_on_hold_end`, never consuming
+        # the flag: left set, it would swallow this press's release.
+        self._command_press_ignored = False
         with self._as_hold_source("command-key"):
             if not self._claim_hold(leaked):
                 return  # before `_command_mode`: the open hold stays what it was
@@ -5778,6 +5900,7 @@ class Daemon:
                 self._hold_capped = self._hold_keyless
             else:
                 self._capped_clip = True
+                self._capped_at = time.monotonic()
                 self._capped_command_mode, self._command_mode = self._command_mode, False
                 self._state.state = self._resting_state()
         cap_s = int(self._config.audio.max_record_seconds)
@@ -6472,6 +6595,8 @@ class Daemon:
                 if not text:
                     event["discard_reason"] = "post_filter"
                     log.info("Post-filter empty -- discarding.")
+                    # As for the other discards: nothing will be typed, so say so.
+                    self._earcon.play("error")
                     if stream_injector is not None:
                         stream_injector.cancel()
                     return
@@ -6756,17 +6881,39 @@ class Daemon:
                         )
                         if op is None:
                             break  # history exhausted — stop, don't keep pressing keys
-                        if op.insert and self._fieldaware_refuses(event):
-                            break  # before the backspaces: no half-applied step
+                        # Undo is backspaces only: they would delete from a password.
+                        if self._fieldaware_refuses(event, self._current_field_role()):
+                            break  # before any key: no half-applied step
                         if op.backspaces:
-                            injector.inject_key_sequence(["BackSpace"] * op.backspaces)
+                            try:
+                                send_backspaces(injector, op.backspaces)
+                            except PartialEraseError as exc:
+                                self._erase_uncertain(exc)
+                                event["discard_reason"] = "erase_failed"
+                                break
+                            # Here, not after the loop: a later step may raise.
+                            self._sendto_last_burst = ""
                         if op.insert:
                             injector.inject(op.insert)
+                        # "scratch that" counts from the ledger, so it follows.
                         if action == "undo":
+                            newest = self._timeline.newest()
                             self._timeline.undo(scope)
+                            if self._ledger.last_text() == newest:
+                                remaining = newest[:len(newest) - self._timeline.undone_length()]
+                                if remaining:
+                                    self._ledger.replace_last(remaining)
+                                else:
+                                    self._ledger.scratch_last()
                         else:
                             self._timeline.redo()
+                            # Off, nothing later is recorded, so this entry would go stale.
+                            if self._config.revise.enabled:
+                                self._ledger.record(op.insert)
                         applied += 1
+                    if applied:
+                        # The last burst is no longer what is on screen.
+                        self._sendto_last_burst = ""
                     event["intent_type"] = action
                     event["timeline_scope"] = scope
                     event["timeline_applied"] = applied
@@ -6806,11 +6953,21 @@ class Daemon:
                 # swallows the exception. `last_text()` is a sound non-mutating peek:
                 # `record()` and `replace_last()` are the only writers and both keep
                 # `_counts[-1] == len(_texts[-1])`.
+                if self._fieldaware_refuses(event, self._current_field_role()):
+                    return
                 last = self._ledger.last_text()
                 n = len(last)
                 if n > 0:
-                    injector.inject_key_sequence(["BackSpace"] * backspace_count(last))
+                    try:
+                        send_backspaces(injector, backspace_count(last))
+                    except PartialEraseError as exc:
+                        self._erase_uncertain(exc)
+                        event["discard_reason"] = "erase_failed"
+                        return
                     self._ledger.scratch_last()
+                    self._sendto_last_burst = ""  # retracted: not for "send to"
+                    if self._timeline is not None:
+                        self._timeline.replace_last(last, "")
                 event["intent_type"] = "revise"
                 event["revise_chars"] = n
                 log.info("Mid-thought undo: scratched %d chars.", n)
@@ -7180,6 +7337,11 @@ class Daemon:
                 # Confidence-Gated Re-Ask (ADR-v2-077): one uncertain their/there-style
                 # word waits for a spoken pick instead of being guessed. Opt-in.
                 if self._config.reask.enabled and not released:
+                    # A held burst goes to the clipboard when unanswered, which a
+                    # refused field's words must never do.
+                    if self._fieldaware_refuses(event):
+                        self._cancel_stream_partials(use_streaming, stream_injector)
+                        return
                     asked = self._reask_gate(text, prosody_words, event)
                     if asked is None:
                         self._cancel_stream_partials(use_streaming, stream_injector)
@@ -7491,6 +7653,7 @@ class Daemon:
             return (
                 self._state.state != TrayState.IDLE
                 or self._meeting_controller is not None
+                or self._side_take is not None  # ask_human / Punch-In: state stays IDLE
             )
 
     def _level_stream_owners(self) -> list:
@@ -7520,6 +7683,7 @@ class Daemon:
             idle = (
                 self._state.state == TrayState.IDLE
                 and self._meeting_controller is None
+                and self._side_take is None
             )
         # The Vocal Joystick keeps the daemon IDLE while its own stream is open; a PortAudio
         # reinit under that stream would close it, so this is False while it is open.
@@ -8979,16 +9143,17 @@ class Daemon:
         if not wanted or not (self._platform.paths.data_dir / "corpus.db").exists():
             return self._personal_bias  # opening a store would recreate a destroyed one
         try:
-            from yazses.learning.capture import open_store
+            from yazses.learning.capture import read_events
             from yazses.personalize.prompt_builder import mine_personal
-            store = open_store(
+            events = read_events(
                 self._platform.paths.data_dir,
-                participants_dir=self._config.meeting.participants_dir,
+                self._config.meeting.participants_dir,
+                wait=_CORPUS_MINE_WAIT_S,
             )
-            try:
-                texts = [e.final_text for e in store.events() if e.final_text]
-            finally:
-                store.close()
+            if events is None:
+                self._personal_bias = None  # busy: mine at the next burst
+                return []
+            texts = [e.final_text for e in events if e.final_text]
             self._personal_bias = mine_personal(
                 texts[-500:], max_terms=pc.max_prompt_terms
             )
@@ -9030,18 +9195,18 @@ class Daemon:
             return self._correction_table_cache  # do not recreate a destroyed corpus
         try:
             from yazses.corrdict.table import build_table
-            from yazses.learning.capture import open_store
+            from yazses.learning.capture import read_events
 
-            store = open_store(
+            events = read_events(
                 self._platform.paths.data_dir,
-                participants_dir=self._config.meeting.participants_dir,
+                self._config.meeting.participants_dir,
+                wait=_CORPUS_MINE_WAIT_S,
             )
-            try:
-                events = store.events()[-500:]
-            finally:
-                store.close()
+            if events is None:
+                self._correction_table_cache = None  # busy: mine at the next burst
+                return {}
             self._correction_table_cache = build_table(
-                events, min_support=self._config.corrdict.min_support
+                events[-500:], min_support=self._config.corrdict.min_support
             )
             if self._correction_table_cache:
                 log.info(
@@ -9746,7 +9911,12 @@ class Daemon:
                 # Focus can move between clauses; False leaves the rest untyped.
                 if self._fieldaware_refuses(event, self._current_field_role()):
                     return False
-            injector.inject(chunk.text if chunk.delay_ms == 0 else " " + chunk.text)
+            try:
+                injector.inject(chunk.text if chunk.delay_ms == 0 else " " + chunk.text)
+            except CopiedAfterPartialTyping:
+                # Only this clause was copied, and the notice says "your words".
+                self._rescue_to_clipboard(text)
+                raise
             # Counted after the call returns, so a failure on a later chunk can tell the
             # notice that earlier clauses are already on screen.
             event["srpace_chunks_typed"] = int(event.get("srpace_chunks_typed", 0)) + 1
@@ -10163,19 +10333,32 @@ class Daemon:
             if self._fieldaware_refuses(event, self._current_field_role()):
                 raise RuntimeError("the focused field does not take dictation")
             self._forget_typed_text()
-            if self._config.suggestmode.enabled:
-                from yazses.suggestmode.critic import diff_to_critic
+            try:
+                if self._config.suggestmode.enabled:
+                    from yazses.suggestmode.critic import diff_to_critic
 
-                injector.inject(diff_to_critic(_seen.get("original", ""), rewritten))
-            else:
-                injector.inject(rewritten)
+                    injector.inject(diff_to_critic(_seen.get("original", ""), rewritten))
+                else:
+                    injector.inject(rewritten)
+            except CopiedAfterPartialTyping as exc:
+                # The injector put the rewrite over the saved original, which the
+                # partial typing may already have replaced on screen.
+                if not self._rescue_to_clipboard(_seen.get("saved", "")):
+                    raise
+                raise RuntimeError(
+                    "typing failed part-way; your original text is on the clipboard"
+                ) from exc
+
+        def _save_original(original: str) -> bool:
+            _seen["saved"] = original
+            return set_clipboard(original)
 
         outcome = rewrite_selection(
             intent,
             read_selection=_read_and_remember,
             rewrite=cleaner.rewrite,
             inject=_inject_rewrite,
-            save_original=set_clipboard,
+            save_original=_save_original,
             fallback_text=self._ledger.last_text() or "",
         )
         event["rewrite_ok"] = outcome.ok
@@ -10617,19 +10800,14 @@ class Daemon:
             return {"ok": False, "reason": "learning corpus disabled — turn it on with `yazses features enable learning`"}
         query = str(request.params.get("query", "")).strip()
         try:
-            from yazses.learning.capture import open_store
+            from yazses.learning.capture import read_events
             from yazses.recall.query import rank_events
-            if not (self._platform.paths.data_dir / "corpus.db").exists():
-                # Opening a store would recreate a destroyed corpus.
-                return {"ok": True, "query": query, "hits": []}
-            store = open_store(
-                self._platform.paths.data_dir,
-                participants_dir=self._config.meeting.participants_dir,
+            events = read_events(
+                self._platform.paths.data_dir, self._config.meeting.participants_dir
             )
-            try:
-                records = [(e.final_text, e.ts) for e in store.events() if e.final_text]
-            finally:
-                store.close()
+            if events is None:
+                return {"ok": False, "reason": "the corpus is busy, try again"}
+            records = [(e.final_text, e.ts) for e in events if e.final_text]
             hits = rank_events(records, query, limit=self._config.recall.max_hits)
             return {
                 "ok": True, "query": query,
@@ -11395,6 +11573,27 @@ class Daemon:
                         type(steps.restore_error).__name__)
             log.debug("%s: restore failure", label, exc_info=steps.restore_error)
 
+    def _erase_uncertain(self, error: PartialEraseError) -> str:
+        """An undo's backspaces failed part-way: drop the history and say so.
+
+        Some of the text may be gone already, so sending the same count again would
+        delete what the user had before it.
+        """
+        self._forget_typed_text()
+        self._sendto_last_burst = ""  # partly retracted: not for "send to"
+        cause = error.__cause__ or error
+        log.warning("Undo: the erase failed and may be partial (%s); history dropped.",
+                    type(cause).__name__)
+        log.debug("Undo: erase failure", exc_info=cause)
+        self._report_failure(cause, where="inject")
+        self._notify_mic(
+            "⌨ Undo stopped part-way",
+            "Some of the text may still be there. Delete the rest by hand; YazSes "
+            "will not erase it again.",
+            actions=False,
+        )
+        return "failed part-way: the undo history was dropped"
+
     def _rewrite_undo_records(self, original: str, record: str) -> None:
         """Make the newest undo records for the burst *original* say *record*.
 
@@ -11403,6 +11602,8 @@ class Daemon:
         """
         if record == original:
             return
+        if getattr(self, "_sendto_last_burst", None) == original:
+            self._sendto_last_burst = record
         try:
             if self._ledger.last_text() == original:
                 if record:
@@ -12090,6 +12291,15 @@ class Daemon:
                     held = camera.withhold(_HANDSFREE_CAMERA_INPUTS)
                     scope.extend(_HANDSFREE_CAMERA_INPUTS[name] for name in held)
                 if gate is None:
+                    chords = getattr(self, "_gesture", None)
+                    runner = getattr(chords, "runner", None)
+                    if chords is not None and runner is not None:
+                        # No gate for the chord engine to ask: pause it itself.
+                        if not runner.engine.paused:
+                            chords.command("pause")
+                            self._handsfree_paused_gesture = True
+                        if getattr(self, "_handsfree_paused_gesture", False):
+                            scope.append("Gesture Chords")
                     self._handsfree_switches_paused = True
                     if getattr(self, "_emg_hold", None) is not None:
                         scope.append("EMG switch")
@@ -12109,6 +12319,11 @@ class Daemon:
             self._handsfree_switches_paused = False
             if gate is None and getattr(self, "_emg_hold", None) is not None:
                 scope.append("EMG switch")
+            if getattr(self, "_handsfree_paused_gesture", False):
+                self._handsfree_paused_gesture = False
+                if (chords := getattr(self, "_gesture", None)) is not None:
+                    chords.command("resume")
+                    scope.append("Gesture Chords")
             if runtime is not None:
                 result = runtime.command("resume")
                 if result.get("ok"):
@@ -12168,6 +12383,9 @@ class Daemon:
                 camera_on = camera.is_on
                 for name in camera.restore(_HANDSFREE_CAMERA_INPUTS):
                     label = _HANDSFREE_CAMERA_INPUTS[name]
+                    if name in camera.parked:
+                        label += (" (not reopened: its camera index changed while a camera "
+                                  "is covered; `yazses camera on` reopens it)")
                     scope.append(
                         label if camera_on
                         else f"{label} (the camera is off; `yazses camera on` reopens it)"

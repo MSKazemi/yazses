@@ -63,6 +63,7 @@ def test_the_pyav_path_passes_a_file_url_to_decode_audio(monkeypatch):
     fake = types.ModuleType("faster_whisper")
     fake.decode_audio = fake_decode_audio  # type: ignore[attr-defined]
     monkeypatch.setitem(sys.modules, "faster_whisper", fake)
+    monkeypatch.setattr(audio_io, "_require_self_contained", lambda _url: None)
 
     audio_io._decode_pyav("Interview:1.mp3", 16000)
     assert seen == ["file:" + os.path.abspath("Interview:1.mp3")]

@@ -9,6 +9,7 @@ from yazses.commands.grammar import CommandIntent, IntentType
 from yazses.config import Config
 from yazses.core.daemon import Daemon
 from yazses.platform import get_platform
+from yazses.timeline.history import InjectionTimeline
 
 _PASSWORD = "password text"
 
@@ -166,3 +167,35 @@ def test_vocal_morse_is_refused_in_a_password_field(role, typed):
     d, injector = _daemon(role)
     d._morse_inject("a")
     assert injector.typed == typed
+
+
+@pytest.mark.parametrize("phrase", ["scratch that", "undo the last word"])
+@pytest.mark.parametrize("role, erased", [(_PASSWORD, False), ("text", True)])
+def test_spoken_undo_sends_no_backspaces_to_a_password_field(phrase, role, erased):
+    d, injector = _daemon("text")
+    d._config.revise.enabled = True
+    d._config.timeline.enabled = True
+    if "word" in phrase:
+        d._timeline = InjectionTimeline()
+        d._timeline.record("earlier words")
+    d._ledger.record("earlier words")
+    d._target_detector.role = role  # focus moved after the hold began
+    d._command_mode = False
+    d._engine.text = phrase
+    d._on_hold_end()
+    assert ("BackSpace" in injector.keys) is erased
+    assert injector.typed == []
+
+
+@pytest.mark.parametrize("role, erased", [(_PASSWORD, False), ("text", True)])
+def test_hummed_undo_sends_no_backspaces_to_a_password_field(monkeypatch, role, erased):
+    def hum(audio, sample_rate, transcript, actions):
+        return "undo", actions["undo"]()
+
+    monkeypatch.setattr("yazses.contour.wiring.run_hum_gesture", hum)
+    d, injector = _daemon(role)
+    d._config.contour.enabled = True
+    d._config.revise.enabled = True
+    d._ledger.record("earlier words")
+    assert d._contour_gesture(np.zeros(160, dtype="float32"), 16000, None, {}) is True
+    assert ("BackSpace" in injector.keys) is erased

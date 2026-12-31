@@ -23,7 +23,8 @@ import threading
 from collections.abc import Callable, Iterator
 from typing import Any, TextIO
 
-from yazses.mcp.protocol import ToolSpec, handle
+from yazses.ipc.protocol import _is_valid_id
+from yazses.mcp.protocol import ToolSpec, handle, public_line
 
 log = logging.getLogger(__name__)
 
@@ -37,6 +38,7 @@ def transcribe_tool(config) -> ToolSpec:
     """
     def _run(path: str, diarize: bool | None = None) -> str:
         import dataclasses
+        import stat
 
         from yazses.meeting.store import error_line
         from yazses.recimport.pipeline import transcribe_file
@@ -51,6 +53,20 @@ def transcribe_tool(config) -> ToolSpec:
         section = config.recimport
         if diarize is not None:
             section = dataclasses.replace(section, diarize=bool(diarize))
+        # The path comes from the client. A named pipe would hang this process, and a
+        # device such as /dev/urandom can be read until memory runs out. A path that
+        # does not exist is left to the loader, which says so.
+        try:
+            # The name the loader opens: it makes the path absolute, which folds
+            # "link/.." differently from the kernel.
+            mode = os.stat(path and os.path.abspath(path)).st_mode
+        except (OSError, ValueError):
+            pass
+        else:
+            if stat.S_ISDIR(mode):
+                raise IsADirectoryError("transcribe needs a file")
+            if not stat.S_ISREG(mode):
+                raise ValueError("transcribe needs a regular file")
         result = transcribe_file(path, section, stt=config.stt)
         # The CLI's renderer, so both surfaces label speakers the same way.
         text = render_transcript(result, "txt").strip()
@@ -58,8 +74,11 @@ def transcribe_tool(config) -> ToolSpec:
         # the model reading this result sees nothing else.
         notes: list[str] = []
         if result.diarization_error:
+            # An exception's text: repeated only when it holds no path, as for a
+            # failed call (`protocol._failure_text`). The log has all of it.
+            cause = public_line(error_line(result.diarization_error))
             notes.append(
-                f"[Note: speaker labelling failed ({error_line(result.diarization_error)}); "
+                f"[Note: speaker labelling failed{f' ({cause})' if cause else ''}; "
                 "this transcript has no speaker names.]"
             )
         if text and result.silent_input:
@@ -371,7 +390,8 @@ def _answer_batch(
             replies.append(_invalid_request("Request must be an object."))
         elif member.get("method") == "initialize" and member.get("id") is not None:
             # 2025-03-26 "Lifecycle": initialize MUST NOT be part of a batch.
-            replies.append(_invalid_request("initialize cannot be batched.", member["id"]))
+            rid = member["id"] if _is_valid_id(member["id"]) else None
+            replies.append(_invalid_request("initialize cannot be batched.", rid))
         else:
             reply = _answer(member, tools, inbox)
             if reply is not None:

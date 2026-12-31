@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from yazses.damaged_file import read_store_text, set_aside_if_unreadable
+from yazses.damaged_file import read_utf8_text, set_aside_if_unreadable
 from yazses.outline.tree import OutlineItem, new_outline
 from yazses.system.private_files import private_dir, replace_private_text
 
@@ -30,9 +30,17 @@ def _to_json(state: dict) -> dict:
     }
 
 
+_MAX_LEVEL = 64
+
+
 def _from_json(data: dict) -> dict:
     items = [
-        OutlineItem(str(d.get("text", "")), int(d.get("level", 0)), bool(d.get("collapsed", False)))
+        OutlineItem(
+            str(d.get("text", "")),
+            # Rendering indents by level: an absurd one exhausts memory.
+            min(max(int(d.get("level", 0)), 0), _MAX_LEVEL),
+            bool(d.get("collapsed", False)),
+        )
         for d in data.get("items", [])
         if isinstance(d, dict)
     ]
@@ -45,7 +53,7 @@ def load_outline(path) -> dict:
     if not p.exists():
         return new_outline()
     try:
-        return _parse(read_store_text(p))
+        return _parse(read_utf8_text(p))
     except (ValueError, OSError, TypeError, KeyError, AttributeError, OverflowError,
             RecursionError):
         return new_outline()

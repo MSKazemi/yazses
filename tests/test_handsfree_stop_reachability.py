@@ -58,6 +58,7 @@ from yazses.core.daemon import Daemon
 from yazses.facegesture import switches as fg_switches
 from yazses.gesture import engine as chord_engine
 from yazses.gesture.runtime import SOURCE_NAME as CHORD_SOURCE
+from yazses.gesture.runtime import GestureRuntime
 from yazses.handsfree import preset, stopword
 from yazses.handsfree.observability import HandsFreeFacts
 from yazses.handsfree.panel import (
@@ -111,7 +112,19 @@ HANDLER_READS = frozenset({
     "_handsfree_safety", "_headpointer", "_vocaljoystick", "_mouthswitch", "_morsevox",
     "_mousegrid", "_biosignal", "_biosignal_check_gate", "_biosignal_release_governor",
     "_biosignal_heartbeat", "_camera_switch", "_emg_hold", "_handsfree_switches_paused",
+    "_gesture", "_handsfree_paused_gesture",
 })
+
+
+def _chord_runtime(cfg: Config) -> GestureRuntime | None:
+    """The real chord runtime and engine, running when a chord is bound; no camera."""
+    if not cfg.gesture.enabled:
+        return None
+    bound, _problems = chord_engine.parse_chords(cfg.gesture.chords)
+    if not bound:
+        return None
+    runner = types.SimpleNamespace(engine=chord_engine.ChordEngine(bound, {}))
+    return GestureRuntime(runner=runner)
 
 
 def _daemon_for(cfg: Config) -> types.SimpleNamespace:
@@ -124,7 +137,9 @@ def _daemon_for(cfg: Config) -> types.SimpleNamespace:
     daemon's real registration fills (:func:`_camera_daemon_for`): with the gate off the
     handler stops the face switch and gaze through it (#1017).
     """
-    d = types.SimpleNamespace(_config=cfg, _biosignal=None, _handsfree_switches_paused=False)
+    d = types.SimpleNamespace(_config=cfg, _biosignal=None, _handsfree_switches_paused=False,
+                              _handsfree_paused_gesture=False)
+    d._gesture = _chord_runtime(cfg)
     held = types.SimpleNamespace(release=lambda: False)  # nothing squeezed
     d._emg_hold = held if (cfg.emg.device_port or cfg.emg.ble_address) else None
     d._camera_switch = _camera_daemon_for(cfg)._camera_switch

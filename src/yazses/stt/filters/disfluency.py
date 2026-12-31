@@ -498,6 +498,21 @@ def _is_spoken_digit(token: str) -> bool:
     )
 
 
+#: Pairs that `[commands] voice_punctuation` turns into a line break or a tab. Saying one
+#: twice asks for two of them, so it is not a stutter. Order is ignored because "new line
+#: new line" also repeats as "line new line new".
+_FORMATTING_PAIRS = (
+    frozenset({"new", "line"}),
+    frozenset({"new", "paragraph"}),
+    frozenset({"tab", "key"}),
+)
+
+
+def _is_formatting_pair(first: str, second: str) -> bool:
+    pair = {first.strip(_TRAILING_PUNCTUATION).lower(), second.strip(_TRAILING_PUNCTUATION).lower()}
+    return pair in _FORMATTING_PAIRS
+
+
 def _dedup_2grams(text: str) -> str:
     """Remove second occurrence of consecutive identical 2-grams.
 
@@ -518,6 +533,7 @@ def _dedup_2grams(text: str) -> str:
                 and tokens[i + 1] == tokens[i + 3]
                 and not _is_spoken_digit(tokens[i])
                 and not _is_spoken_digit(tokens[i + 1])
+                and not _is_formatting_pair(tokens[i], tokens[i + 1])
             ):
                 result.append(tokens[i])
                 result.append(tokens[i + 1])
@@ -683,8 +699,12 @@ def _trigger_positions(lower: str, trigger: str, *, require_boundary: bool = Tru
 def _apply_self_corrections(text: str, triggers: list[str]) -> str:
     if not triggers:
         return text
+    # A configured trigger is folded like the text below, or one with "İ" never matches.
+    triggers = [trigger.replace("\u0130", "i") for trigger in triggers]
     while True:
-        lower = text.lower()
+        # "İ" (U+0130) lowercases to two characters, which would shift every offset
+        # found in `lower` against `text`, so it is folded to a plain "i" first.
+        lower = text.replace("\u0130", "i").lower()
         # Resolve the trigger that was *spoken* first, not the one that happens
         # to be declared first in config (#145). Iterating the config list meant
         # "scratch that. no wait …" resolved "no wait" first purely because it

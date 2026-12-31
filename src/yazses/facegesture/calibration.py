@@ -234,7 +234,7 @@ def load_baselines(path: Path) -> dict[str, Baseline]:
     """
     try:
         raw = json.loads(Path(path).read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     entries = raw.get("baselines") if isinstance(raw, Mapping) else None
     if not isinstance(entries, list):

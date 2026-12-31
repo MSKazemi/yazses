@@ -27,6 +27,8 @@ without network and is not what these guard.
 
 from __future__ import annotations
 
+import pytest
+
 from yazses.system import deps
 
 _RECEIPT_PINNED = """
@@ -231,3 +233,25 @@ def test_install_packages_falls_back_when_persisting_fails(monkeypatch, tmp_path
     assert deps.install_packages(["pkg"], echo=said.append) is True
     assert calls, "must still install into the current interpreter"
     assert any("may not survive" in m for m in said)
+
+
+@pytest.mark.parametrize("encoded", ["rel%402", "fix%233"])
+def test_a_git_ref_with_a_separator_in_it_stays_encoded(encoded):
+    entry = {"name": "yazses", "git": f"https://example.invalid/y?rev={encoded}"}
+    assert deps._render_requirement(entry) == (
+        f"yazses @ git+https://example.invalid/y@{encoded}"
+    )
+
+
+def test_the_python_pin_and_git_lfs_are_passed_back(tmp_path):
+    receipt = tmp_path / "uv-receipt.toml"
+    receipt.write_text(
+        '[tool]\npython = "3.12"\nrequirements = [{ name = "yazses", '
+        'git = "https://example.invalid/y?lfs=true&rev=main" }]\n',
+        encoding="utf-8",
+    )
+    cmd = deps.uv_tool_upgrade_command(["onnx-asr"], receipt=receipt, covered=[])
+    assert cmd is not None
+    assert cmd[cmd.index("--python") + 1] == "3.12"
+    assert "--lfs" in cmd
+    assert cmd[-1] == "yazses @ git+https://example.invalid/y@main"

@@ -68,12 +68,16 @@ def camera_held_message(index: int, *, released: bool = False) -> str:
 #: enough that a pulled cable or a device another program took is reported while the user
 #: is looking. It is a module constant and not a config key on purpose: a new key is a
 #: public-interface change (AGENTS.md, L3), and a number nobody has measured should not be
-#: one. Uses the monotonic clock, which does not advance across a suspend, so a laptop
-#: that sleeps and wakes is not misread as a stall.
+#: one. Some platforms' monotonic clock counts a suspend (Windows does), so the shared
+#: capture caps what one pause between two failed reads can add (:class:`ReadStall`).
 STALL_TIMEOUT_S = 5.0
 
 #: Why a camera that stopped answering is usually gone, when nothing better is known.
 _GONE = "it was unplugged or taken by another application"
+
+#: The fewest failed reads that can end the shared capture's stream. One is never enough:
+#: the first read after a wake-up can fail on its own.
+_MIN_FAILED_READS = 3
 
 #: Seconds between two reads of a probe.
 _PROBE_PAUSE_S = 0.1
@@ -221,9 +225,15 @@ class OpenCVFrameCapture:
         self._explain = explain if explain is not None else _default_explain
         self._clock = clock
         self._stall_s = float(stall_s)
-        #: When the stream last proved itself, or when it was opened. Reset by a good
-        #: frame; a run of dropped frames longer than ``stall_s`` past it is a dead camera.
-        self._last_good = 0.0
+        #: The current run of failed reads; replaced on every open.
+        self._stall = self._new_stall()
+
+    def _new_stall(self) -> ReadStall:
+        return ReadStall(
+            min_reads=_MIN_FAILED_READS,
+            timeout_s=self._stall_s,
+            max_step_s=self._stall_s / (_MIN_FAILED_READS - 1),
+        )
 
     def __repr__(self) -> str:
         return f"OpenCVFrameCapture(index={self._index}, open={self._capture is not None})"
@@ -263,7 +273,9 @@ class OpenCVFrameCapture:
                 f"camera {self._index} could not be opened — {self._why(_GENERIC_OPEN_FAILURE)}"
             )
         self._capture = capture
-        self._last_good = self._clock()
+        self._stall = self._new_stall()
+        # A camera that never delivers is timed from the open, not from its first read.
+        self._stall.failed(self._clock())
         log.info(camera_held_message(self._index))
 
     def _why(self, fallback: str) -> str:
@@ -287,9 +299,8 @@ class OpenCVFrameCapture:
         if capture is None:
             return None
         ok, frame = capture.read()  # type: ignore[attr-defined]
-        now = self._clock()
         if ok:
-            self._last_good = now
+            self._stall.good()
             return frame
         # A failed read is a dropped frame -- until it is not. OpenCV reports an
         # unplugged camera, a device another program has taken and a stream that never
@@ -298,14 +309,13 @@ class OpenCVFrameCapture:
         # a capture to raise for: "the device itself has gone".
         if not capture.isOpened():  # type: ignore[attr-defined]
             raise OSError(_disconnected_message(self._index, self._why(_GONE)))
-        if now - self._last_good > self._stall_s:
+        if self._stall.failed(self._clock()):
             raise OSError(_stalled_message(self._index, self._stall_s, self._why(_GONE)))
         return None
 
     def close(self) -> None:
         """Release the device. Idempotent, and never raises into the source."""
         capture, self._capture = self._capture, None
-        self._last_good = 0.0
         if capture is not None:
             _release(capture)
             log.info(camera_held_message(self._index, released=True))

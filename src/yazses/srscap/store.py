@@ -11,7 +11,7 @@ from __future__ import annotations
 import json
 from pathlib import Path
 
-from yazses.damaged_file import read_store_text, set_aside_if_unreadable
+from yazses.damaged_file import read_utf8_text, set_aside_if_unreadable
 from yazses.srscap.cards import Card, Sm2State, sm2_schedule
 from yazses.system.private_files import private_dir, replace_private_text
 
@@ -26,7 +26,7 @@ def load_cards(path) -> list[dict]:
     if not p.exists():
         return []
     try:
-        return _parse(read_store_text(p))
+        return _parse(read_utf8_text(p))
     except (ValueError, OSError, RecursionError):
         return []
 
@@ -57,6 +57,15 @@ def add_card(path, card: Card) -> list[dict]:
     return cards
 
 
+def _number(value, default: float) -> float:
+    """A stored schedule value, or ``default`` when a hand edit made it unusable."""
+    try:
+        number = float(value)
+    except (TypeError, ValueError, OverflowError):
+        return default
+    return number if 0.0 <= number <= 1_000_000.0 else default  # also rejects NaN
+
+
 def review_card(path, index: int, grade: int) -> dict:
     """Apply an SM-2 ``grade`` (0–5) to card ``index`` (0-based); return the updated card.
 
@@ -66,8 +75,9 @@ def review_card(path, index: int, grade: int) -> dict:
     if not (0 <= index < len(cards)):
         raise IndexError(f"no card #{index + 1} (deck has {len(cards)})")
     c = cards[index]
-    state = Sm2State(reps=int(c.get("reps", 0)), interval=int(c.get("interval", 0)),
-                     ease=float(c.get("ease", 2.5)))
+    state = Sm2State(reps=int(_number(c.get("reps"), 0)),
+                     interval=int(_number(c.get("interval"), 0)),
+                     ease=_number(c.get("ease"), 2.5))
     nxt = sm2_schedule(state, grade)
     c.update({"reps": nxt.reps, "interval": nxt.interval, "ease": round(nxt.ease, 4)})
     _save(path, cards)

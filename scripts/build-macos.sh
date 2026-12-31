@@ -64,7 +64,9 @@ if [[ "$(uname -m)" == "x86_64" ]]; then
     # that or no Intel bundle, and `pipx install yazses` -- which resolves the
     # same way -- remains the Intel path that outlives the hardware.
     uv venv
-    uv pip install .
+    # `[desktop]` for the reason given in the other branch: a frozen .app cannot
+    # add Qt later. PySide6's macOS wheel is universal2, so it installs here too.
+    uv pip install '.[desktop]'
 else
     # `--no-dev` because a desktop bundle has no business carrying the test suite.
     # Measured on the 2.21.0 dispatch: the Apple Silicon .dmg came out at 137 MB
