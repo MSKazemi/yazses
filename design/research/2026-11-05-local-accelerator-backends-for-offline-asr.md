@@ -228,3 +228,22 @@ Moonshine passes through its own library; which ORT provider it selects with a n
 ### 11.6 Still unverified
 
 Everything about speed, accuracy drift, energy and thermals; MPS with faster-whisper; CUDA/cuDNN versions of CTranslate2 4.9.5 wheels; OpenVINO GPU/NPU driver minima; Parakeet on OpenVINO or QNN; cuDNN, QNN SDK and Apple terms; Moonshine provider selection; whether any ORT provider can transmit unprompted.
+
+## 12. Backend comparison matrix for first and warm decodes
+
+Use a fresh process for each row. Start with an empty test cache, then reuse it in the next process.
+Record the initial cache state beside the resolved device. Use `unknown` if you cannot verify it.
+Keep the model, precision, decoder settings and first input fixed.
+
+Measure model loading separately. Time each decode through consumption of the last segment.
+Report the first call on its own and use only subsequent calls in that process for the warm median.
+
+[Example from #795](https://github.com/MSKazemi/yazses/issues/795#issuecomment-8197770621)
+on Linux with an RTX 5080, faster-whisper 1.2.1, CTranslate2 4.8.1, tiny.en FP32 and six synthetic commands.
+Cache state refers to the directory set by `CUDA_CACHE_PATH`. These timings do not isolate compilation time.
+
+| Resolved device | Cache state at start | First decode (ms) | Warm median (ms, 24 calls) |
+|---|---|---:|---:|
+| CUDA | Empty | 9110.4 | 8.37 |
+| CUDA | Reused | 228.5 | 8.28 |
+| CUDA | Reused | 232.0 | 7.95 |
