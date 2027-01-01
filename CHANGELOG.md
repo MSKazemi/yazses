@@ -6,6 +6,8 @@ project follows [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 ## [Unreleased]
 
+## [2.54.0] - 2027-01-01
+
 ### Docs — the Italian page says the default model is English-only
 
 - The line on voice commands now adds that `base.en`, the default model, recognises English only, in the wording
@@ -130,7 +132,7 @@ Both stop a running daemon, so they now refuse while a meeting write-up is runni
 - `[autopair]` no longer appends a stray `'` after "'90s", "'em", "'cause" and similar.
 ### Fixed
 
-- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+- `ask_human` no longer speaks or listens during a meeting, so other
   people's speech cannot be returned to an agent. Only one spoken question or Punch-In
   re-speak uses the microphone at a time; a second is told to try again, instead of being
   spoken into the first one's recording.
@@ -259,7 +261,7 @@ Both stop a running daemon, so they now refuse while a meeting write-up is runni
 
 ### Fixed — "scratch that" could delete your own text, or do nothing
 
-- After a voice command that edits text or moves the cursor ("delete the last word", "new line", "page up", a macro and so on), "scratch that" and the undo timeline still pressed as many backspaces as the earlier dictation had, deleting whatever was now before the cursor, including text you had typed yourself. Any command other than "copy" and "save" now clears both histories, so a following "scratch that" does nothing. So do the other ways YazSes types or changes window without recording it: voice window focus and layout, gaze routing to another window, gaze "close this", spoken spreadsheet keys, mouse-grid clicks, bookmark jumps, Voice Pilot, spelling/code/maths/snippets, selection rewrite, Vocal Morse, a released held command, `yazses staged commit` and `yazses inject`.
+- After a voice command that edits text or moves the cursor ("delete the last word", "new line", "page up", a macro and so on), "scratch that" and the undo timeline still pressed as many backspaces as the earlier dictation had, deleting whatever was now before the cursor, including text you had typed yourself. Every such command other than "copy" and "save" now clears both histories, so a following "scratch that" does nothing. So do the other ways YazSes types or changes window without recording it: voice window focus and layout, gaze routing to another window, gaze "close this", spoken spreadsheet keys, mouse-grid clicks, bookmark jumps, Voice Pilot, spelling/code/maths/snippets, selection rewrite, Vocal Morse, a released held command, `yazses staged commit` and `yazses inject`.
 - With the default filters, "Scratch that." and "Delete that." (as Whisper punctuates them) were read as a self-correction, left nothing, and were discarded. They now reach "scratch that".
 - In staged mode, "scratch that" backspaced the last committed text and left the pending burst to be typed later. While something is staged it now removes the last staged burst and touches nothing in the window.
 - A mouse click or typing of your own is still not detected, as before.
@@ -1074,11 +1076,11 @@ With the native Windows and macOS clipboard writers, a test that reached `set_cl
 
 ### Fixed — the daemon could create its socket directory with loose permissions
 
-- When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700).
+- When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` and a usable `/run/user/<uid>` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700).
 
 ### Fixed — the daemon and the CLI did not check who owned the socket directory
 
-- Without `XDG_RUNTIME_DIR` the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone without the sticky bit; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. Unix only; no IPC method changed.
+- On Linux and BSD, without `XDG_RUNTIME_DIR` and a usable `/run/user/<uid>`, the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone without the sticky bit; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. The checks are Unix only; macOS keeps its socket in the config folder and was not exposed. No IPC method changed.
 
 ### Fixed — `yazses stop` during a model download waited for the whole download
 
@@ -1416,12 +1418,12 @@ window command must now be the whole utterance (an optional "please" is allowed)
   writing "an union" or "a x-ray", rewriting a label such as "Appendix A" or dropping a
   line break after "a"; self-repair reading "let me make that clear" as a correction;
   diacritics added inside URLs, paths and addresses; auto-pairing closing an inch mark.
-- The default filler filter no longer deletes words that carry the sentence: "do you know
-  is German, Dutch, Portuguese or a Scandinavian language, the words "er" and "um".
+- The default filler filter no longer deletes words that carry the sentence: "do you know him", "before you know
+  it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language` is German, Dutch,
+  Portuguese or a Scandinavian language, the words "er" and "um".
 - Spoken dates leave possessives ("today's") and a capitalised title inside a sentence
   ("USA Today") as spoken; symbol-by-voice leaves a name before "key" or "button" ("the
   right arrow key") or with a possessive.
-  him", "before you know it", "what i mean", "is that okay so far", all-caps "ER" / "AH", and, when `[stt] language`
 
 ### Tests — the suite can no longer write your real clipboard
 
@@ -1437,7 +1439,6 @@ window command must now be the whole utterance (an optional "please" is allowed)
 
 ### Fixed — a Turkish dotted capital I broke spoken self-corrections
 
-- "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
 - "scratch that" and the other correction phrases worked at the wrong position when the text held a "İ" earlier: the desktop filter could drop the first letters of the words after the phrase, and the Android port would have thrown on a phrase at the end of the text. The Android part is not compiled or tested yet; there is no Android app yet.
 
 ### Fixed — `yazses case` cut letters off text containing "İ"
