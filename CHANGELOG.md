@@ -1076,11 +1076,11 @@ With the native Windows and macOS clipboard writers, a test that reached `set_cl
 
 ### Fixed — the daemon could create its socket directory with loose permissions
 
-- When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700).
+- When the directory for the daemon's socket did not exist yet, the levels above the last one took their mode from the umask. Without `XDG_RUNTIME_DIR` and a usable `/run/user/<uid>` that includes `/tmp/runtime-<uid>`: under a umask of 000 it became world-writable, so other accounts could remove or replace the socket, and later `yazses` commands refused the directory. Every directory the IPC server creates is now owner-only (0700).
 
 ### Fixed — the daemon and the CLI did not check who owned the socket directory
 
-- Without `XDG_RUNTIME_DIR` the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone without the sticky bit; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. Unix only; no IPC method changed.
+- On Linux and BSD, without `XDG_RUNTIME_DIR` and a usable `/run/user/<uid>`, the daemon's socket is under `/tmp/runtime-<uid>`, which another local account can create first and so receive what is sent to the socket. The daemon now refuses to open its socket, and `yazses` commands refuse to connect, when the socket's directory or the one above it belongs to another user (other than root), is another user's symlink, or is writable by everyone without the sticky bit; the message names the directory. The daemon tightens a world-writable directory of your own instead of refusing it. On Linux the CLI also checks which user is answering on the socket. The checks are Unix only; macOS keeps its socket in the config folder and was not exposed. No IPC method changed.
 
 ### Fixed — `yazses stop` during a model download waited for the whole download
 
