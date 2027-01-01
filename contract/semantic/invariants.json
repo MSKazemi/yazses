@@ -748,6 +748,25 @@
         "partner": "self-correction-rolls-back-only-the-corrected-clause",
         "differs_in": "actor"
       },
+
+      "status": "holds"
+    },
+    {
+      "id": "trailing-um-preserves-meaning",
+      "description": "Removing a trailing filler word must preserve the speaker's statement and uncertainty without leaving unnecessary punctuation.",
+      "options": {},
+      "input": "I think the report is probably ready, um",
+      "expected": "I think the report is probably ready",
+      "must_preserve": {
+        "actor": [
+          "speaker"
+        ],
+        "certainty": "hedged"
+      },
+      "must_not_acquire": {
+        "certainty": "committed"
+      },
+      "must_classify_as": "dictate",
       "status": "holds"
     }
   ]
