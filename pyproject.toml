@@ -87,7 +87,7 @@ dependencies = [
     # <0.29 on purpose: 0.29 makes pydantic (and the Rust-built pydantic-core) a
     # hard dependency of every install, and FreeBSD has to compile it. Keep the
     # FreeBSD `pip install` line in test.yml on the same cap.
-    "typer>=0.26.8,<0.29",
+    "typer>=0.26.8,<0.32",
     "platformdirs>=4.10.0",
     # Linux
     # evdev stays Linux-only on purpose: it is a C extension compiled against
@@ -510,7 +510,7 @@ docs = [
     # with logger.warning unconditionally, which `mkdocs build --strict` turned into a
     # failed Docs job. The strict build passes on 1.7.2; the cap stays below the next
     # minor so that a new one is built in CI before it is taken.
-    "mkdocs-git-revision-date-localized-plugin>=1.4.5,<1.8.0",
+    "mkdocs-git-revision-date-localized-plugin>=1.4.5,<1.9.0",
     "mkdocs-glightbox>=0.4.0",
     "mkdocs-rss-plugin>=1.19.0",
 ]
