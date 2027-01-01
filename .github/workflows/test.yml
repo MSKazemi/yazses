@@ -487,7 +487,7 @@ jobs:
 
       - name: Run the test suite on FreeBSD
         id: vm
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        uses: vmactions/freebsd-vm@6039daf7922cbb2e6f15e364505b13e777a06c45 # v1.6.2
         with:
           usesh: true
           # The ubuntu-latest host has 4 vCPUs; give them to the VM so `-n auto` below
