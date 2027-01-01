@@ -132,7 +132,7 @@ Both stop a running daemon, so they now refuse while a meeting write-up is runni
 - `[autopair]` no longer appends a stray `'` after "'90s", "'em", "'cause" and similar.
 ### Fixed
 
-- `ask_human` no longer speaks or listens during a meeting or voice enrolment, so other
+- `ask_human` no longer speaks or listens during a meeting, so other
   people's speech cannot be returned to an agent. Only one spoken question or Punch-In
   re-speak uses the microphone at a time; a second is told to try again, instead of being
   spoken into the first one's recording.
